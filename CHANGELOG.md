@@ -19,6 +19,56 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1549.0] - 2026-12-30
+
+### The tests of the release program start fewer git programs (BL-1585)
+
+- For work on ai-dlc itself; nothing changes in a project that uses it. Only tests changed.
+- Cases of a release stamp and of the backlog check that differ only in a file now lie side by side in one repository, and a run judges many of them at once. A test's commit takes one start of git in place of three or more.
+- The saving is estimated at 2,300 to 2,800 of the package's 15,202 git starts in a push. The next push whose gate runs the package counts it.
+
+### Two entries of the backlog are closed (BL-1440, BL-1475)
+
+- No program changes. The steps of a release, the check of its version and the push hook run on the Go programs, and so does the part of an update that writes a release into a project. The scripts they replaced are gone.
+- When an update and a project have both changed a file, the session still merges it by hand wherever the update hands the file back: that is a judgement.
+
+### Four instruction texts say what the programs do (BL-1417, BL-1404)
+
+- The sprint review step says that a seat is dispatched again also when its file has the closing line and is not UTF-8 text, or carries a seal there that is not the hash of the text above it. `review seats` already answered so.
+- The dev and the closing writer no longer copy a story's status into `sprint-status.yaml` by hand. They run `sprint derive --story <the story file>`, which writes it into both copies, and read its answer for each copy. The texts now name the field the command reads: the frontmatter `status:` where the story file has a frontmatter, the `**Status:**` header only where it has none. The implementation step said to run it only in a project that declares derivable fields; the status is written in every project.
+- Still by hand, for no command makes these writes: a story's entry, the sprint's `planned_close`, and `deferred_acs`.
+- BL-1417 is closed. BL-1404, BL-1406 and BL-1420 stay open, and each names the program change it needs.
+
+### A killed test run's directories go also when a test had closed one of them (BL-1470)
+
+- Each test process removes the directories of those that were killed before it. One that held a directory closed to its owner could not be listed, and stayed in `/private/tmp/ai-dlc-go-test-<uid>`. Now it is opened first and goes too. This is for work on AI/DLC itself; nothing changes in a project.
+- BL-1470 is closed. Its last open part is read from the code and not built: tables 4 and 7 of one run of gate 3 ask git the same 5 questions.
+
+### A push tests twelve packages at once unless told otherwise (BL-1591)
+
+For work on ai-dlc itself; nothing changes in a project that uses it.
+
+- The default was four. `AI_DLC_FIXTURE_JOBS` still says another number for one push.
+- The entry holds the readings of the first four pushes at eight packages at once. The one that ran 5 of 30 packages left the box 62% idle on average; those that ran 22 to 30 left 6 to 14%. Pushes of nearly all packages at twelve to sixteen had left 18 to 38%. The operator chose twelve.
+- It says how much of the work left out of a push was saved, and how much had only run in a session just before.
+- It holds an observation of what slow test packages wait for: most of it is the disk volume, in one package looked at once.
+
+### Two checks say what they could not judge (BL-1401, BL-1552)
+
+- `steering audit` left damaged transcript lines out of its count and said nothing, so Check 25 could go by a count that was too low, or too high where the lost line had cleared a call. It now says how many lines it left out: behind the number with `--count`, and with the place of the first one in the full report. It passes and fails as before, and `steering_violations:` in the gate log is still the number alone. `gate-validation.md` says what the lead does with it.
+- When a snapshot write adds a row for a teammate whose dispatch time is lost, the refusal now says what to do: leave the row out, let the teammate work, commit nothing into the lead tree meanwhile, name it in an open item, and add its row once it has ended.
+
+### A suppression that let a failure through cannot be extended by editing it, and gate 3 reads code fences in a review as the other checks do (BL-819, BL-1449)
+
+For a project that uses ai-dlc:
+
+- A `SUPPRESSED` entry lets a failing check through for one to three gates. Until now its lifetime could be raised, or its authorization time moved later, in the entry itself, and the next gate took the changed entry as it stood. Now the gate that lets the failure through records the entry's heading, lifetime and time in `gate-metrics.jsonl`, and Check 2t fails with `suppression-edited` when either has grown since the first gate recorded it. It holds for a plain failure and for one waived under a `SUPPRESSED` entry. Such a waiver may not be turned into an `OVERRIDDEN` entry either.
+- To clear it, write back the values the message names. For more time, file a new entry under a heading of its own, on fresh operator authorization.
+- A failure recorded before this release carries no such record, so its entry is not compared. An entry whose heading was changed too reads as a new entry, as before, and one changed before the first gate that let a failure through under it is not found.
+- The rows of `gate-metrics.jsonl` gain an optional key, `suppressed_by`: a list of entries, each a list of heading, lifetime and time. No other key changes. A program of your own that refuses keys it does not know has to learn it.
+- Changed answer at implementation gate 3 (check 19m, the Self-Discrimination Map of the code review): a fence is closed only by a line of the same character at least as long as the one that opened it. A map heading in an example inside a longer fence no longer counts as the reviewer's. The patterns are still looked for in the whole review, fenced lines included, as before.
+- A review can newly fail there: when a fence above its map is never closed, 19m fails and names the line of the fence, where it was skipped or passed before. Close the fence in the review. A closing line that ends in a carriage return does not close a fence.
+
 ## [0.1548.0] - 2026-12-30
 
 ### A retro's party-mode block has to cite the transcript the retro cites (BL-1422)

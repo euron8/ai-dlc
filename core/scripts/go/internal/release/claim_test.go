@@ -2,6 +2,7 @@ package release
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -60,7 +61,13 @@ func TestClaimOnCommits(t *testing.T) {
 		{"a misspelled citation", l.commit(l.base, "x\n\n"+cited+"\n", nil), []string{"--commit", "HEAD"}, "F"},
 		{"a long subject", l.commit(l.base, strings.Repeat("x", 801)+"\n", nil), []string{"--commit", "HEAD"}, "H"},
 	} {
-		got, r := l.claimed(l.at(c.tip), c.args...)
+		// A row names its commit and no worktree is made for it; but the arm E reads the files of HEAD, whatever is named.
+		w := l.w
+		if c.want == "E" || c.name == "half a conflict" {
+			w = l.at(c.tip)
+		}
+		args := []string{c.args[0], strings.Replace(c.args[1], "HEAD", c.tip, 1)}
+		got, r := l.claimed(w, args...)
 		exit := 0
 		if c.want != "" {
 			exit = 1
@@ -69,35 +76,33 @@ func TestClaimOnCommits(t *testing.T) {
 			t.Errorf("%s: %q exit %d, want %q\n%v", c.name, got, r.Exit, c.want, r.Findings)
 		}
 	}
-	// A changelog or a version file that is no text is not judged, at the tip and at the base of a range.
-	for name, bad := range map[string]string{"NUL": "\x00", "no UTF-8": "\xff"} {
-		for _, path := range []string{leadChangelogPath, leadVersionPath} {
-			text := strings.Replace(l.file(one, path), "1.6.0", "1.6.0"+bad, 1)
-			if path == leadChangelogPath {
-				text = l.file(one, path) + "- a" + bad + "\n"
-			}
-			tip := l.commit(l.base, "1.6.0: one\n", map[string]string{leadVersionPath: "1.6.0\n", leadChangelogPath: l.file(one, leadChangelogPath), path: text})
-			if _, r := l.claimed(l.at(tip), "--commit", "HEAD"); r.Exit != 2 {
-				t.Errorf("%s in %s: %+v, want Exit 2", name, path, r)
-			}
-			merge := l.git("commit-tree", "-p", l.base, "-p", one, "-m", "m", tip+"^{tree}")
-			atTip := 2
-			if path == leadVersionPath { // a merge is not judged, and the tip gives the range its changelog alone
-				atTip = 0
-			}
-			if _, r := l.claimed(l.at(merge), "--range", l.base+"..HEAD"); r.Exit != atTip {
-				t.Errorf("%s in %s of a merge at the tip: %+v, want Exit %d", name, path, r, atTip)
-			}
-			next := l.commit(tip, "plain\n", map[string]string{leadVersionPath: "1.6.0\n", leadChangelogPath: l.file(one, leadChangelogPath)})
-			if _, r := l.claimed(l.at(next), "--range", l.base+"..HEAD"); r.Exit != 2 {
-				t.Errorf("%s in %s between the ends: %+v, want Exit 2", name, path, r)
-			}
-			want := 2
-			if path == leadVersionPath { // a base's version file is not read
-				want = 0
-			}
-			if _, r := l.claimed(l.at(next), "--range", tip+"..HEAD"); r.Exit != want {
-				t.Errorf("%s in %s of the base: %+v, want Exit %d", name, path, r, want)
+	// A changelog or a version file that is no text is not judged, at the tip and at the base of a range. What is no text is
+	// one question; where it is asked is the rows'.
+	for text, want := range map[string]bool{"1.6.0\n": true, "1.6.0\x00\n": false, "1.6.0\xff\n": false} {
+		if err := leadTextJudge([]byte(text), one, leadVersionPath); (err == nil) != want {
+			t.Errorf("%q is text: %v", text, err)
+		}
+	}
+	versions, log := "1.6.0\n", l.file(one, leadChangelogPath)
+	for path, text := range map[string]string{leadChangelogPath: log + "- a\x00\n", leadVersionPath: "1.6.0\x00\n"} {
+		tip := l.commit(l.base, "1.6.0: one\n", map[string]string{leadVersionPath: versions, leadChangelogPath: log, path: text})
+		merge := l.git("commit-tree", "-p", l.base, "-p", one, "-m", "m", tip+"^{tree}")
+		next := l.commit(tip, "plain\n", map[string]string{leadVersionPath: versions, leadChangelogPath: log})
+		other := 2 // a merge is not judged and the tip gives the range its changelog alone, and a base's version file is not read
+		if path == leadVersionPath {
+			other = 0
+		}
+		for _, c := range []struct {
+			name, flag, subject string
+			exit                int
+		}{
+			{"the commit", "--commit", tip, 2},
+			{"a merge at the tip", "--range", l.base + ".." + merge, other},
+			{"between the ends", "--range", l.base + ".." + next, 2},
+			{"the base", "--range", tip + ".." + next, other},
+		} {
+			if _, r := l.claimed(l.w, c.flag, c.subject); r.Exit != c.exit {
+				t.Errorf("%s holds a NUL, %s: %+v, want Exit %d", path, c.name, r, c.exit)
 			}
 		}
 	}
@@ -172,22 +177,20 @@ func TestClaimBundleOnCommits(t *testing.T) {
 		{"a member that is not here", "1.6.0: x\n\nMembers:\n- " + strings.Repeat("1", 40) + "\n", files, "G", claimJudged},
 		{"a member named twice", "1.6.0: x\n\nMembers:\n- " + a + "\n- " + a + "\n- " + b + "\n", files, "G", claimJudged},
 	} {
-		got, r := l.claimed(l.at(l.commit(l.base, c.message, c.files)), "--range", l.base+"..HEAD")
+		got, r := l.claimed(l.w, "--range", l.base+".."+l.commit(l.base, c.message, c.files))
 		if got != c.want || r.Values["arm_g"] != c.arm {
 			t.Errorf("%s: %q %q, want %q %q: %v", c.name, got, r.Values["arm_g"], c.want, c.arm, r.Findings)
 		}
 	}
-	// A ledger of a bundle that is no text is not compared.
-	for _, bad := range []string{"\x00", "\xff"} {
-		for _, path := range []string{leadBacklogPath, leadArchivePath} {
-			odd := map[string]string{leadArchivePath: l.file(stamp, leadArchivePath)}
-			for k, v := range files {
-				odd[k] = v
-			}
-			odd[path] += bad + "\n"
-			if _, r := l.claimed(l.at(l.commit(l.base, "1.6.0: x\n"+members, odd)), "--range", l.base+"..HEAD"); r.Exit != 2 {
-				t.Errorf("%s ending in %q: %+v, want Exit 2", path, bad, r)
-			}
+	// A ledger of a bundle that is no text is not compared. TestClaimOnCommits holds what is no text.
+	for _, path := range []string{leadBacklogPath, leadArchivePath} {
+		odd := map[string]string{leadArchivePath: l.file(stamp, leadArchivePath)}
+		for k, v := range files {
+			odd[k] = v
+		}
+		odd[path] += "\x00\n"
+		if _, r := l.claimed(l.w, "--range", l.base+".."+l.commit(l.base, "1.6.0: x\n"+members, odd)); r.Exit != 2 {
+			t.Errorf("%s with a NUL: %+v, want Exit 2", path, r)
 		}
 	}
 }
@@ -272,34 +275,29 @@ func TestClaimAndStampUnderAttributes(t *testing.T) {
 		l.git("config", "diff.blank.textconv", "true")
 		put(t, l.w, ".git/info/attributes", "*"+backlogMD+" "+attribute+"\n")
 		id := "PC-S" + "12-OLD"
-		a, b := l.member("First", "one text", "more", nil), l.member("Second", "two text", "see "+id, nil)
-		l.want(LeadStamp, 1, "S13", "--version", "1.6.0", "--branch", "r", a, b)
-		stamp := l.want(LeadStamp, 0, "", "--version", "1.6.0", "--branch", "r", "--not-discharged", id, a, b).Values["stamp"]
+		// One member that brings two sections is named, as several members are: only the count of the sections says it.
+		one := l.member("First", "one text", "more\nsee "+id, map[string]string{leadChangelogPath: strings.Replace(leadLabLog, "# Changes\n\n", "# Changes\n\n## ["+leadPH+"]\n\n### First\n\n- c\n\n### Fourth\n\n- d\n\n", 1)})
+		l.want(LeadStamp, 1, "S13", "--version", "1.6.0", "--branch", "r", one)
+		stamp := l.want(LeadStamp, 0, "", "--version", "1.6.0", "--branch", "r", "--not-discharged", id, one).Values["stamp"]
 		message := l.git("log", "-1", "--format=%B", stamp)
 		if !strings.Contains(message, "\nMembers (commit, subject):\n") {
 			t.Errorf("%s: the message names no members:\n%s", attribute, message)
 		}
-		if got, r := l.claimed(l.at(stamp), "--range", l.base+"..HEAD"); got != "" || r.Values["arm_g"] != claimJudged {
+		if got, r := l.claimed(l.w, "--range", l.base+".."+stamp); got != "" || r.Values["arm_g"] != claimJudged {
 			t.Errorf("%s: %q %q, want a bundle that was compared", attribute, got, r.Values["arm_g"])
 		}
 		files := map[string]string{leadVersionPath: "1.6.0\n", leadChangelogPath: l.file(stamp, leadChangelogPath), leadBacklogPath: strings.Replace(l.file(stamp, leadBacklogPath), "\nmore\n", "\n", 1)}
-		if got, _ := l.claimed(l.at(l.commit(l.base, message+"\n", files)), "--range", l.base+"..HEAD"); got != "G" {
+		if got, _ := l.claimed(l.w, "--range", l.base+".."+l.commit(l.base, message+"\n", files)); got != "G" {
 			t.Errorf("%s: a member's line lost: %q, want G", attribute, got)
 		}
 		// A section the release files itself is told on one line, whatever its title holds.
 		before := len(l.c.Stdout())
-		if got, _ := l.claimed(l.at(l.commit(l.base, message+"\n", map[string]string{leadVersionPath: "1.6.0\n", leadChangelogPath: l.file(stamp, leadChangelogPath),
-			leadBacklogPath: l.file(stamp, leadBacklogPath) + "\n## Mine\u2028forged\n\nz\n", leadArchivePath: l.file(stamp, leadArchivePath)})), "--range", l.base+"..HEAD"); got != "" {
+		if got, _ := l.claimed(l.w, "--range", l.base+".."+l.commit(l.base, message+"\n", map[string]string{leadVersionPath: "1.6.0\n", leadChangelogPath: l.file(stamp, leadChangelogPath),
+			leadBacklogPath: l.file(stamp, leadBacklogPath) + "\n## Mine\u2028forged\n\nz\n", leadArchivePath: l.file(stamp, leadArchivePath)})); got != "" {
 			t.Errorf("%s: a section the release files: %q, want none", attribute, got)
 		}
 		if said := l.c.Stdout()[before:]; !strings.Contains(said, `Mine\u2028forged`) || strings.Contains(said, "\u2028") {
 			t.Errorf("%s: the filed section is told as %q", attribute, said)
-		}
-		// One member that brings two sections is named too.
-		two := l.member("Third", "", "", map[string]string{leadChangelogPath: strings.Replace(leadLabLog, "# Changes\n\n", "# Changes\n\n## ["+leadPH+"]\n\n### Third\n\n- c\n\n### Fourth\n\n- d\n\n", 1)})
-		alone := l.want(LeadStamp, 0, "", "--version", "1.6.0", "--branch", "s", two).Values["stamp"]
-		if message := l.git("log", "-1", "--format=%B", alone); !strings.Contains(message, "\nMembers (commit, subject):\n") {
-			t.Errorf("%s: two sections of one member, and the message names no member:\n%s", attribute, message)
 		}
 	}
 }
@@ -307,93 +305,114 @@ func TestClaimAndStampUnderAttributes(t *testing.T) {
 // Two members that change one line do not merge, whatever way of merging a setting or an attribute names.
 func TestLeadStampMergesAsText(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct{ setting, attribute, third, outcome string }{
-		{"text", "", "a\nb\nc\nd\nTWO\n", ""},
-		{"union", "", "TWO\nb\nc\nd\ne\n", "S2"},
-		{"text", "merge=union", "TWO\nb\nc\nd\ne\n", "S3"},
-		{"text", "merge", "a\nb\nc\nd\nTWO\n", ""},
-	} {
-		l := newLeadLab(t)
-		l.git("config", "merge.default", c.setting)
-		if c.attribute != "" {
-			put(t, l.w, ".git/info/attributes", "tool.txt "+c.attribute+"\n")
-		}
-		exit := 0
-		if c.outcome != "" {
-			exit = 1
-		}
-		l.want(LeadStamp, exit, c.outcome, "--version", "1.6.0", "--branch", "r",
-			l.member("First", "one text", "more", map[string]string{"tool.txt": "ONE\nb\nc\nd\ne\n"}), l.member("Second", "two text", "more", map[string]string{"tool.txt": c.third}))
+	const five = "a\nb\nc\nd\ne\n"
+	l := newLeadLab(t)
+	l.git("config", "merge.default", "union")
+	l.want(LeadStamp, 1, "S2", "--version", "1.6.0", "--branch", "r",
+		l.member("First", "one text", "more", map[string]string{"tool.txt": "ONE\nb\nc\nd\ne\n"}), l.member("Second", "two text", "more", map[string]string{"tool.txt": "TWO\nb\nc\nd\ne\n"}))
+	// One stamp under both attributes: the way that joins is named, the plain way and a file with no attribute are not.
+	put(t, l.w, ".git/info/attributes", "tool.txt merge=union\nplain.txt merge\n")
+	l.base = l.commit(l.base, "files\n", map[string]string{"plain.txt": five, "none.txt": five})
+	l.moveMain(l.base)
+	first, second := "ONE\nb\nc\nd\ne\n", "a\nb\nc\nd\nTWO\n"
+	named := l.refusedS3(l.member("First", "one text", "more", map[string]string{"tool.txt": first, "plain.txt": first, "none.txt": first}),
+		l.member("Second", "two text", "more", map[string]string{"tool.txt": "TWO\nb\nc\nd\ne\n", "plain.txt": second, "none.txt": second}))
+	if named != "tool.txt" {
+		t.Errorf("named as merged by an attribute: %q, want tool.txt", named)
 	}
 }
 
+// refusedS3 is the files, in order, that a stamp of the members refuses as merged by the attribute union.
+func (l *leadLab) refusedS3(members ...string) string {
+	l.t.Helper()
+	before := len(l.c.Stderr())
+	l.want(LeadStamp, 1, "S3", append([]string{"--version", "1.6.0", "--branch", "r"}, members...)...)
+	var out []string
+	for _, line := range strings.Split(l.c.Stderr()[before:], "\n") {
+		if what, ok := strings.CutPrefix(line, "  | "); ok {
+			path, ok := strings.CutSuffix(what, " is merged by the attribute merge=union")
+			if !ok {
+				l.t.Errorf("the refusal also says %q", what)
+			}
+			out = append(out, path)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
 // A way of merging that an attribute named while a member was picked is seen, also when a later member took the
-// attribute away. One that is on a file no two sides change refuses nothing.
+// attribute away. One that is on a file no two sides change refuses nothing. git goes by what was there before a
+// member's pick, so an attribute that a member brings or takes away counts from the next one on. Each case is a
+// directory with a file and an attributes file of its own, and one stamp judges them all.
 func TestLeadStampSeesAPassingAttribute(t *testing.T) {
 	t.Parallel()
-	const attrs = "." + "gitattributes"
-	one, two := map[string]string{"tool.txt": "ONE\nb\nc\nd\ne\n"}, map[string]string{"tool.txt": "TWO\nb\nc\nd\ne\n"}
-	apart := map[string]string{"tool.txt": "a\nb\nc\nd\nTWO\n"}
-	for _, c := range []struct {
-		name, attribute string
-		second          map[string]string
-		outcome         string
-	}{
-		{"one line, joined by the attribute", "tool.txt merge=union\n", two, "S3"},
-		{"two lines, the attribute there all the same", "tool.txt merge=union\n", apart, "S3"},
-		{"the attribute on a file one member changes", "alone.txt merge=union\n", apart, ""},
-		{"the plain way", "tool.txt merge\n", apart, ""},
-	} {
-		l := newLeadLab(t)
-		l.base = l.commit(l.base, "attributes\n", map[string]string{attrs: c.attribute, "alone.txt": "a\n"})
-		l.moveMain(l.base)
-		c.second["alone.txt"] = "b\n"
-		a, b := l.member("First", "one text", "more", one), l.member("Second", "two text", "more", c.second)
-		exit := 0
-		if c.outcome != "" {
-			exit = 1
-		}
-		last := l.member("Third", "", "", map[string]string{attrs: leadLabGone})
-		before := len(l.c.Stderr())
-		l.want(LeadStamp, exit, c.outcome, "--version", "1.6.0", "--branch", "r", a, b, last)
-		if said := l.c.Stderr()[before:]; c.outcome != "" && !strings.Contains(said, "  | tool.txt is merged by the attribute merge=union\n") {
-			t.Errorf("%s: the refusal reads: %s", c.name, said)
-		}
+	const attrs, union = "." + "gitattributes", "f merge=union\n"
+	const one, two, apart = "ONE\nb\nc\nd\ne\n", "TWO\nb\nc\nd\ne\n", "a\nb\nc\nd\nTWO\n"
+	type row struct {
+		name                                string
+		base, before, first, second, behind string // the attributes file: "" as it was, leadLabGone taken out
+		line                                string // the second member's text
+		named                               bool
 	}
-	// A member that takes the attribute away before the others are picked: none of them was merged by it.
-	l := newLeadLab(t)
-	l.base = l.commit(l.base, "attributes\n", map[string]string{attrs: "tool.txt merge=union\n"})
-	l.moveMain(l.base)
-	l.want(LeadStamp, 0, "", "--version", "1.6.0", "--branch", "r", l.member("Third", "", "", map[string]string{attrs: leadLabGone}),
-		l.member("First", "one text", "more", map[string]string{"tool.txt": "ONE\nb\nc\nd\ne\n"}), l.member("Second", "two text", "more", map[string]string{"tool.txt": "a\nb\nc\nd\nTWO\n"}))
-	// The attribute comes or goes with a member itself. git goes by what was there before that member's pick.
-	for _, c := range []struct {
-		name, base, first, second string // the attributes file: "" as it was, leadLabGone taken out
-		line                      string
-		exit                      int
-		outcome                   string
-	}{
-		{"the second takes it away", "tool.txt merge=union\n", "", leadLabGone, "TWO\nb\nc\nd\ne\n", 1, "S3"},
-		{"the first brings it", "", "tool.txt merge=union\n", "", "TWO\nb\nc\nd\ne\n", 1, "S3"},
-		{"the second brings it, one line", "", "", "tool.txt merge=union\n", "TWO\nb\nc\nd\ne\n", 1, "S2"},
-		{"the second brings it, two lines", "", "", "tool.txt merge=union\n", "a\nb\nc\nd\nTWO\n", 0, ""},
-	} {
-		l := newLeadLab(t)
+	stamped := func(rows []row) (l *leadLab, members []string) {
+		l = newLeadLab(t)
 		l.git("config", "merge.renormalize", "true") // under it git would go by what the member brings
-		if c.base != "" {
-			l.base = l.commit(l.base, "attributes\n", map[string]string{attrs: c.base})
-			l.moveMain(l.base)
+		var at [5]map[string]string
+		for i := range at {
+			at[i] = map[string]string{}
 		}
-		files := []map[string]string{{"tool.txt": one["tool.txt"]}, {"tool.txt": c.line}}
-		for i, text := range []string{c.first, c.second} {
-			if text != "" {
-				files[i][attrs] = text
+		for _, r := range rows {
+			at[0][r.name+"/f"] = "a\nb\nc\nd\ne\n"
+			if r.name != "alone" {
+				at[2][r.name+"/f"] = one
+			}
+			at[3][r.name+"/f"] = r.line
+			for i, text := range []string{r.base, r.before, r.first, r.second, r.behind} {
+				if text != "" {
+					at[i][r.name+"/"+attrs] = text
+				}
 			}
 		}
-		if r := LeadStamp(l.w, []string{"--version", "1.6.0", "--branch", "r", l.member("First", "one text", "more", files[0]), l.member("Second", "two text", "more", files[1])}); r.Exit != c.exit || r.Values["outcome"] != c.outcome {
-			t.Errorf("%s: exit %d outcome %q, want %d %q\n%s", c.name, r.Exit, r.Values["outcome"], c.exit, c.outcome, l.c.Stderr())
+		l.base = l.commit(l.base, "attributes\n", at[0])
+		l.moveMain(l.base)
+		if len(at[1]) > 0 {
+			members = append(members, l.member("Before", "", "", at[1]))
+		}
+		members = append(members, l.member("First", "one text", "more", at[2]), l.member("Second", "two text", "more", at[3]))
+		if len(at[4]) > 0 {
+			members = append(members, l.member("Behind", "", "", at[4]))
+		}
+		return l, members
+	}
+	rows := []row{
+		{"alone", union, "", "", "", leadLabGone, "b\n", false}, // one member changes it
+		{"apart", union, "", "", "", leadLabGone, apart, true},  // two lines, the attribute there all the same
+		{"away", union, "", "", leadLabGone, "", two, true},
+		{"brought", "", "", union, "", "", two, true},
+		{"gone", union, leadLabGone, "", "", "", apart, false}, // taken away before the others are picked
+		{"joined", union, "", "", "", leadLabGone, two, true},  // one line, joined by the attribute
+		{"late", "", "", "", union, "", apart, false},          // the second brings it
+		{"plain", "f merge\n", "", "", "", leadLabGone, apart, false},
+	}
+	var quiet []row
+	var want []string
+	for _, r := range rows {
+		if r.named {
+			want = append(want, r.name+"/f")
+		} else {
+			quiet = append(quiet, r)
 		}
 	}
+	l, members := stamped(rows)
+	if got := l.refusedS3(members...); got != strings.Join(want, " ") {
+		t.Errorf("refused as merged by the attribute: %q, want %q", got, want)
+	}
+	// Without the named ones the same stamp passes.
+	l, members = stamped(quiet)
+	l.want(LeadStamp, 0, "", append([]string{"--version", "1.6.0", "--branch", "r"}, members...)...)
+	// The attribute that the second brings does not join the one line it changes.
+	l, members = stamped([]row{{"late", "", "", "", union, "", two, false}})
+	l.want(LeadStamp, 1, "S2", append([]string{"--version", "1.6.0", "--branch", "r"}, members...)...)
 }
 
 // Two members' edits of one line that meet under the name a third gave the file are seen by the attribute of that
@@ -403,26 +422,51 @@ func TestLeadStampAcrossARename(t *testing.T) {
 	text := func(line string) string {
 		return strings.Repeat("above\n", 9) + line + "\n" + strings.Repeat("below\n", 9)
 	}
-	was, two := text("ten"), text("TWO")
+	// Each case is a directory, and one stamp refuses them all. No line of a case is a line of another, so that git pairs
+	// no file across them.
+	base, a, b, want := map[string]string{}, map[string]string{}, map[string]string{}, []string{}
 	for _, c := range []struct {
 		name string
-		a, b map[string]string
+		a, b string // what each member does: a file and the text it gives it, "-" for none, "was", "two", or "k" for the second file's
+		left string // the files left unmerged
 	}{
-		{"two names", map[string]string{"d/big.txt": leadLabGone, "one.txt": was}, map[string]string{"d/big.txt": leadLabGone, "two.txt": two}},
-		{"removed, then renamed", map[string]string{"d/big.txt": leadLabGone}, map[string]string{"d/big.txt": leadLabGone, "two.txt": two}},
-		{"two files removed, then renamed", map[string]string{"d/big.txt": leadLabGone, "d/k.txt": leadLabGone}, map[string]string{"d/big.txt": leadLabGone, "two.txt": two, "d/k.txt": leadLabGone, "three.txt": two + "k\n"}},
-		{"renamed, then removed", map[string]string{"d/big.txt": leadLabGone, "two.txt": two}, map[string]string{"d/big.txt": leadLabGone}},
-		{"its directory renamed, then a file added", map[string]string{"d/big.txt": leadLabGone, "e/big.txt": was, "d/k.txt": leadLabGone, "e/k.txt": was + "k\n"}, map[string]string{"d/new.txt": "new\n"}},
+		{"two-names", "d/big=- one=was", "d/big=- two=two", "d/big one two"},
+		{"removed-then-renamed", "d/big=-", "d/big=- two=two", "two"},
+		{"two-removed-then-renamed", "d/big=- d/k=-", "d/big=- two=two d/k=- three=k", "three two"},
+		{"renamed-then-removed", "d/big=- two=two", "d/big=-", "two"},
+		{"directory-renamed-then-a-file-added", "d/big=- e/big=was d/k=- e/k=kwas", "d/new=new", "e/new"},
 	} {
-		l := newLeadLab(t)
-		l.git("config", "merge.renames", "false")
-		l.git("config", "merge.directoryRenames", "false")
-		l.git("config", "merge.renameLimit", "1")
-		l.base = l.commit(l.base, "big\n", map[string]string{"d/big.txt": was, "d/k.txt": was + "k\n"})
-		l.moveMain(l.base)
-		if r := LeadStamp(l.w, []string{"--branch", "r", l.commit(l.base, "a\n", c.a), l.commit(l.base, "b\n", c.b)}); r.Exit != 1 || r.Values["outcome"] != "S2" {
-			t.Errorf("%s: exit %d %q, want 1 S2", c.name, r.Exit, r.Values["outcome"])
+		say := func(s string) string { return strings.ReplaceAll(s, "\n", " "+c.name+"\n") }
+		texts := map[string]string{"-": leadLabGone, "was": say(text("ten")), "two": say(text("TWO")), "kwas": say(strings.ReplaceAll(text("ten"), "o", "0") + "k\n"),
+			"k": say(strings.ReplaceAll(text("TWO"), "o", "0") + "k\n"), "new": "new\n"}
+		base[c.name+"/d/big"], base[c.name+"/d/k"] = texts["was"], texts["kwas"]
+		for to, does := range map[*map[string]string]string{&a: c.a, &b: c.b} {
+			for _, one := range strings.Fields(does) {
+				path, what, _ := strings.Cut(one, "=")
+				(*to)[c.name+"/"+path] = texts[what]
+			}
 		}
+		for _, p := range strings.Fields(c.left) {
+			want = append(want, "  | "+c.name+"/"+p)
+		}
+	}
+	lab := newLeadLab(t)
+	lab.git("config", "merge.renames", "false")
+	lab.git("config", "merge.directoryRenames", "false")
+	lab.git("config", "merge.renameLimit", "1")
+	lab.base = lab.commit(lab.base, "big\n", base)
+	lab.moveMain(lab.base)
+	before := len(lab.c.Stderr())
+	lab.want(LeadStamp, 1, "S2", "--branch", "r", lab.commit(lab.base, "a\n", a), lab.commit(lab.base, "b\n", b))
+	var left []string
+	for _, line := range strings.Split(lab.c.Stderr()[before:], "\n") {
+		if strings.HasPrefix(line, "  | ") {
+			left = append(left, line)
+		}
+	}
+	slices.Sort(want)
+	if strings.Join(left, "\n") != strings.Join(want, "\n") {
+		t.Errorf("left unmerged:\n%s\nwant:\n%s", strings.Join(left, "\n"), strings.Join(want, "\n"))
 	}
 	l := newLeadLab(t)
 	l.base = l.commit(l.base, "big\n", map[string]string{"big.txt": text("ten")})

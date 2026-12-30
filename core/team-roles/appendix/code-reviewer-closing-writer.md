@@ -6,7 +6,7 @@ you the closing writer. You review nothing. Read the story's gate-1 review file
 (the merged file for a sharded review, the serial file otherwise) and QA's
 verdict, each in `offset`/`limit` chunks of at most 16 KB (the merged QA file for a sharded validation, the serial file
 otherwise). Then the closing writer makes exactly these writes and nothing else:
-the `done` transition in the story file `Status:` header and
+the `done` transition in the story file's status and
 `sprint-status.yaml`, `deferred_acs` in both canonical views taken from the
 merged QA file's `## Deferred ACs`, or the deferred record in the serial file,
 the story file's `## Deferred ACs` section, each owed id with the predicate
@@ -19,9 +19,14 @@ carrying all of them. The lead cannot make these writes for you: while any
 gate verdict records a FAIL, the gate-remediation guard denies a lead edit to
 the story file and to `carry-over-backlog.md`.
 
-- The closing writer owns the **`done` transition**: the closing writer writes
-  `status: done` to `sprint-status.yaml` and the story file `Status:` header, in
-  the closing commit. Dev owns the earlier `status: review` write (`dev.md`); QA verifies
+- The closing writer owns the **`done` transition**: the closing writer writes `done` to the
+  story file, in the `status:` field of its frontmatter when the file opens with a `---` block
+  (add the field when it is missing) and in the `**Status:**` header when it has one, then runs
+  `scripts/ai-dlc/go/ai-dlc sprint derive --story <the story file>`, which copies it into the
+  story's entry in both canonical views. All of it goes in the closing commit. Commit only when
+  the call exited 0 and the story's entry in both views reads the status the story file carries: `done`,
+  or the declared closing status of the next bullet. Otherwise send what
+  it printed to the lead. Dev owns the earlier `review` status (`dev.md`); QA verifies
   the two files match and rejects on mismatch. Three roles write this file by
   design — the transitions are what separate them.
 - **A story whose brief names a closing status that the project declares** (`.claude/skills/ai-dlc/extensions/closing-statuses.json`)

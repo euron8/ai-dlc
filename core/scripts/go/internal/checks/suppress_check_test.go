@@ -346,7 +346,9 @@ func TestSuppressMetricsDoubt(t *testing.T) {
 	}{
 		{"plain", head + "}\n", 0},
 		{"blanks around the colons, a blank line, no last newline", "\n" + strings.ReplaceAll(head, ":\"", "\t: \"") + "}", 0},
-		{"every key a gate writes", head + `,"sprint":1,"gate":"g","phase":"p","sha":"s","title":"check: \"5\"","defect_class":null,"evidence":"a.json","tok_slice":1,"waiver_id":"e"}`, 0},
+		{"every key a gate writes", head + `,"sprint":1,"gate":"g","phase":"p","sha":"s","title":"check: \"5\"","defect_class":null,"evidence":"a.json","tok_slice":1,"waiver_id":"e","suppressed_by":[["check","1","t"]]}`, 0},
+		{"the entries twice", head + `,"suppressed_by":[],"suppressed_by":[]}`, 2},
+		{"the entries in another spelling", head + `,"Suppressed_by":[]}`, 2},
 		{"a value that is a key's name", head + `,"title":"check","list":["check","check"]}`, 0},
 		{"one unread key in two inner objects", head + `,"d":[{"x":1},{"x":2}]}`, 0},
 		{"the verdict twice", head + `,"verdict":"FAIL"}`, 2},

@@ -34,7 +34,10 @@ const artifactBudgetUnsettledLine = "an in-flight row whose dispatch time is not
 	artifactBudgetGone + "`" + artifactBudgetRowOp + "--row-delete <agent>`. " +
 	"<agent> is the first word of the row's agent cell. " +
 	"If none of this can be done for a row that is in the snapshot already and its teammate is still working, leave the row as it is and do not stop the teammate for this check: " +
-	"in this session it answers exit 2 until the teammate has ended and one of these commands is run."
+	"in this session it answers exit 2 until the teammate has ended and one of these commands is run. " +
+	"If none of this can be done for a row that this write adds, leave the row out, make the write's other changes without it, and do not stop or re-dispatch the teammate. Commit nothing into the lead tree until it has ended, for the commit guard may not see it. " +
+	"Name its agent id and its deliverable with `" + artifactBudgetOpenItem + "`, for a compacted session finds a teammate by its row or not at all, " +
+	"and add the row once the teammate has ended, with `-` as its dispatched-at and the status `" + record.SnapshotStatusStopped + "` or `" + record.SnapshotStatusDelivered + "`: such a row is not compared with its dispatch."
 
 // When each of the three commands is the one, as the gate procedures set a row's status.
 const (
@@ -43,6 +46,7 @@ const (
 	artifactBudgetStopped   = "If it was stopped before it delivered: "
 	artifactBudgetReachable = "If it delivered and you may message it again: "
 	artifactBudgetGone      = "Otherwise, when you will not message it again: "
+	artifactBudgetOpenItem  = "--open-item <text>"
 )
 
 const artifactBudgetStampsRemedy = `

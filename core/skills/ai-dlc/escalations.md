@@ -352,6 +352,13 @@ entry or moves it back. That clears the FAIL only while the entry is within its
 lifetime; past it, the lead files a NEW entry on fresh authorization, for a
 repaired check too.
 
+**A suppression is not extended in place.** The gate that lets a failure through under a
+`SUPPRESSED` entry, by suppression or by waiver, records the entry's heading, lifetime and
+authorization time on the check's row in `gate-metrics.jsonl`. While the check's latest row is such
+a failure, Check 2t fails on an entry with that heading whose `**Expires after:**` is larger, or
+whose authorization time is later, than the first gate recorded, and on a waiver that was
+`SUPPRESSED` and now reads `OVERRIDDEN`. The lead writes the old values back; more time is a NEW entry under a heading of its own, on fresh authorization.
+
 **An escalated check is covered the same way.** The `adjudication: llm` checks
 are adopted only through Check 26, whose validator asks the same check's
 in-force list before it blocks on a per-check `FAIL`; a FAIL the adjudicator

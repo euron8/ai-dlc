@@ -165,4 +165,10 @@ func TestThroughTheSteeringAudit(t *testing.T) {
 	if a.Result != resPass || a.Message != "0" {
 		t.Errorf("%+v", a)
 	}
+	// Damaged lines are named behind the count, and the gate log still records the count.
+	put(t, w, "t.jsonl", "{\"type\":\"user\",\"mess\n{\"type\":\"us\n{}\n")
+	a = judgeRun(runRule(w, steer.AuditVerb, []string{"--transcript", w.Root + "/t.jsonl", "--count"}), nil)
+	if n := closeSteering([]closeRow{{ID: "25", answer: a}}); a.Result != resPass || a.Message != "0 (2 damaged line(s) left out, the count can be too low or too high)" || n != "0" {
+		t.Errorf("%+v, recorded %q", a, n)
+	}
 }

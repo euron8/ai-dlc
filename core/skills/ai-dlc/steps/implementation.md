@@ -174,7 +174,7 @@ boundaries (e.g., dev-frontend + dev-backend).
    reads the gate-1 review file (the merged file for a sharded review) and
    QA's verdict (the merged QA file for a sharded validation), and the
    closing writer makes exactly these writes and nothing else: the `done`
-   transition (story file `Status:` header and `sprint-status.yaml`),
+   transition (the story file's status and `sprint-status.yaml`),
    `deferred_acs` in both sprint-status views taken from the merged QA file's
    `## Deferred ACs`, or the deferred record in the serial file, the
    upstream close-out section 5 requires, and the closing commit carrying
@@ -253,15 +253,16 @@ Instruct all teammates:
   Gate validation check #5 will reject mismatches.
   - Update both canonical copies on the story branch. Gate 3 compares this
     story's entries in both copies in the story worktree at the frozen sha.
-  - If this project declares derivable story fields, run
-    `scripts/ai-dlc/go/ai-dlc sprint derive` instead of hand-editing
-    the entry: it rewrites each declared field's value from the story file into
-    both canonical copies, touching only the value token and leaving field
-    order, inline comments and block scalars byte-verbatim. **THE WRITE
-    BELONGS HERE AND NOT AT THE GATE** — check #5 runs `--check`, which reports
-    and never writes, because a gate that edits the artifact it is validating
-    can pass a tree it just changed. An undeclared list is a worklist line and
-    exit 0, so a project that has not adopted this is unaffected.
+  - Run `scripts/ai-dlc/go/ai-dlc sprint derive --story <the story file>` in the story worktree,
+    with `--lead-root` as `dev.md` "Workflow Per Task" item 10 gives it,
+    instead of hand-editing the entry: it rewrites `status`, and each field the project
+    declares as derived, from the story file into both canonical copies, touching only the
+    value token and leaving field order, inline comments and block scalars byte-verbatim. It
+    never creates an entry, and it exits 0 when only one copy has one: read `1 resolved` on both
+    its `implementation:` and `planning:` lines. **THE WRITE BELONGS HERE AND NOT AT THE GATE** — check #5 runs
+    `--check`, which reports and never writes, because a gate that edits the artifact it is
+    validating can pass a tree it just changed. A project that declares no fields gets a
+    worklist line, exit 0, and its `status` written.
 - Before reporting to gate 1, the dev dispatches one `pre-reviewer`
   (`.claude/team-roles/dev.md`, item 15) over its diff and the story's
   acceptance criteria. Its spawn is ledgered under the dev as parent; it

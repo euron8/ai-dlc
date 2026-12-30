@@ -217,7 +217,12 @@ func (p *closePass) tests(g GateRows, ledger []record.CheckpointRow, open record
 	case exit != 0:
 		failed = closeSoleFail(stops, ruled, v, nonce, open)
 	default:
-		if judged, why = closeVerdictRows(v, nonce, p.run.Judgment, outcome); why != "" {
+		covers, err := record.GatelogCoversParse(ruled.Result.Values[checks.AdjudSuppressedBy])
+		if err != nil {
+			hold(2, "the suppressions the adjudication rule named cannot be read: %v", err)
+			return nil, stops, nil
+		}
+		if judged, why = closeVerdictRows(v, nonce, p.run.Judgment, outcome, covers); why != "" {
 			hold(1, "%s", why)
 		}
 	}

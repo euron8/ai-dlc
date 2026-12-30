@@ -13,10 +13,9 @@ import (
 	"ai-dlc/internal/push"
 )
 
-// goGateWidth is how many packages a push tests at a time, unless goGateWidthEnv says another number. It is the push's alone. It rests on
-// readings of the packages one at a time: at four at once they give about 11 of 30 processors busy, and at least 230 s of tests. No gate
-// has measured it.
-const goGateWidth = 4
+// goGateWidth is how many packages a push tests at a time, unless goGateWidthEnv says another number. It is the push's alone. The
+// operator chose it on 2026-12-30; BL-1591 item 5 has the words and the readings of pushes.
+const goGateWidth = 12
 
 // goGateWidthEnv is not handed to the tests: they get goTestWhole.
 const goGateWidthEnv = "AI_DLC_FIXTURE_JOBS"

@@ -188,6 +188,10 @@ again; the join is that command's exit 0, and an errored spawn is never counted 
 appended its `seat-complete:` line before its spawn errored is `JOINED` and is not redone. Exit 2 is a
 refusal (seat dir missing, no seat listed), never a join.
 
+A seat whose file ends in that line is `REDISPATCH` too when the file is not UTF-8 text, or when the line's
+`sha=` is not the hash of the text above it. Re-dispatch it like any other, also when it appended the line
+before its spawn errored.
+
 **One disposition of both finding sets.** After the adversary and every seat have joined, disposition
 both sets once, then route them:
 - code findings from both sets go to dev teammates together, in Step 3;

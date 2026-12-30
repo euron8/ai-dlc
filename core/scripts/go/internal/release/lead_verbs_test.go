@@ -163,6 +163,8 @@ func TestLeadStampRefusals(t *testing.T) {
 	bundle := func(more ...string) []string { return append([]string{"--version", "1.6.0", "--branch", "r"}, more...) }
 	long := l.home + "x"
 	put(t, base.World{Root: "/"}, long, strings.Repeat("x", 801)+"\nsecond line\n")
+	// Of the refusals made on texts alone, S5, S6, S10 and S13 have a row here, which holds that the stamp asks for them. Their
+	// other cases are beside the functions: TestLeadCut (S10), TestLeadBuild (S5, S6), TestLeadJudgeStamped (S5), TestLeadUnnamed (S13).
 	for _, c := range []struct {
 		name    string
 		exit    int
@@ -179,14 +181,12 @@ func TestLeadStampRefusals(t *testing.T) {
 		{"the base's version", 1, "S5", []string{"--version", "1.5.0", "--branch", "r", good}},
 		{"a lower minor with more digits", 1, "S5", []string{"--version", "1.4.99", "--branch", "r", good}},
 		{"release text without a version", 1, "S6", []string{"--branch", "r", good}},
-		{"a version without release text", 1, "S6", bundle(plain)},
 		{"a close with no outcome of its version", 1, "S5", bundle(l.member("Fourth", "one text", "<br>**PARTIAL (v"+leadPH+").** x", nil))},
+		{"a backlog with no newline at its end", 1, "S10", bundle(l.member("Sixth", "", "", map[string]string{leadBacklogPath: leadLabLive + "x"}))},
 		{"one line of an entry changed twice", 1, "S9", bundle(good, l.member("Fifth", "one text", "less", nil))},
 		{"a close whose receipt fails", 1, "S7", bundle(l.member("Failing", "two text", "**LANDED (v"+leadPH+").** x\nverify: sh false", nil))},
-		{"a backlog with no newline at its end", 1, "S10", bundle(l.member("Sixth", "", "", map[string]string{leadBacklogPath: leadLabLive + "x"}))},
 		{"a subject too long", 1, "S11", bundle("--subject-file", long, good)},
 		{"an id the message does not name", 1, "S13", bundle(named)},
-		{"another id named", 1, "S13", bundle("--not-discharged", id+"X", named)},
 		{"no branch", 2, "", []string{good}},
 		{"no member", 2, "", []string{"--branch", "r"}},
 		{"a branch that is main", 2, "", []string{"--branch", "main", good}},

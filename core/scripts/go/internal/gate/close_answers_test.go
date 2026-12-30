@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/checks"
 	"ai-dlc/internal/record"
 )
 
@@ -143,7 +144,38 @@ func TestCloseSuppressed(t *testing.T) {
 	if m := f.metric("4"); m.Verdict != resFail || string(m.Evidence) != `"verdict.json"` || f.logRow("4").Result != "FAILED" || f.ledger("4") != resFail || hard != "true" {
 		t.Errorf("%+v %s %s", m, f.ledger("4"), hard)
 	}
+	if text := get(t, f.w, f.at(record.GatelogMetricsPath(f.w))); strings.Count(text, "suppressed_by") != 1 || !strings.Contains(text, `,"suppressed_by":[["S4 four","3","2030-01-02T02:00:00"]]}`+"\n") {
+		t.Errorf("the entry is not on the row, or on another one:\n%s", text)
+	}
 	f.wantNothing(0, " fail=1 ", "--transcript-dir", "sessions")
+}
+
+// The row a close wrote is read by the suppression check: the entry as it was passes, and one given more gates or a
+// later time does not, for a plain failure and for a waived one.
+func TestCloseSuppressedThenEdited(t *testing.T) {
+	for _, verdict := range []string{resFail, resFailWaived + " S4 four"} {
+		f := closeWorld(t, "planning")
+		f.verdict(map[string]string{"4": verdict})
+		more := f.covered("S4 four", "SUPPRESSED (operator)", "4")
+		entry := get(t, f.w, pendingFile)
+		put(t, f.w, pendingFile, strings.Replace(entry, "after:** 3", "after:** 2", 1))
+		f.want(0, "close PASS", more...)
+		for _, c := range []struct{ text, says string }{
+			{strings.Replace(entry, "after:** 3", "after:** 2", 1), ""},
+			{entry, "its lifetime was 2 gates and reads 3"},
+			{strings.NewReplacer("after:** 3", "after:** 2", "T02:00:00Z", "T02:00:01Z").Replace(entry), "its authorization time was 2030-01-02T02:00:00 and reads 2030-01-02T02:00:01"},
+		} {
+			put(t, f.w, pendingFile, c.text)
+			r := base.Call(f.w, checks.SuppressVerb, "--escalations", pendingFile)
+			said := ""
+			for _, g := range r.Findings {
+				said += g.Rule + " " + g.Text
+			}
+			if c.says == "" && (r.Exit != 0 || said != "") || c.says != "" && (r.Exit != 1 || !strings.HasPrefix(said, checks.SuppressRuleEdited) || !strings.Contains(said, c.says)) {
+				t.Errorf("%s, %q: exit %d, %q %s", verdict, c.says, r.Exit, said, r.PrintedErr)
+			}
+		}
+	}
 }
 
 func TestCloseExtensions(t *testing.T) {

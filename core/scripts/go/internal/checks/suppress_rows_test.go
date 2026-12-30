@@ -71,12 +71,12 @@ func TestSuppressRowColumns(t *testing.T) {
 		in, wv := suppressRowsOf(t, w)
 		// H2 is recorded by no gate, so both gates are charged to it and its one-gate lifetime is over.
 		wantIn := []SuppressInForceRow{{Catalog: "ext", Check: "5", Expires: "02", Elapsed: "1", Auth: `"go on" 2029-01-01T00:00:00Z`,
-			Short: "## S1 " + strings.Repeat("é", 86)}}
+			Short: "## S1 " + strings.Repeat("é", 86), Key: long, At: "2029-01-01T00:00:00"}}
 		if !reflect.DeepEqual(in, wantIn) {
 			t.Errorf("%s: in force %+v", label, in)
 		}
 		wantW := []SuppressWaiverRow{
-			{Status: "SUPPRESSED", Catalog: "ext", Check: "5", Expires: "02", Auth: `"go on" 2029-01-01T00:00:00Z`, Key: long},
+			{Status: "SUPPRESSED", Catalog: "ext", Check: "5", Expires: "02", Auth: `"go on" 2029-01-01T00:00:00Z`, Key: long, At: "2029-01-01T00:00:00"},
 			{Status: "OVERRIDDEN", Auth: `"let it" later`, Key: "waived one"},
 		}
 		if !reflect.DeepEqual(wv, wantW) {

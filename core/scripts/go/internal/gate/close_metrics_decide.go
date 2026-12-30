@@ -69,7 +69,7 @@ func closeMetrics(run record.GateRun, rows []closeRow, titles map[string]string,
 		}
 		m := record.GatelogMetric{V: 1, Sprint: sprint, Gate: run.GateType, Phase: closeStepName(run.Step), TS: run.TS, SHA: sha,
 			Catalog: "core", Check: r.ID, Title: clip(closeTitle(titles, r.ID), 60), Verdict: closeMetricsWord(r.Result),
-			Evidence: record.GatelogEvidence(r.Evidence), TokSlice: closeSlice(sizes[r.ID])}
+			Evidence: record.GatelogEvidence(r.Evidence), TokSlice: closeSlice(sizes[r.ID]), SuppressedBy: r.Covers}
 		if r.Entry != "" {
 			m.Catalog = "extension:" + closeEntryStem(r.Entry)
 		}

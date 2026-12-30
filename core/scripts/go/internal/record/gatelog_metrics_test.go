@@ -3,6 +3,8 @@ package record_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"ai-dlc/internal/basetest"
@@ -81,5 +83,40 @@ func TestGatelogMetricsRead(t *testing.T) {
 			}
 			os.Chmod(p, 0o644)
 		}
+	}
+}
+
+// The entries a failure stood on are written as lists of three texts and read back the same; any other shape makes
+// the line no metrics row.
+func TestGatelogMetricsCovers(t *testing.T) {
+	covers := []record.GatelogCover{{Heading: `S4 "wé" \`, Expires: "02", Authorized: "2030-01-02T02:00:00"}, {Heading: "b", Expires: "1"}}
+	out, err := record.GatelogMetricsLines([]record.GatelogMetric{{Evidence: record.GatelogEvidence("e"), SuppressedBy: covers}, {Evidence: record.GatelogEvidence("e")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), `,"suppressed_by":[["S4 \"w\u00e9\" \\","02","2030-01-02T02:00:00"],["b","1",""]]}`+"\n") || strings.Count(string(out), "suppressed_by") != 1 {
+		t.Errorf("written: %s", out)
+	}
+	rows, skipped := record.GatelogMetricsParse(out)
+	if skipped != 0 || len(rows) != 2 || !slices.Equal(rows[0].SuppressedBy, covers) || rows[1].SuppressedBy != nil {
+		t.Errorf("read back: %+v, %d skipped", rows, skipped)
+	}
+	for _, bad := range []string{`"a"`, `["a","1","t"]`, `[["a","1"]]`, `[["a","1","t","x"]]`, `[["a",1,"t"]]`, `[["a",null,"t"]]`, `[{"heading":"a"}]`} {
+		if rows, skipped := record.GatelogMetricsParse([]byte(`{"suppressed_by":` + bad + "}\n")); skipped != 1 {
+			t.Errorf("%s is read as %+v", bad, rows)
+		}
+	}
+	text, err := record.GatelogCoversText(map[string][]record.GatelogCover{"5": covers})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back, err := record.GatelogCoversParse(text); err != nil || !slices.Equal(back["5"], covers) {
+		t.Errorf("%s: %+v %v", text, back, err)
+	}
+	if back, err := record.GatelogCoversParse(""); err != nil || len(back) != 0 {
+		t.Errorf("no entries: %+v %v", back, err)
+	}
+	if _, err := record.GatelogCoversParse(`{"5":[["a"]]}`); err == nil {
+		t.Error("a short entry is read")
 	}
 }

@@ -136,12 +136,13 @@ func TestCloseVerdictRows(t *testing.T) {
 		{"a waived row with no waiver", closeVerdictOf("n", [3]string{"1", "FAIL_WAIVED", " "}), "pass-waived", false},
 		{"a waived row in a plain pass", closeVerdictOf("n", [3]string{"1", "FAIL_WAIVED", "w"}), "pass", false},
 		{"a suppressed row", closeVerdictOf("n", [3]string{"1", "FAIL"}), "pass-suppressed", true},
+		{"a suppressed row no entry is named for", closeVerdictOf("n", [3]string{"1", "PASS"}, [3]string{"2", "FAIL"}), "pass-suppressed", false},
 		{"a failed row in a plain pass", closeVerdictOf("n", [3]string{"1", "FAIL"}), "pass", false},
 		{"another word", closeVerdictOf("n", [3]string{"1", "SKIP"}), "pass-waived", false},
 		{"no row for the check", closeVerdictOf("n", [3]string{"2", "PASS"}), "pass", false},
 		{"another pass", closeVerdictOf("m", [3]string{"1", "PASS"}), "pass", false},
 	} {
-		if _, why := closeVerdictRows(k.v, "n", []string{"1"}, k.outcome); (why == "") != k.ok {
+		if _, why := closeVerdictRows(k.v, "n", []string{"1"}, k.outcome, map[string][]record.GatelogCover{"1": {{Heading: "e"}}}); (why == "") != k.ok {
 			t.Errorf("%s: %q", k.name, why)
 		}
 	}

@@ -384,6 +384,9 @@ Two arms, either satisfies (dual-arm OR):
   other that is not in force fails. Moving a suppression into the archive does not
   renew it, including when it was the last entry and `pending.md` is left absent or
   blank. An archived `OVERRIDDEN` waiver keeps its `NOTE`.
+  **A suppression is not extended in place.** An entry that a gate let a failure through under fails when its
+  lifetime or its authorization time is larger than the first gate recorded in `suppressed_by`, or when it is the
+  row's waiver and now reads `OVERRIDDEN`.
   **An authorization dated in the future is refused.** An entry whose
   authorization timestamp is more than 7200 s ahead of the clock counts no gates
   and would never expire, so it is not in force, supersedes nothing, and fails
@@ -550,6 +553,8 @@ Clear a FAIL by the cure its cause calls for, then re-run the arms:
    entry that `pending.md` no longer holds. The lead restores that entry, moving it back when the FAIL names the
    archive. This clears the FAIL only while the entry is within its lifetime; past it, the lead files the NEW entry of
    cure 1, on the fresh authorization cure 1 requires, for a repaired check too.
+5. **A suppression that was changed.** Write back what the finding names: the lifetime, the authorization time or the
+   status. For more time, file a NEW entry by cure 1, under a heading of its own.
 
 ### 3. Requirement anchor integrity?
 <!-- CHECK_LOADED: 3 -->
@@ -1141,8 +1146,10 @@ consumer history yields decisive efficacy/cost data (no prose parsing, no
 cross-catalog confound). Per-line schema:
 
 ```
-{"v":1,"sprint":<N>,"gate":"<type>","phase":"<step file name without .md>","ts":"<ISO8601Z>","sha":"<HEAD>","catalog":"core","check":"<id>","title":"<short>","verdict":"PASS|FAIL|FAIL_WAIVED|NA|DEFERRED","waiver_id":"<escalation header>","defect_class":null,"evidence":"<path|run-id>","tok_slice":<int>}
+{"v":1,"sprint":<N>,"gate":"<type>","phase":"<step file name without .md>","ts":"<ISO8601Z>","sha":"<HEAD>","catalog":"core","check":"<id>","title":"<short>","verdict":"PASS|FAIL|FAIL_WAIVED|NA|DEFERRED","waiver_id":"<escalation header>","defect_class":null,"evidence":"<path|run-id>","tok_slice":<int>,"suppressed_by":[["<escalation header>","<lifetime in gates>","<authorization time>"]]}
 ```
+
+`suppressed_by` is present only on a `FAIL` or `FAIL_WAIVED` row that a gate let through under `SUPPRESSED` entries, one list for each entry.
 
 `FAIL_WAIVED` is a FAIL the operator waived, never a PASS, and `waiver_id` is present only on a `FAIL_WAIVED` row. Check 12 copies both from the adopted adjudication verdict. This verdict vocabulary is not a rendered vocabulary-index row.
 
@@ -1794,6 +1801,8 @@ story's latest gate-1 code review as `scripts/ai-dlc/go/ai-dlc gate transition` 
 Map` heading, Pattern 1, 2 and 3 must each be named, each with CLEAR, REVISED, N/A or not matched, in the map or
 elsewhere in the review; otherwise it FAILs. No review, no map heading, review files under several index forms, or
 a map that names no pattern and says N/A, SKIPs.
+
+Where it would SKIP and a map heading stands below a code fence that is never closed, it FAILs and names the fence's line.
 
 ### 20. Validation-intensity compliance (all planning gates).
 <!-- CHECK_LOADED: 20 -->
@@ -2481,8 +2490,13 @@ recorded. The validator resolves this session's transcript itself; pass no path:
 
 - **No transcript** (CI, a non-Claude-Code runner) → **SKIP**, recorded as SKIP. The
   validator says so by exiting 0 with `SKIP empty` and no integer on stdout; stderr says that
-  this session's transcript was not found. With a transcript it prints the bare integer and
+  this session's transcript was not found. With a transcript it prints the integer and
   exits 0, violations or not. Exit 2 means the audit could not run, and is never a count.
+- **Damaged lines.** Where the transcript holds lines that cannot be read, `(<n> damaged line(s) left out, the count can be
+  too low or too high)` follows the integer. The integer alone is the count, for the comparison and for the record. Without
+  `--count` the audit names the first such line. Where the count increased, look for a damaged line near each named call before
+  you record a lapse: a lost line can hide what cleared the call. Say in your gate report how many lines were left out. Never
+  edit the transcript.
 - Read `steering_violations:` from the **previous gate-log entry of this session**
   (Check 12 owns the field). No previous entry → baseline `0`.
 - **Count INCREASED → the gate FAILS.** Unchanged → PASS.
