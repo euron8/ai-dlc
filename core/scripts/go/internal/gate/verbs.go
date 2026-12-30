@@ -83,7 +83,7 @@ func init() {
 const (
 	armsUsage = "--gate <id> --sprint <N> --step <step file>.md [--story <file>]... [--base <sha>] [--sha <sha>] " +
 		"[--transcript <file>] [--transcript-dir <dir>] [--series <prefix>]... [--worktree <dir>] " +
-		"[--review <file>|none|multi-index] [--root <dir>]"
+		"[--review <file>|none|multi-index] [--root <dir>] [--repaired <check id>]..."
 	closeUsage = "--gate <id> --nonce <nonce> --sprint <N> --step <step file>.md [--verdict <file>] " +
 		"[--transcript <file>] [--transcript-dir <dir>] [--root <dir>]"
 	transitionUsage = "<story-index> 1|2|3|close [--pass <M>] -C <worktree> --base <sha> --sprint <N> " +

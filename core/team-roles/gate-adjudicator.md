@@ -86,6 +86,8 @@ output path (`_bmad-output/gate-adjudication/<gate_nonce>.verdict.json`),
    schema") is a **PASS** with the skip condition cited as evidence; it is still adjudicated,
    never omitted.
 
+   The evidence of every check that self-skips starts `SKIPPED:`, followed by the skip condition.
+
 3. **Evaluate against the artifacts and emit ONE `GATE_ADJUDICATION_VERDICT v1` JSON file** to
    the verdict path, then return ONLY that path. As a shard, emit your part file instead and
    return ONLY its path; the rest of this item, the self-verify included, is the unsharded case. The file IS the deliverable (Rule 20): a
@@ -244,6 +246,9 @@ empty evidence, a bad envelope, a nonce mismatch, or any `FAIL` blocks the gate.
   is evidence you may cite, never a reason to omit the id.
 - **Never run `check suppressions` under Check 2.** It is Check 2t, decided at gate
   entry before your dispatch.
+- **A gate opened with `gate arms --repaired` answers Check 2t at close.**
+
+  Do not run `check suppressions` there either.
 
 ## Escalation
 

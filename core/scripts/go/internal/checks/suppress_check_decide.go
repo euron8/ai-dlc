@@ -69,7 +69,8 @@ type suppressPlaces struct{ Escalations, Archive, Metrics, Map string }
 type suppressReport struct {
 	Counts   suppressCounts
 	Findings []base.Finding
-	Notes    []string // each opens with WARN or NOTE
+	Notes    []string        // each opens with WARN or NOTE
+	Aside    []SuppressAside // the expired suppressions that were set aside
 }
 
 type suppressJudge struct {
@@ -257,6 +258,10 @@ func (j *suppressJudge) suppressed(r suppressRow) {
 		j.rep.Counts.Superseded++
 		j.note("WARN superseded: check %q [%s]: the expired entry %q (%d gates, %s allowed; %s at %s) is stood down by the entry in force %q",
 			r.Check, suppressCatalog(r.Catalog), r.Short, elapsed, r.Expires, last.Verdict, last.At, s.Short)
+		return
+	}
+	if suppressCatalog(r.Catalog) == suppressCore && slices.Contains(j.Repaired, r.Check) {
+		j.rep.Aside = append(j.rep.Aside, SuppressAside{Check: r.Check, At: last.At, Gate: last.Gate})
 		return
 	}
 	j.entry(SuppressRuleExpired, r, "the suppression of check %q, authorized %s for %s gates, is past its lifetime (%d gates) and the check still fails: %s at %s, the previous gate's record in %s. Obtain fresh operator authorization as a new entry, or fix the failure",

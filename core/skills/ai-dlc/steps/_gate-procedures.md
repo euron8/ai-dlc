@@ -244,6 +244,8 @@ adjudication, because there is no partial re-adjudication to fall back on.
 **The suppression lifetimes are Check 2t, a script check.** Row `2t` runs them inside `gate arms`; at
 implementation gate 3 `gate transition <story> 3` runs them itself. No adjudicator runs them under Check 2.
 
+At a gate opened with `gate arms --repaired <check id>`, row `2t` waits for `gate close`, which answers it `PASS` once each named check reads `PASS`.
+
 **At gate entry `gate arms` mints the nonce** — `<gate_type>-<UTC>` as `YYYYMMDDTHHMMSSZ`, e.g.
 `implementation-20260715T140322Z` — and the verdict path is:
 

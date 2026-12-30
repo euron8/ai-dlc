@@ -144,14 +144,16 @@ func closeStart(w base.World, args []string) (*closePass, base.Result) {
 func (p *closePass) refused(stops []closeStop, failed []string) base.Result {
 	exit, note := 1, ""
 	for i, s := range stops {
-		stops[i].Fix = "fix it, then run it again: " + p.again
+		if !s.Own {
+			stops[i].Fix = "fix it, then run it again: " + p.again
+		}
 		exit = max(exit, s.Exit)
 	}
 	if len(failed) > 0 {
 		if err := record.CheckpointCloseGate(p.w, p.run.Nonce); err != nil {
 			exit, note = 2, fmt.Sprintf("%s: %s carries a FAIL verdict, and its checkpoint could not be closed: %v", CloseVerb, p.run.Nonce, err)
 		} else {
-			redo := Command(ArmsVerb, "--gate", p.run.Gate, "<flags>")
+			redo := Command(ArmsVerb, append(append([]string{"--gate", p.run.Gate}, repairedWords(p.run.Repaired)...), "<flags>")...)
 			if p.run.Gate == GateImplementation3 {
 				redo = Command(TransitionVerb, "<story>", "3", "<flags>")
 			}
@@ -160,6 +162,19 @@ func (p *closePass) refused(stops []closeStop, failed []string) base.Result {
 		}
 	}
 	return closeSay(p.w, closeStopLines(p.run.Gate, p.run.Nonce, stops, note), exit)
+}
+
+// firstFlags is what a close knows of the words its gate was opened with, beyond the gate, sprint and step.
+func (p *closePass) firstFlags() (words []string) {
+	for _, s := range p.run.Stories {
+		words = append(words, "--story", ShellWord(armsRoot(s, p.w.Root)))
+	}
+	for _, f := range [][2]string{{"--transcript", p.ask.Transcript}, {"--transcript-dir", p.ask.TranscriptDir}, {"--root", p.ask.Root}} {
+		if f[1] != "" {
+			words = append(words, f[0], ShellWord(f[1]))
+		}
+	}
+	return words
 }
 
 // tests is every reason the gate does not close, and the adjudicator's answers when there is none. failed: see
@@ -224,6 +239,11 @@ func (p *closePass) tests(g GateRows, ledger []record.CheckpointRow, open record
 		}
 		if judged, why = closeVerdictRows(v, nonce, p.run.Judgment, outcome, covers); why != "" {
 			hold(1, "%s", why)
+		}
+		if len(stops) == 0 {
+			if why := closeUnrepaired(p.run.Repaired, v); why != "" {
+				stops = append(stops, closeStop{ID: checkSuppressions, Exit: 1, Why: why, Own: true, Fix: closeUnrepairedFix(g, p.run, p.firstFlags())})
+			}
 		}
 	}
 	return judged, stops, failed

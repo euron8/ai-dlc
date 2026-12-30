@@ -223,6 +223,7 @@ func suppressMetricsDoubt(text string, rows []record.GatelogMetric) string {
 type suppressGate struct {
 	Catalog, Check, At, Verdict string
 	Waiver                      string // without trailing spaces
+	Gate                        string // the type of the gate that wrote it
 	Covers                      []record.GatelogCover
 	Adopted                     bool // a plain FAIL whose whole evidence is the adjudicator's verdict file
 }
@@ -240,7 +241,7 @@ func suppressTimelineOf(path string, rows []record.GatelogMetric) suppressTimeli
 	t := suppressTimeline{Path: path, Found: true}
 	times := map[string]bool{}
 	for _, m := range rows {
-		g := suppressGate{Catalog: suppressCatalog(m.Catalog), Check: m.Check, At: m.TS, Verdict: m.Verdict, Covers: m.SuppressedBy}
+		g := suppressGate{Catalog: suppressCatalog(m.Catalog), Check: m.Check, At: m.TS, Gate: m.Gate, Verdict: m.Verdict, Covers: m.SuppressedBy}
 		if m.WaiverID != nil {
 			g.Waiver = strings.TrimRight(*m.WaiverID, " ")
 		}
@@ -284,7 +285,8 @@ type suppressCase struct {
 	Table    []suppressRow   // the escalation file's entries, then the archive's
 	Catalog  map[string]bool // the check ids of the enforcement map
 	Timeline suppressTimeline
-	Limit    string // the clock and its tolerance: a later authorization is in the future
+	Limit    string   // the clock and its tolerance: a later authorization is in the future
+	Repaired []string // the core checks whose expired suppression is set aside
 }
 
 // targetDoubt is why the target of a suppression cannot be held to the gate rows: its catalog, or the check of

@@ -3,6 +3,7 @@ package record
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"unicode/utf8"
 )
 
@@ -21,6 +22,9 @@ type GateRun struct {
 	AdjudRun
 	Rows []GateRunRow // in the order they ran
 	Ext  []GateRunExt
+	// Repaired is the core checks whose expired suppression the first half set aside, so that they are judged
+	// again. A record written without it names none.
+	Repaired []string
 }
 
 // gateRunFile is a run record's bytes, key for key.
@@ -37,6 +41,7 @@ type gateRunFile struct {
 	Results  map[string][]string `json:"results"`
 	Order    []string            `json:"order"`
 	Kinds    map[string]string   `json:"kinds"`
+	Repaired []string            `json:"repaired,omitempty"`
 }
 
 // GateRunEncode is a run record's bytes. A record that would not read back is an error, and so is one with an id,
@@ -44,6 +49,7 @@ type gateRunFile struct {
 // not valid text is replaced.
 func GateRunEncode(r GateRun) ([]byte, error) {
 	names := append(append([]string{r.Gate, r.GateType, r.Sprint, r.Step, r.Nonce, r.TS}, r.Judgment...), r.Stories...)
+	names = append(names, r.Repaired...)
 	for _, e := range r.Ext {
 		names = append(names, e.ID, e.Entry)
 	}
@@ -57,7 +63,7 @@ func GateRunEncode(r GateRun) ([]byte, error) {
 	}
 	f := gateRunFile{Gate: r.Gate, GateType: r.GateType, Sprint: r.Sprint, Step: r.Step, Nonce: r.Nonce, TS: r.TS,
 		Judgment: append([]string{}, r.Judgment...), Stories: append([]string{}, r.Stories...),
-		Ext: [][]string{}, Results: map[string][]string{}, Order: []string{}, Kinds: map[string]string{}}
+		Ext: [][]string{}, Results: map[string][]string{}, Order: []string{}, Kinds: map[string]string{}, Repaired: r.Repaired}
 	for _, e := range r.Ext {
 		f.Ext = append(f.Ext, []string{e.ID, e.Entry})
 	}
@@ -97,6 +103,12 @@ func GateRunParse(data []byte) (GateRun, error) {
 		}
 		if err := json.Unmarshal(raw, k.to); err != nil {
 			return GateRun{}, fmt.Errorf("%s is not in the form a run record has: %w", k.key, err)
+		}
+	}
+	// The one key a record may lack.
+	if raw, ok := known.Fields["repaired"]; ok {
+		if err := json.Unmarshal(raw, &r.Repaired); err != nil || string(raw) == "null" || slices.Contains(r.Repaired, "") {
+			return GateRun{}, fmt.Errorf("repaired holds %s, which is no list of checks", raw)
 		}
 	}
 	for _, e := range ext {

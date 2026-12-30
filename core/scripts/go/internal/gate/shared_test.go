@@ -70,6 +70,7 @@ func keepTree(t *testing.T, dir string) string {
 }
 
 func cloneRun(r record.GateRun) record.GateRun {
+	r.Repaired = slices.Clone(r.Repaired)
 	r.Judgment, r.Stories, r.Rows, r.Ext = slices.Clone(r.Judgment), slices.Clone(r.Stories), slices.Clone(r.Rows), slices.Clone(r.Ext)
 	return r
 }

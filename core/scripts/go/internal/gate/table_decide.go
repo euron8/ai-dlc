@@ -121,7 +121,7 @@ func rowsEscalations() []Row {
 }
 
 func rowsSuppressions() []Row {
-	return script("2t", checks.SuppressVerb, "--escalations "+pendingFile, skipEmpty)
+	return script(checkSuppressions, checks.SuppressVerb, "--escalations "+pendingFile, skipEmpty)
 }
 
 func rowsSteering() []Row {

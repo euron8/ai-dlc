@@ -14,6 +14,8 @@ import (
 type closeStop struct {
 	ID, Why, Fix string
 	Exit         int
+	// Own says that Fix is the whole remedy: running the same close again cannot help.
+	Own bool
 }
 
 // closeOwedRows is the rows the lead must have recorded PASS or SKIP before the gate closes, in the order they

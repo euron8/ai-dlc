@@ -67,6 +67,9 @@ type armsRun struct {
 	stage   string                     // where the rows' output is kept, from the root
 	preDone bool
 	pre     *answer // the answer of a row that skips before spec adoption; nil when the sprint is past it
+	// Of a run with repaired checks: what check 2t said with their expired suppressions set aside.
+	suppressions ruleRun
+	aside        []checks.SuppressAside
 }
 
 // armsWith is armsGate on a gate and a set of rules of the caller's.
@@ -83,12 +86,13 @@ func armsWith(w base.World, ask armsAsk, g GateRows, known map[string]ruleFunc) 
 		return armsOutcome{Exit: 2, Why: err.Error()}
 	}
 	if armsCount(rows, resFail) > 0 {
-		return armsOutcome{Exit: 1, Rows: rows, Reused: r.reused}
+		return armsOutcome{Exit: 1, Rows: rows, Reused: r.reused, Notes: armsRepairedNotes(r.aside, r.stories, w.Root)}
 	}
 	o, err := r.open(now, rows)
 	if err != nil {
 		return armsOutcome{Exit: 2, Why: err.Error()}
 	}
+	o.Notes = armsRepairedNotes(r.aside, r.stories, w.Root)
 	return o
 }
 
@@ -98,6 +102,9 @@ const armsRunDir = "gate-run"
 func (r *armsRun) ready() (err error) {
 	if why := armsRefusal(r.ask); why != "" {
 		return errors.New(why)
+	}
+	if why := armsRepairedWrong(r.gate, r.ask.Repaired); why != "" {
+		return errors.New(why + "; nothing was written")
 	}
 	if err := armsLive(r.w, r.gate.ID); err != nil {
 		return err
@@ -121,7 +128,10 @@ func (r *armsRun) ready() (err error) {
 		return err
 	}
 	r.values = armsValues(r.ask, r.w.Root, r.stories)
-	return r.fill()
+	if err := r.fill(); err != nil {
+		return err
+	}
+	return r.setAside()
 }
 
 // armsLive refuses to open a gate over another that is open. The same gate is opened again.
@@ -201,6 +211,41 @@ func armsStories(w base.World, ask armsAsk) (out []string, err error) {
 		}
 	}
 	return out, nil
+}
+
+// setAside has check 2t judge the project with the expired suppressions of the repaired checks set aside, before
+// any row runs: a check that is named and has none stops the gate with nothing written.
+func (r *armsRun) setAside() error {
+	if len(r.ask.Repaired) == 0 {
+		return nil
+	}
+	r.suppressions = runRule(r.w, func(w base.World, args []string) (res base.Result) {
+		res, r.aside = checks.SuppressRepaired(w, args, r.ask.Repaired)
+		return res
+	}, r.calls[checkSuppressions][0])
+	if run := r.suppressions; run.Panic != "" || run.Result.Exit == 2 {
+		_, said := run.says()
+		return fmt.Errorf("check %s could not run, so whether a suppression has expired is not known and nothing was written: %s", checkSuppressions, clip(oneLine(run.Panic+" "+said), 300))
+	}
+	if none := armsNoExpiry(r.ask.Repaired, r.aside); none != nil {
+		_, said := r.suppressions.says()
+		return fmt.Errorf("%s %s: no expired suppression of it is found, so there is nothing to set aside and nothing was written; run the gate without the flag for it (check %s: %s)",
+			armsRepairedFlag, strings.Join(none, " "), checkSuppressions, clip(oneLine(said), 200))
+	}
+	return nil
+}
+
+// runRepaired is row 2t of a gate with repaired checks. It never passes here: it fails on any other finding, and
+// else waits for close, where the checks have been judged.
+func (r *armsRun) runRepaired(row Row) (answer, error) {
+	run, err := keepRun(r.w, r.suppressions, r.stage+"/"+armsFile(row.ID, 0, 1))
+	if err != nil {
+		return answer{}, err
+	}
+	if a := judgeRun(run, row.Skips); a.Result != resPass {
+		return a, nil
+	}
+	return pending("runs at close"), nil
 }
 
 // fill makes every row's argument lists before any row runs. A value that cannot be filled stops the gate for a
@@ -315,6 +360,10 @@ func (r *armsRun) runAll() (rows []armsRow, err error) {
 		case row.Kind == KindMulti:
 			if a, known = shared[row.ID]; !known {
 				a = answer{Result: resFail, Examined: "-", Evidence: "-", Message: "no-verdict"}
+			}
+		case row.ID == checkSuppressions && len(r.ask.Repaired) > 0:
+			if a, err = r.runRepaired(row); err != nil {
+				return nil, err
 			}
 		case row.atClose():
 			a = pending("runs at close")
@@ -454,7 +503,7 @@ func (r *armsRun) runTheirs(e armsExt, home string) (answer, error) {
 func (r *armsRun) open(now time.Time, rows []armsRow) (o armsOutcome, err error) {
 	o = armsOutcome{Rows: rows, Reused: r.reused, Nonce: r.gate.Type + "-" + now.Format("20060102T150405Z")}
 	rec := record.GateRun{AdjudRun: record.AdjudRun{Gate: r.gate.ID, GateType: r.gate.Type, Sprint: r.ask.Sprint, Step: r.ask.Step,
-		Nonce: o.Nonce, TS: now.Format("2006-01-02T15:04:05Z"), Stories: r.stories}}
+		Nonce: o.Nonce, TS: now.Format("2006-01-02T15:04:05Z"), Stories: r.stories}, Repaired: r.ask.Repaired}
 	for _, e := range r.exts {
 		rec.Ext = append(rec.Ext, record.GateRunExt{ID: e.Row.ID, Entry: e.Entry})
 	}

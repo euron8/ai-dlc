@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,9 +12,25 @@ import (
 	"ai-dlc/internal/seal"
 )
 
+// The words a carried row's evidence opens with, on each side of the nonce it is carried from.
+const adjudCarriedFrom, adjudCarriedUnchanged = "carried from ", ", subjects unchanged: "
+
 // adjudCarryEvidence opens the evidence of a carried row.
 func adjudCarryEvidence(origin string) string {
-	return "carried from " + origin + ", subjects unchanged: "
+	return adjudCarriedFrom + origin + adjudCarriedUnchanged
+}
+
+// AdjudEvidenceOwn is a row's evidence behind every carried-verdict opening it has: what the adjudicator wrote when it
+// judged the check.
+func AdjudEvidenceOwn(evidence string) string {
+	for {
+		rest, carried := strings.CutPrefix(evidence, adjudCarriedFrom)
+		_, own, whole := strings.Cut(rest, adjudCarriedUnchanged)
+		if !carried || !whole {
+			return evidence
+		}
+		evidence = own
+	}
 }
 
 // plan is a pass's carry plan; there is false when it has none. One that this program did not write is an error.
@@ -326,12 +343,18 @@ func (c *adjudCase) prior(run record.AdjudRun) (string, error) {
 
 func (c *adjudCase) carryFrom(nonce, prior string, run record.AdjudRun) (adjudPlan, error) {
 	p := adjudPlan{reasons: map[string]string{}}
+	repaired, err := adjudNamedRepaired(run)
+	if err != nil {
+		return adjudPlan{}, err
+	}
 	declared := c.declared()
 	var may []string
 	for _, id := range c.expected {
 		switch {
 		case adjudNeverCarried(id):
 			p.reasons[id] = "CARRY-REFUSED-CHECK"
+		case slices.Contains(repaired, id):
+			p.reasons[id] = "CARRY-REPAIRED"
 		case !slices.Contains(declared, id):
 			p.reasons[id] = "NOT-DECLARED"
 		default:
@@ -577,4 +600,18 @@ func (c *adjudCase) mergeSubjects(nonce string) error {
 		return checksErrorf("MERGE-SUBJECTS-UNWRITTEN: %s cannot be written, so no verdict is: %w", path, err)
 	}
 	return nil
+}
+
+// adjudNamedRepaired is the checks `gate arms --repaired` named for the pass; a repair they were named for is judged
+// at this pass, so none of them is carried. A value that is no list of checks is an error, never no check.
+func adjudNamedRepaired(run record.AdjudRun) ([]string, error) {
+	raw, held := run.Fields["repaired"]
+	if !held {
+		return nil, nil
+	}
+	var ids []string
+	if err := json.Unmarshal(raw, &ids); err != nil || ids == nil || slices.Contains(ids, "") {
+		return nil, checksErrorf("CARRY-REPAIRED-UNREADABLE: the run record of pass %s holds `repaired` as %s, which is no list of checks", run.Nonce, raw)
+	}
+	return ids, nil
 }

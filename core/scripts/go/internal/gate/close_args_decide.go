@@ -84,6 +84,9 @@ func closeRecordWrong(r record.GateRun, gateType string) string {
 			if row.ID != "26" {
 				want = []string{resPass, resSkip}
 			}
+			if row.ID == checkSuppressions && len(r.Repaired) > 0 {
+				want = []string{resPending}
+			}
 		default:
 			return fmt.Sprintf("row %s is of the unknown kind %q", row.ID, row.Kind)
 		}
@@ -102,5 +105,5 @@ func closeRecordWrong(r record.GateRun, gateType string) string {
 	case len(judged) == 0 || !slices.Equal(judged, r.Judgment):
 		return fmt.Sprintf("its judgment list %v is not its judgment rows %v", r.Judgment, judged)
 	}
-	return ""
+	return closeRepairedRecordWrong(r, judged)
 }

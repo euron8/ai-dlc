@@ -218,6 +218,9 @@ checks:
         posture: refuses the gate-3 plan on a non-zero exit, before the adjudicator is dispatched
         why: at an implementation gate the lifetime half of Check 2 is settled before the adjudicator is
           dispatched, which leaves that adjudicator the hard-block half alone
+      - site: ai-dlc gate close, at a gate opened with gate arms --repaired
+        posture: row 2t waits at arms, and close records it PASS only once the verdict reads PASS for every named check
+        why: only a close writes metrics, so a repaired check is recorded by the gate that judges it again
     ci_workflow: ~
     fixtures: []
 
