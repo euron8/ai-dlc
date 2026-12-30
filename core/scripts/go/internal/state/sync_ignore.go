@@ -27,7 +27,7 @@ const syncIgnoreFile = ".gitignore"
 const syncIgnoreProgram = "scripts/ai-dlc/go/ai-dlc-update"
 
 func init() {
-	base.Register(base.Verb{Name: SyncIgnoreVerb, Usage: "[--check]", Run: SyncIgnore})
+	base.Register(base.Verb{Name: SyncIgnoreVerb, Usage: "[--check | --remove]", Run: SyncIgnore})
 }
 
 // SyncIgnore is the verb.
@@ -37,6 +37,8 @@ func SyncIgnore(w base.World, args []string) base.Result {
 	case len(args) == 0:
 	case len(args) == 1 && args[0] == "--check":
 		check = true
+	case len(args) == 1 && args[0] == "--remove":
+		return syncIgnoreRemove(w)
 	default:
 		return base.Usage(w, SyncIgnoreVerb)
 	}
@@ -67,23 +69,9 @@ func SyncIgnore(w base.World, args []string) base.Result {
 		return base.Refuse(w, "%s: the declaration of state paths cannot be rendered: %v; %s is not touched", SyncIgnoreVerb, err, syncIgnoreFile)
 	}
 
-	path := w.Root + "/" + syncIgnoreFile
-	text, mode := "", uint32(0o644)
-	st, err := w.FS.Stat(path)
-	switch {
-	case err == nil && !st.IsRegular:
-		return base.Refuse(w, "%s: %s is not a plain file", SyncIgnoreVerb, syncIgnoreFile)
-	case err == nil:
-		data, rerr := w.FS.ReadFile(path)
-		if rerr != nil {
-			return base.Refuse(w, "%s: %s cannot be read: %v", SyncIgnoreVerb, syncIgnoreFile, rerr)
-		}
-		text = string(data)
-		if st.Mode&0o777 != 0 {
-			mode = st.Mode & 0o777
-		}
-	case !errors.Is(err, fs.ErrNotExist):
-		return base.Refuse(w, "%s: %s cannot be read: %v", SyncIgnoreVerb, syncIgnoreFile, err)
+	text, mode, _, err := syncIgnoreRead(w)
+	if err != nil {
+		return base.Refuse(w, "%s: %s %v", SyncIgnoreVerb, syncIgnoreFile, err)
 	}
 
 	state, next := syncIgnoreJudge(text, want)
@@ -112,17 +100,87 @@ func SyncIgnore(w base.World, args []string) base.Result {
 	case syncIgnoreCurrent:
 		fmt.Fprintf(w.Stdout, "%s: transient-state block already current (%d pattern(s))\n", SyncIgnoreVerb, len(patterns))
 	default:
-		// The file the system opens under the name: a .gitignore that is a link is written where it leads.
-		to, err := base.PhysicalPath(w.FS, w.Cwd, path)
-		if err == nil {
-			err = w.FS.WriteFile(to, []byte(next), mode)
-		}
-		if err != nil {
+		if err := syncIgnoreWrite(w, next, mode); err != nil {
 			return base.Refuse(w, "%s: cannot write %s: %v", SyncIgnoreVerb, syncIgnoreFile, err)
 		}
 		fmt.Fprintf(w.Stdout, "%s: transient-state block written (%d pattern(s))\n", SyncIgnoreVerb, len(patterns))
 	}
 	return syncIgnoreTracked(w, patterns)
+}
+
+// syncIgnoreRead is the project's .gitignore and its mode. there is false when it has none.
+func syncIgnoreRead(w base.World) (text string, mode uint32, there bool, err error) {
+	path := w.Root + "/" + syncIgnoreFile
+	st, err := w.FS.Stat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", 0o644, false, nil
+	case err != nil:
+		return "", 0, false, fmt.Errorf("cannot be read: %w", err)
+	case !st.IsRegular:
+		return "", 0, false, errors.New("is not a plain file")
+	}
+	data, err := w.FS.ReadFile(path)
+	if err != nil {
+		return "", 0, false, fmt.Errorf("cannot be read: %w", err)
+	}
+	if mode = st.Mode & 0o777; mode == 0 {
+		mode = 0o644
+	}
+	return string(data), mode, true, nil
+}
+
+// syncIgnoreWrite writes the file the system opens under the name: a .gitignore that is a link is written where it
+// leads.
+func syncIgnoreWrite(w base.World, text string, mode uint32) error {
+	to, err := base.PhysicalPath(w.FS, w.Cwd, w.Root+"/"+syncIgnoreFile)
+	if err != nil {
+		return err
+	}
+	return w.FS.WriteFile(to, []byte(text), mode)
+}
+
+// syncIgnoreRemove takes every block out of the .gitignore, as an uninstall does. It prints `removed=yes`, or
+// `removed=no` where there is no file or no block. Exit 1: the file stays as it is, since what is ours cannot be told in
+// it. Exit 2: the declaration or the file cannot be read, or the file cannot be written.
+func syncIgnoreRemove(w base.World) base.Result {
+	refuse := func(what string, err error) base.Result {
+		return base.Refuse(w, "%s --remove: %s %v; %s is not touched", SyncIgnoreVerb, what, err, syncIgnoreFile)
+	}
+	text, mode, there, err := syncIgnoreRead(w)
+	if err != nil {
+		return refuse(syncIgnoreFile, err)
+	}
+	if !there {
+		fmt.Fprintln(w.Stdout, "removed=no")
+		return base.Result{}
+	}
+	var data []byte
+	at, err := record.StatefileSchemaPath(w)
+	if err == nil {
+		data, err = w.FS.ReadFile(at)
+	}
+	var begin, end string
+	if err == nil {
+		begin, end, err = syncIgnoreMarkers(data)
+	}
+	if err != nil {
+		return refuse("the declaration of state paths, which gives the lines the block stands between, cannot be read:", err)
+	}
+	next, found, why := syncIgnoreCut(text, begin, end)
+	switch {
+	case !found:
+		fmt.Fprintln(w.Stdout, "removed=no")
+		return base.Result{}
+	case why != "":
+		return base.Result{Exit: 1, Findings: []base.Finding{{Rule: syncIgnoreRuleStale, Path: syncIgnoreFile,
+			Text: why + ", so it is left as it is. Delete our lines by hand: each block starts at the first of these lines and should end at the second: `" + begin + "` and `" + end + "`"}}}
+	}
+	if err := syncIgnoreWrite(w, next, mode); err != nil {
+		return base.Refuse(w, "%s --remove: cannot write %s: %v", SyncIgnoreVerb, syncIgnoreFile, err)
+	}
+	fmt.Fprintln(w.Stdout, "removed=yes")
+	return base.Result{}
 }
 
 // syncIgnoreTracked names every pattern git still tracks a path under: an ignore rule does nothing to a

@@ -229,6 +229,52 @@ func TestConvCiteTimed(t *testing.T) {
 	s.put(s.dir+"/x-resolution-p3.md", convSceneRecord("CHANGE_APPROACH", 1, "a", "b", "operator_authorization:", "timed_decision: "+id))
 	s.want("cited by a later record", "RESOLVED")
 
+	// What `decision verify` refuses, whatever the transcript shows, beside what it takes. The entry has none of the lines
+	// `decision proceed` asks for: a record written before that verb released reviews stands.
+	entry := func(more string) {
+		s.put(pending, "## ESC one\n**Status:** DECIDED_AUTONOMOUSLY\n**Decision/Question:** source: recommendation, option A\n**Veto window:** "+id+
+			" posted to the operator\n**Proceeds at:** 2026-05-01T02:40Z\n"+more+"\n")
+	}
+	next := func() {
+		s.put(s.passAt(3), string(convCoreBlock("verdict: EXIT_CONDITION_MET", "findings_critical: 0", "findings_major: 0", "invoked_at: 2026-05-01T02:41:30Z", "resolves_divergence: x-resolution-p2.md")))
+	}
+	for _, c := range []struct{ name, more, want, after string }{
+		{"proceeded by hand", "**Proceeded:** 2026-05-01T02:41:00Z\n", "RESOLVED", "CONVERGED"},
+		{"proceeded for no record", "**Unbound:** no program reads this decision\n**Proceeded:** 2026-05-01T02:41:00Z\n", "DIVERGENT", "CONVERGED"},
+		{"released an entry already", "\n## Story 4\n**Status:** RESOLVED\n**Timed decision:** " + id + "\n", "DIVERGENT", "CONVERGED"},
+		{"an entry of another decision", "\n## Story 4\n**Status:** RESOLVED\n**Timed decision:** " + id + "1\n", "RESOLVED", "CONVERGED"},
+	} {
+		build()
+		pending = record.DecPendingPaths(s.w)[0]
+		s.says(posted("CHANGE_APPROACH"), wrote("2026-05-01T02:41:00Z"))
+		entry(c.more)
+		s.want(c.name, c.want)
+		// A later pass ran on the release it was given: no new decision can come before that pass.
+		next()
+		s.want(c.name+", a later pass has run", c.after)
+	}
+
+	// The operator picked an answer on a menu after the work proceeded: only the answers history holds it.
+	build()
+	s.says(posted("CHANGE_APPROACH"), wrote("2026-05-01T02:41:00Z"))
+	for _, c := range []struct {
+		name, at, question, words string
+		stands                    bool
+	}{
+		{"after", "2026-05-01T02:50:00Z", id + ": which way?", "hold it back", false},
+		{"one letter too short to quote", "2026-05-01T02:50:00Z", id + ": which way?", "hold it bac", true},
+		{"a letter no quote may hold before a long span", "2026-05-01T02:50:00Z", id + ": which way?", "\u00c9tendre la port\u00e9e", false},
+		{"such a letter between two short spans", "2026-05-01T02:50:00Z", id + ": which way?", "la port\u00e9e \u00c9 la port\u00e9e", true},
+		{"before", "2026-05-01T02:40:30Z", id + ": which way?", "hold it back", true},
+		{"another decision", "2026-05-01T02:50:00Z", id + "1: which way?", "hold it back", true},
+	} {
+		s.put(record.HistoryAnswersPath(s.w), "# Answers\n\n"+record.DecHistFormat(record.DecHistEntry{Heading: c.at + " -- AskUserQuestion", Before: []string{"- Session: s", "- Question (lead-authored, NOT covered by the hash): " + c.question}, Body: c.words}))
+		s.want("a picked answer, "+c.name+", for the work", "RESOLVED")
+		if s.gate().core.Resolved != c.stands {
+			t.Errorf("a picked answer, %s: the gate's release stands %v\n%s", c.name, !c.stands, s.c.Stderr())
+		}
+	}
+
 	// The block must follow the pass and name it, and the next pass must follow the block's time.
 	at := func(n int, when, verdict string, more ...string) {
 		s.put(s.passAt(n), string(convCoreBlock(append([]string{"verdict: " + verdict, "findings_critical: 0", "findings_major: 0", "invoked_at: " + when}, more...)...)))
@@ -251,6 +297,30 @@ func TestConvCiteTimed(t *testing.T) {
 	text["text"] = strings.ReplaceAll(text["text"].(string), "x-adversarial-p2.md", "x-adversarial-p1.md")
 	s.says(other, wrote("2026-05-01T02:41:00Z"))
 	s.want("a block that names another pass", "DIVERGENT")
+}
+
+// Every resolution kind, with a pass under the name its series gives it, is a release that the decision verbs take.
+func TestConvKindsRelease(t *testing.T) {
+	basetest.Beside(t)
+	s := convSceneNew(t)
+	s.put(record.DecPendingPaths(s.w)[0], "## ESC one\n**Status:** DECIDED_AUTONOMOUSLY\n**Decision/Question:** source: recommendation, option A\n**Veto window:** open \u2014 DP-7-2\n"+
+		"**Filed at step:** requirements.md\n**Proceeds at:** 2026-05-01T02:40Z\n")
+	refused := func(kind string) bool {
+		said := len(s.c.Stderr())
+		record.DecVerify(s.w, []string{"DP-7-2", "--release", record.DecReleaseReview, kind, s.passAt(2)})
+		return strings.Contains(s.c.Stderr()[said:], record.DecReleaseReview+" takes <KIND>")
+	}
+	if len(convKinds) == 0 {
+		t.Fatal("no kind")
+	}
+	for _, kind := range convKinds {
+		if refused(kind) {
+			t.Errorf("%s is refused as no kind", kind)
+		}
+	}
+	if !refused("change_approach") {
+		t.Error("a word that is no kind is taken")
+	}
 }
 
 // The operator's quote is asked once however many arms read the record.

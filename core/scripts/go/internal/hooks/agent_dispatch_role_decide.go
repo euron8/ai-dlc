@@ -293,7 +293,7 @@ func (b agentBinding) modelBound(requested string) string {
 // agentDefinition reads the definition on disk: bound when it is a generated one whose model and effort are exactly
 // the settings', stale when it is a generated one and they are not. One that names no model binds nothing.
 func (b *agentBinding) definition(def []byte) {
-	if b.Role == "" || !bytes.Contains(def, []byte(state.SyncAgentsMarker)) {
+	if b.Role == "" || !agentIsGenerated(def) {
 		return
 	}
 	lines := agentFileLines(def)

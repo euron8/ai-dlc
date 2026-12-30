@@ -138,7 +138,7 @@ type decRun struct {
 	undo    bool     // false: the act cannot be undone
 	lits    []string // the literals the (Recommended) line must carry, badged
 	also    []string
-	plain   string // the act that cannot be undone, bound plainly
+	plain   string // bound plainly, one a line: a review's pass, and the act that cannot be undone
 	cflag   string // "--transcript", "--dir" or "" for this session's
 	cval    string
 	common  string // the directory the project's worktrees share, "" until git has named it: nothing in a check moves it
@@ -207,20 +207,18 @@ func DecScopeCites(lines []string, id string) bool {
 	return false
 }
 
-// oneRecord: one decision releases one record. The records are the entries released by it, the
-// authorization files that name it, and the snapshot's scope confirmation.
-func (r *decRun) oneRecord() (decAnswer, bool) {
-	n, where := 0, ""
+// recordsNaming lists the records that name the decision as what releases them: the entries, the authorization files, and
+// the snapshot's scope confirmation. An error is one that is there and cannot be read.
+func (r *decRun) recordsNaming() (named []string, err error) {
 	for _, e := range r.entries {
 		if e.Names == r.id {
-			n++
-			where += "; entry " + e.Key
+			named = append(named, "entry "+e.Key)
 		}
 	}
 	dir := OutputPath(r.w, decAuthDir)
 	names, err := r.w.FS.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return r.unver("the authorization files in " + dir + " could not be listed"), false
+		return nil, errors.New("the authorization files in " + dir + " could not be listed")
 	}
 	for _, name := range names {
 		if !strings.HasSuffix(name, decAuthSuffix) {
@@ -229,26 +227,33 @@ func (r *decRun) oneRecord() (decAnswer, bool) {
 		f := filepath.Join(dir, name)
 		b, err := r.w.FS.ReadFile(f)
 		if err != nil {
-			return r.unver(f + " could not be read"), false
+			return nil, errors.New(f + " could not be read")
 		}
 		for _, l := range splitLines(b) {
 			if m := decAuthRe.FindStringSubmatch(l); m != nil && m[1] == r.id {
-				n++
-				where += "; " + base.ShownName(filepath.Base(f))
+				named = append(named, base.ShownName(filepath.Base(f)))
 				break
 			}
 		}
 	}
 	snap, err := decHistOptional(r.w, SnapshotPath(r.w))
 	if err != nil {
-		return r.unver(err.Error()), false
+		return nil, err
 	}
 	if snap != nil && DecScopeCites(SnapshotParse(snap).Lines, r.id) {
-		n++
-		where += "; scope_confirmed_cite"
+		named = append(named, "scope_confirmed_cite")
 	}
-	if n > 1 {
-		return decRefuse(fmt.Sprintf("TIMED-REUSED %s is named by %d records and one decision releases one%s", r.id, n, where)), false
+	return named, nil
+}
+
+// oneRecord: one decision releases one record.
+func (r *decRun) oneRecord() (decAnswer, bool) {
+	named, err := r.recordsNaming()
+	if err != nil {
+		return r.unver(err.Error()), false
+	}
+	if len(named) > 1 {
+		return decRefuse(fmt.Sprintf("TIMED-REUSED %s is named by %d records and one decision releases one; %s", r.id, len(named), strings.Join(named, "; "))), false
 	}
 	return decAnswer{}, true
 }
@@ -262,14 +267,14 @@ func (r *decRun) bind(rel []string, literal bool) (refusal decAnswer, usage stri
 	case b.Refusal != "":
 		return decRefuse(b.Refusal), "", false
 	}
-	r.lits = b.Lits
+	r.lits, r.plain = b.Lits, b.Plain
 	return decAnswer{}, "", true
 }
 
 // cannotUndoBinds: an entry whose act cannot be undone is bound to its act and to the warning the operator
 // reads.
 func (r *decRun) cannotUndoBinds() {
-	r.plain = r.e.Act
+	r.plain = strings.TrimPrefix(r.plain+"\n"+r.e.Act, "\n")
 	r.lits = append(r.lits, decCannotUndo)
 }
 
@@ -680,7 +685,11 @@ func (r *decRun) nomatch() decAnswer {
 	case strings.HasPrefix(r.l1, "NOMATCH-NO-HEADING"):
 		return decRefuse(r.l1 + " -- no block for " + r.id + " is in the transcript this check can read")
 	case strings.HasPrefix(r.l1, unbound):
-		return decRefuse(r.l1 + " -- the block's (Recommended) line must carry: " + strings.Join(append(append([]string{}, r.lits...), r.also...), " ; "))
+		named := ""
+		if r.plain != "" {
+			named = ", and its message must name: " + strings.ReplaceAll(r.plain, "\n", " ; ")
+		}
+		return decRefuse(r.l1 + " -- the block's (Recommended) line must carry: " + strings.Join(append(append([]string{}, r.lits...), r.also...), " ; ") + named)
 	}
 	return decRefuse(r.l1)
 }

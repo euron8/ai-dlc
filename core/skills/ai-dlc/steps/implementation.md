@@ -190,12 +190,32 @@ boundaries (e.g., dev-frontend + dev-backend).
    the `close` plan that `gate transition <story> close <flags>` writes after verifying
    the story's last gate-3 ledger holds a `26 PASS` row.
 
-Once before the first gate, query `_bmad-output/spawn-ledger.jsonl` with `grep '"sprint":<N>,' _bmad-output/spawn-ledger.jsonl | grep -E '"(role_contract_cited|role_file_readable)":false'`, never a whole Read (the file grows without bound): it holds
-one row per dispatch, written by the dispatch-guard check of `ai-dlc-hook` at PreToolUse, and
-Check 22 reads it. A row with `role_contract_cited: false` or
-`role_file_readable: false` is a Rule 19 violation you can still fix before the
-gate. Do not restate the ledger's contents in the gate log as a substitute
-for it.
+Once before the first gate, run the rule Check 22 applies:
+
+```
+scripts/ai-dlc/go/ai-dlc check spawn-ledger \
+  --ledger _bmad-output/spawn-ledger.jsonl --sprint <N> \
+  --probe _bmad-output/subagent-context.jsonl \
+  --settings .claude/settings.json
+```
+
+It judges the ledger's rows of this sprint, one per dispatch, written by the dispatch-guard check of
+`ai-dlc-hook` at PreToolUse. Never Read the ledger whole (the file grows without bound). Act on what it prints:
+
+- **A violation whose line carries `Repair:`** — make that re-dispatch now, before the gate, unless one for it is
+  still running or the four arms of Check 22 in `gate-validation.md` already hold for it. No re-dispatch clears a
+  row that has no tool_use_id and has no name, or shares its name with another violating row: such a row takes the
+  four arms.
+- **Any other violation** — it takes those four arms, and nothing else. The command names it still when they hold.
+- **`PENDING-REMEDY`** — a re-dispatch that is not recorded as ended. While it runs, wait for it and run the
+  command again. If it was denied or stopped, no other re-dispatch for that violation is running, and the command
+  still names the violation, dispatch again with the same `remediates:` line, unless the four arms hold for it. The
+  line of the dead re-dispatch is printed on every later run and asks for nothing once the violation is cleared.
+- **Exit 2** — something could not be read or judged. Mend the command, the settings or the role file it names, and
+  run it again. Never edit the ledger or `subagent-context.jsonl`: what cannot be read or judged in them goes to the
+  operator.
+
+Do not restate the ledger's contents in the gate log as a substitute for the run.
 
 ### 5. Begin Implementation
 

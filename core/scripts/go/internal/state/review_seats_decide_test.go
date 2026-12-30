@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/seal"
 )
 
 // reviewSeatsMark is a marker line as the record package writes one.
@@ -34,6 +35,8 @@ func TestReviewSeatsArgs(t *testing.T) {
 // Must-not 22, 23
 func TestReviewSeatsJoined(t *testing.T) {
 	m := reviewSeatsMark
+	sealed := "text\n" + record.MergeMarkerFormat(record.MergeMarker{Step: "sprint-review", Seat: "reviewer", Shard: "01",
+		HasFindings: true, HasSha: true, Sha: seal.BodyHash([]byte("text\n"+m+"\n"), false)}) + "\n"
 	for _, c := range []struct {
 		text string
 		want bool
@@ -46,6 +49,8 @@ func TestReviewSeatsJoined(t *testing.T) {
 		{m + "\n\u00a0\n", false}, {m + "\n\r\n", false}, {m + "\r\n", false},
 		{"```\n" + m + "\n", false}, {"```\nx\n```\n" + m + "\n", true},
 		{"x\x00\n" + m + "\n", false},
+		{"x\xff\n" + m + "\n", false}, {"\u00e9\n" + m + "\n", true},
+		{sealed, true}, {"more " + sealed, false}, {"text\n" + m + " sha=\n", false},
 	} {
 		if got := reviewSeatsJoined([]byte(c.text)); got != c.want {
 			t.Errorf("%q: %v", c.text, got)

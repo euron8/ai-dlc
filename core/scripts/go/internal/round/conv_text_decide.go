@@ -1,17 +1,12 @@
 package round
 
 import (
-	"bytes"
-	"encoding/json"
-	"io"
 	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
-	"ai-dlc/internal/record"
-	"ai-dlc/internal/seal"
 )
 
 // The readers of a pass's and a record's text. Letters and blanks are matched byte for byte: a blank is one
@@ -141,65 +136,6 @@ func convRecordField(data []byte, key string) string {
 		}
 	}
 	return ""
-}
-
-// convLedgerStream is the sha256 of the merge's newest row per path in a write ledger read as a run of JSON
-// values, however they stand on its lines; a value that is no object is passed over. ok is false when the bytes
-// are no such run.
-func convLedgerStream(data []byte) (rows map[string]string, ok bool) {
-	rows = map[string]string{}
-	d := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))))
-	for {
-		var one json.RawMessage
-		if err := d.Decode(&one); err != nil {
-			return rows, err == io.EOF
-		}
-		var row map[string]json.RawMessage
-		if json.Unmarshal(one, &row) != nil {
-			continue
-		}
-		text := func(key string) (s string) {
-			_ = json.Unmarshal(row[key], &s)
-			return s
-		}
-		if text("kind") == record.ArtifactKindSeal && text("actor") == seal.ProgramActor+mergeAdvOutProgram {
-			rows[text("path")] = text("sha256")
-		}
-	}
-}
-
-// convLedgerLines reads a write ledger that is no run of JSON values line by line: rows is the merge's newest
-// row per path over the lines that are such a run, and lost is every other line that is not blank.
-func convLedgerLines(data []byte) (rows map[string]string, lost [][]byte) {
-	rows = map[string]string{}
-	for _, line := range bytes.Split(data, []byte("\n")) {
-		one, ok := convLedgerStream(line)
-		if !ok {
-			lost = append(lost, line)
-			continue
-		}
-		for path, sha := range one {
-			rows[path] = sha
-		}
-	}
-	return rows, lost
-}
-
-// convLedgerNames says whether a line that could not be read may name a file: the name stands on it after a
-// slash or a quote, or the line writes a character behind a backslash (other than a slash), which could spell any
-// name.
-func convLedgerNames(lost [][]byte, name string) bool {
-	for _, line := range lost {
-		if bytes.Contains(line, []byte("/"+name)) || bytes.Contains(line, []byte("\""+name)) {
-			return true
-		}
-		for i, c := range line {
-			if c == '\\' && (i+1 == len(line) || line[i+1] != '/') {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // convBadBytes says where a file with one block holds bytes that are not UTF-8 text. head is the first such place

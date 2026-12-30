@@ -19,6 +19,7 @@ var (
 // decBound is what decBind answers: the literals, or a refusal line, or a usage message. Exactly one is set.
 type decBound struct {
 	Lits    []string
+	Plain   string // with Lits: what the message must carry anywhere, not on the (Recommended) line
 	Refusal string
 	Usage   string
 }
@@ -93,6 +94,8 @@ func decBind(kind string, targets []string, literal bool, id string, entries []D
 	case kind == "WAIVE" && n == 2, kind == "AUTHORIZE" && n == 1, kind == "HOLD" && n == 1,
 		kind == "AUDIT-PAST" && n == 1, kind == "DECLARE" && n == 2:
 		return decBound{Lits: []string{kind + " " + all}}
+	case kind == DecReleaseReview:
+		return decBindReview(targets)
 	case kind == "RULING":
 		if i := strings.Index(all, " in "); i > 0 && i+4 < len(all) {
 			return decBound{Lits: []string{"RULING " + all}}

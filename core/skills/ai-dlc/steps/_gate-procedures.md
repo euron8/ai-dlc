@@ -1004,7 +1004,8 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    ```
 
    **Fill exactly one of `operator_authorization:` and `timed_decision:`.** `timed_decision:` when the
-   block's stated time passed with no answer, written after the entry's `**Proceeded:**` line; `operator_authorization:` when the operator answered.
+   block's stated time passed with no answer, written after the entry's `**Proceeded:**` line; `operator_authorization:` when the operator answered; an answer
+   under 12 characters cannot be quoted, and `rule-bodies/rule-11.md` says how to go on from it.
    `resolution:` is the kind the block's `(Recommended)` line opens with. Until the stated time, name this
    record's file in no Write, Edit or Bash call. One decision releases one record: a later stop is put on a
    block of its own, under a new id.

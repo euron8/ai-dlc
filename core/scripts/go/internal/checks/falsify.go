@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -240,7 +241,10 @@ func (r *falsifyRun) story(story string) {
 // judge compares each run window with the sprint's planned close, once the floor is in force.
 func (r *falsifyRun) judge() {
 	w := r.w
-	type view struct{ path, text string }
+	type view struct {
+		path string
+		file record.SprintFile
+	}
 	var views []view
 	for _, v := range record.SprintViews {
 		p := record.SprintViewPath(w.Root, v)
@@ -252,23 +256,32 @@ func (r *falsifyRun) judge() {
 			r.disarm("%s could not be looked at: %v", base.ShownName(p), err)
 			return
 		}
-		text, err := anchorText(w, p)
+		f, found, err := record.SprintRead(w, w.Root, v)
+		if err == nil {
+			err = errors.New("it was there and is gone")
+			if found {
+				err = falsifyViewText(f.Raw)
+			}
+		}
 		if err != nil {
-			r.disarm("%s could not be read: %v", base.ShownName(p), err)
+			r.disarm("%s could not be read: %s", base.ShownName(p), base.ShownName(err.Error()))
 			return
 		}
-		views = append(views, view{p, text})
+		views = append(views, view{p, f})
 	}
 	if views == nil {
 		r.disarm("an AC carries run_not_before and no sprint-status file exists under %s; the window has nothing to be compared against.", base.ShownName(w.Root+"/"+record.OutputName))
 		return
 	}
-	sprint, ok, doubt := FalsifySprintOf(views[0].text)
-	if doubt {
-		r.disarm("%s has a 'sprint:' line with a blank outside ASCII in it, so which sprint this is cannot be told. Write a space there.", base.ShownName(views[0].path))
+	first, sprint := views[0].file, ""
+	if first.HasSprint {
+		sprint = strconv.Itoa(first.Sprint)
+	}
+	if FalsifySprintDoubt(string(first.Raw), sprint) {
+		r.disarm("%s has a 'sprint:' line that can be read in two ways, so which sprint this is cannot be told: a blank that is no space or tab, a lone carriage return or a long run of zeros stands there. Write `sprint: <number>` on a line of its own.", base.ShownName(views[0].path))
 		return
 	}
-	if !ok {
+	if sprint == "" {
 		r.disarm("%s has no top-level integer 'sprint:' line, so the spec-adoption floor cannot be asked about this sprint.", base.ShownName(views[0].path))
 		return
 	}
@@ -302,7 +315,7 @@ func (r *falsifyRun) judge() {
 	}
 	planned, source := "", ""
 	for _, v := range views {
-		if c := FalsifyPlannedCloseOf(v.text); c != "" {
+		if c := FalsifyPlannedClose(string(v.file.Raw), v.file.PlannedClose); c != "" {
 			planned, source = c, v.path
 			break
 		}
@@ -310,7 +323,7 @@ func (r *falsifyRun) judge() {
 	plannedOK := false
 	if planned != "" {
 		if plannedOK = FalsifyTimeOK(planned); !plannedOK {
-			r.fail("REFUSED planned-close-malformed — 'planned_close: %s' in %s is not YYYY-MM-DDTHH:MM:SSZ (UTC, Z suffix, in-range fields).", planned, base.ShownName(source))
+			r.fail("REFUSED planned-close-malformed — 'planned_close: %s' in %s is not YYYY-MM-DDTHH:MM:SSZ (UTC, Z suffix, in-range fields).", base.ShownName(planned), base.ShownName(source))
 		}
 	}
 	lastMissing, any := "", false

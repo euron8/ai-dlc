@@ -373,11 +373,23 @@ func TestDecBind(t *testing.T) {
 		{"Confirm scope", "Confirm", []string{"scope", "S7", "abc"}, false, "Confirm scope S7 abc"},
 		{"Confirm three words, not scope", "Confirm", []string{"range", "S7", "abc"}, false, "U"},
 		{"NONE at verify", "NONE", nil, false, "U"},
+		{"a review's resolution record", "RESOLUTION", []string{"CHANGE_APPROACH", "x-adversarial-p2.md"}, false, "CHANGE_APPROACH|plain x-adversarial-p2.md"},
+		{"the same at proceed, the pass by its path", "RESOLUTION", []string{"CUT_SCOPE", "s 7/x-adversarial-p12.md"}, true, "CUT_SCOPE|plain x-adversarial-p12.md"},
+		{"a resolution with no pass", "RESOLUTION", []string{"CHANGE_APPROACH"}, false, "U"},
+		{"a resolution with a word too many", "RESOLUTION", []string{"CHANGE_APPROACH", "x-adversarial-p2.md", "y"}, false, "U"},
+		{"a kind in small letters", "RESOLUTION", []string{"change_approach", "x-adversarial-p2.md"}, false, "U"},
+		{"a kind of one word", "RESOLUTION", []string{"CHANGE", "x-adversarial-p2.md"}, false, "U"},
+		{"the record in place of its pass", "RESOLUTION", []string{"CHANGE_APPROACH", "x-resolution-p2.md"}, false, "U"},
+		{"the pass before the kind", "RESOLUTION", []string{"x-adversarial-p2.md", "CHANGE_APPROACH"}, false, "U"},
+		{"a pass on two lines", "RESOLUTION", []string{"CHANGE_APPROACH", "x\ny-adversarial-p2.md"}, false, "U"},
 		{"an empty target", "HOLD", []string{""}, false, "R:TIMED-UNBOUND"},
 		{"an unknown kind", "GRANT", []string{"x"}, false, "U"},
 	} {
 		b := decBind(c.kind, c.targets, c.literal, "DP-7-1", entries)
 		got := strings.Join(b.Lits, "|")
+		if b.Plain != "" {
+			got += "|plain " + b.Plain
+		}
 		switch {
 		case b.Usage != "":
 			got = "U"

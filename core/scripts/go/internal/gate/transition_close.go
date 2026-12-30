@@ -47,7 +47,7 @@ func (t *transitionRun) close() {
 		return
 	}
 	if j.Pass > 0 {
-		t.closeWaiver(check, j, transitionVerdictOf(rows, "22"))
+		t.closeWaiver(check, j, transitionVerdictOf(rows, checkSpawnLedger))
 	}
 	t.plan.Nonce, t.plan.Route = nonce, "close 26 PASS"
 }

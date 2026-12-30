@@ -109,7 +109,7 @@ THE EXIT:  STOP -> ADJUDICATE -> RESOLVE -> VERIFY
 1. STOP. No further pass on the artifact as it stands: a dispatch of one is denied until step 3 is done.
 2. ADJUDICATE. Put this as a TIMED decision now: file it in ` + s.Pending + " as DP-<sprint>-<n> with its `**Proceeds at:**`, arm its wait " +
 		"(rule-bodies/rule-11.md, the timed route), and end the turn on its DECISION PENDING block, naming `" + pass + "` above the heading. With no " +
-		"answer by the stated time, proceed on your recommendation: step 3 records it as `timed_decision:`; an answer is quoted in " +
+		"answer by the stated time, proceed on your recommendation with " + lifeRun(record.DecProceedVerb) + ": step 3 records it as `timed_decision:`; an answer is quoted in " +
 		"`operator_authorization:` instead. No AskUserQuestion: it holds you until it is answered. Present: (a) the finding and the repair " +
 		"that caused it; (b) whether that repair deleted or weakened something LOAD-BEARING -- an AC, a predicate, a guard, a " +
 		"LOCKED_REQUIREMENTS entry; a repair that makes a check unfalsifiable is the defect, not the fix; (c) one option line per resolution " +
@@ -129,10 +129,11 @@ func lifeSeriesGoWords() string {
 
 func lifeDueReason(s lifeStopSaid) string {
 	return "AI/DLC: the proceed time of " + s.Due + " has passed and no `**Proceeded:**` line is " +
-		"recorded. For each one, proceed on its (Recommended) option now, unless the operator has answered THIS decision since its block: record " +
-		"`**Proceeded:** <UTC ISO>` in the entry first, then write its resolution record or dispatch the work. Where escalations.md, Timed " +
-		"decisions, releases it, " + lifeRun(record.DecProceedVerb) + " with its release writes that line, or " + lifeRun(record.DecPreActVerb) +
-		" for an act that cannot be undone. If the operator did answer it, apply that answer and close its veto window instead " +
+		"recorded. For each one, proceed on its (Recommended) option now, unless the operator has answered THIS decision since its block: run " +
+		lifeRun(record.DecProceedVerb) + " with its id and its release, which writes that line, then write its resolution record or dispatch the work. " +
+		"The release is `--release " + record.DecReleaseReview + " <KIND> <pass file>` for the resolution record of a review series, the literal of " +
+		"escalations.md, Timed decisions, for any other record a program reads, and `--release NONE` when no program reads it. For an act that " +
+		"cannot be undone run " + lifeRun(record.DecPreActVerb) + " instead. If the operator did answer it, apply that answer and close its veto window instead " +
 		"(rule-bodies/rule-11.md, the timed route). This block fires once; the next Stop is allowed."
 }
 

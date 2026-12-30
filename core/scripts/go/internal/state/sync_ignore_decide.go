@@ -111,6 +111,12 @@ func syncIgnoreJudge(text string, want []string) (state syncIgnoreState, next st
 	if len(spans) == 1 && syncAgentsSame(lines[first.from:first.to+1], want) {
 		return syncIgnoreCurrent, text
 	}
+	return syncIgnoreStale, syncIgnoreSplice(lines, tail, spans, want)
+}
+
+// syncIgnoreSplice is the file with want in place of the first block and without any later one. No want takes every
+// block out. The spans are closed.
+func syncIgnoreSplice(lines []string, tail bool, spans []syncIgnoreSpan, want []string) string {
 	var out []string
 	at := 0
 	for i, s := range spans {
@@ -121,11 +127,49 @@ func syncIgnoreJudge(text string, want []string) (state syncIgnoreState, next st
 		at = s.to + 1
 	}
 	out = append(out, lines[at:]...)
-	next = strings.Join(out, "\n")
-	if tail || at == len(lines) {
+	next := strings.Join(out, "\n")
+	if len(out) > 0 && (tail || at == len(lines)) {
 		next += "\n"
 	}
-	return syncIgnoreStale, next
+	return next
+}
+
+// syncIgnoreCut is the file without its blocks. found: it holds a begin line. why: it does, and what is ours cannot be
+// told from what the project wrote, so nothing is cut.
+func syncIgnoreCut(text, begin, end string) (next string, found bool, why string) {
+	lines, tail := syncIgnoreSplit(text)
+	spans := syncIgnoreSpans(lines, begin, end)
+	switch {
+	case len(spans) == 0:
+		return text, false, ""
+	case spans[len(spans)-1].to < 0:
+		return "", true, "a block begins in it and no line closes it"
+	case strings.Contains(text, "\x00"):
+		return "", true, "it holds a NUL byte"
+	}
+	return syncIgnoreSplice(lines, tail, spans, nil), true, ""
+}
+
+// syncIgnoreMarkers is the two marker lines a declaration gives. Nothing else of it is judged: a block that another
+// release wrote is found by its markers alone.
+func syncIgnoreMarkers(declaration []byte) (begin, end string, err error) {
+	v, err := syncJSONParse(declaration)
+	if err != nil {
+		return "", "", err
+	}
+	if k, twice := v.repeated(); twice {
+		return "", "", errors.New("it gives the key `" + k + "` twice")
+	}
+	b, _ := v.get("block_begin")
+	e, _ := v.get("block_end")
+	if b.Kind != syncJSONString || e.Kind != syncJSONString {
+		return "", "", errors.New("it gives no block_begin and block_end")
+	}
+	lines, err := syncIgnoreBlock(b.Text, e.Text, []string{"-"})
+	if err != nil {
+		return "", "", err
+	}
+	return lines[0], lines[2], nil
 }
 
 // syncIgnoreKeys is every key the declaration of state paths is read by.

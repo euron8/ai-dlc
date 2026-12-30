@@ -375,7 +375,9 @@ func (g *agentGuard) waiver(role, gate, sprint string) string {
 		g.skip(what, err)
 		return ""
 	}
-	unnamed, left := agentWaivers(string(pending), sprint, agentWaiverKeysOf(ledger.Rows, stopped.Rows, *n, g.shardable))
+	keys := agentWaiverKeysOf(ledger.Rows, stopped.Rows, *n, g.shardable)
+	doc, untold := record.SuppressEntriesParse(pending)
+	unnamed, left := agentWaivers(doc, sprint, keys)
 	failed := ""
 	if len(left) > 0 {
 		done, err := checks.SpawnRemediated(g.w, checks.SpawnOptions{Ledger: record.SpawnLedgerPath(g.w),
@@ -386,7 +388,14 @@ func (g *agentGuard) waiver(role, gate, sprint string) string {
 			left = agentWaiverLeft(left, done)
 		}
 	}
-	return agentWaiverRefusal(sprint, unnamed, left, failed)
+	say := agentWaiverRefusal(sprint, unnamed, left, failed)
+	if untold != nil && len(keys.Names) > 0 {
+		if say == "" {
+			say = agentRefused(role) + "because the gate would discard its pass."
+		}
+		say += "\ndocs/escalations/pending.md cannot be read as entries, so none of them is taken for a waiver: " + base.ShownName(untold.Error()) + ". Repair that line, then dispatch again."
+	}
+	return say
 }
 
 func agentWaiverLeft(rows []agentWaiverRow, done []checks.SpawnRemediation) (left []agentWaiverRow) {

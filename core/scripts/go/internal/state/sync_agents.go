@@ -233,7 +233,7 @@ func SyncAgents(w base.World, args []string) base.Result {
 			case is && bytes.Equal(have, one.want):
 				current++
 			default:
-				if is && !syncAgentsGenerated(have) {
+				if is && !SyncAgentsGenerated(have) {
 					overwrote = append(overwrote, one.role.Name)
 					mode := uint32(0o600)
 					if st, serr := w.FS.Stat(target); serr == nil {
@@ -256,7 +256,7 @@ func SyncAgents(w base.World, args []string) base.Result {
 		case !is:
 			findings = append(findings, base.Finding{Rule: syncAgentsRuleMissing, Path: rel,
 				Text: "no definition file for pinned role " + one.role.Name})
-		case !syncAgentsGenerated(have):
+		case !SyncAgentsGenerated(have):
 			findings = append(findings, base.Finding{Rule: syncAgentsRuleNotGenerated, Path: rel,
 				Text: "not a generated definition; a render keeps a copy of it in " + syncAgentsKeptDir + " and overwrites it (to keep it in use, move it to a name that is no pinned role first)"})
 		default:
@@ -320,7 +320,7 @@ func SyncAgents(w base.World, args []string) base.Result {
 			if err != nil {
 				return base.Refuse(w, "%s: %s: %v", SyncAgentsVerb, base.ShownName(rel), err)
 			}
-			if !syncAgentsGenerated(have) {
+			if !SyncAgentsGenerated(have) {
 				continue
 			}
 			if why, declared := noDef[role]; declared {

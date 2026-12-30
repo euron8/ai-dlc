@@ -273,6 +273,13 @@ func TestMergeReviewCheck1(t *testing.T) {
 			t.Errorf("%s: %+v", c.name, got)
 		}
 	}
+	for text, doubt := range map[string]string{"Verdict: PASS\n\u00a0Verdict: BLOCKED\n": "has at line 2 a verdict line but", "x\nVerdict: PASS \xff\n": "gives the verdict of line 2 in text",
+		"Verdict: PASS\n\x00\n": "holds a NUL byte", "Verdict: PASS\n\u00a0text \xff\n": ""} {
+		got, r := mergeReviewCheck1Read(p, []byte(text), "f")
+		if r != nil || got.First != "PASS" || (got.Doubt == "") != (doubt == "") || !strings.HasPrefix(got.Doubt, doubt) {
+			t.Errorf("%q: %+v %v", text, got, r)
+		}
+	}
 	owners := mergeReviewPatternOwners(p, []mergeReviewKeyedText{
 		{"01", mergeReviewTestLines("Verdict: PASS")}, {"02", mergeReviewTestLines("```", "Verdict: PASS", "```")},
 		{"cross", mergeReviewTestLines("## Decision")}})

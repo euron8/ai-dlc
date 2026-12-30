@@ -1,15 +1,13 @@
 package state
 
 import (
-	"bytes"
 	"fmt"
 	"math/big"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"ai-dlc/internal/base"
-	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/round"
 )
 
 // The words a file's line opens with.
@@ -18,23 +16,22 @@ const (
 	reviewVerdictsFail = "FAIL"
 )
 
-// reviewVerdictsSets is, for each gate, the value a review file must hold to pass it.
-var reviewVerdictsSets = map[string][]string{
-	"1": {"APPROVED"},
-	"2": {"PASS"},
+// reviewVerdictsRule is what the verdicts of one gate are read by.
+type reviewVerdictsRule struct {
+	Gate string // 1 or 2
+	round.MergeVerdictRules
 }
 
-// reviewVerdictsInGate says whether a value passes a gate; for "both" it must pass the two.
-func reviewVerdictsInGate(value, gate string) bool {
-	if gate == "both" {
-		return reviewVerdictsInGate(value, "1") && reviewVerdictsInGate(value, "2")
+// reviewVerdictsGates is the gates a call asks for, each with the name package round has for it.
+func reviewVerdictsGates(gate string) [][2]string {
+	one, two := [2]string{"1", "code-review"}, [2]string{"2", "qa"}
+	switch gate {
+	case "1":
+		return [][2]string{one}
+	case "2":
+		return [][2]string{two}
 	}
-	for _, v := range reviewVerdictsSets[gate] {
-		if v == value {
-			return true
-		}
-	}
-	return false
+	return [][2]string{one, two}
 }
 
 // reviewVerdictsArgs reads a call. problem says what is wrong with it.
@@ -73,96 +70,17 @@ options:
 // such a path is refused.
 func reviewVerdictsSpaced(path string) bool { return strings.ContainsAny(path, base.SpacesC) }
 
-// The verdict line's grammar: marks and blanks, at most one word, `verdict` or `decision` in any letter case, marks
-// and blanks, then the end or a colon and anything. Blanks and letters are ASCII.
-//
-// reviewVerdictsWide is the same line with the blanks and the case twins outside ASCII let in. A line only it
-// matches looks like a verdict line and is none; a file that holds one fails, so it cannot hide a second verdict.
-var (
-	reviewVerdictsLine = reviewVerdictsPattern("", "", "", "")
-	reviewVerdictsWide = reviewVerdictsPattern(`\x{85}\x{A0}\x{1680}\x{180E}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}`,
-		`\x{130}\x{131}\x{17F}\x{212A}`, `\x{130}\x{131}`, `\x{17F}`)
-)
-
-func reviewVerdictsPattern(blank, letter, i, s string) *regexp.Regexp {
-	b := ` \t\v\f\r` + blank
-	is := `[iI` + i + `]`
-	return regexp.MustCompile(`^[-#*` + b + `]*([A-Za-z` + letter + `][A-Za-z` + letter + `-]*[` + b + `]+)?` +
-		`([vV][eE][rR][dD]` + is + `[cC][tT]|[dD][eE][cC]` + is + `[sS` + s + `]` + is + `[oO][nN])[*` + b + `]*(:.*)?$`)
-}
-
-// reviewVerdictsValue is the value a text opens with, after spaces and stars: its run of capital letters and
-// underscores when a space, one of . , ( ) * or the end follows, otherwise the whole text up to the first blank.
-func reviewVerdictsValue(text string) string {
-	text = strings.TrimLeft(text, " *")
-	run := len(text) - len(strings.TrimLeft(text, "ABCDEFGHIJKLMNOPQRSTUVWXYZ_"))
-	if run > 0 && (run == len(text) || strings.IndexByte(" .,()*", text[run]) >= 0) {
-		return text[:run]
-	}
-	if i := strings.IndexAny(text, base.SpacesC); i >= 0 {
-		return text[:i]
-	}
-	return text
-}
-
-// reviewVerdictsRead is the value of every verdict line, in order: what follows the line's first colon, or, with
-// nothing there, the next line that is not blank. An empty value is a verdict line that gives none. problem names
-// the first line that is a verdict line but for a character outside ASCII, or that a verdict is read from and is not
-// valid UTF-8.
-func reviewVerdictsRead(data []byte) (values []string, problem string) {
-	lines := strings.Split(string(data), "\n")
-	for n, line := range lines {
-		if !reviewVerdictsLine.MatchString(line) {
-			if reviewVerdictsWide.MatchString(line) {
-				return nil, fmt.Sprintf("line %d is a verdict line but for a character outside ASCII", n+1)
-			}
-			continue
+// reviewVerdictsJudge reads a review file's one verdict and holds it to every rule given. reason is empty when it passes.
+func reviewVerdictsJudge(rules []reviewVerdictsRule, data []byte, path string) (value, reason string) {
+	for _, r := range rules {
+		if value, reason = r.Read(data, path); reason != "" {
+			return "", reason
 		}
-		at := n // the line the value stands on
-		_, rest, _ := strings.Cut(line, ":")
-		if strings.TrimLeft(rest, " *") == "" {
-			rest = ""
-			for i := n + 1; i < len(lines); i++ {
-				if base.TrimSpaceC(lines[i]) != "" {
-					at, rest = i, lines[i]
-					break
-				}
-			}
-		}
-		if !utf8.ValidString(rest) {
-			return nil, fmt.Sprintf("line %d gives a verdict and is not valid UTF-8", at+1)
-		}
-		values = append(values, reviewVerdictsValue(rest))
-	}
-	return values, ""
-}
-
-// reviewVerdictsJudge reads a review file's one verdict against a gate. reason is empty when it passes.
-func reviewVerdictsJudge(data []byte, gate string) (value, reason string) {
-	if bytes.IndexByte(data, 0) >= 0 {
-		return "", "holds a NUL byte and is not text"
-	}
-	values, problem := reviewVerdictsRead(data)
-	if problem != "" {
-		return "", problem
-	}
-	if len(values) == 0 {
-		return "", "zero verdict lines"
-	}
-	for _, v := range values {
-		if v == "" {
-			return "", "a verdict line gives no value"
+		if !r.Passes(value) {
+			return "", fmt.Sprintf("value '%s' does not pass gate %s", value, r.Gate)
 		}
 	}
-	for _, v := range values[1:] {
-		if v != values[0] {
-			return "", "two verdict lines read different values"
-		}
-	}
-	if !reviewVerdictsInGate(values[0], gate) {
-		return "", fmt.Sprintf("value '%s' is not in the gate %s set", values[0], gate)
-	}
-	return values[0], ""
+	return value, ""
 }
 
 // reviewVerdictsPassFile is one pass of a review: its file and its number. Unnumbered is a file beside the one named that

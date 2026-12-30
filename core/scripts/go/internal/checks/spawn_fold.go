@@ -165,14 +165,11 @@ func spawnFoldBlocks(w base.World, s prov.Schema, p, what string) ([]prov.Block,
 	if err != nil {
 		return nil, err
 	}
-	if err := spawnBreaks(data); err != nil {
+	text, err := prov.PlainText(data)
+	if err != nil {
 		return nil, checksErrorf("%s: %s %v", what, p, err)
 	}
-	text, ok := prov.Text(data)
-	if !ok {
-		return nil, checksErrorf("%s: %s is not UTF-8 text", what, p)
-	}
-	blocks, err := spawnBlocks(s, text)
+	blocks, err := prov.PlainBlocks(s, text)
 	if err != nil {
 		return nil, checksErrorf("%s: %s: %v", what, p, err)
 	}
@@ -189,7 +186,7 @@ func spawnFoldFields(blocks []prov.Block, p string, keys ...string) ([]string, e
 		return nil, checksErrorf("%s opens a provenance block inside its first one", p)
 	}
 	for i, k := range keys {
-		v, clash := spawnField(blocks[0].Body, k)
+		v, clash := prov.PlainField(blocks[0].Body, k)
 		if clash {
 			return nil, checksErrorf("%s gives two different values for %s in its provenance block", p, k)
 		}
@@ -370,7 +367,7 @@ func spawnFoldTwice(w base.World, schema prov.Schema, dir, residue, id string) (
 			return nil, err
 		}
 		for _, b := range blocks {
-			if v, clash := spawnField(b.Body, "tool_use_id"); id != "" && (v == id || clash) {
+			if v, clash := prov.PlainField(b.Body, "tool_use_id"); id != "" && (v == id || clash) {
 				out = append(out, p)
 				break
 			}

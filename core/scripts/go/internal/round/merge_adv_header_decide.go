@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/prov"
 	"ai-dlc/internal/seal"
 )
 
@@ -180,7 +181,7 @@ func mergeAdvHdrRole(p MergeAdvParsed, file, key, axis string) (value, refusal s
 	if value == "" {
 		return "", file + " declares no " + key
 	}
-	if strings.HasPrefix(value, "<") {
+	if prov.Unfilled(value) {
 		return value, fmt.Sprintf("%s declares %s '%s', an unfilled template placeholder; the shard states the value it ran with", file, key, value)
 	}
 	if key == "skill" && axis == MergeAdvAxisElicitation && value != "bmad-advanced-elicitation" {

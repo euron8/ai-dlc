@@ -6,6 +6,7 @@ import (
 
 	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/checks"
 )
 
 // The gate log's discharge rows: one line for each deferred criterion of a story, ending in its verdict. The
@@ -20,8 +21,6 @@ var (
 	deployLooseRe    = regexp.MustCompile(`^[ \t]*(-[ \t]+)?discharge:`)
 	deployLiteralRe  = regexp.MustCompile(`^[ \t]*(-[ \t]+)?FAIL literal: (.+)$`)
 	deployCarryRe    = regexp.MustCompile(`^CO-S[0-9]+-`)
-	deployAuthRe     = regexp.MustCompile(`^[ \t]*([->][ \t]*)?(\*\*)?Operator authorization:`)
-	deployTimedRe    = regexp.MustCompile(`^\*\*Timed decision:\*\*.*?(DP-[0-9]+-[0-9]+)`)
 	deployCoverRe    = regexp.MustCompile(`^### Locked-Requirement Coverage[ \t]*$`)
 	deployClauseRe   = regexp.MustCompile(`descoped|deferred|phased|partial|operator-owned|undelivered`)
 	deployCiteRe     = regexp.MustCompile(`gate-log:([0-9]+([ \t]*,[ \t]*[0-9]+)*)`)
@@ -109,49 +108,100 @@ func deployTally(rows []deployRow) (green, fail, notYet, waived int) {
 	return
 }
 
-// deployWaiver is what the escalation files hold for one ruling: whether an entry is headed by it, the lines by
-// which the operator authorized it, and the timed decision it names.
+// deployWaiver is what the escalation files hold for one ruling.
 type deployWaiver struct {
-	found, authorized bool
-	names             []string
-	timed             string
+	found      bool     // an entry is headed by it
+	authorized bool     // it has a line by which an operator authorizes something, whatever its status
+	names      []string // those lines where the status is one an operator's decision gives
+	open       []string // and those where it is not
+	timed      string   // the timed decision it names
+	twoTimed   bool     // it names two different ones, so none is asked
+}
+
+// deployWaiverPart is an entry's own lines, or those of a smaller entry under it, up to the next heading of level 2 or 3.
+type deployWaiverPart struct {
+	status string
+	twice  bool // a line gives two statuses, so none of them counts
+	auth   []string
+}
+
+// take adds one entry's parts, the first of them its own. A part with no status has the entry's.
+func (v *deployWaiver) take(parts []deployWaiverPart) {
+	for _, p := range parts {
+		if p.status == "" && !p.twice {
+			p.status, p.twice = parts[0].status, parts[0].twice
+		}
+		v.authorized = v.authorized || len(p.auth) > 0
+		if checks.EscSettled(p.status) && !p.twice {
+			v.names = append(v.names, p.auth...)
+		} else {
+			v.open = append(v.open, p.auth...)
+		}
+	}
 }
 
 // deployWaivers reads the escalation files, line by line, for the rulings the rows name. A heading of level 2 or 3
 // that holds a ruling's id in brackets opens it, and the next heading at or above that level closes it. One id
-// has one open heading: a smaller heading that names it again takes it over, and what ends that one ends the id.
-func deployWaivers(texts []string, rows []deployRow) map[string]deployWaiver {
-	out := map[string]deployWaiver{}
+// has one open heading: a smaller heading that names it again takes it over, and what ends that one ends the id. Each
+// entry of an id is judged by its own statuses. badText and badLine, from 1, are the first line of an entry that cannot
+// be told for a blank or a letter in it, 0 for none.
+func deployWaivers(texts []string, rows []deployRow) (out map[string]deployWaiver, badText, badLine int) {
+	out = map[string]deployWaiver{}
 	for _, r := range rows {
 		if r.bys != "" {
 			out[r.bys] = deployWaiver{}
 		}
 	}
 	for id, v := range out {
-		for _, text := range texts {
+		for n, text := range texts {
 			open := 0 // the level of the heading that holds the id, 0 for none
-			for _, l := range retroLines(text) {
+			var parts []deployWaiverPart
+			for i, l := range retroLines(text) {
 				l = strings.TrimSuffix(l, "\r")
 				if level, _ := retroHeading(l); level > 0 {
-					if level <= open {
-						open = 0
+					names := (level == 2 || level == 3) && strings.Contains(l, "["+id+"]")
+					if level <= open || names {
+						v.take(parts)
+						open, parts = 0, nil
 					}
-					if (level == 2 || level == 3) && strings.Contains(l, "["+id+"]") {
+					if names {
 						open, v.found = level, true
 					}
-				} else if open == 0 {
+					if open > 0 && level <= 3 {
+						parts = append(parts, deployWaiverPart{})
+					}
 					continue
-				} else if deployAuthRe.MatchString(l) {
-					v.authorized = true
-					v.names = append(v.names, l)
-				} else if m := deployTimedRe.FindStringSubmatch(l); m != nil {
-					v.timed = m[1]
+				}
+				if open == 0 {
+					continue
+				}
+				f, ok := checks.EscFieldOf(l)
+				if !ok && (badText == 0 || n+1 < badText || n+1 == badText && i+1 < badLine) {
+					badText, badLine = n+1, i+1
+				}
+				p := &parts[len(parts)-1]
+				switch f.Kind {
+				case checks.EscFieldStatus:
+					p.twice = p.twice || checks.EscTwoStatuses([]string{l})
+					if f.Value != "" {
+						p.status = f.Value
+					}
+				case checks.EscFieldAuth:
+					if f.Exact {
+						p.auth = append(p.auth, l)
+					}
+				case checks.EscFieldTimed:
+					v.twoTimed = v.twoTimed || v.timed != "" && f.Value != "" && f.Value != v.timed
+					if v.timed == "" {
+						v.timed = f.Value
+					}
 				}
 			}
+			v.take(parts)
 		}
 		out[id] = v
 	}
-	return out
+	return out, badText, badLine
 }
 
 // deployNames says whether a line names a criterion whole: AC1 is not in AC10 and not in XAC1. A character outside ASCII beside it
@@ -179,7 +229,7 @@ type deployAsk struct{ story, ac, decision string }
 func deployAsks(rows []deployRow, waivers map[string]deployWaiver) []deployAsk {
 	var out []deployAsk
 	for _, r := range rows {
-		if v := waivers[r.bys]; r.bys != "" && v.found && !v.authorized && v.timed != "" {
+		if v := waivers[r.bys]; r.bys != "" && v.found && !v.authorized && v.timed != "" && !v.twoTimed {
 			out = append(out, deployAsk{r.story, r.ac, v.timed})
 		}
 	}
@@ -268,14 +318,21 @@ func deployDischargeFails(d deployLog, sprint string, waivers map[string]deployW
 		if r.bys == "" {
 			continue
 		}
-		v, named := waivers[r.bys], false
+		v, named, open := waivers[r.bys], false, false
 		for _, l := range v.names {
 			named = named || deployNames(l, r.ac)
+		}
+		for _, l := range v.open {
+			open = open || deployNames(l, r.ac)
 		}
 		switch {
 		case !v.found:
 			bad("waiver", r, "no ## or ### escalation entry headed [%s] in the pending escalations or their archive", r.bys)
 		case named || (!v.authorized && v.timed != "" && released[deployAsk{r.story, r.ac, v.timed}]):
+		case open:
+			bad("waiver", r, "entry [%s] carries an Operator authorization: line naming %s, and its status is not RESOLVED or OVERRIDDEN; the status line gives one of the two and no second status", r.bys, r.ac)
+		case !v.authorized && v.twoTimed:
+			bad("waiver", r, "entry [%s] carries no Operator authorization: line naming %s and names two timed decisions", r.bys, r.ac)
 		case !v.authorized && v.timed != "":
 			bad("waiver", r, "entry [%s] carries no Operator authorization: line naming %s and no released timed decision; %s does not release it", r.bys, r.ac, v.timed)
 		default:

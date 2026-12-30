@@ -96,6 +96,14 @@ func waitSealOf(data []byte) string {
 	return waitSealBroken
 }
 
+// WaitSeatFinished says whether a seat's bytes are a finished file as the wait takes one: they are text, the last line that
+// is not blank closes them as the seat marker, and the seal on that line, when it has one, is the hash of the body above
+// it. It does not ask the seal ledger, nor when the file was written.
+func WaitSeatFinished(data []byte) bool {
+	_, ok := waitMarked(data, WaitSeatToken)
+	return ok && waitSealOf(data) != waitSealBroken
+}
+
 // waitHumanAge writes seconds as days, hours or minutes, whole and rounded down.
 func waitHumanAge(seconds int64) string {
 	switch {

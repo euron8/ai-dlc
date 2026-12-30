@@ -1,7 +1,6 @@
 package checks
 
 import (
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -29,80 +28,8 @@ const (
 	spawnReviewSkill   = "bmad-review"
 )
 
-// spawnField is the value of a `key: value` line at the start of a block's line, its blanks off. It is the
-// first such line's; clash is set when a later one says something else.
-func spawnField(body, key string) (value string, clash bool) {
-	seen := false
-	for _, line := range strings.Split(body, "\n") {
-		v, ok := strings.CutPrefix(line, key+":")
-		if !ok {
-			continue
-		}
-		v = strings.Trim(v, " \t")
-		if !seen {
-			value, seen = v, true
-		} else if v != value {
-			clash = true
-		}
-	}
-	return value, clash
-}
-
-// spawnRareEnds are the line ends beside the newline that some readers cut a line at.
-const spawnRareEnds = "\v\f\x1c\x1d\x1e\u0085\u2028\u2029"
-
-// spawnBlocks is a text's provenance blocks, its lines cut at newlines alone: a block opens on a line that
-// holds the schema's whole opening text and closes on the next that holds the first word of the closing text.
-// Outside a block nothing is looked at. An error is a block that could be read in two ways: one of its lines
-// holds another line end, or the marker without the whole opening text, or its skill is not plain ASCII.
-func spawnBlocks(s prov.Schema, text string) ([]prov.Block, error) {
-	end, _, _ := strings.Cut(s.Close, " ")
-	var out []prov.Block
-	var body []string
-	open := false
-	put := func(closed bool) {
-		if open {
-			out = append(out, prov.Block{Body: strings.Join(body, "\n"), Closed: closed})
-		}
-		open, body = false, nil
-	}
-	for i, line := range strings.Split(text, "\n") {
-		opens, marked := strings.Contains(line, s.Open), strings.Contains(line, s.Marker)
-		if !open && !marked {
-			continue
-		}
-		if strings.ContainsAny(line, spawnRareEnds) {
-			return nil, checksErrorf("line %d, of a provenance block, holds a line end that is no newline", i+1)
-		}
-		switch {
-		case opens:
-			put(false)
-			open = true
-		case !open:
-		case marked:
-			return nil, checksErrorf("line %d, in a provenance block, holds the block's marker and does not open one", i+1)
-		case strings.Contains(line, end):
-			put(true)
-		default:
-			if skill, ok := strings.CutPrefix(line, "skill:"); ok && !spawnPrintable(strings.Trim(skill, " \t")) {
-				return nil, checksErrorf("line %d, in a provenance block, gives a skill that is not plain ASCII", i+1)
-			}
-			body = append(body, line)
-		}
-	}
-	put(false)
-	return out, nil
-}
-
 // spawnPrintable says whether a text holds only ASCII that prints, blanks included.
-func spawnPrintable(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] < 0x20 || s[i] > 0x7e {
-			return false
-		}
-	}
-	return true
-}
+func spawnPrintable(s string) bool { return prov.PlainPrints(s) }
 
 // spawnPlain is a text without its bytes outside ASCII.
 func spawnPlain(s string) string {
@@ -113,16 +40,6 @@ func spawnPlain(s string) string {
 		}
 	}
 	return b.String()
-}
-
-// spawnBreaks says why a file's bytes have no one reading as lines.
-func spawnBreaks(data []byte) error {
-	for i, c := range data {
-		if c == '\r' && (i+1 == len(data) || data[i+1] != '\n') {
-			return errors.New("holds a carriage return with no newline after it")
-		}
-	}
-	return nil
 }
 
 var spawnTimeRE = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})(:[0-9]{2})?(?:\.[0-9]+)?(?:Z|([+-])([0-9]{2}):?([0-9]{2}))$`)
@@ -286,8 +203,8 @@ func spawnFoldStamp(blocks []prov.Block, skill string, aliases []string, id stri
 	ids := func(accept []string) []string {
 		var out []string
 		for _, b := range blocks {
-			s, _ := spawnField(b.Body, "skill")
-			t, _ := spawnField(b.Body, "tool_use_id")
+			s, _ := prov.PlainField(b.Body, "skill")
+			t, _ := prov.PlainField(b.Body, "tool_use_id")
 			if b.Closed && s != "" && spawnHas(accept, s) {
 				out = append(out, t)
 			}
@@ -297,8 +214,8 @@ func spawnFoldStamp(blocks []prov.Block, skill string, aliases []string, id stri
 	// A block that gives two skills or two ids names no one stamp: which block is the story's stamp
 	// cannot be told, and no other block is read in its place.
 	for _, b := range blocks {
-		_, clash := spawnField(b.Body, "skill")
-		_, clash2 := spawnField(b.Body, "tool_use_id")
+		_, clash := prov.PlainField(b.Body, "skill")
+		_, clash2 := prov.PlainField(b.Body, "tool_use_id")
 		if clash || clash2 {
 			return "a provenance block of the story gives two different values for its skill or its tool_use_id: which block is the stamp of " + spawnShown(skill) + " cannot be told"
 		}

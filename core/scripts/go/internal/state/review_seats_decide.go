@@ -1,12 +1,11 @@
 package state
 
 import (
-	"bytes"
 	"fmt"
 	"strings"
 
 	"ai-dlc/internal/base"
-	"ai-dlc/internal/record"
+	"ai-dlc/internal/round"
 )
 
 // The words a seat's line and the closing line open with.
@@ -52,15 +51,8 @@ func reviewSeatsArgs(args []string) (dir string, seats []string, problem string)
 	return args[0], args[1:], ""
 }
 
-// reviewSeatsJoined says whether a seat's file is finished: it ends in the marker line. A file that holds a NUL
-// byte is not the text a seat writes.
-func reviewSeatsJoined(data []byte) bool {
-	if bytes.IndexByte(data, 0) >= 0 {
-		return false
-	}
-	_, ok := record.MergeMarkerLast(data)
-	return ok
-}
+// reviewSeatsJoined says whether a seat's file is finished, as the wait for it says.
+func reviewSeatsJoined(data []byte) bool { return round.WaitSeatFinished(data) }
 
 // reviewSeatsReport is what the call prints, a line for each seat in the order given and the totals, and the seats
 // that are not joined.

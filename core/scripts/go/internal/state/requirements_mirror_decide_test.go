@@ -25,6 +25,8 @@ func TestRequirementsMirrorApply(t *testing.T) {
 			"MIRRORED LR-S9-2\nMIRRORED LR-S9-3\n"},
 		{"added ones are named before replaced ones",
 			"- LR-S9-1 n\n- LR-S9-2 y\n", "- LR-S9-1 o\n", "- LR-S9-1 n\n- LR-S9-2 y\n", "MIRRORED LR-S9-2\nMIRRORED LR-S9-1\n"},
+		{"an id with a letter that stands alone is kept whole",
+			"- LR-S9-9a new\n- LR-S9-12 t\n", "- LR-S9-9a old\n- LR-S9-12 t\n- LR-S9-7 a\n- LR-S9-7b b\n", "- LR-S9-9a new\n- LR-S9-12 t\n- LR-S9-7 a\n- LR-S9-7b b\n", "MIRRORED LR-S9-9a\n"},
 		{"an id is read to its last digit",
 			"- LR-S9-1 new\n", "- LR-S9-12 twelve\n- LR-S9-1 old\n- LR-S9-11\n", "- LR-S9-12 twelve\n- LR-S9-1 new\n- LR-S9-11\n", "MIRRORED LR-S9-1\n"},
 		{"another sprint's bullets, an indented one, a star and prose stay",
@@ -36,7 +38,7 @@ func TestRequirementsMirrorApply(t *testing.T) {
 	} {
 		slot := requirementsPrecheckLines(c.slot)
 		plan := requirementsMirrorCompare("9", slot, requirementsPrecheckLines(c.prd))
-		if !plan.Anchored || len(plan.Clashes) != 0 || len(plan.Twice) != 0 {
+		if !plan.Anchored || len(plan.Clashes) != 0 || len(plan.Twice) != 0 || len(plan.Pairs) != 0 {
 			t.Errorf("%s: anchored %v, clashes %v", c.name, plan.Anchored, plan.Clashes)
 		}
 		got := requirementsMirrorApply(c.prd, plan)
@@ -95,7 +97,7 @@ func TestRequirementsMirrorAnchor(t *testing.T) {
 		}
 	}
 	for _, prd := range [][]string{{"- LR-S9-1 x", "- LR-S9-1 x"}, {"- LR-S9-1 x", "- LR-S9-3 a", "- LR-S9-3 b"}} {
-		if plan = requirementsMirrorCompare("9", []string{"- LR-S9-1 x"}, prd); len(plan.Twice) != 0 {
+		if plan = requirementsMirrorCompare("9", []string{"- LR-S9-1 x"}, prd); len(plan.Twice) != 0 || len(plan.Pairs) != 0 {
 			t.Errorf("%q: %v", prd, plan.Twice)
 		}
 	}

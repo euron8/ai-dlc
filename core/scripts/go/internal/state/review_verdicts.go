@@ -8,6 +8,7 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/checks"
+	"ai-dlc/internal/round"
 )
 
 // ReviewVerdictsVerb is the verb's name.
@@ -49,10 +50,18 @@ func ReviewVerdicts(w base.World, args []string) base.Result {
 		}
 		subjects = append(subjects, s)
 	}
+	var rules []reviewVerdictsRule
+	for _, g := range reviewVerdictsGates(gate) {
+		r, err := round.MergeVerdictRulesOf(w, g[1])
+		if err != nil {
+			return storyRefuse(w, "%s: the rules of gate %s cannot be read: %v", ReviewVerdictsVerb, g[0], err)
+		}
+		rules = append(rules, reviewVerdictsRule{g[0], r})
+	}
 	exit := 0
 	var lines []string
 	for _, s := range subjects {
-		value, reason := reviewVerdictsJudge(s.data, gate)
+		value, reason := reviewVerdictsJudge(rules, s.data, s.read)
 		for _, prev := range s.previous {
 			if reason != "" {
 				break

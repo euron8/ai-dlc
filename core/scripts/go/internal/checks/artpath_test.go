@@ -340,3 +340,16 @@ func TestArtifactPathsWhere(t *testing.T) {
 		t.Errorf("under another repository's GIT_DIR: exit %d %s%s", r.Exit, r.Printed, r.PrintedErr)
 	}
 }
+
+// The sprints a path names, in a directory or in the name, behind a dash or a dot, less the declared ids.
+func TestArtpathSprints(t *testing.T) {
+	for p, want := range map[string]int{
+		"a/x.S311/s312-x.md": 2, "a/x.S312/s312-x.md": 1, "a/s7/x.md": 1, "a/s7/s007-x.md": 1, "a/sprint-7/x-s8.md": 2,
+		"a/s7-s8-s9.md": 3, "a/xs7/x.md": 0, "a/s93-2/s93-2-s8.md": 1, "": 0,
+		"a/s1234567890123456/x-s1234567890123457.md": 1, "a/s123456789012345/x-s123456789012346.md": 2,
+	} {
+		if got := ArtpathSprints([]string{"s93-2"}, p); got != want {
+			t.Errorf("%q names %d sprints, want %d", p, got, want)
+		}
+	}
+}

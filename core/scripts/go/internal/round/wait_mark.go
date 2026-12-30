@@ -314,8 +314,8 @@ func (j *waitMarkJob) checkRow(phys string) *waitMarkRefusal {
 		return nil
 	}
 	j.rowed = true
-	if have := seal.Sha(j.snapshot); row.SHA256 == "" || have != row.SHA256 {
-		return waitMarkNo(1, waitMarkCauseSeal, "'%s' is not the bytes its newest seal row records (%s; on disk %s), so it changed after the last Write or Edit that ledger holds. The mark never seals such bytes: %s", base.ShownName(m.File), row.SHA256, have, j.remedy(j.ownRemedy(phys, have)))
+	if have, holds := seal.Holds(row, j.snapshot); !holds {
+		return waitMarkNo(1, waitMarkCauseSeal, "'%s' is not the bytes its newest seal row records (%s; on disk %s), so it changed after the last Write or Edit that ledger holds. The mark never seals such bytes: %s", base.ShownName(m.File), row.SHA256, have, j.remedy(j.ownRemedy(phys)))
 	}
 	return nil
 }
@@ -359,12 +359,14 @@ func (j *waitMarkJob) placed() string {
 // ownRemedy says how to answer a file whose own ledger records other bytes: the checkout to write in, and whether the
 // bytes the file has where the main checkout's newest row records them. What cannot be told is left out; the file is refused
 // whatever this finds.
-func (j *waitMarkJob) ownRemedy(phys, have string) (root, again string) {
+func (j *waitMarkJob) ownRemedy(phys string) (root, again string) {
 	if no := j.checkout(phys); no != nil || j.main == "" {
 		return "", ""
 	}
-	if row, ok, err := seal.NewestRow(j.w, j.mainState(), j.path); err == nil && ok && row.SHA256 == have {
-		again = have
+	if row, ok, err := seal.NewestRow(j.w, j.mainState(), j.path); err == nil && ok {
+		if have, holds := seal.Holds(row, j.snapshot); holds {
+			again = have
+		}
 	}
 	return waitDirName(j.state), again
 }
@@ -384,7 +386,7 @@ func (j *waitMarkJob) checkMainRow() *waitMarkRefusal {
 	if !ok {
 		return nil
 	}
-	if have := seal.Sha(j.snapshot); row.SHA256 == "" || have != row.SHA256 {
+	if have, holds := seal.Holds(row, j.snapshot); !holds {
 		again := ""
 		if j.rowed {
 			again = have

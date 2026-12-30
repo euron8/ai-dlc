@@ -112,9 +112,11 @@ func TestDeployDischarge(t *testing.T) {
 		{"a heading of another level", pending, "#### [E-1] x\nOperator authorization: AC1\n", 1, "no ## or ### escalation entry headed [E-1]"},
 		{"prose", pending, "## [E-1] x\nno Operator authorization: AC1\n", 1, "line naming AC1\n"},
 		{"after the entry", pending, "## [E-1] x\n## [E-2]\nOperator authorization: AC1\n", 1, "line naming AC1\n"},
-		{"authorized", pending, "## [E-1] x\n- **Operator authorization:** AC1, AC2\n", 0, "WAIVED-BY-RULING=1"},
-		{"authorized below", pending, "## [E-1] x\n### words\n> Operator authorization: AC1\n", 0, "WAIVED-BY-RULING=1"},
-		{"in the archive", archive, "### [E-1] x\nOperator authorization: AC1\n", 0, "WAIVED-BY-RULING=1"},
+		{"authorized", pending, "## [E-1] x\n**Status:** RESOLVED\n- **Operator authorization:** AC1, AC2\n", 0, "WAIVED-BY-RULING=1"},
+		{"authorized below", pending, "## [E-1] x\n**Status:** OVERRIDDEN (Dec 1)\n### words\n> Operator authorization: AC1\n", 0, "WAIVED-BY-RULING=1"},
+		{"in the archive", archive, "### [E-1] x\n**Status:** RESOLVED\nOperator authorization: AC1\n", 0, "WAIVED-BY-RULING=1"},
+		{"still open", pending, "## [E-1] x\n**Status:** DEFERRAL_REQUEST\n**Operator authorization:** AC1\n", 1, "line naming AC1, and its status is not RESOLVED or OVERRIDDEN"},
+		{"still open, another criterion", pending, "## [E-1] x\n**Status:** DEFERRAL_REQUEST\n**Operator authorization:** AC2\n", 1, "carries no Operator authorization: line naming AC1\n"},
 	} {
 		x := retroNew(t)
 		x.put(log, waive)
@@ -125,6 +127,8 @@ func TestDeployDischarge(t *testing.T) {
 	k.want("a timed decision that is no decision", 1, "failed", DeployDischarge, three, "no released timed decision; DP-3-1 does not release it", "  timed decision DP-3-1 does not release WAIVE st AC1: ")
 	k.put(pending, "## [E-1] x\n\xff\n")
 	k.want("a file that is no text", 2, "", DeployDischarge, three, "line 2 holds a NUL or bytes that are not UTF-8 text")
+	k.put(pending, "## [E-1] x\n**Status:** RESOLVED\n\u00a0Operator authorization: AC1\n")
+	k.want("a line that cannot be told", 2, "", DeployDischarge, three, "line 3 of ", "a blank or a letter outside the plain set")
 }
 
 // A released timed decision stands in for the operator's line, and only where there is none.
@@ -139,8 +143,11 @@ func TestDeployDischargeReleased(t *testing.T) {
 		{"## [E-1]\n**Timed decision:** DP-3-1\n", 1, 0},
 		{"## [E-1]\nOperator authorization: AC2\n**Timed decision:** DP-3-1\n", 0, 1},
 		{"## [E-1]\nTimed decision: DP-3-1\n", 0, 1},
+		{"## [E-1]\n**Status:** HARD_BLOCK\nOperator authorization: AC1\n**Timed decision:** DP-3-1\n", 0, 1},
+		{"## [E-1]\n**Status:** DECIDED_AUTONOMOUSLY\n**Timed decision:** DP-3-1\n", 1, 0},
+		{"## [E-1]\n**Timed decision:** DP-3-1\n**Timed decision:** DP-3-2\n", 0, 1},
 	} {
-		v := deployWaivers([]string{c.text}, rows)
+		v, _, _ := deployWaivers([]string{c.text}, rows)
 		asks, released := deployAsks(rows, v), map[deployAsk]bool{}
 		for _, a := range asks {
 			released[a] = true
@@ -154,8 +161,8 @@ func TestDeployDischargeReleased(t *testing.T) {
 	}
 	// Only a heading of level 2 or 3 carries a waiver.
 	for header, want := range map[string]int{"## [E-1]": 0, "### [E-1]": 0, "#### [E-1]": 1, "# [E-1]": 1} {
-		text := header + "\nOperator authorization: AC1\n"
-		v := deployWaivers([]string{text}, rows)
+		text := header + "\n**Status:** RESOLVED\nOperator authorization: AC1\n"
+		v, _, _ := deployWaivers([]string{text}, rows)
 		if fails := deployDischargeFails(deployLog{rows: rows}, "3", v, nil, false); len(fails) != want {
 			t.Errorf("%s: %q", header, fails)
 		}
@@ -229,9 +236,9 @@ func TestDeployNoText(t *testing.T) {
 		k.put(log, "discharge: st AC1 x GREEN\nnote "+bad+"\n")
 		k.want("the gate log", exit, outcome, DeployDischarge, []string{"3"})
 		k.put(log, "discharge: st AC1 x WAIVED-BY-RULING E-1\n")
-		k.put(pending, "## [E-1] "+bad+"\nOperator authorization: AC1\n")
+		k.put(pending, "## [E-1] "+bad+"\n**Status:** RESOLVED\nOperator authorization: AC1\n")
 		k.want("the escalations", exit, outcome, DeployDischarge, []string{"3"})
-		k.put(pending, "## [E-1] x\nOperator authorization: AC1\n")
+		k.put(pending, "## [E-1] x\n**Status:** RESOLVED\nOperator authorization: AC1\n")
 		k.put(deployCheckpointRel("3"), "words "+bad+"\n")
 		k.want("the checkpoint", exit, outcome, DeployDischargeCheckpoint, []string{"3"})
 		k.put(dir+"/story-1.md", "## Deferred ACs\n- **AC1** "+bad+" pre-roll: a\n")
@@ -245,23 +252,44 @@ func TestDeployNoText(t *testing.T) {
 func TestDeployWaivers(t *testing.T) {
 	basetest.Beside(t)
 	rows := []deployRow{{bys: "E-1"}, {}}
-	const by, dp = "**Operator authorization:** AC1\n", "**Timed decision:** DP-3-"
+	const line = "**Operator authorization:** AC1"
+	const by, dp, done, still = line + "\n", "**Timed decision:** DP-3-", "**Status:** RESOLVED\n", "**Status:** HARD_BLOCK\n"
+	counts, open := deployWaiver{found: true, authorized: true, names: []string{line}}, deployWaiver{found: true, authorized: true, open: []string{line}}
 	for _, c := range []struct {
 		name  string
 		texts []string
 		want  deployWaiver
 	}{
-		{"none", []string{"x [E-1]\n" + by + "## [E-10]\n" + by}, deployWaiver{}},
-		{"under a smaller heading", []string{"## [E-1] a\n### other notes\n" + by}, deployWaiver{found: true, authorized: true, names: []string{"**Operator authorization:** AC1"}}},
+		{"none", []string{"x [E-1]\n" + done + by + "## [E-10]\n" + done + by}, deployWaiver{}},
+		{"resolved", []string{"## [E-1]\n" + done + by}, counts},
+		{"overridden, the status last", []string{"## [E-1]\n" + still + by + "**Status:** OVERRIDDEN\n"}, counts},
+		{"still open", []string{"## [E-1]\n" + still + by}, open},
+		{"opened again", []string{"## [E-1]\n" + done + by + still}, open},
+		{"suppressed", []string{"## [E-1]\n**Status:** SUPPRESSED\n" + by}, open},
+		{"no status", []string{"## [E-1]\n" + by}, open},
+		{"two statuses on a line", []string{"## [E-1]\n**Status:** RESOLVED **Status:** HARD_BLOCK\n" + by}, open},
+		{"the status in the middle of a line", []string{"## [E-1]\n- **Status:** RESOLVED\n" + by}, open},
+		{"resolved in the other file alone", []string{"## [E-1]\n" + still + by, "## [E-1]\n" + done}, open},
+		{"resolved in an entry of the same id after it", []string{"## [E-1]\n" + still + by + "## [E-1]\n" + done}, open},
+		{"under a smaller heading", []string{"## [E-1] a\n" + done + "### other notes\n" + by}, counts},
+		{"under a smaller entry still open", []string{"## [E-1] a\n" + done + "### other\n" + still + by}, open},
+		{"under a smaller entry resolved for itself", []string{"## [E-1] a\n" + still + "### other\n" + done + "x\n### notes\n" + by}, open},
+		{"under a heading that is no entry", []string{"## [E-1] a\n" + done + "#### other\n" + by}, counts},
+		{"another spelling of the label", []string{"## [E-1]\n" + done + "operator_authorization: AC1\n*** Operator Authorization: AC1\n- - Operator authorization: AC1\n"}, deployWaiver{found: true}},
 		{"after a smaller heading that took the id over", []string{"## [E-1] outer\n### [E-1] inner\n### other notes\n" + by}, deployWaiver{found: true}},
 		{"under it", []string{"## [E-1] outer\n### [E-1] inner\n#### other notes\r\n" + dp + "1\n### x\n" + dp + "2\n"}, deployWaiver{found: true, timed: "DP-3-1"}},
-		{"after a greater heading", []string{"### [E-1]\n## x\n" + by}, deployWaiver{found: true}},
-		{"after an equal heading", []string{"## [E-1]\n## x\n" + by}, deployWaiver{found: true}},
-		{"a file ends it", []string{"## [E-1]\n", by}, deployWaiver{found: true}},
-		{"the last timed decision", []string{"## [E-1]\n" + dp + "1\n", "## [E-1]\r\n" + dp + "2\r\n"}, deployWaiver{found: true, timed: "DP-3-2"}},
+		{"after a greater heading", []string{"### [E-1]\n## x\n" + done + by}, deployWaiver{found: true}},
+		{"after an equal heading", []string{"## [E-1]\n## x\n" + done + by}, deployWaiver{found: true}},
+		{"a file ends it", []string{"## [E-1]\n", done + by}, deployWaiver{found: true}},
+		{"one timed decision, twice", []string{"## [E-1]\n" + dp + "1\n", "## [E-1]\r\n" + dp + "1\r\n"}, deployWaiver{found: true, timed: "DP-3-1"}},
+		{"two timed decisions", []string{"## [E-1]\n" + dp + "1\n", "## [E-1]\n" + dp + "2\n"}, deployWaiver{found: true, timed: "DP-3-1", twoTimed: true}},
 	} {
-		if got := deployWaivers(c.texts, rows); len(got) != 1 || !reflect.DeepEqual(got["E-1"], c.want) {
+		if got, badText, _ := deployWaivers(c.texts, rows); badText != 0 || len(got) != 1 || !reflect.DeepEqual(got["E-1"], c.want) {
 			t.Errorf("%s: %+v", c.name, got)
 		}
+	}
+	const odd = "\u00a0" + by
+	if _, badText, badLine := deployWaivers([]string{odd + "## [E-1]\n", "\n## [E-1]\nx\n" + odd + odd}, rows); badText != 2 || badLine != 4 {
+		t.Errorf("a blank outside the plain set: text %d line %d", badText, badLine)
 	}
 }

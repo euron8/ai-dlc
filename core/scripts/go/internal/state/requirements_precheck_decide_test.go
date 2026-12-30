@@ -101,6 +101,18 @@ func TestRequirementsPrecheckMirrors(t *testing.T) {
 			t.Errorf("%q: skip %v\n%s", c.prd, skip, requirementsPrecheckText(got))
 		}
 	}
+	const suffix = " have one number; an id is a whole number with no suffix: write one requirement with the same number in the slot and the PRD, and give a second requirement the next unused one" + "\n"
+	for _, c := range []struct{ slot, prd, want string }{
+		{"- LR-S9-9 a\n- LR-S9-9a z\n", "- LR-S9-9 a\n- LR-S9-9a z\n", "PRECHECK MIRROR slot.md:2 LR-S9-9 and LR-S9-9a" + suffix},
+		{"- LR-S9-9a z\n- LR-S9-9 a\n", "- LR-S9-9a z\n- LR-S9-9 a\n", "PRECHECK MIRROR slot.md:2 LR-S9-9a and LR-S9-9" + suffix},
+		{"- LR-S9-9 a\n", "- LR-S9-9 a\nb\n- LR-S9-9abc z\n", "PRECHECK MIRROR prd.md:3 LR-S9-9 and LR-S9-9abc" + suffix},
+		{"- LR-S9-9a a\n- LR-S9-91 b\n", "- LR-S9-9a a\n- LR-S9-91 b\n- LR-S9-7 c\n- LR-S9-7a d\n", ""},
+	} {
+		got, _ := requirementsPrecheckMirrors("9", requirementsPrecheckDocOf("slot.md", c.slot), requirementsPrecheckDocOf("prd.md", c.prd))
+		if requirementsPrecheckText(got) != c.want {
+			t.Errorf("%q beside %q: %s", c.slot, c.prd, requirementsPrecheckText(got))
+		}
+	}
 	twice := requirementsPrecheckDocOf("slot.md", "- LR-S9-1 x\n- LR-S9-1 y\n")
 	got, _ := requirementsPrecheckMirrors("9", twice, requirementsPrecheckDocOf("prd.md", "- LR-S9-1 x\n"))
 	if requirementsPrecheckText(got) != "PRECHECK MIRROR slot.md:2 LR-S9-1 is written again with other text than line 1\n" {
@@ -114,13 +126,18 @@ func TestRequirementsPrecheckMirrors(t *testing.T) {
 
 // Must-not 28, 29. CAP.
 func TestRequirementsPrecheckCaps(t *testing.T) {
-	const spec = "## CAP-1 one\n| CAP-12 | CAP-3 |\n"
+	spec := requirementsPrecheckDocOf("SPEC.md", "<!-- CAP-2 went -->\n- **CAP-1** \u2014 one, not CAP-4\n- **CAP-1a** \u2014 a\n```\n- **CAP-5** x\n```\n- **CAP-3** \u2014 c\n- **CAP-12** \u2014 l\n")
 	const none = "FR carries no (CAP-m) citation\n"
 	for line, want := range map[string]string{
 		"- **FR-S9-1** a (CAP-1)":                 "",
 		"- **FR-S9-1** a (CAP-3) and (CAP-12)":    "",
-		"- **FR-S9-1** a (CAP-2)":                 "cites CAP-2, which the SPEC does not carry\n",
-		"- **FR-S9-1** a (CAP-1) for CAP-4":       "cites CAP-4, which the SPEC does not carry\n",
+		"- **FR-S9-1** a (CAP-2)":                 "cites CAP-2, which the SPEC does not declare\n",
+		"- **FR-S9-1** a (CAP-1) for CAP-4":       "cites CAP-4, which the SPEC does not declare\n",
+		"- **FR-S9-1** a (CAP-1a)":                "",
+		"- **FR-S9-1** a (CAP-1b)":                "cites CAP-1b, which the SPEC does not declare\n",
+		"- **FR-S9-1** a (CAP-1abc)":              "cites CAP-1abc, which the SPEC does not declare\n",
+		"- **FR-S9-1** a (CAP-5)":                 "cites CAP-5, which the SPEC does not declare\n",
+		"- **FR-S9-1** a (CAP-1), CAP-1-based":    "",
 		"- **FR-S9-1** a":                         none,
 		"- **FR-S9-1** a CAP-1":                   none,
 		"- **FR-S9-1** a (cap-1)":                 none,
@@ -137,6 +154,21 @@ func TestRequirementsPrecheckCaps(t *testing.T) {
 		got := requirementsPrecheckText(requirementsPrecheckCaps("9", requirementsPrecheckDocOf("prd.md", "x\n"+line+"\n"), spec))
 		if got != want {
 			t.Errorf("%s: %q, want %q", line, got, want)
+		}
+	}
+}
+
+// A SPEC whose capabilities cannot be told is one finding, and only where a requirement of the sprint cites them.
+func TestRequirementsPrecheckCapsUntold(t *testing.T) {
+	prd := requirementsPrecheckDocOf("prd.md", "- **FR-S9-1** a (CAP-1)\n- **FR-S9-2** b (CAP-1)\n")
+	for text, want := range map[string]string{"CAP-1\n": "DEFINES none", "no id\n": "defines ZERO capabilities", "- **CAP-1** \u2014 a\n- **CAP-1 and CAP-2** \u2014 b\n": "drop these capability ids: CAP-2"} {
+		spec := requirementsPrecheckDocOf("SPEC.md", text)
+		got := requirementsPrecheckText(requirementsPrecheckCaps("9", prd, spec))
+		if !strings.HasPrefix(got, "PRECHECK CAP SPEC.md:1 DISARMED") || !strings.Contains(got, want) || strings.Count(got, "\n") != 1 {
+			t.Errorf("%q: %q", text, got)
+		}
+		if got := requirementsPrecheckCaps("8", prd, spec); len(got) != 0 {
+			t.Errorf("%q: another sprint's requirements: %v", text, got)
 		}
 	}
 }

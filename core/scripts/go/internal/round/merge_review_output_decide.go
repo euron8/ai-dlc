@@ -83,6 +83,18 @@ func mergeReviewOutCheck(text []byte, o mergeReviewOut, l mergeReviewLifts) *mer
 	if bad != nil {
 		return bad
 	}
+	if c.Doubt != "" {
+		var owners []string
+		for _, f := range o.Shards {
+			if own, r := mergeReviewCheck1Read(l.Pattern, mergeReviewText(f.Data), f.Key); r == nil && own.Doubt != "" {
+				owners = append(owners, f.Key)
+			}
+		}
+		if owners == nil {
+			owners = []string{"lead"}
+		}
+		return mergeReviewRefuse(strings.Join(owners, " "), "the merged review "+c.Doubt+", so no verdict would be read from it")
+	}
 	if c.Count != 1 {
 		var shards []mergeReviewKeyedText
 		for _, f := range o.Shards {

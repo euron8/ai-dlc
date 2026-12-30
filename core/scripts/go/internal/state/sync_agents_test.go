@@ -647,7 +647,7 @@ func TestSyncAgentsLinesAndMarker(t *testing.T) {
 		strings.Replace(SyncAgentsPrefix, "GENERATED", "generated", 1) + "\n": false,
 		"": false,
 	} {
-		if got := syncAgentsGenerated([]byte(text)); got != want {
+		if got := SyncAgentsGenerated([]byte(text)); got != want {
 			t.Errorf("%q: generated %v, want %v", text, got, want)
 		}
 	}

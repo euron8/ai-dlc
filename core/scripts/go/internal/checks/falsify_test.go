@@ -203,28 +203,34 @@ func TestFalsifyKeysAndValues(t *testing.T) {
 			t.Errorf("carry-over id %q", s)
 		}
 	}
-	if s, ok, doubt := FalsifySprintOf("name: x\n sprint: 1\nsprint: x\nsprint:  12 \t# c\nsprint: 13\nsprint:\u00a014\n"); !ok || s != "12" || doubt {
-		t.Errorf("sprint %q %v %v", s, ok, doubt)
-	}
-	for _, text := range []string{"sprint:\u00a0300\nsprint: 2\n", "sprint: 300\u3000\nsprint: 2\n", "sprint: \u00a0300 # c\nsprint: 2\n", "sprint:\u00a012\n"} {
-		if _, _, doubt := FalsifySprintOf(text); !doubt {
-			t.Errorf("%q: the sprint is not in doubt", text)
-		}
-	}
-	for _, text := range []string{"", "sprint:\n", "sprint: 12a\n", "sprint: 12 c\n", "Sprint: 12\n", "sprint: -1\n", "sprint:\u00a012\n", "sprint: \u0661\n", "12\n"} {
-		if s, ok, _ := FalsifySprintOf(text); ok {
-			t.Errorf("%q gave sprint %q", text, s)
-		}
-	}
-	for text, want := range map[string]string{
-		"planned_close: 2026-01-02T03:04:05Z # x\n":          "2026-01-02T03:04:05Z",
-		"a: b\nplanned_close: \"x\"\nplanned_close: later\n": "x",
-		"planned_close:\nplanned_close: later\n":             "",
-		" planned_close: x\n":                                "",
-		"":                                                   "",
+	for _, c := range []struct {
+		raw, sprint string // the bytes, and the sprint record read in them
+		doubt       bool
+	}{
+		{"name: x\n sprint: 1\nsprint: x\nsprint:  12 \t# c\nsprint: 13\nsprint:\u00a014\n", "12", false},
+		{"sprint: 012\r\n", "12", false}, {"", "", false}, {"sprint: 12a\nSprint: 12\n", "", false},
+		{"sprint:\u00a0300\nsprint: 2\n", "2", true}, {"sprint: 300\u3000\nsprint: 2\n", "2", true},
+		{"sprint: \u00a0300 # c\nsprint: 2\n", "2", true}, {"sprint:\u00a012\n", "", true}, {"name: x\rsprint: 12\n", "12", true},
+		{"sprint:\u00a00\n", "", true}, {"sprint: 0000000000000000012\n", "12", true}, {"sprint: 1234567890123456789\n", "1234567890123456789", false},
+		{"sprint:\u00a007\nsprint: 7\n", "7", true}, {"sprint:\u00a07\nsprint: 07\n", "7", true}, {"sprint:\u00a07\nname: x\rsprint: 7\n", "7", true},
+		{"sprint:\u00a07\nsprint: 7\n", "7", false}, {"sprint:\f7\n", "", true}, {"sprint: 7\nsprint:\u00a08\n", "7", false},
 	} {
-		if got := FalsifyPlannedCloseOf(text); got != want {
-			t.Errorf("%q: planned close %q", text, got)
+		if got := FalsifySprintDoubt(c.raw, c.sprint); got != c.doubt {
+			t.Errorf("%q read as sprint %q: doubt %v", c.raw, c.sprint, got)
+		}
+	}
+	const at = "2026-01-02T03:04:05Z"
+	for _, c := range []struct{ raw, value, want string }{ // value is what record reads
+		{"planned_close: " + at + " # x\n", at, at}, {"planned_close: \"" + at + "\" # x\n", at, at}, {"planned_close: '" + at + "'\r\n", at, at},
+		{"a: b\nplanned_close: \"x\"\nplanned_close: later\n", "x", "x"},
+		{"planned_close: \"" + at + "\n", at, `"` + at}, {"planned_close: '" + at + "\n", at, "'" + at},
+		{"planned_close: \"" + at + "\" x\n", at, `"` + at + `" x`}, {"planned_close: \"" + at + "\"# x\n", at, `"` + at + `"# x`},
+		{"planned_close: " + at + "\u00a0\n", at, at + "\u00a0"}, {"planned_close: \"\n", "", `"`},
+		{"planned_close:\nplanned_close: " + at + "\n", at, ""}, {"a: b\rplanned_close: " + at + "\n", at, ""},
+		{" planned_close: x\n", "", ""}, {"planned_close: \"\"\n", "", ""}, {"", "", ""},
+	} {
+		if got := FalsifyPlannedClose(c.raw, c.value); got != c.want {
+			t.Errorf("%q read as %q: planned close %q, want %q", c.raw, c.value, got, c.want)
 		}
 	}
 	ws := []FalsifyWindow{{NotBefore: "2026-01-02T00:00:00Z"}, {NotBefore: "2026-03-01T00:00:00Z", Deferred: true}, {NotBefore: "2026-02-01T00:00:00Z"}}
@@ -236,7 +242,7 @@ func TestFalsifyKeysAndValues(t *testing.T) {
 	}
 }
 
-// falsifyWorld makes a tree with the term list where its layout keeps it.
+// falsifyWorld makes a tree with the term list and the sprint-status schema where its layout keeps them.
 func falsifyWorld(t *testing.T, opts ...basetest.Option) (base.World, *basetest.Control) {
 	t.Helper()
 	w, ctl := basetest.World(t, opts...)
@@ -245,6 +251,7 @@ func falsifyWorld(t *testing.T, opts ...basetest.Option) (base.World, *basetest.
 		t.Fatal("no place for the step file")
 	}
 	mutatePut(t, filepath.Join(w.Root, filepath.FromSlash(rel)), falsifyList, 0o644)
+	falsifySchema(t, w)
 	return w, ctl
 }
 
@@ -484,6 +491,19 @@ func falsifyFloor(t *testing.T, w base.World, floor string) {
 	}
 }
 
+// falsifyGone is a disk on which one file goes between the first look at it and the next.
+type falsifyGone struct {
+	base.FS
+	path string
+}
+
+func (f falsifyGone) Lstat(p string) (base.Info, error) {
+	if p == f.path {
+		return base.Info{}, os.ErrNotExist
+	}
+	return f.FS.Lstat(p)
+}
+
 func TestFalsifyRunWindow(t *testing.T) {
 	const early, close, late = "2026-10-01T00:00:00Z", "2026-10-15T00:00:00Z", "2026-10-29T09:36:22Z"
 	window := func(when string, more ...string) string {
@@ -520,6 +540,18 @@ func TestFalsifyRunWindow(t *testing.T) {
 		{"no sprint line", window(early), "5", "name: x\nplanned_close: " + close + "\n", "sprint: 7\n", 2, "has no top-level integer 'sprint:' line"},
 		{"a sprint of too many digits", window(early), "5", "sprint: 1234567890123456789\n", "", 2, "is no sprint number"},
 		{"a sprint line with a wide blank above another", window(late), "300", "sprint:\u00a0300\nsprint: 2\nplanned_close: " + close + "\n", "", 2, "which sprint this is cannot be told"},
+		{"a planned close in quotes, a comment after it", window(early), "5", "sprint: 7\nplanned_close: \"" + close + "\" # c\n", "", 0, "PASS"},
+		{"a planned close with a quote nothing closes", window(early), "5", "sprint: 7\nplanned_close: \"" + close + "\n", "", 1, "REFUSED planned-close-malformed"},
+		{"a planned close with text after its quote", window(early), "5", "sprint: 7\nplanned_close: \"" + close + "\" x\n", "", 1, "REFUSED planned-close-malformed"},
+		{"an empty planned close above another", window(early), "5", "sprint: 7\nplanned_close:\nplanned_close: " + close + "\n", "", 1, "REFUSED planned-close-missing"},
+		{"a view with line ends of two bytes", window(early), "5", "sprint: 7\r\nplanned_close: " + close + "\r\n", "", 0, "PASS"},
+		{"a sprint behind a lone carriage return", window(early), "5", "name: x\rsprint: 7\nplanned_close: " + close + "\n", "", 2, "which sprint this is cannot be told"},
+		{"a sprint line with a wide blank above the same number", window(early), "5", "sprint:\u00a007\nsprint: 7\nplanned_close: " + close + "\n", "", 2, "which sprint this is cannot be told"},
+		{"a sprint with a wide blank, the same one behind a lone carriage return", window(early), "5", "sprint:\u00a07\nname: x\rsprint: 7\nplanned_close: " + close + "\n", "", 2, "which sprint this is cannot be told"},
+		{"a second view whose sprint is too large to hold", window(early), "5", "sprint: 7\nplanned_close: " + close + "\n", "sprint: 99999999999999999999\n", 2, "too large to read"},
+		{"a view that is not text", window(early), "5", "sprint: 7\nplanned_close: " + close + "\nx: \xff\n", "", 2, "it is not UTF-8 text"},
+		{"a view with a NUL byte", window(early), "5", "sprint: 7\nplanned_close: " + close + "\nx: \x00\n", "", 2, "it holds a NUL byte at line 3"},
+		{"a second view that is not text", window(early), "5", "sprint: 7\nplanned_close: " + close + "\n", "\xff", 2, "it is not UTF-8 text"},
 		{"no window, no status file", falsifyStory("- **AC1 (x).** ok"), "5", "", "", 0, "PASS"},
 		{"a malformed window is not compared", window("soon"), "5", "", "", 1, "REFUSED run-window-malformed"},
 	}
@@ -552,6 +584,36 @@ func TestFalsifyRunWindow(t *testing.T) {
 		if res.Exit != c.exit || !strings.Contains(text, c.says) || (c.exit != 0) == strings.Contains(out, "PASS") {
 			t.Errorf("%s: exit %d, want %d and %q in:\n%s\n%s", c.name, res.Exit, c.exit, c.says, out, errOut)
 		}
+	}
+
+	// The grammar of the views is the schema's alone: without it no window is judged, and a story with none passes.
+	bare, _ := falsifyWorld(t)
+	if err := os.Remove(falsifySchema(t, bare)); err != nil {
+		t.Fatal(err)
+	}
+	falsifyFloor(t, bare, "5")
+	falsifyStatus(t, bare, record.SprintImplementation, "sprint: 7\nplanned_close: "+close+"\n")
+	mutatePut(t, filepath.Join(bare.Root, "s.md"), window(early), 0o644)
+	mutatePut(t, filepath.Join(bare.Root, "none.md"), falsifyStory("- **AC1 (x).** ok"), 0o644)
+	if res, _, errOut := falsifyRunOnce(bare, "s.md"); res.Exit != 2 || !strings.Contains(errOut, "cannot read the schema") {
+		t.Errorf("no schema: exit %d %q", res.Exit, errOut)
+	}
+	if res, _, errOut := falsifyRunOnce(bare, "none.md"); res.Exit != 0 {
+		t.Errorf("no schema and no window: exit %d %q", res.Exit, errOut)
+	}
+
+	// A view that goes while the check runs is not taken for one that was never there.
+	gone, _ := falsifyWorld(t)
+	falsifyFloor(t, gone, "5")
+	falsifyStatus(t, gone, record.SprintImplementation, "sprint: 7\nplanned_close: "+close+"\n")
+	falsifyStatus(t, gone, record.SprintPlanning, "sprint: 7\nplanned_close: "+close+"\n")
+	mutatePut(t, filepath.Join(gone.Root, "s.md"), window(early), 0o644)
+	if res, _, errOut := falsifyRunOnce(gone, "s.md"); res.Exit != 0 {
+		t.Errorf("both views there: exit %d %q", res.Exit, errOut)
+	}
+	gone.FS = falsifyGone{gone.FS, record.SprintViewPath(gone.Root, record.SprintImplementation)}
+	if res, _, errOut := falsifyRunOnce(gone, "s.md"); res.Exit != 2 || !strings.Contains(errOut, "it was there and is gone") {
+		t.Errorf("a view that goes: exit %d %q", res.Exit, errOut)
 	}
 
 	// The missing planned close is said once a story, not once a criterion.

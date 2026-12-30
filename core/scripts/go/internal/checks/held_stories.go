@@ -166,6 +166,9 @@ type heldRun struct {
 	found   bool
 	noGit   bool // the project root holds no git checkout
 	stories []heldStory
+	// Where the lead records lie, as record.MergeLeadAsk gave it; leadSaid is "" until git has answered. It holds for the
+	// whole call, which starts only git commands that read.
+	leadAt, leadSaid string
 }
 
 func (r *heldRun) finding(format string, a ...any) {
@@ -253,7 +256,12 @@ func (r *heldRun) lead(name string) (path string, there bool, err error) {
 	if r.noGit || name == "" {
 		return "", false, nil
 	}
-	if path, err = record.MergeLeadPath(r.w, r.w.Root, name); err != nil {
+	if r.leadSaid == "" {
+		if r.leadAt, r.leadSaid, err = record.MergeLeadAsk(r.w, r.w.Root); err != nil {
+			return "", false, fmt.Errorf("the lead record of %s: %w", name, err)
+		}
+	}
+	if path, err = record.MergeLeadPathFrom(r.w, r.leadAt, r.leadSaid, name); err != nil {
 		return "", false, fmt.Errorf("the lead record of %s: %w", name, err)
 	}
 	st, err := r.w.FS.Stat(path)

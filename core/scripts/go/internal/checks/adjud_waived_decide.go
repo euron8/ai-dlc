@@ -31,6 +31,16 @@ func AdjudWaivedChecks(v record.AdjudVerdict, waivers []SuppressWaiverRow) []str
 	return slices.DeleteFunc(ids, func(id string) bool { return refused[id] })
 }
 
+// AdjudWaivedByHeadings is AdjudWaivedChecks where all that is known of the waivers is the headings of OVERRIDDEN entries,
+// as `check spawn-ledger` names them.
+func AdjudWaivedByHeadings(v record.AdjudVerdict, headings []string) []string {
+	waivers := make([]SuppressWaiverRow, 0, len(headings))
+	for _, h := range headings {
+		waivers = append(waivers, SuppressWaiverRow{Status: suppressOverridden, Key: h})
+	}
+	return AdjudWaivedChecks(v, waivers)
+}
+
 // adjudRowWaived says whether one FAIL_WAIVED row names a waiver that covers it.
 func adjudRowWaived(r record.AdjudVerdictRow, waivers []SuppressWaiverRow, sprint string, sprintOK bool, catalog string) bool {
 	w, found := AdjudWaiverFind(waivers, r.WaiverID.Text)

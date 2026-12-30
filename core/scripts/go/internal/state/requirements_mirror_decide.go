@@ -4,7 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/checks"
 )
 
 // The locked bullets of one sprint, `- LR-S<N>-<m>` at the start of a line, in the slot and in the PRD. One
@@ -26,6 +26,7 @@ type requirementsMirrorPlan struct {
 	Changes  []requirementsMirrorChange
 	Clashes  []requirementsMirrorClash // in the slot
 	Twice    []requirementsMirrorClash // in the PRD, of the ids the slot holds
+	Pairs    []requirementsMirrorPair  // two ids with one number
 	after    map[int][]string          // PRD line -> the slot lines that go after it; 0 is before the first line
 }
 
@@ -35,40 +36,74 @@ type requirementsMirrorClash struct {
 	First, Line int
 }
 
-// requirementsMirrorID says which locked bullet of a sprint a line is; "" for any other line. The number is
-// read to its last digit, so LR-S9-12 is never LR-S9-1.
-func requirementsMirrorID(pattern *regexp.Regexp, line string) string {
-	return strings.TrimPrefix(pattern.FindString(line), "- ")
-}
-
-// requirementsMirrorPattern is the start of a locked bullet of a sprint, given as its digits.
-func requirementsMirrorPattern(sprint string) *regexp.Regexp {
-	return regexp.MustCompile(`^- LR-S` + sprint + `-[0-9]+`)
+// requirementsMirrorID says which locked bullet of a sprint, given as its digits, a line is; "" for any other line. The id
+// is read as the specification join reads one and to the end of its word, so LR-S9-12 and LR-S9-1a are never LR-S9-1.
+func requirementsMirrorID(sprint, line string) string {
+	bullet, ok := strings.CutPrefix(line, "- ")
+	if !ok || !strings.HasPrefix(bullet, "LR-S"+sprint+"-") {
+		return ""
+	}
+	return checks.SpecJoinReqLead(bullet)
 }
 
 // requirementsMirrorUnread is the first line of a document that keeps its bullets from being read, and why: a line
 // that is not valid UTF-8, or a bullet of the sprint with a character outside ASCII directly after its id. 0 is none.
 func requirementsMirrorUnread(sprint string, lines []string) (line int, why string) {
-	pat := requirementsMirrorPattern(sprint)
 	for i, l := range lines {
 		if !utf8.ValidString(l) {
 			return i + 1, "is not valid UTF-8"
 		}
-		if end := len(pat.FindString(l)); end > 0 && end < len(l) && l[end] >= utf8.RuneSelf {
-			return i + 1, "has a character outside ASCII directly after the id " + requirementsMirrorID(pat, l)
+		id := requirementsMirrorID(sprint, l)
+		if end := len("- " + id); id != "" && end < len(l) && l[end] >= utf8.RuneSelf {
+			return i + 1, "has a character outside ASCII directly after the id " + id
 		}
 	}
 	return 0, ""
 }
 
+// requirementsMirrorPair is a bullet whose id has the number of another one of the sprint and is not the same id.
+type requirementsMirrorPair struct {
+	InPRD     bool // the line is the PRD's, else the slot's
+	Line      int
+	ID, Other string
+}
+
+// Text says what is wrong and what to do; it blames neither id, for the one that was read second may be the sound one.
+func (p requirementsMirrorPair) Text() string {
+	return p.Other + " and " + p.ID + " have one number; an id is a whole number with no suffix: write one requirement with the same number in the slot and the PRD, and give a second requirement the next unused one"
+}
+
+// requirementsMirrorPairs are the bullets that give a number of the slot a second id, the first one of each number: the slot
+// is read before the PRD. The request coverage takes the two for one requirement, so neither may stand beside the other.
+func requirementsMirrorPairs(sprint string, slot, prd []string) (pairs []requirementsMirrorPair) {
+	ids, told := map[string]string{}, map[string]bool{}
+	for d, lines := range [][]string{slot, prd} {
+		for i, l := range lines {
+			id := requirementsMirrorID(sprint, l)
+			if id == "" {
+				continue
+			}
+			head := len("LR-S" + sprint + "-")
+			number := id[:len(id)-len(strings.TrimLeft(id[head:], "0123456789"))]
+			if d == 0 && ids[number] == "" {
+				ids[number] = id
+			}
+			if other := ids[number]; other != "" && other != id && !told[number] {
+				told[number] = true
+				pairs = append(pairs, requirementsMirrorPair{InPRD: d == 1, Line: i + 1, ID: id, Other: other})
+			}
+		}
+	}
+	return pairs
+}
+
 // requirementsMirrorCompare plans the PRD's change. An id of the slot that the PRD writes twice with different
 // text is in Twice: which of the two lines is the sprint's bullet is then unknown, and nothing is planned on it.
 func requirementsMirrorCompare(sprint string, slot, prd []string) requirementsMirrorPlan {
-	pat := requirementsMirrorPattern(sprint)
-	plan := requirementsMirrorPlan{after: map[int][]string{}}
+	plan := requirementsMirrorPlan{Pairs: requirementsMirrorPairs(sprint, slot, prd), after: map[int][]string{}}
 	first, exact, other := map[string]int{}, map[string]int{}, map[string]int{}
 	for i, l := range prd {
-		if id := requirementsMirrorID(pat, l); id != "" {
+		if id := requirementsMirrorID(sprint, l); id != "" {
 			plan.Sprinted = true
 			if first[id] == 0 {
 				first[id] = i + 1
@@ -88,7 +123,7 @@ func requirementsMirrorCompare(sprint string, slot, prd []string) requirementsMi
 	seen := map[string]int{}
 	anchor := 0
 	for i, l := range slot {
-		id := requirementsMirrorID(pat, l)
+		id := requirementsMirrorID(sprint, l)
 		if id == "" {
 			continue
 		}

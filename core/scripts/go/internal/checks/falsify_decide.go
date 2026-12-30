@@ -2,12 +2,15 @@ package checks
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/record"
 )
 
 // The decisions of `check ac-falsifiability`: a story's acceptance criteria, each a block opening at
@@ -318,16 +321,29 @@ func falsifyNul(text string) int {
 	return strings.Count(text[:i], "\n") + 1
 }
 
-// FalsifySprintOf reads the sprint out of a sprint-status text: the first line `sprint: <digits>` at
-// column 0, a `# comment` allowed after it. doubt is true when another line, or another number, would be it if
-// the blanks outside ASCII counted as blanks.
-func FalsifySprintOf(text string) (sprint string, ok, doubt bool) {
-	sprint, ok = falsifySprint(text, false)
-	wide, _ := falsifySprint(text, true)
-	return sprint, ok, sprint != wide
+// falsifyViewText says why the bytes of a sprint-status file are not text that lines are read from, nil when they are.
+func falsifyViewText(raw []byte) error {
+	if !utf8.Valid(raw) {
+		return errors.New("it is not UTF-8 text")
+	}
+	if n := falsifyNul(string(raw)); n != 0 {
+		return fmt.Errorf("it holds a NUL byte at line %d", n)
+	}
+	return nil
 }
 
-func falsifySprint(text string, wide bool) (string, bool) {
+// FalsifySprintDoubt says whether the sprint that package record read out of a sprint-status file, "" for none, may not
+// be the one its bytes name. The bytes are read twice, a line ending at a line feed alone: with the blanks outside ASCII
+// counted as blanks and without. The two must agree to the letter, and record's must be their number. So a number written
+// with more digits than the adoption floor reads is in doubt when record's, without its leading zeros, has fewer.
+func FalsifySprintDoubt(raw, sprint string) bool {
+	plain := falsifySprint(raw, false)
+	return plain != falsifySprint(raw, true) || (plain == "") != (sprint == "") ||
+		strings.TrimLeft(plain, "0") != strings.TrimLeft(sprint, "0") || record.AdoptFileNumber(plain) != record.AdoptFileNumber(sprint)
+}
+
+// falsifySprint is the digits of the first line `sprint: <digits>` at column 0, a `# comment` allowed after it; "" for none.
+func falsifySprint(text string, wide bool) string {
 	for _, l := range strings.Split(text, "\n") {
 		rest, ok := strings.CutPrefix(l, "sprint:")
 		if !ok {
@@ -340,19 +356,31 @@ func falsifySprint(text string, wide bool) (string, bool) {
 		}
 		tail := falsifyTrimLeft(rest[n:], wide)
 		if n > 0 && (tail == "" || tail[0] == '#') {
-			return rest[:n], true
+			return rest[:n]
 		}
 	}
-	return "", false
+	return ""
 }
 
-// FalsifyPlannedCloseOf reads the planned close out of a sprint-status text: the value of the first line
-// `planned_close:` at column 0, cleaned; "" when that value is empty or no line is there.
-func FalsifyPlannedCloseOf(text string) string {
-	for _, l := range strings.Split(text, "\n") {
-		if rest, ok := strings.CutPrefix(l, "planned_close:"); ok {
-			return FalsifyClean(falsifyTrimLeft(rest, false))
+// FalsifyPlannedClose is the planned close of a sprint-status file: value, as package record read it, when the first
+// `planned_close:` line at column 0 holds that value and nothing else, plain or in one pair of quotes, a ` # comment`
+// allowed after it. Record reads more than that: a quote nothing closes, text after the closing quote, a later line when
+// the first is empty. The answer is then what the first line holds, for the
+// caller to judge; "" when it holds nothing.
+func FalsifyPlannedClose(raw, value string) string {
+	for _, l := range strings.Split(raw, "\n") {
+		rest, ok := strings.CutPrefix(l, "planned_close:")
+		if !ok {
+			continue
 		}
+		rest = strings.TrimFunc(rest, func(r rune) bool { return falsifyIsSpace(r, false) })
+		for _, q := range []string{"", `"`, "'"} {
+			after, ok := strings.CutPrefix(rest, q+value+q)
+			if ok && (after == "" || strings.HasPrefix(falsifyTrimLeft(after, false), "#") && after[0] != '#') {
+				return value
+			}
+		}
+		return rest
 	}
 	return ""
 }

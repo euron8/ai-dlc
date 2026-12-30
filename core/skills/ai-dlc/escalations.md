@@ -93,6 +93,7 @@ not a paraphrase, not the lead's summary:
 
 `**Operator authorization:** <ISO-8601 UTC ts> | "<verbatim quote of the operator's message, ≥12 chars after whitespace is collapsed; a short message is quoted whole, numbering included>"`
 
+A message under 12 characters cannot be cited: ask the operator for a longer one.
 At the gate, `scripts/ai-dlc/go/ai-dlc check escalation-resolution` verifies that
 substring against the session transcript (this sprint's entries only;
 legacy sprints are out of scope), using the same genuine-operator
@@ -148,11 +149,13 @@ recommendation to wait on: it stays open until they supply it.
    | edit of a core file | `CORE-EDIT <path>`, one per path | the same words |
    | trunk-audit finding passed | `AUDIT-PAST <full sha>` | the same words |
    | repair entry disposed `operator-ruling`, as `- ruling: DP-<s>-<n>` | `RULING <finding id> in <record>/<part>`, or `in <record>.md` with no part | the same words |
+   | resolution record of a review series, as `timed_decision: DP-<s>-<n>` | `RESOLUTION <KIND> <pass file>` | `<KIND>` alone, opening the line; the pass file is named above the block's heading |
    | any other record a step names | `DECLARE <what> <value>` | the same words |
 
 2. After its `**Proceeds at:**` time run
    `scripts/ai-dlc/go/ai-dlc decision proceed DP-<s>-<n> --release <literal>`, the id directly
-   after the verb and the literal from the table word for word, a header as one quoted argument. A
+   after the verb and the literal from the table word for word, a header as one quoted argument; for the
+   resolution record of a review series the literal is the table's middle column, `RESOLUTION <KIND> <pass file>`. A
    block whose `(Recommended)` line lacks it is refused. Only for a decision no program reads, and
    no record will name, give `--release NONE`; it then releases no record. Only exit 0 releases anything. An exit 1 whose printed line opens `TIMED-ANSWERED` prints the reply the operator typed: apply that
    reply. On any other exit do not act: the printed line says what is missing.

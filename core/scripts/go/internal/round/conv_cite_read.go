@@ -158,6 +158,17 @@ func (r *convRun) convReleaseTimed(rec string, f convRecordFacts, idx int) (conv
 	case convCiteNo:
 		return convReleased{Why: convTimedRefused(f.Timed, a.Answer, convBase(p.File), f.Kind, corpus.Dir+corpus.Transcript)}, nil
 	}
+	// Asked while the stop is live only: once a later pass has run no new decision can be dated before it, so the record keeps
+	// the release that let that pass run.
+	if home != "" && idx == r.convLast() {
+		used, err := record.DecReviewUse(project, f.Timed)
+		if err != nil {
+			return convReleased{}, err
+		}
+		if used != "" {
+			return convReleased{Why: fmt.Sprintf("it cites %s, and %s. Fix: quote the operator in `operator_authorization:`, or put this stop on a DECISION PENDING block of its own, under a new id.", f.Timed, used)}, nil
+		}
+	}
 	if a.Late != "" {
 		r.core.Late = convAddLine(r.core.Late, convOneLine(rec)+"\t"+convOneLine(a.Late))
 		r.say("LATE ANSWER: %s: an operator record at %s follows the timed decision %s", rec, a.Late, f.Timed)
@@ -167,22 +178,44 @@ func (r *convRun) convReleaseTimed(rec string, f convRecordFacts, idx int) (conv
 	if !r.full() || home == "" {
 		return taken(convReleased{}, nil)
 	}
-	log := record.HistoryRequestsPath(project)
-	hist, err := record.DecHistRead(project, log)
-	if errors.Is(err, fs.ErrNotExist) {
-		return taken(convReleased{}, nil)
-	}
+	t, err := r.convAnswered(project, f.Timed, a.Act)
 	if err != nil {
 		return convReleased{}, err
 	}
-	lines, err := r.w.FS.ReadFile(log)
-	if err != nil {
-		return convReleased{}, err
-	}
-	if t := convOr(convAnsweredAfter(hist.Entries, f.Timed, a.Act), convAnsweredLine(lines, f.Timed, a.Act)); t != "" {
+	if t != "" {
 		return convReleased{Why: fmt.Sprintf("it cites %s, and the operator answered that decision at %s, after the work proceeded, so the timer no longer releases it. Fix: record the resolution again with the operator's words in `operator_authorization:` and no `timed_decision:`, and when the answer differs from the recommendation apply it and mark the escalation entry `**Reversed:** <UTC time>`.", f.Timed, t)}, nil
 	}
 	return taken(convReleased{}, nil)
+}
+
+// convAnswered is when the operator answered the decision after the act, in either history; "" when in neither. An answer
+// picked on a menu counts when a record can quote it.
+func (r *convRun) convAnswered(project base.World, id, act string) (string, error) {
+	log := record.HistoryRequestsPath(project)
+	hist, err := record.DecHistRead(project, log)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	if err == nil {
+		lines, err := r.w.FS.ReadFile(log)
+		if err != nil {
+			return "", err
+		}
+		if t := convOr(convAnsweredAfter(hist.Entries, id, act), convAnsweredLine(lines, id, act)); t != "" {
+			return t, nil
+		}
+	}
+	picked, err := record.DecReviewAnswered(project, id, act)
+	if err != nil {
+		return "", err
+	}
+	for _, p := range picked {
+		// The way on is to quote the answer, so one that no record can quote ends no release.
+		if convQuotable(p.Words) {
+			return p.At, nil
+		}
+	}
+	return "", nil
 }
 
 // convRecordProject is the nearest directory above a record that holds the project's output directory: above the

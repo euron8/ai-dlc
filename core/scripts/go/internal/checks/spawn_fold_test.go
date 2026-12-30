@@ -8,7 +8,6 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
-	"ai-dlc/internal/prov"
 	"ai-dlc/internal/record"
 )
 
@@ -290,28 +289,5 @@ func TestSpawnFoldNames(t *testing.T) {
 		if _, ok := spawnFoldSprint(dir); ok != want {
 			t.Errorf("%q: %v", dir, ok)
 		}
-	}
-}
-
-func TestSpawnBlocks(t *testing.T) {
-	w, _ := basetest.World(t)
-	spawnSchemas(t, w)
-	s, err := prov.LoadSchema(w)
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := "a\u2028b\n" + spawnBlock("skill: x", "tool_use_id: T")
-	b, err := spawnBlocks(s, text)
-	if err != nil || len(b) != 1 || !b[0].Closed {
-		t.Fatalf("%+v, %v", b, err)
-	}
-	if b, err := spawnBlocks(s, strings.Replace(text, "skill: x", "skill: x\u2028tool_use_id: hidden", 1)); err == nil {
-		t.Errorf("a line cut by U+2028 was read: %+v", b)
-	}
-	if v, clash := spawnField(b[0].Body, "tool_use_id"); v != "T" || clash {
-		t.Errorf("tool_use_id %q %v", v, clash)
-	}
-	if got, err := spawnBlocks(s, strings.Replace(text, " v1", " v2", 1)); err != nil || len(got) != 0 {
-		t.Errorf("a block of another version: %+v, %v", got, err)
 	}
 }

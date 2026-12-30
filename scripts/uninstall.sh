@@ -292,60 +292,21 @@ echo "Removing AI/DLC components..."
 
 # Remove the managed transient-state block from the consumer's .gitignore.
 #
-# RUNS BEFORE ANY FILE IS REMOVED: its markers come from .claude/schemas/, which the file
-# loop below now deletes. Placed after that loop, it would find the schema gone and fall to
-# the NOTE branch on every uninstall, leaving the block behind while reporting success.
-#
-# CUT BY MARKER PAIR, never by matching the rules themselves. A consumer may legitimately have
-# written its own rule for one of these paths before installing -- the reference consumer had
-# four of them, hand-added -- and a removal keyed on the patterns would delete those too. The
-# markers bound exactly what install.sh wrote.
-#
-# THE MARKERS ARE READ FROM THE INSTALLED SCHEMA, NOT RESTATED HERE. A second copy of the two
-# strings is a second thing to drift, and the failure is silent: a stale marker in this file
-# leaves the block behind while the uninstall reports success. If the schema is already gone,
-# say so rather than guessing.
-UNINSTALL_STATE_SCHEMA="$PROJECT_ROOT/.claude/schemas/pipeline-state-paths.json"
-CONSUMER_GITIGNORE="$PROJECT_ROOT/.gitignore"
-if [ -f "$CONSUMER_GITIGNORE" ]; then
-  if [ -r "$CONSUMER_GITIGNORE" ] && [ -f "$UNINSTALL_STATE_SCHEMA" ] && command -v jq >/dev/null 2>&1; then
-    UIG_BEGIN="$(jq -r '.block_begin' "$UNINSTALL_STATE_SCHEMA")"
-    UIG_END="$(jq -r '.block_end' "$UNINSTALL_STATE_SCHEMA")"
-    if grep -qxF -- "$UIG_BEGIN" "$CONSUMER_GITIGNORE"; then
-      # Only a closed block is cut. After a begin line with no end line, or with a second begin line before it, what
-      # is ours cannot be told from what the project wrote, and the file stays as it is. So does a file that holds a
-      # NUL, which awk would cut lines at. The file is written through its own name: a link stays one, a mode stays.
-      ig_new="$(mktemp "${TMPDIR:-/tmp}/ai-dlc-uninstall.XXXXXX")" || ig_new=""
-      if [ -z "$ig_new" ]; then
-        KEPT_IGNORE=true
-        echo "  WARNING: no temporary file could be made, so .gitignore was left as it is, with the AI/DLC block in it."
-      elif LC_ALL=C tr -d '\000' < "$CONSUMER_GITIGNORE" | cmp -s - "$CONSUMER_GITIGNORE" && awk -v b="$UIG_BEGIN" -v e="$UIG_END" '
-        $0 == b { if (skip) exit 1; skip = 1; next }
-        skip && $0 == e { skip = 0; next }
-        !skip { print }
-        END { if (skip) exit 1 }
-      ' "$CONSUMER_GITIGNORE" > "$ig_new"; then
-        if cat "$ig_new" > "$CONSUMER_GITIGNORE"; then
-          rm -f "$ig_new"
-          echo "  Removed AI/DLC transient-state block from .gitignore"
-        else
-          echo "  WARNING: .gitignore could not be written (see above). What it should hold is in $ig_new"
-          KEPT_IGNORE=true
-        fi
-      else
-        rm -f "$ig_new"
-        KEPT_IGNORE=true
-        echo "  WARNING: the AI/DLC block in .gitignore is not closed, or the file holds a NUL byte, so .gitignore was left"
-        echo "    as it is. Delete our lines by hand. The block starts at the first of these lines and should end at the second:"
-        echo "      $UIG_BEGIN"
-        echo "      $UIG_END"
-      fi
-    fi
-  else
-    echo "  NOTE: the markers of the managed .gitignore block could not be read (.claude/schemas/pipeline-state-paths.json"
-    echo "    is absent, .gitignore cannot be read, or jq is not on PATH), so the block (if present) was left in place. Delete the lines between"
-    echo "    the AI/DLC transient pipeline state markers by hand."
-  fi
+# RUNS BEFORE ANY FILE IS REMOVED: its marker lines come from .claude/schemas/, which the file loop below deletes.
+# `sync ignore` wrote the block and `sync ignore --remove` takes it out: by its marker lines, never by its patterns,
+# which the project may have written for itself as well.
+if [ -f "$PROJECT_ROOT/.gitignore" ]; then
+  ig_rc=0
+  IG_OUT="$(ai_dlc_go ai-dlc sync ignore --remove)" || ig_rc=$?
+  case "$ig_rc:$IG_OUT" in
+    0:removed=yes) echo "  Removed AI/DLC transient-state block from .gitignore" ;;
+    0:removed=no) ;;
+    *)
+      KEPT_IGNORE=true
+      [ -z "$IG_OUT" ] || printf '%s\n' "$IG_OUT" | sed 's/^/  /'
+      echo "  WARNING: the AI/DLC block was not taken out of .gitignore (exit $ig_rc, see above). If it is there, delete it"
+      echo "    by hand: the lines between the AI/DLC transient pipeline state markers, and the markers." ;;
+  esac
 fi
 
 # Un-merge .claude/settings.json: remove exactly what install.sh merged in, nothing else.

@@ -180,7 +180,7 @@ func RequirementsPrecheck(w base.World, args []string) base.Result {
 	mirrors, skip := requirementsPrecheckMirrors(sprint, slot, prd)
 	found = append(found, mirrors...)
 	if hasSpec {
-		found = append(found, requirementsPrecheckCaps(sprint, prd, spec.Text)...)
+		found = append(found, requirementsPrecheckCaps(sprint, prd, spec)...)
 	}
 	found = append(found, requirementsPrecheckLocators(prd.Rel, cites, lengths)...)
 	found = append(found, requirementsPrecheckWords(docs, slot.Rel, answers, requests)...)

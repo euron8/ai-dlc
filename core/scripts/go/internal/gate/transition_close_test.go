@@ -41,20 +41,26 @@ func TestTransitionWaivedRows(t *testing.T) {
 	row := func(id, verdict, waiver string) record.AdjudVerdictRow {
 		return record.AdjudVerdictRow{CheckID: record.AdjudTextValue(id), Verdict: record.AdjudTextValue(verdict), WaiverID: record.AdjudTextValue(waiver)}
 	}
+	escaped := row("22r", "FAIL_WAIVED", "S7 A")
+	escaped.Verdict.Raw = []byte(`"FAIL\u005fWAIVED"`)
 	for name, c := range map[string]struct {
 		rows []record.AdjudVerdictRow
 		ok   bool
 	}{
-		"waived":                {[]record.AdjudVerdictRow{row("22r", "FAIL_WAIVED", "A \n")}, true},
-		"waived at 22":          {[]record.AdjudVerdictRow{row("22", "FAIL_WAIVED", "A")}, true},
-		"22r over 22":           {[]record.AdjudVerdictRow{row("22", "FAIL_WAIVED", "A"), row("22r", "PASS", "")}, false},
-		"two rows":              {[]record.AdjudVerdictRow{row("22r", "FAIL_WAIVED", "A"), row("22r", "FAIL_WAIVED", "A")}, false},
+		"waived":                {[]record.AdjudVerdictRow{row("22r", "FAIL_WAIVED", "S7 A \n")}, true},
+		"waived at 22":          {[]record.AdjudVerdictRow{row("22", "FAIL_WAIVED", "S7 A")}, true},
+		"22r over 22":           {[]record.AdjudVerdictRow{row("22", "FAIL_WAIVED", "S7 A"), row("22r", "PASS", "")}, false},
+		"two rows":              {[]record.AdjudVerdictRow{row("22r", "FAIL_WAIVED", "S7 A"), row("22r", "FAIL_WAIVED", "S7 A")}, false},
 		"none":                  {nil, false},
-		"a PASS that names one": {[]record.AdjudVerdictRow{row("22r", "PASS", "A")}, false},
+		"a PASS that names one": {[]record.AdjudVerdictRow{row("22r", "PASS", "S7 A")}, false},
 		"no heading":            {[]record.AdjudVerdictRow{row("22r", "FAIL_WAIVED", " ")}, false},
-		"another":               {[]record.AdjudVerdictRow{row("22r", "FAIL_WAIVED", "a")}, false},
+		"another":               {[]record.AdjudVerdictRow{row("22r", "FAIL_WAIVED", "S7 a")}, false},
+		"a wide space behind":   {[]record.AdjudVerdictRow{row("22r", "FAIL_WAIVED", "S7 A\u00a0")}, false},
+		"the word escaped":      {[]record.AdjudVerdictRow{escaped}, false},
+		"another sprint's":      {[]record.AdjudVerdictRow{row("22r", "FAIL_WAIVED", "S70 A")}, false},
 	} {
-		if why := transitionWaived(record.AdjudVerdict{Verdicts: c.rows}, []string{"A", ""}); (why == "") != c.ok {
+		v := record.AdjudVerdict{GateSeriesID: record.AdjudTextValue("implementation-story1x1-s7-x"), Verdicts: c.rows}
+		if why := transitionWaived(v, []string{"S7 A", "S70 A", ""}); (why == "") != c.ok {
 			t.Errorf("%s: %q", name, why)
 		}
 	}

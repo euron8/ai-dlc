@@ -102,13 +102,13 @@ func TestRequirementsPrecheckEveryClass(t *testing.T) {
 				requirementsPrecheckBlock("grep -c alpha data.txt", "1"), // 7-10, 11 blank
 			}, "\n"))
 			x.put(requirementsPrecheckTestSlot, requirementsPrecheckTestLR+"operator said \"never\"\n"+requirementsPrecheckBlock("grep -c beta data.txt", "7"))
-			x.put("specs/s9/a/SPEC.md", "CAP-1\n"+requirementsPrecheckBlock("grep -c alpha data.txt", "5"))
+			x.put("specs/s9/a/SPEC.md", "- **CAP-1** x\n"+requirementsPrecheckBlock("grep -c alpha data.txt", "5"))
 			prd, slot := requirementsPrecheckOutput+requirementsPrecheckTestPRD, requirementsPrecheckOutput+requirementsPrecheckTestSlot
 			const stale = " derived fence records an output its command no longer produces\n"
 			x.precheck(1, "PRECHECK FENCE "+requirementsPrecheckOutput+"specs/s9/a/SPEC.md:3"+stale+
 				"PRECHECK FENCE "+slot+":4"+stale+
 				"PRECHECK MIRROR "+prd+":1 LR-S9-1 differs from the slot's bullet\n"+
-				"PRECHECK CAP "+prd+":3 cites CAP-2, which the SPEC does not carry\n"+
+				"PRECHECK CAP "+prd+":3 cites CAP-2, which the SPEC does not declare\n"+
 				"PRECHECK LOCATOR "+prd+":4 "+cite+"00 exceeds the file (4 lines)\n"+
 				"PRECHECK QUOTE "+prd+":6 \"no\" is not in the "+record.HistoryAnswersName+" entry holding :3\n"+
 				"PRECHECK ATTRIB "+slot+":2 \"never\" is attributed to the operator and is in neither "+record.HistoryAnswersName+" nor "+record.HistoryRequestsName+"\n"+
@@ -254,29 +254,29 @@ func TestRequirementsPrecheckSpec(t *testing.T) {
 	x := newRequirementsPrecheckFx(t)
 	x.put(requirementsPrecheckTestPRD, requirementsPrecheckTestLR+"- **FR-S9-1** a (CAP-1)\n")
 	x.put("specs/s9/SPEC.md", "not in a directory of its own\n")
-	x.put("specs/s8/z/SPEC.md", "CAP-8\n")
-	x.put("specs/s91/z/SPEC.md", "CAP-8\n")
-	x.put("specs/s9/.hidden/SPEC.md", "CAP-8\n")
+	x.put("specs/s8/z/SPEC.md", "- **CAP-8** x\n")
+	x.put("specs/s91/z/SPEC.md", "- **CAP-8** x\n")
+	x.put("specs/s9/.hidden/SPEC.md", "- **CAP-8** x\n")
 	x.put("specs/s9/zz/other.md", "CAP-8\n")
 	x.precheck(0, "PRECHECK clean\n")
-	missing := "PRECHECK CAP " + requirementsPrecheckOutput + requirementsPrecheckTestPRD + ":2 cites CAP-1, which the SPEC does not carry\n"
-	x.put("specs/s9/a/SPEC.md", "CAP-1\n")
+	missing := "PRECHECK CAP " + requirementsPrecheckOutput + requirementsPrecheckTestPRD + ":2 cites CAP-1, which the SPEC does not declare\n"
+	x.put("specs/s9/a/SPEC.md", "- **CAP-1** x\n")
 	x.precheck(0, "PRECHECK clean\n")
-	x.put("specs/s9/b/SPEC.md", "CAP-2\n")
+	x.put("specs/s9/b/SPEC.md", "- **CAP-2** x\n")
 	x.precheck(1, missing)
-	x.put("specs/s9/a/SPEC.md", "CAP-2\n")
-	x.put("specs/s9/b/SPEC.md", "CAP-1\n")
+	x.put("specs/s9/a/SPEC.md", "- **CAP-2** x\n")
+	x.put("specs/s9/b/SPEC.md", "- **CAP-1** x\n")
 	x.precheck(0, "PRECHECK clean\n")
-	x.put("specs/s9/b-v2/SPEC.md", "CAP-2\n")
-	x.put("specs/s9/b.x/SPEC.md", "CAP-2\n")
+	x.put("specs/s9/b-v2/SPEC.md", "- **CAP-2** x\n")
+	x.put("specs/s9/b.x/SPEC.md", "- **CAP-2** x\n")
 	x.precheck(0, "PRECHECK clean\n")
-	x.put("specs/s9/b/SPEC.md", "CAP-1\n\x00")
+	x.put("specs/s9/b/SPEC.md", "- **CAP-1** x\n\x00")
 	if why := x.precheck(2, ""); !strings.Contains(why, "specs/s9/b/SPEC.md holds a NUL byte") {
 		t.Errorf("a NUL byte in the SPEC: %q", why)
 	}
 	x.want(RequirementsMirrorLRVerb, 0, "UNCHANGED\n", "9")
-	x.put("specs/s9/b/SPEC.md", "CAP-1\n")
-	x.put("specs/s9/c_d/SPEC.md", "CAP-2\n")
+	x.put("specs/s9/b/SPEC.md", "- **CAP-1** x\n")
+	x.put("specs/s9/c_d/SPEC.md", "- **CAP-2** x\n")
 	if why := x.precheck(2, ""); !strings.Contains(why, "more than one SPEC") || !strings.Contains(why, "specs/s9/c_d/SPEC.md") {
 		t.Errorf("refused with %q", why)
 	}

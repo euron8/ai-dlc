@@ -53,34 +53,81 @@ func escStatusField(line string) (token string, ok bool) {
 	return "", false
 }
 
+// EscFieldKind is what a field line of an escalation entry says.
+type EscFieldKind int
+
+const (
+	EscFieldNone     EscFieldKind = iota
+	EscFieldStatus                // the status; Value is its token
+	EscFieldAuth                  // an operator authorization; Value is what follows the label
+	EscFieldTimed                 // a timed decision; Value is the decision's id
+	EscFieldQuestion              // the decision or the question
+)
+
+// EscField is one line of an escalation entry as a field. Value is "" where the label has nothing the field reads.
+type EscField struct {
+	Kind  EscFieldKind
+	Value string
+	// Exact: the authorization label is written as the escalation rules give it, letter for letter, bold or not, behind at
+	// most one list or quote mark. The resolution rule takes the other spellings too, for it then checks the citation.
+	Exact bool
+}
+
+var escAuthExactRE = regexp.MustCompile(`^[ \t]*([->][ \t]*)?(\*\*)?Operator authorization:`)
+
+// field reads one line under the rule.
+func (r escRule) field(line string) EscField {
+	if tok, is := escStatusField(line); is {
+		return EscField{Kind: EscFieldStatus, Value: tok}
+	}
+	// A field is the thing that opens its line: quote, list and emphasis marks before it are not text.
+	label := r.lead(line, ">*_-")
+	low := r.lower(label)
+	switch {
+	case strings.HasPrefix(low, "operator authorization:") || strings.HasPrefix(low, "operator_authorization:"):
+		return EscField{Kind: EscFieldAuth, Value: r.lead(line[strings.IndexByte(line, ':')+1:], ""), Exact: escAuthExactRE.MatchString(line)}
+	case strings.HasPrefix(line, escTimedLabel):
+		return EscField{Kind: EscFieldTimed, Value: escDecisionRE.FindString(line)}
+	case strings.HasPrefix(low, "decision/question:"):
+		v := r.lead(label[strings.IndexByte(label, ':')+1:], "*_")
+		return EscField{Kind: EscFieldQuestion, Value: strings.ReplaceAll(v, "\t", " ")}
+	}
+	return EscField{}
+}
+
+// EscFieldOf reads one line of an escalation entry as the resolution rule does. ok is false when a blank or a letter
+// outside the plain set decides what the line says: what it says then cannot be told.
+func EscFieldOf(line string) (f EscField, ok bool) {
+	f = escPlain.field(line)
+	return f, f == escWide.field(line)
+}
+
+// EscSettled says whether a status is one an operator's decision gives an entry.
+func EscSettled(status string) bool { return status == escResolved || status == escOverridden }
+
 // entry reads one record's own lines under the rule.
 func (r escRule) entry(e record.SuppressEntry, archived bool) escEntry {
 	out := escEntry{Header: e.Header, Key: e.Key, Line: e.Line, Holds: e.HasSuppresses, Archived: archived}
 	asked := false
 	for _, line := range e.Body {
-		if tok, is := escStatusField(line); is {
-			if tok != "" {
-				out.Status = tok
+		f := r.field(line)
+		switch f.Kind {
+		case EscFieldStatus:
+			if f.Value != "" {
+				out.Status = f.Value
 			}
-			continue
-		}
-		// A field is the thing that opens its line: quote, list and emphasis marks before it are not text.
-		label := r.lead(line, ">*_-")
-		low := r.lower(label)
-		switch {
-		case strings.HasPrefix(low, "operator authorization:") || strings.HasPrefix(low, "operator_authorization:"):
+		case EscFieldAuth:
 			if out.Auth == "" {
-				out.Auth = r.lead(line[strings.IndexByte(line, ':')+1:], "")
+				out.Auth = f.Value
 			}
-		case strings.HasPrefix(line, escTimedLabel):
+		case EscFieldTimed:
 			if out.Timed == "" {
-				out.Timed = escDecisionRE.FindString(line)
+				out.Timed = f.Value
 			}
-		case strings.HasPrefix(low, "decision/question:"):
+		case EscFieldQuestion:
 			if !asked {
 				asked = true
-				v := r.lead(label[strings.IndexByte(label, ':')+1:], "*_")
-				out.Question = strings.ReplaceAll(v, "\t", " ")
+				out.Question = f.Value
 			}
 		}
 	}
