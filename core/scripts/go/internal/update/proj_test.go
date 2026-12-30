@@ -140,7 +140,9 @@ func TestProjReads(t *testing.T) {
 
 func TestProjAsksGit(t *testing.T) {
 	basetest.Beside(t)
-	w, p := openProj(t)
+	w, _ := basetest.WorldToChange(t, basetest.OtherChange("a loose object of its own commit is moved aside, and a prepared copy holds its objects packed"), basetest.Installed())
+	p, err := ProjOpen(w, w.Root)
+	must(t, err)
 	r := p.Root()
 	put(t, r, "a/f é", "committed")
 	if _, present, err := p.Head("a/f é"); err == nil || present {
@@ -169,18 +171,20 @@ func TestProjAsksGit(t *testing.T) {
 			t.Error("Head answered with the file's object gone")
 		}
 	})
-	second := filepath.Join(t.TempDir(), "second")
-	git(t, w, r, "worktree", "add", "-q", second)
-	p2, err := ProjOpen(w, second)
+	// A linked worktree is a shape: the one that ownRepositories has, and only reads are asked of it.
+	lw, _, places := ownRepositories.ReadOnly(t)
+	first, err := ProjOpen(lw, lw.Root)
+	must(t, err)
+	p2, err := ProjOpen(lw, places["linked"])
 	must(t, err)
 	own, err := p2.GitDir()
 	must(t, err)
 	shared, err := p2.CommonDir()
 	must(t, err)
-	if own != filepath.Join(r, ".git/worktrees/second") || shared != filepath.Join(r, ".git") {
+	if own != filepath.Join(lw.Root, ".git/worktrees/linked") || shared != filepath.Join(lw.Root, ".git") {
 		t.Errorf("a second worktree: own %s, shared %s", own, shared)
 	}
-	if own, err := p.GitDir(); err != nil || own != filepath.Join(r, ".git") {
+	if own, err := first.GitDir(); err != nil || own != filepath.Join(lw.Root, ".git") {
 		t.Errorf("the first worktree: %s %v", own, err)
 	}
 	if out := p.Run(base.Cmd{Dir: "/", Argv: []string{"pwd", "-P"}}); strings.TrimSpace(string(out.Stdout)) != r {
@@ -231,11 +235,10 @@ func dated(w base.World) base.World {
 // clone's.
 func TestInheritedGitVariables(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t, basetest.Installed())
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest, basetest.Installed())
 	u := newUpstream(t, w)
 	other := filepath.Join(filepath.Dir(w.Root), "other")
-	must(t, os.MkdirAll(other, 0o755))
-	git(t, w, other, "init", "-q")
+	basetest.EmptyAtToChange(t, w, other, basetest.OnlyThisTest)
 	want := map[string]string{}
 	for _, dir := range []string{w.Root, other} {
 		put(t, dir, "f", dir)

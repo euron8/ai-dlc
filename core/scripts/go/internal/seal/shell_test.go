@@ -29,9 +29,8 @@ func tNoTS(line string) string { return tTS.ReplaceAllString(line, `"ts":""`) }
 // no time, and not in the ledger of this test. Its two sealed sets are held by the tables of TestSealedSets.
 func TestAgainstShell(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, wt := tWorktree(t)
 	state := tState(w)
-	wt := tWorktree(t, w)
 	stray, err := filepath.EvalSymlinks(t.TempDir()) // no repository holds it
 	if err != nil {
 		t.Fatal(err)

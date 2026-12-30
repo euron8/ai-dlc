@@ -21,8 +21,7 @@ func tSealed(t *testing.T, w base.World, top, rel string) string {
 // One call of the verb places the shards of two worktrees, in turns, one of them with two directories of shards: git is asked
 // once for each directory and once for each worktree, and each shard is compared under its own.
 func TestCheckAsksOnceForEachDirectory(t *testing.T) {
-	w, _ := basetest.World(t)
-	wt := tWorktree(t, w)
+	w, wt := tWorktree(t)
 	second := strings.Replace(tReviewRel("d.md"), "1-code-review", "2-code-review", 1)
 	files := []string{tSealed(t, w, wt, tReviewRel("a.md")), tSealed(t, w, w.Root, tReviewRel("b.md")), tSealed(t, w, wt, tReviewRel("c.md")), tSealed(t, w, wt, second)}
 	asked, run := map[string]int{}, w.Run

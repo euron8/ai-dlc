@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
 
 // Incoming is one release of the clone, its Go tree laid down whole and its ai-dlc-update built.
@@ -273,7 +274,7 @@ func incomingWrite(w base.World, d *Dist, part string, files []DistFile) error {
 	if out.Err != nil || out.Exit != 0 {
 		return fmt.Errorf("its files could not be read%s", distSaid(out))
 	}
-	blobs, err := incomingBlobs(out.Stdout, ids)
+	blobs, err := record.GitBatchBlobs(out.Stdout, ids)
 	if err != nil {
 		return err
 	}

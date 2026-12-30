@@ -442,20 +442,8 @@ func TestCheckpointLeftNote(t *testing.T) {
 // A ledger belongs to the checkout the caller stands in: the root is resolved as the program resolves it,
 // from a directory inside a second worktree.
 func TestCheckpointSecondWorktree(t *testing.T) {
-	w, _ := basetest.World(t)
-	git := func(args ...string) {
-		t.Helper()
-		if out := base.Git(w, "", args...); out.Err != nil || out.Exit != 0 {
-			t.Fatalf("git %v: %v %s", args, out.Err, out.Stderr)
-		}
-	}
-	git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "one")
-	parent, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	second := filepath.Join(parent, "second")
-	git("worktree", "add", "-q", "--detach", second)
+	w, _, places := secondMade.Copy(t)
+	second := places[madeSecond]
 
 	in := w
 	in.Cwd = filepath.Join(second, "a", "b")

@@ -92,17 +92,9 @@ func TestTranscriptLocate(t *testing.T) {
 // it, and a session started through a link to the root is this project's by the root's real path.
 func TestTranscriptLocateWorktreeAndLink(t *testing.T) {
 	const id = "wt-1"
-	w, c := basetest.World(t)
+	w, c, _ := readRepo.ReadOnly(t)
 	home := t.TempDir()
 	c.SetEnv("HOME", home)
-	for _, args := range [][]string{
-		{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "one"},
-		{"worktree", "add", "-q", "--detach", filepath.Join(w.Root, "wt"), "HEAD"},
-	} {
-		if out := base.Git(w, w.Root, args...); out.Err != nil || out.Exit != 0 {
-			t.Fatalf("git %v: %+v", args, out)
-		}
-	}
 	own := transcriptPut(t, home, record.TranscriptSlug(w.Root), id)
 	inWT := w
 	inWT.Root = filepath.Join(w.Root, "wt")

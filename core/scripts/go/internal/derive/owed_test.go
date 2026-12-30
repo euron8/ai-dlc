@@ -54,7 +54,17 @@ const (
 // owedWorld is a tree in sprint 7 with the schema, the core list and one core file in place.
 func owedWorld(t *testing.T, opts ...basetest.Option) *tw {
 	t.Helper()
-	x := newWorld(t, opts...)
+	return owedTree(t, newWorld(t, opts...))
+}
+
+// owedWorldToChange is owedWorld for a test that then changes its repository with git.
+func owedWorldToChange(t *testing.T, why basetest.WhyChange, opts ...basetest.Option) *tw {
+	t.Helper()
+	return owedTree(t, newWorldToChange(t, why, opts...))
+}
+
+func owedTree(t *testing.T, x *tw) *tw {
+	t.Helper()
 	rel, _ := base.InLayout(x.w.Layout, sprintSchemaDist)
 	x.put(rel, string(realSchema(t)))
 	manifest := "core/skills/ai-dlc/core-manifest.md"
@@ -252,7 +262,7 @@ func TestOwedRows(t *testing.T) {
 func TestOwedLivingSweep(t *testing.T) {
 	for name, opts := range layouts {
 		t.Run(name, func(t *testing.T) {
-			x := owedWorld(t, opts...)
+			x := owedWorldToChange(t, basetest.OnlyThisTest, opts...)
 			const core = "scripts/ai-dlc/tool.txt"
 			x.put(plan+"prd.md", doc(
 				"grep -c alpha "+core, "9", // stale, reads a core file

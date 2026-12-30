@@ -2,13 +2,11 @@ package record_test
 
 import (
 	"errors"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"ai-dlc/internal/base"
-	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -17,14 +15,9 @@ import (
 // leads from the linked worktree to it.
 func TestTranscriptLocateAgain(t *testing.T) {
 	const id = "0a1b2c3d-aaaa-bbbb-cccc-000000000002"
-	w, c := basetest.World(t)
-	home, main, tree := t.TempDir(), w.Root, filepath.Join(t.TempDir(), "tree")
+	w, c, places := readRepo.ReadOnly(t)
+	home, main, tree := t.TempDir(), w.Root, places[madeLinked]
 	c.SetEnv("HOME", home)
-	for _, args := range [][]string{{"commit", "-q", "--allow-empty", "-m", "one"}, {"worktree", "add", "-q", "--detach", tree}} {
-		if out := w.Run(base.Cmd{Dir: main, Argv: append([]string{"git"}, args...)}); out.Err != nil || out.Exit != 0 {
-			t.Fatalf("git %q: %v %s", args, out.Err, out.Stderr)
-		}
-	}
 	w.Root, w.Cwd = tree, tree
 	run, asked, broken := w.Run, 0, true
 	w.Run = func(cmd base.Cmd) base.Out {

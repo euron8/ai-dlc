@@ -132,11 +132,10 @@ func TestRowThatCannotBeRead(t *testing.T) {
 // A review shard in a linked worktree is judged by the main checkout's ledger.
 func TestReviewRowThatCannotBeRead(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, wt := tWorktree(t)
 	if err := os.MkdirAll(tState(w)+"/"+tPlan, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	wt := tWorktree(t, w)
 	f := tPut(t, tReviewShard(wt, "f.md"), "text\n")
 	line := func(text string) string {
 		return tSeal(record.ArtifactSeal{Path: tReviewRel("f.md"), Root: wt, Actor: ActorAgent, AgentID: tAgent, Tool: "Write", SHA256: Sha([]byte(text))})
@@ -176,7 +175,7 @@ func TestTreesThatAreReadBack(t *testing.T) {
 	} {
 		at := w
 		if at.Root = w.Root + "/" + c.dir; c.dir == "" {
-			at.Root = tWorktree(t, w)
+			at, at.Root = tWorktree(t) // a copy of its own, with the linked worktree
 		}
 		f := tPut(t, tShard(at, "a.md"), "text\n")
 		wrote, moved, want := "recorded", "refused", "match"

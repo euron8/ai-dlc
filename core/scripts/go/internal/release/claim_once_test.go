@@ -22,8 +22,12 @@ func TestClaimReadsAFileOfACommitOnce(t *testing.T) {
 			for _, p := range strings.Fields(paths) {
 				looks[at+" "+p]++
 			}
+		} else if strings.HasSuffix(all, " cat-file --batch") {
+			for _, id := range strings.Fields(string(c.Stdin)) {
+				blobs[id]++
+			}
 		} else if strings.Contains(all, " cat-file blob ") {
-			blobs[all]++
+			t.Errorf("a blob read by itself: %s", all)
 		}
 		return run(c)
 	}

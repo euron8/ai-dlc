@@ -12,14 +12,28 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
-// retiredCommit adds one commit to the release repository and gives its id.
-func retiredCommit(t *testing.T, w base.World, dir string, tree classifyFiles) string {
-	t.Helper()
-	tree.lay(t, dir)
-	git(t, w, dir, "add", "-A")
-	classifyCommit(t, w, dir, "-qm", "next")
-	return git(t, w, dir, "rev-parse", "HEAD")
-}
+// retiredReleases is a release repository of five commits, the third tagged `at`, and a shallow clone of that tag (shallow). Its readers
+// write nothing.
+var retiredReleases = basetest.Share(func(m *basetest.Making) error {
+	w := m.World
+	d := w.Root
+	commit := func(tree classifyFiles) {
+		tree.lay(preparing{}, d)
+		gitMade(w, d, "add", "-A")
+		classifyCommit(preparing{}, w, d, "-qm", "next")
+	}
+	commit(classifyFiles{"core/fixtures/early/run.sh": "1", "core/fixtures/gone/run.sh": "1", "core/fixtures/ships/run.sh": "1",
+		"core/fixtures/m[a]rk/run.sh": "1", "core/fixtures/m[a]rk/.dist-only": "", "core/fixtures/lib/x.sh": "1", "core/fixtures/lib/in/.dist-only": "",
+		"core/fixtures/plain": "a file"})
+	commit(classifyFiles{"core/fixtures/early/run.sh": "-"})
+	commit(classifyFiles{"core/fixtures/gone/run.sh": "-"})
+	gitMade(w, d, "tag", "at")
+	commit(classifyFiles{"core/fixtures/ships/run.sh": "-", "core/fixtures/m[a]rk/run.sh": "-", "core/fixtures/m[a]rk/.dist-only": "-",
+		"core/fixtures/lib/x.sh": "-", "core/fixtures/lib/in/.dist-only": "-", "core/fixtures/plain": "-", "core/scripts/go/go.mod": "module x\n"})
+	commit(classifyFiles{"core/scripts/go/a.go": "package x\n"})
+	gitMade(w, d, "clone", "-q", "--depth", "1", "--branch", "at", "file://"+d, m.Place("shallow"))
+	return nil
+})
 
 // retiredHeads is the rows' status and place, without the text.
 func retiredHeads(rows []string) (out []string) {
@@ -40,17 +54,10 @@ func retiredCause(a ClassifyAnswer[ClassifyFinding]) string {
 
 func TestClassifyRetiredTests(t *testing.T) {
 	basetest.Beside(t)
-	dw, _ := basetest.World(t)
-	d := dw.Root
-	retiredCommit(t, dw, d, classifyFiles{"core/fixtures/early/run.sh": "1", "core/fixtures/gone/run.sh": "1", "core/fixtures/ships/run.sh": "1",
-		"core/fixtures/m[a]rk/run.sh": "1", "core/fixtures/m[a]rk/.dist-only": "", "core/fixtures/lib/x.sh": "1", "core/fixtures/lib/in/.dist-only": "",
-		"core/fixtures/plain": "a file"})
-	from := retiredCommit(t, dw, d, classifyFiles{"core/fixtures/early/run.sh": "-"})
-	theirs := retiredCommit(t, dw, d, classifyFiles{"core/fixtures/gone/run.sh": "-"})
-	retiredCommit(t, dw, d, classifyFiles{"core/fixtures/ships/run.sh": "-", "core/fixtures/m[a]rk/run.sh": "-", "core/fixtures/m[a]rk/.dist-only": "-",
-		"core/fixtures/lib/x.sh": "-", "core/fixtures/lib/in/.dist-only": "-", "core/fixtures/plain": "-", "core/scripts/go/go.mod": "module x\n"})
-	overCommit := git(t, dw, d, "rev-parse", "HEAD")
-	later := retiredCommit(t, dw, d, classifyFiles{"core/scripts/go/a.go": "package x\n"})
+	dw, _, places := retiredReleases.ReadOnly(t)
+	d, shallow := dw.Root, places["shallow"]
+	id := func(rev string) string { return git(t, dw, d, "rev-parse", rev) }
+	from, theirs, overCommit, later := id("HEAD~3"), id("HEAD~2"), id("HEAD~1"), id("HEAD")
 
 	w, _ := basetest.World(t, basetest.Installed())
 	classifyFiles{"tests/fixtures/early/run.sh": "1", "tests/fixtures/gone/run.sh": "edited", "tests/fixtures/ships/run.sh": "1", "tests/fixtures/m[a]rk/run.sh": "1",
@@ -99,9 +106,6 @@ func TestClassifyRetiredTests(t *testing.T) {
 	}
 
 	// A shallow clone still answers for the marked tests, and refuses the rest.
-	shallow := filepath.Join(t.TempDir(), "shallow")
-	git(t, dw, d, "tag", "at", theirs)
-	git(t, dw, d, "clone", "-q", "--depth", "1", "--branch", "at", "file://"+d, shallow)
 	sr, err := ClassifyOpen(w, shallow, "HEAD", "HEAD", w.Root)
 	must(t, err)
 	got = ClassifyRetiredTests(w, sr)

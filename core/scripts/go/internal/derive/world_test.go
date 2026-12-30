@@ -1,6 +1,7 @@
 package derive
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,7 +44,18 @@ type tw struct {
 func newWorld(t *testing.T, opts ...basetest.Option) *tw {
 	t.Helper()
 	w, c := basetest.World(t, opts...)
-	x := &tw{t: t, w: w, c: c}
+	return seeded(&tw{t: t, w: w, c: c})
+}
+
+// newWorldToChange is newWorld for a test that then changes its repository with git.
+func newWorldToChange(t *testing.T, why basetest.WhyChange, opts ...basetest.Option) *tw {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, why, opts...)
+	return seeded(&tw{t: t, w: w, c: c})
+}
+
+func seeded(x *tw) *tw {
+	x.t.Helper()
 	x.put("data.txt", "alpha\nbeta\nalpha gamma\n")
 	return x
 }
@@ -93,6 +105,40 @@ func (x *tw) commit() {
 	x.t.Helper()
 	x.git(x.w.Root, "add", "-A")
 	x.git(x.w.Root, "commit", "-q", "--allow-empty", "-m", "c")
+}
+
+// prepGit runs git in a preparation, as tw.git does in a test.
+func prepGit(m *basetest.Making, dir string, args ...string) error {
+	argv := append([]string{"git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)
+	out := m.World.Run(base.Cmd{Dir: dir, Argv: argv})
+	if out.Err != nil || out.Exit != 0 {
+		return fmt.Errorf("git %v: exit %d %v\n%s%s", args, out.Exit, out.Err, out.Stdout, out.Stderr)
+	}
+	return nil
+}
+
+// prepCommit writes files into the preparation's project and commits all of it.
+func prepCommit(m *basetest.Making, files map[string]string) error {
+	for rel, content := range files {
+		p := filepath.Join(m.World.Root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			return err
+		}
+	}
+	if err := prepGit(m, m.World.Root, "add", "-A"); err != nil {
+		return err
+	}
+	return prepGit(m, m.World.Root, "commit", "-q", "--allow-empty", "-m", "c")
+}
+
+// copyWorld is a copy of a prepared state, and the places of it.
+func copyWorld(t *testing.T, k *basetest.Prepared) (*tw, basetest.Places) {
+	t.Helper()
+	w, c, places := k.Copy(t)
+	return &tw{t: t, w: w, c: c}, places
 }
 
 // spy wraps the World's Run: every start is counted by kind, and env is added to each.
@@ -426,7 +472,7 @@ func TestUnrun(t *testing.T) {
 
 // A verdict is a function of the tree: what the caller's environment holds does not reach a derivation.
 func TestEnvironmentIsPinned(t *testing.T) {
-	x := newWorld(t)
+	x := newWorldToChange(t, basetest.BetweenRuns)
 	const show = `awk 'BEGIN { print ENVIRON["COLUMNS"] "," ENVIRON["GREP_OPTIONS"] "," ENVIRON["GIT_EXTERNAL_DIFF"] "," ENVIRON["GIT_PAGER"] "," ENVIRON["RIPGREP_CONFIG_PATH"] }'`
 	x.spy("COLUMNS=200", "GREP_OPTIONS=-v", "GIT_EXTERNAL_DIFF=/usr/bin/true", "GIT_PAGER=cat", "RIPGREP_CONFIG_PATH=/x")
 	// The control: a plain command does see them.
@@ -445,7 +491,7 @@ func TestEnvironmentIsPinned(t *testing.T) {
 	if got.Refused != "" || got.Unrun != "" {
 		t.Fatalf("git diff --stat: %+v", got)
 	}
-	y := newWorld(t)
+	y := newWorldToChange(t, basetest.OnlyThisTest)
 	y.put("wide.txt", strings.Repeat("x\n", 300))
 	y.commit()
 	y.put("wide.txt", strings.Repeat("y\n", 300))
@@ -509,25 +555,35 @@ func TestSubdirectory(t *testing.T) {
 	}
 }
 
+// repositoriesAround is a committed project with a linked worktree and a second repository beside it, a bare clone of it and a
+// repository of its own inside it.
+var repositoriesAround = basetest.Prepare(func(m *basetest.Making) error {
+	if err := prepCommit(m, map[string]string{"data.txt": "alpha\nbeta\nalpha gamma\n", "sub/in.txt": "x\n"}); err != nil {
+		return err
+	}
+	root := m.World.Root
+	for _, args := range [][]string{
+		{"worktree", "add", "-q", "--detach", m.Place("linked-wt")},
+		{"init", "-q", m.Place("second")},
+		{"clone", "-q", "--bare", root, filepath.Join(root, "bare.git")},
+		{"init", "-q", filepath.Join(root, "nested")},
+	} {
+		if err := prepGit(m, root, args...); err != nil {
+			return err
+		}
+	}
+	return nil
+})
+
 func TestGitDirectories(t *testing.T) {
-	x := newWorld(t)
-	x.put("sub/in.txt", "x\n")
-	x.commit()
-	outside := filepath.Dir(x.w.Root)
-	wt := filepath.Join(outside, "linked-wt")
-	x.git(x.w.Root, "worktree", "add", "-q", "--detach", wt)
-	second := filepath.Join(outside, "second")
-	x.git(outside, "init", "-q", second)
-	bare := filepath.Join(x.w.Root, "bare.git")
-	x.git(x.w.Root, "clone", "-q", "--bare", x.w.Root, bare)
-	x.git(x.w.Root, "init", "-q", filepath.Join(x.w.Root, "nested"))
+	x, places := copyWorld(t, repositoriesAround)
+	wt, second, bare := places["linked-wt"], places["second"], filepath.Join(x.w.Root, "bare.git")
 	if err := os.Symlink(second, filepath.Join(x.w.Root, "away")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(filepath.Join(x.w.Root, "sub"), filepath.Join(x.w.Root, "near")); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.RemoveAll(wt); os.RemoveAll(second) })
 	cases := []struct {
 		dir   string
 		admit bool
@@ -558,7 +614,15 @@ func TestGitDirectories(t *testing.T) {
 		t.Error("a second -C was admitted")
 	}
 	// The bare clone's own config never runs: its diff.external would.
-	x.git(bare, "config", "diff.external", "touch "+filepath.Join(x.w.Root, "canary"))
+	// The line is written as a file: the rows above are asked before the clone holds it.
+	config, err := os.ReadFile(bare + "/config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.put("bare.git/config", string(config)+"[diff]\n\texternal = \"touch "+filepath.Join(x.w.Root, "canary")+"\"\n")
+	if said := x.git(bare, "config", "diff.external"); said != "touch "+filepath.Join(x.w.Root, "canary") {
+		t.Fatalf("the bare clone's configuration says %q", said)
+	}
 	if got := RunCommand(x.w, "", "git -C bare.git log --oneline", time.Time{}); got.Refused == "" {
 		t.Error("a command in the bare clone ran")
 	}

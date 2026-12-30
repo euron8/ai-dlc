@@ -2,6 +2,7 @@ package base_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,12 +12,23 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
+// committedWithWorktree is an installed project with one commit and a detached linked worktree beside it.
+var committedWithWorktree = basetest.Prepare(func(m *basetest.Making) error {
+	for _, args := range [][]string{{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "one"},
+		{"worktree", "add", "-q", "--detach", m.Place("linked")}} {
+		if out := base.Git(m.World, m.World.Root, args...); out.Err != nil || out.Exit != 0 {
+			return fmt.Errorf("git %q: %v %s", args, out.Err, out.Stderr)
+		}
+	}
+	return nil
+}, basetest.Installed())
+
 // The worktree's own GIT_DIR passes, as a git hook exports it; another repository's, or none, is refused by name.
 func TestOwnGitDir(t *testing.T) {
 	basetest.Beside(t)
-	w, c := basetest.World(t, basetest.Installed())
+	w, c, places := committedWithWorktree.Copy(t)
 	beside := func(name string) string { return filepath.Join(filepath.Dir(w.Root), name) }
-	own, other, empty, linked := w.Root+"/.git", beside("other"), beside("empty"), beside("linked")
+	own, other, empty, linked := w.Root+"/.git", beside("other"), beside("empty"), places["linked"]
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -26,12 +38,7 @@ func TestOwnGitDir(t *testing.T) {
 	for _, dir := range []string{other, empty, w.Root + "/sub"} {
 		must(os.MkdirAll(dir, 0o755))
 	}
-	for _, step := range [][]string{{other, "init", "-q"}, {w.Root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "one"},
-		{w.Root, "worktree", "add", "-q", "--detach", linked}} {
-		if out := base.Git(w, step[0], step[1:]...); out.Err != nil || out.Exit != 0 {
-			t.Fatalf("git %q: %v %s", step, out.Err, out.Stderr)
-		}
-	}
+	basetest.EmptyAt(t, w, other)
 	must(os.Symlink(own, beside("link")))
 	inTree := own + "/worktrees/linked"
 	type row struct{ root, own, env, plain, says string }

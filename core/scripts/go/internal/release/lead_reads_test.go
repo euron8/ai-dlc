@@ -15,7 +15,11 @@ func (l *leadLab) asked() *[]string {
 	run := l.w.Run
 	l.w.Run = func(cmd base.Cmd) base.Out {
 		if cmd.Argv[0] == "git" {
-			all = append(all, cmd.Dir+"\x00"+strings.Join(cmd.Argv[1:], " "))
+			words := strings.Join(cmd.Argv[1:], " ")
+			if strings.HasSuffix(words, "cat-file --batch") { // which blobs it asks for is on its standard input
+				words += "\n" + string(cmd.Stdin)
+			}
+			all = append(all, cmd.Dir+"\x00"+words)
 		}
 		return run(cmd)
 	}
@@ -24,7 +28,7 @@ func (l *leadLab) asked() *[]string {
 
 // leadAskedTwice lists the questions about commits that were asked again in the main checkout. Bytes that two
 // commits share are asked for once as well.
-func leadAskedTwice(l *leadLab, all []string) (twice []string, files int) {
+func leadAskedTwice(l *leadLab, all []string) (twice []string, files, batches int) {
 	seen := map[string]bool{}
 	for _, a := range all {
 		dir, words, _ := strings.Cut(a, "\x00")
@@ -34,12 +38,22 @@ func leadAskedTwice(l *leadLab, all []string) (twice []string, files int) {
 		if strings.Contains(words, "ls-tree ") {
 			files++
 		}
-		if seen[words] {
-			twice = append(twice, words)
+		asked := []string{words}
+		if _, ids, ok := strings.Cut(words, "cat-file --batch\n"); ok { // a question for each blob it names
+			batches++
+			asked = nil
+			for _, id := range strings.Fields(ids) {
+				asked = append(asked, "blob "+id)
+			}
 		}
-		seen[words] = true
+		for _, q := range asked {
+			if seen[q] {
+				twice = append(twice, q)
+			}
+			seen[q] = true
+		}
 	}
-	return twice, files
+	return twice, files, batches
 }
 
 // A stamp asks one question about a commit once: what was read is handed on. A commit's version file and ledgers come
@@ -51,13 +65,14 @@ func TestLeadStampReadsOnce(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		files int    // listings: of a version file and three ledgers, or of a whole commit
+		reads int    // of those listings, the ones whose bytes one batch then read
 		gone  string // of the files a release builds itself, those the base lacks
 		make  func(l *leadLab) []string
 	}{
-		{"three on the base", 6, "", func(l *leadLab) []string {
+		{"three on the base", 6, 5, "", func(l *leadLab) []string {
 			return []string{l.member("A", "", "", map[string]string{"a": "a\n"}), l.member("B", "one text", "more", map[string]string{"b": "b\n"}), l.member("C", "", "", map[string]string{"c": "c\n"})}
 		}},
-		{"two on an older main and one on the second", 9, "", func(l *leadLab) []string {
+		{"two on an older main and one on the second", 9, 6, "", func(l *leadLab) []string {
 			a, b := l.member("A", "", "", map[string]string{"a": "a\n"}), l.member("B", "one text", "more", map[string]string{"tool.txt": "a\nb\nc\nd\nB\n"})
 			c := l.commit(b, leadPH+": C\n\nC body\n", map[string]string{
 				leadChangelogPath: strings.Replace(l.file(b, leadChangelogPath), "- B text\n", "- B text\n\n### C\n\n- C text\n", 1),
@@ -65,7 +80,7 @@ func TestLeadStampReadsOnce(t *testing.T) {
 			l.moveMain(l.commit(l.base, "1.5.1: later\n", map[string]string{"tool.txt": "M\nb\nc\nd\ne\n", leadVersionPath: "1.5.1\n"}))
 			return []string{a, b, c}
 		}},
-		{"a base with no archive", 5, leadArchivePath, func(l *leadLab) []string {
+		{"a base with no archive", 5, 3, leadArchivePath, func(l *leadLab) []string {
 			l.moveMain(l.commit(l.base, "1.5.0: later\n", map[string]string{leadArchivePath: leadLabGone}))
 			return []string{l.member("A", "", "", map[string]string{"a": "a\n"})}
 		}},
@@ -74,9 +89,14 @@ func TestLeadStampReadsOnce(t *testing.T) {
 		members := c.make(l)
 		all := l.asked()
 		base := l.want(LeadStamp, 0, "", append([]string{"--version", "1.6.0", "--branch", "rel"}, members...)...).Values["base"]
-		twice, files := leadAskedTwice(l, *all)
-		if len(twice) > 0 || files != c.files {
-			t.Errorf("%s: %d listings, want %d; asked again: %q", c.name, files, c.files, twice)
+		twice, files, batches := leadAskedTwice(l, *all)
+		if len(twice) > 0 || files != c.files || batches != c.reads {
+			t.Errorf("%s: %d listings and %d batches, want %d and %d; asked again: %q", c.name, files, batches, c.files, c.reads, twice)
+		}
+		for _, a := range *all {
+			if strings.Contains(a, "cat-file blob ") {
+				t.Errorf("%s: a blob read by itself: %q", c.name, a)
+			}
 		}
 		var checkouts, removes []string
 		for _, a := range *all {
@@ -219,7 +239,7 @@ func TestLeadStatusReadsOnce(t *testing.T) {
 	if r := l.want(LeadStatus, 0, ""); r.Values["releases"] != "3" {
 		t.Fatalf("%+v", r)
 	}
-	twice, _ := leadAskedTwice(l, *all)
+	twice, _, _ := leadAskedTwice(l, *all)
 	commits := 0
 	for _, a := range *all {
 		if strings.HasPrefix(a, l.w.Root+"\x00rev-parse --verify --quiet ") {

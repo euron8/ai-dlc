@@ -561,27 +561,39 @@ func TestRecordTool(t *testing.T) {
 	}
 }
 
-// tGit runs git in a test World and fails the test when git does.
-func tGit(t *testing.T, w base.World, dir string, args ...string) string {
-	t.Helper()
-	out := base.Git(w, dir, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid"}, args...)...)
+// prepGit runs git in a preparation.
+func prepGit(m *basetest.Making, dir string, args ...string) error {
+	out := base.Git(m.World, dir, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid"}, args...)...)
 	if out.Err != nil || out.Exit != 0 {
-		t.Fatalf("git %v: exit %d %v: %s", args, out.Exit, out.Err, out.Stderr)
+		return fmt.Errorf("git %v: exit %d %v: %s", args, out.Exit, out.Err, out.Stderr)
 	}
-	return strings.TrimSpace(string(out.Stdout))
+	return nil
 }
 
-// tWorktree makes a second worktree of the World's repository, outside it.
-func tWorktree(t *testing.T, w base.World) string {
-	t.Helper()
-	tGit(t, w, w.Root, "commit", "-q", "--allow-empty", "-m", "base")
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+// prepWorktree commits in the repository at dir and adds a detached linked worktree of it, the place "wt".
+func prepWorktree(m *basetest.Making, dir string) error {
+	if err := prepGit(m, dir, "commit", "-q", "--allow-empty", "-m", "base"); err != nil {
+		return err
 	}
-	wt := filepath.Join(dir, "wt")
-	tGit(t, w, w.Root, "worktree", "add", "-q", "--detach", wt)
-	return wt
+	return prepGit(m, dir, "worktree", "add", "-q", "--detach", m.Place("wt"))
+}
+
+// linked is a project with one commit and a detached linked worktree outside it.
+var linked = basetest.Prepare(func(m *basetest.Making) error { return prepWorktree(m, m.World.Root) })
+
+// nestedLinked is linked with a second detached worktree nested in the project.
+var nestedLinked = basetest.Prepare(func(m *basetest.Making) error {
+	if err := prepWorktree(m, m.World.Root); err != nil {
+		return err
+	}
+	return prepGit(m, m.World.Root, "worktree", "add", "-q", "--detach", filepath.Join(m.World.Root, ".claude", "worktrees", "dev"))
+})
+
+// tWorktree gives a copy of linked, and the path of its linked worktree.
+func tWorktree(t *testing.T) (base.World, string) {
+	t.Helper()
+	w, _, places := linked.Copy(t)
+	return w, places["wt"]
 }
 
 func tReviewShard(wt, name string) string {
@@ -592,8 +604,7 @@ func tReviewRel(name string) string { return tReview + "s3/shards/1-code-review-
 
 func TestReviewShard(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
-	wt := tWorktree(t, w)
+	w, wt := tWorktree(t)
 	const mark = seatMarker + "review code-reviewer"
 	f := tPut(t, tReviewShard(wt, "f.md"), "finding\n")
 	// The worktree has a stale copy of the state directory with a row that would match: it is never read.
@@ -744,8 +755,8 @@ func TestReviewShard(t *testing.T) {
 }
 
 func TestReviewPlacement(t *testing.T) {
-	w, _ := basetest.World(t)
-	wt := tWorktree(t, w)
+	w, _, places := nestedLinked.Copy(t)
+	wt := places["wt"]
 	f := tPut(t, tReviewShard(wt, "f.md"), "finding\n")
 	tRow(t, w, record.ArtifactSeal{Path: tReviewRel("f.md"), Root: wt, Actor: ActorAgent, AgentID: tAgent, SHA256: Sha([]byte("finding\n"))})
 
@@ -800,8 +811,7 @@ func TestReviewPlacement(t *testing.T) {
 
 	// A worktree nested in the checkout, removed whole: git would place its shard in the OUTER checkout,
 	// where it is no review shard. That is "cannot place", never "outside the sealed set".
-	nested := filepath.Join(w.Root, ".claude", "worktrees", "dev")
-	tGit(t, w, w.Root, "worktree", "add", "-q", "--detach", nested)
+	nested := filepath.Join(w.Root, ".claude", "worktrees", "dev") // prepared
 	inner := tPut(t, tReviewShard(nested, "f.md"), "finding\n")
 	if rec, err := RecordTool(w, tState(w), ToolWrite{Tool: "Write", FilePath: inner, AgentID: tAgent}); err != nil || rec.Status != RecordAppended {
 		t.Fatalf("%+v %v", rec, err)
@@ -828,7 +838,7 @@ func TestReviewPlacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tGit(t, w, other, "init", "-q")
+	basetest.EmptyAt(t, w, other)
 	hooked := w
 	asked := 0
 	hooked.Run = func(c base.Cmd) base.Out {

@@ -18,7 +18,7 @@ import (
 // classifyFiles is a tree for a test: a name to its text. "-" takes the file away from the tree before it.
 type classifyFiles map[string]string
 
-func (f classifyFiles) lay(t *testing.T, root string) {
+func (f classifyFiles) lay(t testing.TB, root string) {
 	t.Helper()
 	for name, text := range f {
 		if text == "-" {

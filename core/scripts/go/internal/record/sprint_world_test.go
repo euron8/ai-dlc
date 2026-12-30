@@ -17,9 +17,9 @@ var (
 	realSchemaErr  string
 )
 
-// realSchema reads the schema of the tree this test file lives in, where that tree's layout puts it.
-func realSchema(t *testing.T) []byte {
-	t.Helper()
+// readRealSchema reads the schema of the tree this test file lives in, where that tree's layout puts it, and says why
+// it could not.
+func readRealSchema() ([]byte, string) {
 	realSchemaOnce.Do(func() {
 		cwd, err := os.Getwd()
 		if err != nil {
@@ -44,10 +44,17 @@ func realSchema(t *testing.T) []byte {
 			realSchemaErr = err.Error()
 		}
 	})
-	if realSchemaErr != "" {
-		t.Fatalf("the schema: %s", realSchemaErr)
+	return realSchemaData, realSchemaErr
+}
+
+// realSchema is readRealSchema for a test.
+func realSchema(t *testing.T) []byte {
+	t.Helper()
+	data, errText := readRealSchema()
+	if errText != "" {
+		t.Fatalf("the schema: %s", errText)
 	}
-	return realSchemaData
+	return data
 }
 
 func schemaOf(t *testing.T) *SprintSchema {

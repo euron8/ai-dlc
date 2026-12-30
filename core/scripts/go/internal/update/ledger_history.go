@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
 
 // What re-verification asks the distribution's history. A question git does not answer ends the run: it is
@@ -222,7 +223,7 @@ func (h *ledgerHistory) absorbedAt(file string, closed func(text string) bool) (
 	if out.Err != nil || out.Exit != 0 {
 		return "", fmt.Errorf("the releases' files could not be read%s", distSaid(out))
 	}
-	blobs, err := incomingBlobs(out.Stdout, ids)
+	blobs, err := record.GitBatchBlobs(out.Stdout, ids)
 	if err != nil {
 		return "", err
 	}
@@ -298,7 +299,7 @@ func (h *ledgerHistory) lay(w base.World) (dir string, err error) {
 	if out.Err != nil || out.Exit != 0 {
 		return "", fmt.Errorf("its files could not be read%s", distSaid(out))
 	}
-	blobs, err := incomingBlobs(out.Stdout, ids)
+	blobs, err := record.GitBatchBlobs(out.Stdout, ids)
 	if err != nil {
 		return "", err
 	}

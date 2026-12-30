@@ -1,6 +1,8 @@
 package release
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +36,7 @@ func TestCommitFiles(t *testing.T) {
 		{"one listing", commitFilesOfOneListing},
 		{"a name", commitFilesOfAName},
 		{"a failed read", commitFilesFailedRead},
+		{"a missing object", commitFilesMissingObject},
 		{"a claim's ledgers", claimLedgersAreThemselves},
 		{"a receipts run", backlogRunReadsACommitOnce},
 	} {
@@ -41,13 +44,15 @@ func TestCommitFiles(t *testing.T) {
 	}
 }
 
-// commitFilesAsked counts the listings and the blobs read.
+// commitFilesAsked counts the listings and the blobs read. A blob comes through a batch; one read by itself counts for a hundred.
 func commitFilesAsked(all []string) (lists, blobs int) {
 	for _, a := range all {
 		if strings.Contains(a, " ls-tree ") {
 			lists++
+		} else if words, ids, ok := strings.Cut(a, "\n"); ok && strings.HasSuffix(words, "cat-file --batch") {
+			blobs += len(strings.Fields(ids))
 		} else if strings.Contains(a, "cat-file blob ") {
-			blobs++
+			blobs += 100
 		}
 	}
 	return lists, blobs
@@ -94,7 +99,7 @@ func commitFilesOfOneListing(t *testing.T, l *leadLab) {
 		if string(got[0].data) != leadLabLive || got[1].there || len(got[1].data) != 0 || string(got[2].data) != leadLabLog {
 			t.Errorf("round %d: %q, archive there %v, %q", round, got[0].data, got[1].there, got[2].data)
 		}
-		if lists, blobs := commitFilesAsked(*all); lists != 1 || blobs != 2 {
+		if lists, blobs := commitFilesAsked(*all); lists != 1 || blobs != 2 || len(*all) != 2 {
 			t.Errorf("round %d: %d listings and %d blobs", round, lists, blobs)
 		}
 	}
@@ -144,6 +149,28 @@ func commitFilesFailedRead(t *testing.T, l *leadLab) {
 		if data, ok, err := f.at(l.base, "tool.txt"); err != nil || !ok || string(data) != "a\nb\nc\nd\ne\n" {
 			t.Errorf("%s asked again: %q %v %v", word, data, ok, err)
 		}
+	}
+}
+
+// A blob that the commit names and the repository lacks is refused under its own path, and nothing of that listing is held.
+func commitFilesMissingObject(t *testing.T, l *leadLab) {
+	id := strings.TrimSpace(l.git("rev-parse", l.base+":tool.txt"))
+	at := filepath.Join(l.w.Root, ".git", "objects", id[:2], id[2:])
+	if err := os.Rename(at, at+".away"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Rename(at+".away", at); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	f, _ := commitFilesLab(l)
+	got, err := f.all(l.base, leadChangelogPath, "tool.txt")
+	if err == nil || got != nil || !strings.HasPrefix(err.Error(), "tool.txt cannot be read from commit "+l.base+": ") || !strings.Contains(err.Error(), id) {
+		t.Errorf("a missing blob: %v %v", got, err)
+	}
+	if len(f.held) != 0 {
+		t.Errorf("held after the failure: %v", f.held)
 	}
 }
 
