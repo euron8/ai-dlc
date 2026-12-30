@@ -11,12 +11,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/basetest/routine"
 	"ai-dlc/internal/record"
 )
 
@@ -544,7 +546,7 @@ func TestNestedPushes(t *testing.T) {
 }
 
 // Width: with two at once, two tests that wait for each other both end; with one, each has ended before the
-// next starts.
+// next starts: the first is held until a second one comes, which is the fault, or until the pool has come to rest without one.
 func TestHowManyRunAtOnce(t *testing.T) {
 	standIn(t)
 	w, ctl := project(t)
@@ -560,10 +562,48 @@ func TestHowManyRunAtOnce(t *testing.T) {
 	w, ctl = project(t)
 	ctl.SetEnv("AI_DLC_FIXTURE_JOBS", "1")
 	for _, n := range []string{"a", "b", "c"} {
-		ownTest(t, w, n, "echo in >> order; sleep 0.1; echo out >> order\n")
+		ownTest(t, w, n, "echo in >> order; echo out >> order\n")
+	}
+	const pool = "ai-dlc/internal/push.testRun.all.func"
+	run, came, unseen, second, free := w.Run, atomic.Int32{}, false, make(chan struct{}), make(chan struct{})
+	w.Run = func(c base.Cmd) base.Out {
+		if c.Idle > 0 { // a test
+			switch came.Add(1) {
+			case 1:
+				go func() {
+					defer close(free)
+					routine.Until(func() bool { return came.Load() > 1 }, func() bool {
+						// In this order: a test that is offered is taken at once by a worker that waits for one, so once one is on offer
+						// and every worker rests, each of them holds a test, and has come here with it.
+						offered, _ := routine.Resting(routine.Send, pool+"2")
+						resting, others := routine.Resting(routine.Receive, pool+"1")
+						unseen = resting+others == 0 // though one of them holds this test: the pool's functions have other names now
+						return unseen || offered == 1 && others == 0
+					})
+					if came.Load() > 1 {
+						close(second)
+					}
+				}()
+				<-free
+			default:
+				<-free
+			}
+		}
+		return run(c)
 	}
 	if exit := Main(w, nil); exit != 0 {
 		t.Errorf("one at once: exit %d\n%s", exit, ctl.Stdout())
+	}
+	select {
+	case <-second:
+		t.Error("one at once: a second test came while the first was held")
+	default:
+	}
+	if unseen {
+		t.Errorf("one at once: no worker of the pool is inside %s1, so nothing was judged", pool)
+	}
+	if n := came.Load(); n != 3 {
+		t.Errorf("one at once: %d tests came", n)
 	}
 	if b, _ := os.ReadFile(w.Root + "/order"); string(b) != "in\nout\nin\nout\nin\nout\n" {
 		t.Errorf("one at once: %q", b)

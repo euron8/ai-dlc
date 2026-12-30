@@ -385,7 +385,7 @@ func TestArmsProjectChecks(t *testing.T) {
 		"a form feed for a blank":    {arm("a.sh | native"), `echo GATE-ARM EXT-1 PASS examined=1 -; printf "GATE-ARM EXT-1 FAIL\\fexamined=1 - no\n"` + "\n", 0o644, "FAIL|not <id> <result>", ""},
 		"a carriage return for one":  {arm("a.sh | native"), `echo GATE-ARM EXT-1 PASS examined=1 -; printf "GATE-ARM EXT-1\\rFAIL examined=1 - no\n"` + "\n", 0o644, "FAIL|not <id> <result>", ""},
 		"a word alone":               {arm("a.sh | native"), "echo GATE-ARM EXT-1; echo GATE-ARM EXT-1 PASS examined=1 -\n", 0o644, "FAIL|not <id> <result>", ""},
-		"a late FAIL of its child":   {arm("a.sh | native"), "echo GATE-ARM EXT-1 PASS examined=1 -; (sleep 3; echo GATE-ARM EXT-1 FAIL examined=1 - late) &\n", 0o644, "FAIL|late", ""},
+		"a late FAIL of its child":   {arm("a.sh | native"), "echo GATE-ARM EXT-1 PASS examined=1 -; (while kill -0 $$ 2>/dev/null; do sleep 0.05; done; echo GATE-ARM EXT-1 FAIL examined=1 - late) &\n", 0o644, "FAIL|late", ""},
 		"a warning with no line end": {arm("a.sh | native"), "printf careful >&2; echo GATE-ARM EXT-1 PASS examined=1 -\n", 0o644, "FAIL|no-verdict", ""},
 		"a pass on the other stream": {arm("a.sh | native"), "echo careful; echo GATE-ARM EXT-1 PASS examined=1 - >&2\n", 0o644, "PASS|examined=1", "H1"},
 		"a FAIL then a pass":         {arm("a.sh | native"), "echo GATE-ARM EXT-1 FAIL examined=1 - no; echo GATE-ARM EXT-1 PASS examined=1 -\n", 0o644, "FAIL|no", ""},
@@ -402,6 +402,15 @@ func TestArmsProjectChecks(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, _ := armsProject(t)
+			run, calls := w.Run, 0
+			w.Run = func(c base.Cmd) base.Out {
+				if c.Timeout == armsLimit { // what an arm's child prints after the arm has ended is heard only by a call like this
+					if calls++; !c.ToOutputEnd {
+						t.Errorf("%q is not read to its output's end", c.Argv)
+					}
+				}
+				return run(c)
+			}
 			w = atRoot(w, w.Root)
 			armsPutOurs(t, w, armsExtFile, armsEntry("EXT-1|"+c.arm))
 			file := "a.sh"
@@ -413,6 +422,9 @@ func TestArmsProjectChecks(t *testing.T) {
 				t.Fatal(err)
 			}
 			o := armsWith(w, armsToyAsk, armsToy(Row{ID: "x1", Kind: KindScript, Rule: "r"}), map[string]ruleFunc{"r": armsPass("PASS")})
+			if calls == 0 && strings.Contains(c.script, "late") {
+				t.Error("the arm's call was never seen")
+			}
 			x, ok := o.row("EXT-1")
 			result, part, _ := strings.Cut(c.want, "|")
 			line := "examined=" + x.Examined + " evidence=" + x.Evidence + " " + x.Message

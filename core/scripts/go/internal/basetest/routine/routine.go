@@ -13,6 +13,7 @@ const (
 	ForGood = "select (no cases)" // nothing can wake it
 	Select  = "select"
 	Receive = "chan receive"
+	Send    = "chan send"
 	Mutex   = "sync.Mutex.Lock"
 	RWMutex = "sync.RWMutex.Lock"
 )
@@ -27,39 +28,60 @@ func Self() ID {
 	return ID(bytes.Split(b, []byte(" "))[1]) // goroutine 12 [running]:
 }
 
-// trace is the goroutine's part of Go's trace of them all; empty once it has ended.
-func (id ID) trace() []byte {
+// traces is Go's trace of all goroutines, one part for each.
+func traces() [][]byte {
 	for b := make([]byte, 1<<20); ; b = make([]byte, 2*len(b)) {
-		n := runtime.Stack(b, true)
-		if n == len(b) {
-			continue // cut short
+		if n := runtime.Stack(b, true); n < len(b) { // else it was cut short
+			return bytes.Split(b[:n], []byte("\n\n"))
 		}
-		for _, one := range bytes.Split(b[:n], []byte("\n\n")) {
-			if bytes.HasPrefix(one, []byte("goroutine "+string(id)+" ")) {
-				return one
-			}
-		}
-		return nil
 	}
 }
 
-// Waits says whether the goroutine is waiting for what.
-func (id ID) Waits(what string) bool {
-	head, _, _ := bytes.Cut(id.trace(), []byte("\n"))
+// trace is the goroutine's part of Go's trace of them all; empty once it has ended.
+func (id ID) trace() []byte {
+	for _, one := range traces() {
+		if bytes.HasPrefix(one, []byte("goroutine "+string(id)+" ")) {
+			return one
+		}
+	}
+	return nil
+}
+
+func waitsFor(trace []byte, what string) bool {
+	head, _, _ := bytes.Cut(trace, []byte("\n"))
 	return bytes.Contains(head, []byte("["+what+"]")) || bytes.Contains(head, []byte("["+what+", "))
 }
 
-// In says whether the goroutine is inside the named function, such as syscall.Flock.
-func (id ID) In(function string) bool {
-	return bytes.Contains(id.trace(), []byte("\n"+function+"("))
+func inside(trace []byte, function string) bool {
+	return bytes.Contains(trace, []byte("\n"+function+"("))
 }
+
+// Waits says whether the goroutine is waiting for what.
+func (id ID) Waits(what string) bool { return waitsFor(id.trace(), what) }
+
+// In says whether the goroutine is inside the named function, such as syscall.Flock.
+func (id ID) In(function string) bool { return inside(id.trace(), function) }
 
 // WaitsIn says whether the goroutine is waiting for what inside the named function: both are read from one trace, so that a goroutine
 // which waits here and is there a moment later is no such answer.
 func (id ID) WaitsIn(what, function string) bool {
 	trace := id.trace()
-	head, _, _ := bytes.Cut(trace, []byte("\n"))
-	return (bytes.Contains(head, []byte("["+what+"]")) || bytes.Contains(head, []byte("["+what+", "))) && bytes.Contains(trace, []byte("\n"+function+"("))
+	return waitsFor(trace, what) && inside(trace, function)
+}
+
+// Resting counts the goroutines of the whole process that are inside the named function: those that wait for what, and the others. All
+// are read from one trace. It is for goroutines that the tested code started, whose names a test does not have.
+func Resting(what, function string) (waiting, others int) {
+	for _, one := range traces() {
+		switch {
+		case !inside(one, function):
+		case waitsFor(one, what):
+			waiting++
+		default:
+			others++
+		}
+	}
+	return waiting, others
 }
 
 // Until returns once one of the conditions holds. No clock ends it: Go's limit on the package ends a test that hangs, and names it.

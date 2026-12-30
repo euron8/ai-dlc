@@ -1,7 +1,9 @@
 package checks
 
 import (
+	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -26,7 +28,7 @@ func TestAdoptDeclareGitFails(t *testing.T) {
 			head, err := os.ReadFile(w.Root + "/.git/HEAD")
 			ref := w.Root + "/.git/" + strings.TrimSpace(strings.TrimPrefix(string(head), "ref: "))
 			if err == nil {
-				err = os.WriteFile(ref, nil, 0o644)
+				err = errors.Join(os.MkdirAll(filepath.Dir(ref), 0o755), os.WriteFile(ref, nil, 0o644))
 			}
 			if err != nil {
 				t.Fatal(err)

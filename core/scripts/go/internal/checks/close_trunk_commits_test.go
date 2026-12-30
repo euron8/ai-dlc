@@ -216,10 +216,12 @@ func TestCloseTrunkCommitsNothingAudited(t *testing.T) {
 func TestCloseTrunkCommitsLines(t *testing.T) {
 	r, seed := closeTrunkNewRepo(t)
 	c1 := r.commit("d/s7/r", "+x\n", "v"+closeShell, "test \"$1\" = 7\n")
-	run := r.w.Run
+	run, lines := r.w.Run, 0
 	r.w.Run = func(c base.Cmd) base.Out {
-		if c.Argv[0] == "bash" && c.Group != base.GroupSharedINT {
-			t.Errorf("%q shares its group's signals as %d", c.Argv, c.Group)
+		if c.Argv[0] == "bash" { // what a line's child prints after the line has ended is heard only by a call that reads to the output's end
+			if lines++; c.Group != base.GroupSharedINT || !c.ToOutputEnd {
+				t.Errorf("%q shares its group's signals as %d, and is read to its output's end: %v", c.Argv, c.Group, c.ToOutputEnd)
+			}
 		}
 		return run(c)
 	}
@@ -238,8 +240,8 @@ func TestCloseTrunkCommitsLines(t *testing.T) {
 		{"a captured value", []string{"capture: n ^d/s([0-9]+)/r$", "validator: bash v" + closeShell + " {n}"}, 0, ""},
 		{"no captured value", []string{"capture: n ^q/([0-9]+)$", "validator: bash v" + closeShell + " {n}"}, 1, "capture 'n' took a value from none"},
 		{"none", []string{"validator: none"}, 0, ""},
-		{"what it left prints late", []string{"validator: (sleep 3; echo late) & exit 1"}, 1, "said: late"},
-		{"the first line is the first written", []string{"validator: echo why >&2; (sleep 3; echo late) & exit 1"}, 1, "said: why"},
+		{"what it left prints late", []string{"validator: (while kill -0 $$ 2>/dev/null; do sleep 0.05; done; echo late) & exit 1"}, 1, "said: late"},
+		{"the first line is the first written", []string{"validator: echo why >&2; (while kill -0 $$ 2>/dev/null; do sleep 0.05; done; echo late) & exit 1"}, 1, "said: why"},
 		{"silence", []string{"validator: false"}, 1, "(it printed nothing)"},
 		{"it takes its own worktree away", []string{"validator: rm -f .git"}, 0, ""},
 		{"the root's name is not handed on", []string{"validator: test -z \"$AI_DLC_PROJECT_ROOT\""}, 0, ""},
@@ -258,6 +260,9 @@ func TestCloseTrunkCommitsLines(t *testing.T) {
 				t.Errorf("%s", res.Printed)
 			}
 		})
+	}
+	if lines == 0 {
+		t.Error("no line was seen to run")
 	}
 	os.Remove(record.CloseWatermarkPath(r.w))
 	r.classes("class: a", "paths: ^q/", "validator: none")

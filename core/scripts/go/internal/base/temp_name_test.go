@@ -62,7 +62,7 @@ func TestWriteFileNamesItsTemporaryFile(t *testing.T) {
 // on under the name every release has: a program of another release waits on the same file.
 func TestLockBreakNames(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "the.lock")
-	plantLock(t, dir, deadPid(t))
+	plantLock(t, dir, deadPid)
 	old := lockTookPause
 	defer func() { lockTookPause = old }()
 	var there []string

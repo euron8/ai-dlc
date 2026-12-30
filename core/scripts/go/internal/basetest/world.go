@@ -146,9 +146,9 @@ func configOf(opts []Option) (cfg config) {
 	return cfg
 }
 
-// layRoot makes root an empty repository that holds the marker of its layout.
+// layRoot makes root an empty repository, of the entries in needed, that holds the marker of its layout.
 func layRoot(root string, cfg config) error {
-	if err := initRepo(root); err != nil {
+	if err := layEmpty(filepath.Join(root, ".git"), neededRepo); err != nil {
 		return err
 	}
 	marker := "core/skills/ai-dlc"
@@ -224,7 +224,7 @@ func worldOver(root, home string, cfg config, exits *base.Exits, judge func(func
 		Cwd:    cwd,
 		Pid:    pid,
 		Ppid:   cfg.ppid,
-		FS:     base.FSOver(aboveFS{FS: system, own: above}, system),
+		FS:     base.FSOver(aboveFS{FS: system, own: above}, namesAbove(system, above)),
 		Run:    judge(base.OSRunExits(cwd, environ, exits)),
 		Lock:   base.OSLockExits(pid, alive, exits),
 		Env: func(name string) string {

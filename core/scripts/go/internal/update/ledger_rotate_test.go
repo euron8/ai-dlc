@@ -3,7 +3,6 @@ package update
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -202,16 +201,13 @@ func TestLedgerRotateChanged(t *testing.T) {
 func TestLedgerRotateLock(t *testing.T) {
 	basetest.Beside(t)
 	const both = ledgerTestOpen + ledgerTestDone
-	gone := exec.Command("/usr/bin/true")
-	if err := gone.Run(); err != nil {
-		t.Fatal(err)
-	}
+	const gone = 1 << 30 // the largest number that a lock's reader takes; that of a process that has ended can be given to another one
 	for _, c := range []struct {
 		name string
 		pid  int
 		wait time.Duration
 		exit int
-	}{{"held by a process that is gone", gone.Process.Pid, ledgerRotateWait, 0}, {"held by a live one", os.Getpid(), time.Millisecond, 2}} {
+	}{{"held by a process that is gone", gone, ledgerRotateWait, 0}, {"held by a live one", os.Getpid(), time.Millisecond, 2}} {
 		w, ctl, r := ledgerTestRotator(t, map[string]string{LedgerFile: both})
 		r.wait = c.wait
 		ledgerTestPut(t, w, ".git/"+ledgerRotateLock+"/pid", strconv.Itoa(c.pid)+"\n")

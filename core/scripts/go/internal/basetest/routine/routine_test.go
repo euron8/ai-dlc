@@ -46,3 +46,38 @@ func TestWhereARoutineStands(t *testing.T) {
 }
 
 func waitIn(lock func()) { lock() }
+
+func restIn(f func()) { f() }
+
+// Of three, two are inside the function: one waits and one does not. The third waits elsewhere.
+func TestHowManyRest(t *testing.T) {
+	const in = "ai-dlc/internal/basetest/routine.restIn"
+	gate, stop, spins := make(chan int), make(chan struct{}), make(chan struct{})
+	var all sync.WaitGroup
+	all.Add(3)
+	go func() { defer all.Done(); restIn(func() { <-gate }) }()
+	go func() { defer all.Done(); waitIn(func() { <-gate }) }()
+	go func() {
+		defer all.Done()
+		restIn(func() {
+			close(spins)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+			}
+		})
+	}()
+	<-spins
+	Until(func() bool { waiting, others := Resting(Receive, in); return waiting == 1 && others == 1 })
+	if waiting, others := Resting(Send, in); waiting != 0 || others != 2 {
+		t.Errorf("for a send %d wait and %d do not", waiting, others)
+	}
+	close(stop)
+	Until(func() bool { waiting, others := Resting(Receive, in); return waiting == 1 && others == 0 })
+	close(gate)
+	all.Wait()
+	Until(func() bool { waiting, others := Resting(Receive, in); return waiting == 0 && others == 0 })
+}

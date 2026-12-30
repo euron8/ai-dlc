@@ -2,6 +2,7 @@ package basetest
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,7 +36,7 @@ func TestCommandsHaveAHomeOfTheirOwn(t *testing.T) {
 	}
 }
 
-// Each World's repository is what git init makes, and its own: a commit in one is not in the next.
+// Each World's repository is made of five entries, with the settings git init makes, and is its own: a commit in one is not in the next.
 func TestEachWorldHasAnEmptyRepository(t *testing.T) {
 	fresh := t.TempDir()
 	run := func(w base.World, args ...string) string {
@@ -48,6 +49,14 @@ func TestEachWorldHasAnEmptyRepository(t *testing.T) {
 	}
 	for i := 0; i < 2; i++ {
 		w, _ := WorldToChange(t, OnlyThisTest)
+		var entries []string
+		err := filepath.WalkDir(w.Root+"/.git", func(p string, _ fs.DirEntry, err error) error {
+			entries = append(entries, strings.TrimPrefix(p, w.Root))
+			return err
+		})
+		if want := "/.git /.git/HEAD /.git/config /.git/objects /.git/refs"; err != nil || strings.Join(entries, " ") != want {
+			t.Errorf("the repository is made of %q (%v), want %s", entries, err, want)
+		}
 		if i == 0 {
 			MadeByGit(t, w, "", GitsOwnMaking, "-c", "init.defaultBranch=main", "init", "-q", fresh)
 		}

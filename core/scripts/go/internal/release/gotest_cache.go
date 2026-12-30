@@ -8,9 +8,9 @@ import (
 	"ai-dlc/internal/base"
 )
 
-// goCacheStamp holds when the shared Go cache was last trimmed, and where the next trim begins. It lies in the directory of
-// goTestCacheEnv, not in Go's cache.
-const goCacheStamp = "go-cache-trimmed"
+// goCacheStamp is what the path of a cache of Go's is followed by in the path of its stamp: a file beside the cache, not in it, that holds
+// when that cache was last trimmed and where its next trim begins.
+const goCacheStamp = ".trimmed"
 
 // goCacheSum is what came of the directories that a trim has done: their size before and after, the size that goCacheChoice meant to
 // leave, the files removed, and how much could not be read or removed, with the first reason.
@@ -36,8 +36,11 @@ func (r *goTestRun) tellTrim() {
 	}
 }
 
-// trimCache removes from the cache that `go env GOCACHE` names what goCacheChoice chooses, at most once in goCacheEvery for all worktrees
-// together; between two trims it says nothing. Go itself removes only what was not used for five days, and knows no size.
+// trimCache removes from the cache that `go env GOCACHE` names what goCacheChoice chooses, at most once in goCacheEvery for each cache:
+// all runs that use one cache share its stamp and its lock, whatever their HOME and worktree. Between two trims it says nothing. Go itself
+// removes only what was not used for five days, and knows no size.
+//
+// goCache is asked first in every run, for the stamp lies beside the cache it finds. So a cache that it refuses is told in every run.
 //
 // It counts and removes the entries alone: plain files whose names end in -a or -d, in the directories named by two hexadecimal digits.
 // Go keeps the programs of `go run` and `go tool` there as directories: they are neither removed nor in the sizes.
@@ -60,11 +63,11 @@ func (r *goTestRun) trimCache() (string, error) {
 		}
 		return r.noGate()
 	}
-	keep := goTestCacheDir(r.W)
-	if !strings.HasPrefix(keep, "/") {
-		return "", fmt.Errorf("%s is '%s', no absolute path, so there is no place for the time of the last trim", goTestCacheEnv, keep)
+	cache, err := r.goCache()
+	if err != nil {
+		return "", err
 	}
-	stamp := keep + "/" + goCacheStamp
+	stamp := cache + goCacheStamp
 	due := func() (is bool, from int, err error) {
 		f, err := r.read(stamp)
 		if err != nil || !f.Has {
@@ -77,13 +80,6 @@ func (r *goTestRun) trimCache() (string, error) {
 		return is, from, err
 	}
 	if is, _, err := due(); err != nil || !is {
-		return "", err
-	}
-	if err := goOn(); err != nil {
-		return "", err
-	}
-	cache, err := r.goCache()
-	if err != nil {
 		return "", err
 	}
 	unlock, err := r.W.Lock(base.LockSpec{Dir: stamp + ".lock"})

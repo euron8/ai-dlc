@@ -208,14 +208,9 @@ func TestLockAction(t *testing.T) {
 	}
 }
 
-func deadPid(t *testing.T) int {
-	t.Helper()
-	cmd := exec.Command("true")
-	if err := cmd.Run(); err != nil {
-		t.Fatal(err)
-	}
-	return cmd.Process.Pid
-}
+// deadPid is the largest number that a lock's reader takes, far past those that a system gives. The number of a process that has ended
+// can be given to another one, and the lock then reads as held.
+const deadPid = 1 << 30
 
 func plantLock(t *testing.T, dir string, pid int) {
 	t.Helper()
@@ -296,7 +291,7 @@ func TestLockManyProcesses(t *testing.T) {
 	}
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "count"), []byte("0"), 0o644)
-	plantLock(t, filepath.Join(dir, "the.lock"), deadPid(t))
+	plantLock(t, filepath.Join(dir, "the.lock"), deadPid)
 	const n = 20
 	cmds := make([]*exec.Cmd, n)
 	for i := range cmds {
@@ -411,7 +406,7 @@ func TestLockThatCannotBeBrokenEndsAtItsWait(t *testing.T) {
 	}
 	parent := filepath.Join(t.TempDir(), "p")
 	dir := filepath.Join(parent, "the.lock")
-	plantLock(t, dir, deadPid(t))
+	plantLock(t, dir, deadPid)
 	os.Chmod(parent, 0o555)
 	t.Cleanup(func() { os.Chmod(parent, 0o755) })
 	lock := OSLock(os.Getpid(), OSAlive)
@@ -455,10 +450,9 @@ func TestLockBreakHoldsItsGate(t *testing.T) {
 	old, oldTook := lockBreakPause, lockTookPause
 	lockBreakPause, lockTookPause = func() { gated("before the rename") }, func() { gated("after the rename") }
 	t.Cleanup(func() { lockBreakPause, lockTookPause = old, oldTook })
-	dead := deadPid(t)
 	const newer = 100001 // a number past those that the system gives
 	alive := func(p int) (time.Time, bool) { gated("the look"); return time.Time{}, p == newer }
-	plantLock(t, dir, dead)
+	plantLock(t, dir, deadPid)
 	seen := readHolder(dir)
 	if !breakLock(dir, seen, 1, alive) {
 		t.Error("a dead holder's lock was not broken")

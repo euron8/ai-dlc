@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -253,7 +254,8 @@ func TestSessionAdmitAdmitted(t *testing.T) {
 	}
 }
 
-// A signal stops the suite before the lock is free.
+// A signal stops the suite before the lock is free. The exit functions run between the two: one of the test's own looks there. The suite
+// ends once the call is seen to wait for it, or is killed when its time is up: which of the two decides nothing.
 func TestSessionAdmitSignal(t *testing.T) {
 	w, _, state, probe := sessionTestAdmit(t)
 	probe(0)
@@ -262,37 +264,57 @@ func TestSessionAdmitSignal(t *testing.T) {
 	alive := func(int) (time.Time, bool) { return time.Time{}, true }
 	w.Lock = base.OSLockExits(w.Pid, alive, e)
 	w = w.WithExits(e)
-	started, saw, end := state+"/started", state+"/saw", state+"/end"
-	go SessionAdmit(w, []string{"--", "sh", "-c", `trap 'ls "$1" > "$3"; exit 0' EXIT; trap 'exit 0' TERM; : > "$2"; while [ ! -e "$4" ] && kill -0 "$5" 2>/dev/null; do sleep 0.05; done`, "x", state + "/lock", started, saw, end, strconv.Itoa(os.Getpid())})
-	for i := 0; ; i++ {
-		if _, err := os.Lstat(started); err == nil {
-			break
+	started, end := state+"/started", state+"/end"
+	var looking atomic.Bool
+	w.AtExit(func(x base.World) {
+		looking.Store(true)
+		if data, err := os.ReadFile(state + "/lock/pid"); err != nil || strings.TrimSpace(string(data)) != strconv.Itoa(w.Pid) {
+			t.Errorf("when the exit functions ran the lock held %q (%v)", data, err)
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if tty, err := os.Open("/dev/tty"); err == nil { // then the suite is not stopped: the call waits for its own end
-		tty.Close()
-		caller, over, told := routine.Self(), make(chan struct{}), make(chan struct{})
-		go func() { // the suite may end once the call has the signal and waits; a call that does not wait is over with the suite running
-			defer close(told)
-			routine.Until(func() bool { return caller.Waits(routine.Select) || caller.Waits(routine.Receive) }, func() bool {
-				select {
-				case <-over:
-					return true
-				default:
-					return false
-				}
-			})
-			os.WriteFile(end, nil, 0o644)
-		}()
-		defer func() { <-told }()
-		defer close(over)
-	}
+		pid, err := os.ReadFile(started)
+		if err != nil {
+			t.Error(err)
+		}
+		suite, own, answers := strings.TrimSpace(string(pid)), strconv.Itoa(os.Getpid()), false
+		out := x.Run(base.Cmd{Argv: []string{"ps", "-o", "pid=,state=", "-p", suite + "," + own}})
+		for _, l := range strings.Split(string(out.Stdout), "\n") {
+			switch f := strings.Fields(l); {
+			case len(f) != 2:
+			case f[0] == own: // asked for beside the suite: without it ps has told nothing
+				answers = true
+			case f[0] == suite && !strings.HasPrefix(f[1], "Z"): // Z: ended, and not collected yet
+				t.Errorf("when the exit functions ran the suite was in state %s", f[1])
+			}
+		}
+		if !answers || suite == "" {
+			t.Errorf("ps did not tell of the suite, %q: %+v", suite, out)
+		}
+	})
+	go SessionAdmit(w, []string{"--", "sh", "-c", `trap '' TERM; echo $$ > "$1.new"; mv "$1.new" "$1"; while [ ! -e "$2" ] && kill -0 "$3" 2>/dev/null; do sleep 0.05; done`, "x", started, end, strconv.Itoa(os.Getpid())})
+	routine.Until(func() bool { _, err := os.Lstat(started); return err == nil })
+	caller, over, told := routine.Self(), make(chan struct{}), make(chan struct{})
+	go func() { // a call that does not wait has its exit functions run, or is over, with the suite running
+		defer close(told)
+		routine.Until(func() bool {
+			waits := caller.Waits(routine.Select) || caller.Waits(routine.Receive)
+			return waits && !looking.Load() // asked last: a wait of the exit function's own is none for the suite
+		}, func() bool {
+			select {
+			case <-over:
+				return true
+			default:
+				return false
+			}
+		})
+		os.WriteFile(end, nil, 0o644)
+	}()
+	defer func() { <-told }()
+	defer close(over)
 	if exit := base.EndOnSignal(w, "t", 15); exit != 143 {
 		t.Errorf("exit %d", exit)
 	}
-	if data, err := os.ReadFile(saw); err != nil || !strings.Contains(string(data), "pid") {
-		t.Errorf("when the suite ended the lock held %q (%v)", data, err)
+	if !looking.Load() {
+		t.Error("the exit functions did not run")
 	}
 	if _, err := os.Lstat(state + "/lock"); !os.IsNotExist(err) {
 		t.Error("the lock outlives the call")

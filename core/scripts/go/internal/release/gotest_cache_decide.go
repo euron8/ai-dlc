@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	goCacheEvery = time.Hour       // between two trims, in all worktrees together
+	goCacheEvery = time.Hour       // between two trims of one cache
 	goCacheOld   = 24 * time.Hour  // an entry whose time is longer ago goes: by the lag told at goCacheKept it was used 23 h ago at the latest
 	goCacheCap   = int64(60) << 30 // above this size the entries that were not used for the longest time go too
 	goCacheDirs  = 256             // the directories that hold entries. Go spreads them evenly by hash, so each has the same share of goCacheCap
@@ -58,13 +58,10 @@ func goCacheStampText(begun time.Time, next int) string {
 
 // goCacheDue is whether a trim is due after the one that wrote this stamp, and with which directory it begins. A stamp from more than
 // goCacheEvery ahead is a clock that was set back: due.
-//
-// The first form of the stamp was the time alone; it begins at 00. A tree that still has the code of that form refuses this one before
-// it lists anything. That is wanted: that code lists the whole cache first, and on a large one loses its whole limit in every run.
 func goCacheDue(stamp []byte, now time.Time) (is bool, from int, err error) {
-	when, place, placed := strings.Cut(strings.TrimSuffix(string(stamp), "\n"), " ")
+	when, place, _ := strings.Cut(strings.TrimSuffix(string(stamp), "\n"), " ")
 	n, err := strconv.ParseInt(when, 10, 64)
-	if placed && err == nil {
+	if err == nil {
 		var dir uint64
 		if dir, err = strconv.ParseUint(place, 16, 8); err == nil && goCacheDirName(int(dir)) != place {
 			err = strconv.ErrSyntax

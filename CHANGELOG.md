@@ -19,6 +19,47 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1544.0] - 2026-12-30
+
+### A test project's git repository is written with 5 entries in place of 13 (BL-1585)
+
+For work on ai-dlc itself; nothing changes for a project that uses it.
+
+- `basetest.World` and a preparation write only what git asks for before it takes a directory for a repository, and the settings: `.git`, `HEAD`, `config`, `objects` and `refs`. git makes what it needs of the rest when it first writes there. `EmptyAt` and `EmptyBareAt` still write all that `git init` makes but the sample hooks.
+- Counted before 0.1534.0 over packages `record` and `round`, 3,501 Worlds: making them wrote 17,505 entries of `.git` in place of 45,513. At the end of the tests, with what git had added, 41,773 were left to delete in place of 68,888. What that saves in time is not known.
+
+### A test knows the way down to its own directory (BL-1585)
+
+For work on ai-dlc itself; no program changes.
+
+- Every path that a test resolves leads down through the same few directories above the test. A test's `World` now answers for those names itself, where the system was asked each time with six calls. Any other name there, and every directory of the test's own, is asked of the system as before.
+- It holds only where the path above the test is spelled as the disk stores it. That is asked once for each such path; where it is not so, or cannot be told, the system is asked as before.
+
+### Ten more tests wait for an event and no longer for a clock (BL-1526)
+
+For work on ai-dlc itself; nothing changes in a project that uses it. Only tests and their helper change.
+
+- The test of a signal during a suite that holds the box's lock (`TestSessionAdmitSignal`) could fail on a busy computer: the suite had two seconds to do something before it was killed. It now looks at the moment between the suite's end and the release of the lock, whichever way the suite ended.
+- Nine other tests, in packages `base`, `checks`, `gate`, `jointest`, `push`, `round` and `update`, rested on pauses that a busy computer could outlast, and would then have missed a fault. Eight of them now wait for the event itself, or assert what makes the event certain. The ninth, `TestToOutputEnd`, waits for another command's end, which makes a missed fault unlikely and not impossible. One pause showed nothing and is gone.
+- `internal/basetest/routine` has a new function, `Resting`: how many goroutines inside a function wait for something, and how many do not, read at one moment.
+
+### The tests of the terminal wait with no clock of their own (BL-1526)
+
+For work on ai-dlc itself; nothing changes in a project that uses it. Only tests change.
+
+- The tests of a command on a terminal had limits, from 0.1 seconds to a minute, that a busy computer could pass, and would then have failed with nothing wrong. Each now waits for the event itself. A test that hangs is ended, and named, by Go's own limit on the package; the programs that `TestTerminal` started then end by themselves.
+- Commands in those tests that only have to last now last as long as that limit; some ended after one to five minutes.
+- Tests of a lock left by a process that has ended no longer use the number of a real one, which the system can give to another process.
+- Still open: a few pauses that can only hide a fault, and the same in `TestToOutputEnd`; the half minute in which `TestSessionAdmitSignal` needs a killed group to be gone; and `TestOSAlive`, which asks about the number of a process that has ended. BL-1526 lists each.
+
+### Sessions that share Go's build cache share one trim an hour (BL-1590)
+
+- For work on ai-dlc itself; nothing changes in a project that uses it. 0.1533.0 said that `core/scripts/go/ai-dlc-release release go-test` trims Go's build cache at most once an hour for all worktrees together, and 0.1538.0 that two runs within an hour do not both trim. Both claimed too much: it held only for runs with the same HOME, or the same `AI_DLC_GO_CACHE`. A session that tests with a HOME of its own had an hour of its own, and could lose up to 60 seconds to a trim just after another session's.
+- The note of the last trim and its lock now lie beside the cache, as `<cache>.trimmed` and `<cache>.trimmed.lock`. All runs that use one cache share them, also when one reaches it through a link. Two caches have an hour each.
+- Each run now asks `go env GOCACHE` once, also within the hour. A run whose cache the trim refuses, such as one whose path does not end in `/go-build`, says so in one line every time. Before, it was silent while the note under its HOME was less than an hour old.
+- The directory that holds the cache must be writable. Where it is not, every run says that the lock cannot be taken, and nothing is trimmed.
+- The old note, `go-cache-trimmed`, is left where it is and no longer used. A worktree that still has 0.1538.0 or a later release before this one goes on with it, and so by an hour of its own.
+
 ## [0.1543.0] - 2026-12-30
 
 ### The hook program does far less work before it looks at a tool call (BL-1585)

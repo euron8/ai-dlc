@@ -28,20 +28,31 @@ func outputEndGo(t *testing.T, dir string) {
 func TestToOutputEnd(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	// The child outlasts the grace by itself: a Run that stops reading then has only the command's own line.
-	const leaves = "(sleep 3; echo late; echo later >&2) & echo own; exit 4"
-	for _, limit := range []time.Duration{0, time.Hour} {
-		late := Cmd{ToOutputEnd: true, Timeout: limit, Argv: []string{"/bin/sh", "-c", leaves}}
-		if out := OSRun(dir)(late); out.Err != nil || out.Exit != 4 || string(out.Stdout) != "own\nlate\n" || string(out.Stderr) != "later\n" {
-			t.Errorf("to the output's end, Timeout %v: %+v", limit, out)
-		}
+	// The children print once the grace of their commands is over: a Run that stops reading then has only the command's own line.
+	const leaves = `(while kill -0 $$ 2>/dev/null; do sleep 0.05; done; : > "$1/ended$2"; ` + untilGo + `; echo late; echo later >&2) & echo own; exit 4`
+	limits := []time.Duration{0, time.Hour}
+	outs := make([]chan Out, len(limits))
+	for i, limit := range limits {
+		outs[i] = make(chan Out, 1)
+		late := Cmd{ToOutputEnd: true, Timeout: limit, Argv: []string{"/bin/sh", "-c", leaves, "sh", dir, strconv.Itoa(i)}}
+		go func() { outs[i] <- OSRun(dir)(late) }()
 	}
-	// This one ends only after Run has returned, so a Run that waited for it would never return.
+	for i := range limits {
+		waitForFile(t, filepath.Join(dir, "ended"+strconv.Itoa(i)))
+	}
+	// This one starts after those commands have ended and returns when its own grace is over. By then theirs is over too, but on a very
+	// busy computer a grace of theirs can have begun later: a fault is missed then, and a correct Run never fails. Its child ends only
+	// after Run has returned, so a Run that waited for it would never return.
 	held := Cmd{Argv: []string{"/bin/sh", "-c", "(" + untilGo + "; echo late) & echo own; exit 4", "sh", dir}}
 	out := OSRun(dir)(held)
 	outputEndGo(t, dir)
 	if out.Err != nil || out.Exit != 4 || string(out.Stdout) != "own\n" {
 		t.Errorf("without it: %+v", out)
+	}
+	for i, limit := range limits {
+		if out := <-outs[i]; out.Err != nil || out.Exit != 4 || string(out.Stdout) != "own\nlate\n" || string(out.Stderr) != "later\n" {
+			t.Errorf("to the output's end, Timeout %v: %+v", limit, out)
+		}
 	}
 	for _, c := range []Cmd{{OutputFile: "out"}, {Idle: time.Hour}} {
 		c.ToOutputEnd, c.Argv = true, []string{"touch", "started"}

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -257,8 +258,22 @@ func TestMergeGate3PersistRefuses(t *testing.T) {
 	hook := filepath.Join(f.w.Root, ".git", "hooks", "pre-commit")
 	mergeRecordPut(t, hook, "#!/bin/bash\necho the hook says no >&2\necho more >&2\nexit 1\n")
 	want("the project's hook refuses", "refused", "none", "PERSIST-REFUSED: commit failed: the hook says no\n"+f.next(""))
-	mergeRecordPut(t, hook, "#!/bin/bash\n(sleep 3; echo the hook says no, late >&2) &\nexit 1\n")
+	// $PPID is the git that runs the hook: what the hook left prints once that has ended, and only a call that reads to the output's
+	// end hears it.
+	mergeRecordPut(t, hook, "#!/bin/bash\n(while kill -0 $PPID 2>/dev/null; do sleep 0.05; done; echo the hook says no, late >&2) &\nexit 1\n")
+	run, commits := f.w.Run, 0
+	f.w.Run = func(c base.Cmd) base.Out {
+		if slices.Contains(c.Argv, "commit") {
+			if commits++; !c.ToOutputEnd {
+				t.Errorf("%q is not read to its output's end", c.Argv)
+			}
+		}
+		return run(c)
+	}
 	want("what the hook left prints late", "refused", "none", "PERSIST-REFUSED: commit failed: the hook says no, late\n"+f.next(""))
+	if f.w.Run = run; commits != 1 {
+		t.Errorf("the commit was seen %d times", commits)
+	}
 	os.Remove(hook)
 
 	f.plan("1.1-g1-p1", f.pin, "1")
