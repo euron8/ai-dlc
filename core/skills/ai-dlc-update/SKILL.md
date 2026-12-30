@@ -560,7 +560,7 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      | `BRANCH-MOVED` | 1 | the hook moved the branch and nothing was pushed: the `branch:` rule above |
      | `GATE-RECORD-REFUSED <finding>` | 1 | the HOOK-REFUSED paragraph below, reporting this line in its place. When it names `.claude/.ai-dlc-applying`, an apply began after the gate: report it and STOP this invocation, and start no second apply |
      | `HOOK-REFUSED <rc> <phases>` | 1 | the HOOK-REFUSED paragraph below |
-     | `SELF-UPDATE-UNDECIDED` | 2 | do what its text says when it names a cause to clear or a command to run, taking the command from that text; STOP this invocation when only the operator can clear the cause; with neither, the UNDECIDED bullet above |
+     | `SELF-UPDATE-UNDECIDED` | 2 | when it says that an operation of git is in progress or not ended, change nothing: report it, ask the operator as step 6 says, and STOP this invocation; once the operator has ended it, re-invoke from step 1. Otherwise do what its text says when it names a cause to clear or a command to run, taking the command from that text; STOP this invocation when only the operator can clear the cause; with neither, the UNDECIDED bullet above |
      | `TRANSPORT <rc>` | 2 | the TRANSPORT paragraph below |
      | nothing on stdout | 2 | the call was refused: report its stderr line and take the TRANSPORT paragraph's disposition |
 

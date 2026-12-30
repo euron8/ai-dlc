@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/steer"
 )
 
 func TestWhoSpoke(t *testing.T) {
@@ -20,11 +21,21 @@ func TestWhoSpoke(t *testing.T) {
 		{"the operator", (&tape{}).human(0, "go on"), true, false},
 		{"a task's end", (&tape{}).notice(0, "b", "completed", "x", "/o"), false, true},
 		{"another session", (&tape{}).human(0, "<cross-session-message from=x>"), false, true},
-		{"the client", (&tape{}).human(0, "<system-reminder>x"), false, false},
+		{"the client", (&tape{}).human(0, "<system-reminder>x</system-reminder>"), false, false},
+		{"words typed behind a reminder block", (&tape{}).human(0, "<system-reminder>x</system-reminder>go on"), true, false},
+		{"another session behind a reminder block", (&tape{}).human(0, "<system-reminder>x</system-reminder><cross-session-message from=x>"), false, false},
+		{"a stopped turn behind a reminder block", (&tape{}).human(0, "<system-reminder>x</system-reminder>["+interruptName+" by user]"), true, false},
+		{"a command with the teammate tag in its arguments", (&tape{}).human(0, "<command-name>/x</command-name><command-args>"+spoken.notices[1]+"</command-args>"), true, false},
+		{"another session's idle notice", (&tape{}).human(0, "[Cross-session idle notice] x"), false, true},
+		{"another session named without the declared ending", (&tape{}).human(0, "Another Claude session asked x"), false, true},
+		{"a reminder opening that is never closed", (&tape{}).human(0, "<system-reminder>x"), true, false},
+		{"the teammate tag in the middle of a text", (&tape{}).human(0, "see "+spoken.notices[1]+" x"), false, false},
+		{"the compaction prompt without its flag", (&tape{}).human(0, steer.CompactResumeOpening+" x"), false, false},
+		{"a queued message of the operator's behind a reminder block", (&tape{}).row(0, "attachment", obj{"attachment": obj{"type": "queued_command", "prompt": "<system-reminder>x</system-reminder>go", "origin": obj{"kind": "human"}}}), true, false},
 		{"a skill's text", (&tape{}).row(0, "user", obj{"isMeta": true, "message": obj{"content": "x"}}), false, false},
 		{"a queued message of the operator", (&tape{}).row(0, "attachment", obj{"attachment": obj{"type": "queued_command", "prompt": "go", "origin": obj{"kind": "human"}}}), true, false},
 		{"a queued message of the client's", (&tape{}).row(0, "attachment", obj{"attachment": obj{"type": "queued_command", "prompt": "go", "origin": obj{"kind": "task"}}}), false, false},
-		{"a queued message that no one typed", (&tape{}).row(0, "attachment", obj{"attachment": obj{"type": "queued_command", "prompt": "<system-reminder>", "origin": obj{"kind": "human"}}}), false, false},
+		{"a queued message that no one typed", (&tape{}).row(0, "attachment", obj{"attachment": obj{"type": "queued_command", "prompt": "<system-reminder>x</system-reminder>", "origin": obj{"kind": "human"}}}), false, false},
 		{"a tool's side of a result", (&tape{}).row(0, "user", obj{"message": obj{"content": "x"}, "toolUseResult": obj{"x": 1}}), false, false},
 		{"a result with text beside it", (&tape{}).row(0, "user", obj{"message": obj{"content": []any{obj{"type": "tool_result", "tool_use_id": "b"}, obj{"type": "text", "text": "x"}}}}), false, false},
 		{"a queued message of a task", (&tape{}).row(0, "attachment", obj{"attachment": obj{"type": "queued_command", "prompt": spoken.task + ">", "origin": obj{"kind": "task"}}}), false, true},
@@ -32,6 +43,11 @@ func TestWhoSpoke(t *testing.T) {
 		e := c.tape.lead("s").Events[0]
 		same(t, c.name, []bool{e.Human, e.Notice}, []bool{c.human, c.notice})
 	}
+}
+
+func TestACommandBehindAReminderBlock(t *testing.T) {
+	e := (&tape{}).human(0, "<system-reminder>x</system-reminder><command-name>/ai-dlc</command-name>\n<command-args>resume</command-args>").lead("s").Events[0]
+	same(t, "a resume behind a reminder block: the operator's, and a resume", []bool{e.Human, e.Resume}, []bool{true, true})
 }
 
 func TestLinesThatCannotBeRead(t *testing.T) {

@@ -27,7 +27,7 @@ func TestRetroOwnRepository(t *testing.T) {
 		RetroSprintCloseVerb: {"7", "done"}, RetroAnchorVerb: {"7"}, RetroCommitVerb: {"7"}, RetroFinishVerb: {"7", "5"},
 		RetroFalsifiersVerb: {"7"}, ArchCloseVerb: {"--sprint", "7"}, ArchPrenonceVerb: {"--sprint", "7"}, ArchFanoutVerb: {"HEAD"},
 		DeployRecordMergeVerb: {"7", "5", strings.Repeat("a", 40), strings.Repeat("b", 40)}, DeployLiteralsVerb: {"HEAD", "here"},
-		DeployPvcVerb: {"7"}, DeployRouteVerb: {"retro", "7", "DP-7-1"},
+		DeployPvcVerb: {"7"}, DeployRouteVerb: {"retro", "7", "DP-7-1"}, DeployUnrouteVerb: {"7"},
 	}
 	silent := map[string]bool{RetroArchiveBacklogVerb: true, RetroArchiveEscalationsVerb: true, RetroBlockedVerb: true,
 		RetroLabelSourcesVerb: true, ArchIndexVerb: true, DeployEnterVerb: true, DeployFreshnessVerb: true, DeploySmokeVerb: true,

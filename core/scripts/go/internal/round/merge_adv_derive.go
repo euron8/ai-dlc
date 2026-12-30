@@ -14,6 +14,7 @@ type MergeAdvDerived struct {
 	Full     string   // why the full map was owed; "" when the set was narrowed
 	Ordinals []string // the owed ordinals, bare, in map order: every one of the map when Full is set
 	Refused  string   // the `REFUSED: ` line of a file that is no merged pass (Exit 1), or what could not be read (Exit 2)
+	Open     int      // the line of the fence that keeps the file's own map from being read (Exit 1), else 0
 }
 
 // mergeAdvDeriveNone is Values["from"] of a pass that has no pass before it.
@@ -178,7 +179,12 @@ func MergeAdvDerivedSet(w base.World, passFile string) (MergeAdvDerived, base.Re
 	if err != nil {
 		return refuse(2, fmt.Sprintf("%s could not be read: %v", passFile, err))
 	}
-	rows := mergeAdvDeriveMap(p.Data)
+	rows, open := mergeAdvDeriveMap(p.Data)
+	if open > 0 {
+		d, res := refuse(1, fmt.Sprintf("REFUSED: the shard ordinal map of %s cannot be read: the fence that its line %d opens is not closed, or another fence line stands in it", p.Name, open))
+		d.Open = open
+		return d, res
+	}
 	if len(rows) == 0 {
 		return refuse(1, "REFUSED: "+p.Name+" embeds no shard ordinal map; it is not a merged pass")
 	}

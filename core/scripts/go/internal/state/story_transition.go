@@ -136,11 +136,15 @@ func storyTransitionLinked(w base.World, wt, file string) string {
 // storyTransitionHeld is what each view holds, by its path from the worktree; one that is not there has no entry.
 func storyTransitionHeld(w base.World, wt string, views []string) (map[string]string, error) {
 	held := map[string]string{}
-	for _, rel := range views {
-		b, err := w.FS.ReadFile(wt + "/" + rel)
-		if err == nil {
+	for _, v := range record.SprintViews {
+		rel := strings.TrimPrefix(record.SprintViewPath(wt, v), wt+"/")
+		if !slices.Contains(views, rel) {
+			continue
+		}
+		b, there, err := record.SprintViewBytes(w, wt, v)
+		if there {
 			held[rel] = string(b)
-		} else if !base.NothingThere(err) {
+		} else if err != nil {
 			return nil, fmt.Errorf("the view %s/%s cannot be read: %v", wt, rel, err)
 		}
 	}

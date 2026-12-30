@@ -219,9 +219,25 @@ const ledgerArchiveHead = "# Push-candidate ledger \u2014 archive\n\n" +
 	"Entries closed against upstream, moved out of the live ledger by `" + LedgerRotateApplyVerb + "`. Nothing here is\n" +
 	"re-verified. This file is a record, not a worklist: never move an entry back into the live ledger, file it again.\n\n"
 
-// ledgerArchiveAfter is the archive once it holds the entries. One that an earlier run left there, whole, is
-// not added again; added says how many were. What reads as an entry in the archive depends on what stands above
-// it there, so the entries the archive ends with, in their order, are held too.
+// ledgerUnpadded is text without the empty lines at its end, whether they end in LF or CRLF. The last line with
+// text keeps its own line end.
+func ledgerUnpadded(text string) string {
+	for {
+		switch {
+		case strings.HasSuffix(text, "\n\n"):
+			text = text[:len(text)-1]
+		case strings.HasSuffix(text, "\n\r\n"):
+			text = text[:len(text)-2]
+		default:
+			return text
+		}
+	}
+}
+
+// ledgerArchiveAfter is the archive once it holds the entries. One that an earlier run left there is not added
+// again, whatever number of empty lines either copy ends with; added says how many were added. What reads as an
+// entry in the archive depends on what stands above it there, so the entries the archive ends with are held too,
+// in whatever order: the archive's can be another one than the ledger's.
 func ledgerArchiveAfter(archive []byte, had bool, entries []string) (out []byte, added int) {
 	if !had {
 		return []byte(ledgerArchiveHead + strings.Join(entries, "")), len(entries)
@@ -232,16 +248,21 @@ func ledgerArchiveAfter(archive []byte, had bool, entries []string) (out []byte,
 	}
 	held := map[string]bool{}
 	for _, e := range ledgerEntries(out) {
-		held[e] = true
+		held[ledgerUnpadded(e)] = true
 	}
 	end := "\n" + string(out)
-	for _, e := range slices.Backward(entries) {
-		if strings.HasSuffix(end, "\n"+e) {
-			held[e], end = true, strings.TrimSuffix(end, e)
+	for matched := true; matched; { // a match takes text off end, so the passes end
+		matched = false
+		for _, e := range slices.Backward(entries) {
+			text := ledgerUnpadded(e)
+			end = ledgerUnpadded(end)
+			if strings.HasSuffix(end, "\n"+text) {
+				held[text], end, matched = true, strings.TrimSuffix(end, text), true
+			}
 		}
 	}
 	for _, e := range entries {
-		if !held[e] {
+		if !held[ledgerUnpadded(e)] {
 			out = append(out, e...)
 			added++
 		}

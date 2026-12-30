@@ -75,11 +75,12 @@ var (
 	outcomeRE   = regexp.MustCompile(`(?m)^consult-outcome: (caught|adjusted|confirmed|ignored)\b`)
 )
 
-// heads is how text begins that the operator did not type, though it arrives as a user's turn. The harness's own openings
+// heads is what tells a message of the operator's from another that arrives as a user's turn. The harness's own openings
 // come from its declaration.
 type heads struct {
-	task, command     string // a background command's message, and what a command of the operator's printed
-	notHuman, notices []string
+	sender        steer.Origin // the declaration as typed asks steer by it: without the openings of own
+	task, command string       // a background command's message, and what a command of the operator's printed
+	own, notices  []string     // the declared openings with which the operator acted, and those of a notice
 }
 
 // The names of declared openings that are read apart, without their brackets.
@@ -96,18 +97,18 @@ func headsOf(o record.StatefileOrigin) (h heads, err error) {
 	for _, p := range o.Prefixes {
 		switch {
 		case slices.Contains(o.CopyScanExempt, p), strings.HasPrefix(p, "["+interruptName): // the operator typed the one and stopped a turn with the other
-			continue
+			h.own = append(h.own, p)
 		case p == "<"+commandName:
 			h.command = p
 		}
-		h.notHuman = append(h.notHuman, p)
 	}
+	sender.Prefixes = slices.DeleteFunc(slices.Clone(o.Prefixes), func(p string) bool { return slices.Contains(h.own, p) })
+	h.sender = sender
 	task, ok := o.NotificationTag()
 	if h.task = task; !ok || h.command == "" {
 		return h, errors.New("the harness-origin declaration names no opening of a task's message, or none of a command's output")
 	}
 	peers := []string{"<cross-session", "[Cross-session", "Another Claude session"}
-	h.notHuman = append(append(h.notHuman, "<system-reminder"), peers...)
 	h.notices = append([]string{h.task, sender.TeammateTag}, peers...)
 	return h, nil
 }
@@ -120,6 +121,16 @@ func begins(s string, heads []string) bool {
 		}
 	}
 	return false
+}
+
+// typed says whether a message is the operator's. It differs from steer.OperatorPrompt in two ways. A slash command or a
+// stopped turn is the operator's act: h.sender leaves their openings out, so that steer judges the words a reminder block
+// stands before, and the text as written is asked too, for a command whose arguments hold the teammate tag. Another
+// session's message is not the operator's: it is refused by the openings read as notices, which the declaration does not
+// all hold.
+func (h heads) typed(text string) bool {
+	words := steer.OperatorPrompt(h.sender, text)
+	return words != "" && !begins(words, h.notices) || begins(text, h.own)
 }
 
 // reduce reads one transcript's bytes.
@@ -687,7 +698,7 @@ func (r *reducer) user(e *event, l lineJSON) {
 	text := textOf(l.Message.Content)
 	r.notice(e, text)
 	if len(l.ToolUseResult) == 0 && !l.IsMeta {
-		e.Human = text != "" && !l.IsCompactSummary && !begins(text, r.heads.notHuman)
+		e.Human = !l.IsCompactSummary && r.heads.typed(text)
 	}
 	e.Resume = e.Human && resumeRE.MatchString(text)
 	e.Settings = e.Human && settingsRE.MatchString(text) || begins(text, []string{r.heads.command})
@@ -741,7 +752,7 @@ func (r *reducer) attachment(e *event, l lineJSON) {
 	case "queued_command":
 		text := textOf(a.Prompt)
 		e.Notice, e.NoticeID = begins(text, r.heads.notices), r.noticeOf(text)
-		e.Human = a.Origin.Kind == "human" && text != "" && !begins(text, r.heads.notHuman)
+		e.Human = a.Origin.Kind == "human" && r.heads.typed(text)
 	case "hook_success", "hook_additional_context", "hook_non_blocking_error", "hook_blocking_error":
 		h := &hookRun{Name: a.HookName, Event: a.HookEvent, Kind: a.Type, MS: a.DurationMs, Bytes: len(textOf(a.Content))}
 		if words := base.FieldsAwk(a.Command); len(words) > 0 {

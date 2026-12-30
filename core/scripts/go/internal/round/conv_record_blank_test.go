@@ -271,14 +271,15 @@ func TestConvRecordProject(t *testing.T) {
 	}
 }
 
-func TestConvAnsweredLine(t *testing.T) {
+func TestConvAnsweredTagLines(t *testing.T) {
 	const act, tag = "2026-05-01T02:45:00.500Z", "- Pending decision: DP-7-2\n"
 	for _, c := range []struct{ name, in, want string }{
 		{"an entry", "## 2026-05-01T02:45:01Z -- x\n\n- Session: s\n" + tag, "2026-05-01T02:45:01Z"},
 		{"in the same second", "## 2026-05-01T02:45:00Z -- x\n" + tag, ""},
 		{"another decision", "## 2026-05-01T02:45:01Z -- x\n- Pending decision: DP-7-21\n", ""},
 		{"below the fence", "## 2026-05-01T02:45:01Z -- x\n```text\n" + tag, ""},
-		{"an entry repeated in a message", "## 2026-05-01T02:00:00Z -- x\n- Bytes: 70\n\n```text\n## 2026-05-01T02:45:01Z -- x\n" + tag + "```\n", "2026-05-01T02:45:01Z"},
+		{"an entry repeated in a message", "## 2026-05-01T02:00:00Z -- x\n- Bytes: 55\n\n```text\n## 2026-05-01T02:45:01Z -- x\n" + tag + "```\n", ""},
+		{"an entry inside a damaged one", "## 2026-05-01T02:00:00Z -- x\n- Bytes: 70\n\n```text\n## 2026-05-01T02:45:01Z -- x\n" + tag + "```\n", "2026-05-01T02:45:01Z"},
 		{"a heading with a tab", "## 2026-05-01T02:45:01Z\t-- x\n" + tag, "2026-05-01T02:45:01Z"},
 		{"a heading with no seconds", "## 2026-05-01T03:00 -- x\n" + tag, "2026-05-01T03:00Z"},
 		{"a heading that opens with a letter", "## x 2026-05-01T02:45:01Z\n" + tag, ""},
@@ -289,7 +290,7 @@ func TestConvAnsweredLine(t *testing.T) {
 		{"a fence after a NUL ends nothing", "## 2026-05-01T02:45:01Z -- x\n\x00```\n" + tag, "2026-05-01T02:45:01Z"},
 		{"the second entry", "## 2026-05-01T02:00:00Z -- x\n" + tag + "## 2026-05-01T03:00:00Z -- x\n" + tag, "2026-05-01T03:00:00Z"},
 	} {
-		if got := convAnsweredLine([]byte(c.in), "DP-7-2", act); got != c.want {
+		if got := convAnsweredAfter(record.DecHistParse([]byte(c.in), nil, false).Entries, "DP-7-2", act); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}

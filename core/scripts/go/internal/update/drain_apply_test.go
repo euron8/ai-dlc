@@ -1,9 +1,11 @@
 package update
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -176,5 +178,131 @@ func TestLedgerWithBlock(t *testing.T) {
 		if got := fmt.Sprint(ids.Listed); got != c.want || len(ids.NoID)+len(ids.Stray) != 0 || !strings.HasPrefix(string(next), c.doc) {
 			t.Errorf("%s: %s, %v\n%s", c.name, got, ids, next)
 		}
+	}
+}
+
+// ledgerDrainTestWorld is ledgerTestWorld with the one block that is filed.
+func ledgerDrainTestWorld(t *testing.T) (base.World, *basetest.Control, LedgerRefs, []string) {
+	t.Helper()
+	w, ctl, refs := ledgerTestWorld(t)
+	put(t, w.Root, ledgerExtDir+"/x.md", fileTestBlock)
+	return w, ctl, refs, []string{refs.Theirs, "--dist", refs.Dist, "--digest", fileTestDigest, "--id", "PC-S2-ONE"}
+}
+
+// A rotation that could not write the ledger is finished by the next one, also when a block was filed in between.
+func TestLedgerDrainApplyAfterFailedRotation(t *testing.T) {
+	basetest.Beside(t)
+	w, ctl, _, args := ledgerDrainTestWorld(t)
+	const open, closed = "# Ledger\n\n## PC-S1-OLD\n\ntext\n\nverify: manual\n", "## PC-S1-GONE\n\n**WITHDRAWN (2026-01-01) — no**\n"
+	put(t, w.Root, LedgerFile, open+"\n"+closed)
+
+	failing := w
+	failing.FS = ledgerFailFS{w.FS, LedgerFile, func() error { return errors.New("disk full") }}
+	_, err := LedgerRotate(failing, "", "", true)
+	archived := ledgerTestGet(t, w, LedgerArchiveFile)
+	if err == nil || ledgerTestGet(t, w, LedgerFile) != open+"\n"+closed || strings.Count(archived, closed) != 1 {
+		t.Fatalf("the rotation that fails: %v\n%q", err, archived)
+	}
+	if r := ledgerDrainApplyRun(w, args); r.Exit != 0 || r.Values["outcome"] != LedgerFiled {
+		t.Fatalf("%+v\n%s", r, ctl.Stderr())
+	}
+	m, err := LedgerRotate(w, "", "", true)
+	if err != nil || m.Outcome != LedgerCompleted {
+		t.Errorf("the rotation after it: %+v %v", m, err)
+	}
+	if got := ledgerTestGet(t, w, LedgerArchiveFile); got != archived {
+		t.Errorf("the archive reads\n%q\nwant\n%q", got, archived)
+	}
+	now := ledgerTestGet(t, w, LedgerFile)
+	if !strings.HasPrefix(now, open) || !strings.Contains(now, "## PC-S2-ONE\n") || !strings.Contains(now, ledgerDigestLine(fileTestDigest)) || strings.Contains(now, "PC-S1-GONE") {
+		t.Errorf("the ledger reads\n%q", now)
+	}
+}
+
+// ledgerNoMkdirFS makes no directory.
+type ledgerNoMkdirFS struct{ base.FS }
+
+func (ledgerNoMkdirFS) Mkdir(string, uint32) error { return errors.New("no room") }
+
+// The ledger's directory is made for a block that is filed, and not for a call refused before the write.
+func TestLedgerDrainApplyNoDirectory(t *testing.T) {
+	basetest.Beside(t)
+	w, ctl, _, args := ledgerDrainTestWorld(t)
+	dir := filepath.Dir(filepath.Join(w.Root, LedgerFile))
+	must(t, os.RemoveAll(dir))
+	absent := func() bool {
+		_, err := os.Stat(dir)
+		return os.IsNotExist(err)
+	}
+
+	unknown := slices.Clone(args)
+	unknown[4] = strings.Repeat("0", 40)
+	if r := ledgerDrainApplyRun(w, unknown); r.Exit != 1 || !strings.Contains(ctl.Stderr(), "no block has the digest") || !absent() {
+		t.Errorf("a refused call: %+v, directory absent %v\n%s", r, absent(), ctl.Stderr())
+	}
+	stuck := w
+	stuck.FS = ledgerNoMkdirFS{w.FS}
+	if r := ledgerDrainApplyRun(stuck, args); r.Exit != 2 || !strings.Contains(ctl.Stderr(), "could not be made: no room. Nothing was written.") || !absent() {
+		t.Errorf("no directory can be made: %+v, directory absent %v\n%s", r, absent(), ctl.Stderr())
+	}
+	r := ledgerDrainApplyRun(w, args)
+	if now := ledgerTestGet(t, w, LedgerFile); r.Exit != 0 || r.Values["outcome"] != LedgerFiled || !strings.Contains(now, ledgerDigestLine(fileTestDigest)) {
+		t.Errorf("a filed block: %+v\n%q\n%s", r, now, ctl.Stderr())
+	}
+}
+
+// The drain that a refusal names reads the project's own clone when the call did, and gives the digest as it is typed.
+func TestLedgerDrainApplyNamesTheProjectsClone(t *testing.T) {
+	basetest.Beside(t)
+	w, ctl, refs, _ := ledgerDrainTestWorld(t)
+	if _, err := CloneFetch(w, CloneSpec{Project: w.Root, Upstream: "file://" + refs.Dist}); err != nil {
+		t.Fatal(err)
+	}
+	for _, words := range [][]string{{refs.Theirs}, nil} {
+		said := len(ctl.Stderr())
+		if r := ledgerDrainApplyRun(w, append(slices.Clone(words), "--digest", "none", "--id", "PC-S2-ONE")); r.Exit != 2 {
+			t.Errorf("%q: %+v", words, r)
+		}
+		for _, fault := range (typedProject{t: t, w: w}).typed(ctl.Stderr()[said:], append([]string{LedgerDrainVerb}, words...), []string{typedBare, LedgerDrainApplyVerb}) {
+			t.Errorf("%q: %s", words, fault)
+		}
+		was := len(ctl.Stdout())
+		if r := ledgerDrainRun(w, words); r.Exit != 0 || !strings.Contains(ctl.Stdout()[was:], fileTestDigest) {
+			t.Errorf("the drain with %q: %+v\n%s%s", words, r, ctl.Stdout()[was:], ctl.Stderr())
+		}
+	}
+}
+
+// A call that lacks a word it needs, or cannot take the rotation's lock, writes nothing.
+func TestLedgerDrainApplyCannotRun(t *testing.T) {
+	basetest.Beside(t)
+	w, ctl, refs, args := ledgerDrainTestWorld(t)
+	const old = "# Ledger\n\n## PC-S1-OLD\n\ntext\n\nverify: manual\n"
+	put(t, w.Root, LedgerFile, old)
+
+	for _, given := range [][]string{{"--id", "PC-S2-ONE"}, {"--digest", fileTestDigest}} {
+		said := len(ctl.Stderr())
+		r := ledgerDrainApplyRun(w, append([]string{refs.Theirs, "--dist", refs.Dist}, given...))
+		if r.Exit != 2 || !strings.Contains(ctl.Stderr()[said:], "it needs --digest and --id. Nothing was written.") || ledgerTestGet(t, w, LedgerFile) != old {
+			t.Errorf("%q: %+v\n%s", given, r, ctl.Stderr()[said:])
+		}
+	}
+
+	var asked []base.LockSpec
+	held := w
+	held.Lock = func(s base.LockSpec) (func(), error) {
+		asked = append(asked, s)
+		return func() {}, errors.New("held")
+	}
+	said := len(ctl.Stderr())
+	r := ledgerDrainApplyRun(held, args)
+	if r.Exit != 2 || !strings.Contains(ctl.Stderr()[said:], "the ledger's lock could not be taken: held. Nothing was written.") || ledgerTestGet(t, w, LedgerFile) != old {
+		t.Errorf("a held lock: %+v\n%s", r, ctl.Stderr()[said:])
+	}
+	if _, err := LedgerRotate(held, "", "", true); err == nil {
+		t.Error("the rotation took a held lock")
+	}
+	if len(asked) != 2 || asked[0] != asked[1] || filepath.Base(asked[0].Dir) != ledgerRotateLock {
+		t.Errorf("the locks asked for: %+v", asked)
 	}
 }

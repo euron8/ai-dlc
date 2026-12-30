@@ -327,6 +327,17 @@ func sprintReadPath(w base.World, s *SprintSchema, p string) (SprintFile, bool, 
 	return f, err == nil, err
 }
 
+// SprintViewBytes is what one view of a tree holds, as it stands: no schema is read and nothing is judged. found is false
+// when nothing is there, or a link that leads nowhere. Anything else that gives no bytes, a directory included, is an
+// error, in the words of the file system.
+func SprintViewBytes(w base.World, tree, view string) (data []byte, found bool, err error) {
+	data, err = base.ReadPlain(w.FS, SprintViewPath(tree, view))
+	if base.NothingThere(err) {
+		return nil, false, nil
+	}
+	return data, err == nil, err
+}
+
 // sprintViewsOf reads every view of a tree that is there, in view order.
 type sprintViewFile struct {
 	View, Path string

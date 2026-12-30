@@ -2,6 +2,7 @@ package state
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -144,6 +145,114 @@ func deployRouteEntry(r deployRouting, to, n string) (e record.DecEntry, filed [
 		}
 	}
 	return e, append(filed, record.DecEntryFiledAt(part)), true, nil
+}
+
+// deployMergeParse reads the one line DeployRecordMerge writes: the pull request, its head and the squash commit.
+func deployMergeParse(text string) (m deployMerge, ok bool) {
+	lines := retroLines(text)
+	if len(lines) != 1 {
+		return m, false
+	}
+	f := base.FieldsBlank(lines[0])
+	if len(f) != 3 || !retroDigits(f[0]) || !retroHex40Re.MatchString(f[1]) || !retroHex40Re.MatchString(f[2]) {
+		return m, false
+	}
+	return deployMerge{f[0], f[1], f[2]}, true
+}
+
+// deployView is one status view that is there.
+type deployView struct {
+	name string
+	file record.SprintFile
+}
+
+// deployNextPlan is what is still to be done before the snapshot can name the next sprint.
+type deployNextPlan struct {
+	already     bool // the snapshot and every view hold the next sprint: nothing is to be done
+	close, roll bool
+	noAnchors   bool // the anchors file is not there
+	anchor      bool // the sprint has no entry in it
+	merge       deployMerge
+}
+
+func deployNextSprint(n string) string { return strconv.Itoa(retroAtoi(n) + 1) }
+
+// deployNextDecide reads off the snapshot's sprint and the views where the route of sprint n to the next one stands. why is a
+// state that no stop of the route leaves.
+func deployNextDecide(n, sprint string, views []deployView) (p deployNextPlan, why string) {
+	at, next := retroAtoi(n), deployNextSprint(n)
+	if sprint != n && sprint != next {
+		return p, fmt.Sprintf("the snapshot's sprint_id is %q, neither %s nor %s", sprint, n, next)
+	}
+	if len(views) == 0 {
+		return p, "no status view is there"
+	}
+	ahead := 0
+	for _, v := range views {
+		switch {
+		case !v.file.HasSprint:
+			return p, fmt.Sprintf("the %s view carries no sprint", v.name)
+		case v.file.Sprint == at+1:
+			ahead++
+		case v.file.Sprint == at:
+		default:
+			return p, fmt.Sprintf("the %s view holds sprint %d, neither %s nor %s", v.name, v.file.Sprint, n, next)
+		}
+	}
+	if sprint == next {
+		if ahead < len(views) {
+			return p, fmt.Sprintf("the snapshot's sprint_id is %s and a status view still holds sprint %s", next, n)
+		}
+		return deployNextPlan{already: true}, ""
+	}
+	// The close runs over a closed sprint too: it refuses a criterion deferred since, and it takes the place of the evidence of
+	// an earlier route. Once a view holds the next sprint, the closed one is frozen and is not closed again.
+	return deployNextPlan{close: ahead == 0, roll: ahead < len(views)}, ""
+}
+
+// deployPhased is the close reason of a sprint that shipped as one phase of a plan.
+const deployPhased = "phased"
+
+// deployAnchor is a sprint's entry in the anchors file.
+type deployAnchor struct {
+	found       bool
+	reason, sha string
+}
+
+func (a deployAnchor) phased() bool { return a.found && a.reason == deployPhased }
+
+// says is the entry in words.
+func (a deployAnchor) says() string {
+	switch {
+	case !a.found:
+		return "no entry"
+	case a.reason == "":
+		return "an entry with no close_reason"
+	}
+	return fmt.Sprintf("an entry with close_reason %q", a.reason)
+}
+
+// deployAnchorOf finds a sprint's newest entry, by its number.
+func deployAnchorOf(entries []record.CloseAnchorsEntry, n string) (a deployAnchor) {
+	for _, e := range entries {
+		v := e.Get("sprint")
+		if v == n || retroDigits(v) && strings.TrimLeft(v, "0") == strings.TrimLeft(n, "0") {
+			a = deployAnchor{true, e.Get("close_reason"), e.Get("sha")}
+		}
+	}
+	return a
+}
+
+// deploySameCommit says whether an entry's commit name, which can be a short one, names that commit.
+func deploySameCommit(sha, full string) bool {
+	sha = base.LowerASCII(sha)
+	return sha != "" && (strings.HasPrefix(full, sha) || strings.HasPrefix(sha, full))
+}
+
+// deployEvidence is the closure evidence of a sprint that is routed to the next one. It does not name the release: a rerun on
+// another one has to give the same text, or the roll refuses a freeze that an earlier run wrote.
+func deployEvidence(m deployMerge, next string) string {
+	return fmt.Sprintf("PR #%s, squash %s; routed to sprint %s", m.PR, m.Squash, next)
 }
 
 var retroRouteRe = regexp.MustCompile(`ROUTE retro S[0-9]`)

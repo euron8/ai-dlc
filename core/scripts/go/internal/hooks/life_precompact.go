@@ -67,8 +67,7 @@ func lifeSidecarRead(w base.World, trigger string) lifeSidecar {
 		}
 		return "(git did not answer" + base.GitSaid(out) + ")"
 	}
-	file := func(path string) (string, bool) {
-		data, err := w.FS.ReadFile(path)
+	file := func(data []byte, err error) (string, bool) {
 		if err != nil {
 			return "(not readable: " + lifeOneLine(err.Error()) + ")", !base.NothingThere(err)
 		}
@@ -81,8 +80,10 @@ func lifeSidecarRead(w base.World, trigger string) lifeSidecar {
 		Commit:  strings.TrimSuffix(git("(none)", "log", "-1", "--oneline"), "\n"),
 		Tree:    git("(not readable)", "status", "--short"),
 	}
-	s.Sprint, s.HasSprint = file(record.SprintViewPath(w.Root, record.SprintImplementation))
-	s.GateLog, s.HasGateLog = file(record.GatelogPath(w))
+	view, there, err := record.SprintViewBytes(w, w.Root, record.SprintImplementation)
+	s.Sprint, _ = file(view, err)
+	s.HasSprint = there || err != nil
+	s.GateLog, s.HasGateLog = file(w.FS.ReadFile(record.GatelogPath(w)))
 	return s
 }
 

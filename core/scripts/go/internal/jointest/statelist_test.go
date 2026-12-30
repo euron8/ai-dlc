@@ -64,8 +64,10 @@ var statelistOpen = map[string]int{
 	"record/sprint_close.go":         1, // planning-artifacts and implementation-artifacts
 	"record/sprint_read.go":          4, // planning-artifacts and implementation-artifacts
 	"record/sprint_roll.go":          6, // planning-artifacts and implementation-artifacts
+	"record/sprint_unroll.go":        3, // planning-artifacts and implementation-artifacts
+	"state/deploy_route.go":          1, // planning-artifacts and implementation-artifacts
 	"state/requirements_precheck.go": 7, // planning-artifacts, specs and what a requirements document cites
-	"state/story_transition.go":      1, // planning-artifacts and implementation-artifacts
+	"state/story_transition.go":      3, // planning-artifacts and implementation-artifacts
 }
 
 // statelistDirs counts the uses of the state directory itself: a name can be joined to it.
@@ -131,10 +133,10 @@ var statelistLocks = map[string]int{
 	"state/sync_agents.go":            1, // under .claude
 	"update/classify_diff.go":         1, // under the git directory
 	"update/clone.go":                 1, // under the git directory
+	"update/drain_apply.go":           1, // under the git directory: the lock of a rotation
 	"update/incoming.go":              1, // outside the state directory
 	"update/key.go":                   1, // under the git directory
 	"update/ledger_rotate.go":         1, // under the git directory
-	"update/drain_apply.go":           1, // under the git directory: the lock of a rotation
 	"update/ovr.go":                   1, // under the git directory
 	"update/pull_apply.go":            1, // under the git directory
 	"update/pull_begin.go":            1, // under the git directory

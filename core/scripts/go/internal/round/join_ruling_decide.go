@@ -6,6 +6,7 @@ import (
 
 	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/record"
 )
 
 // joinRulingCite is the `- ruling:` cite of one operator-ruling entry.
@@ -58,15 +59,20 @@ func joinRulingRead(cite string) (joinRulingForm, string) {
 	return joinRulingBad, c
 }
 
-// joinRulingHolds says whether a history has the line a cite names, whole.
-func joinRulingHolds(history []byte, form joinRulingForm, cite string) bool {
-	want := "- SHA256: " + cite
-	if form == joinRulingRequest {
-		want = "## " + cite + " -- (typed)"
-	}
-	for _, l := range joinLines(history) {
-		if l == want {
-			return true
+// joinRulingHolds says whether a history's entries have what a cite names, whole: a time is the heading of a
+// typed request, a hash is a field line of an entry.
+func joinRulingHolds(entries []record.DecHistEntry, form joinRulingForm, cite string) bool {
+	for _, e := range entries {
+		if form == joinRulingRequest {
+			if e.Heading == cite+" -- (typed)" {
+				return true
+			}
+			continue
+		}
+		for _, l := range e.Fields {
+			if l == "- SHA256: "+cite {
+				return true
+			}
 		}
 	}
 	return false

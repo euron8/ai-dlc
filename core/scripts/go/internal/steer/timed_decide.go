@@ -286,6 +286,47 @@ type timedScan struct {
 	replies []timedReply
 	turns   []turn     // the lead's records that name their message
 	lost    []lostLine // the damaged lines, in corpus order
+
+	split ownSplit // the operator histories, asked about a message that names a decision id and has a heading line
+}
+
+// ownSplit is a message's lines, each marked the operator's own or quoted from an entry of a history; false when a history
+// cannot be read.
+type ownSplit func(message string) ([]record.DecHistLine, bool)
+
+// answerable says whether a message, as written, can answer the decision. A bare routing command answers none. The decision
+// ids are looked for in the operator's own lines, so those of a history entry quoted in it do not count; in the whole text
+// when the own lines hold nothing but blanks. unsure: the message names another id and not this one, and a history that
+// cannot be read leaves open whether that id is only quoted. split is asked only for a message that names a decision id and
+// has a line that starts with `## `, as a quoted entry does.
+func answerable(message string, fromArgs bool, id string, split ownSplit) (can, unsure bool) {
+	whole := QuoteNormal(message)
+	if routingCommand(whole, fromArgs) {
+		return false, false
+	}
+	if len(decisionIDs(whole)) == 0 {
+		return true, false
+	}
+	// A quoted entry opens with a heading line: a message with none is all the operator's own.
+	if !strings.HasPrefix(message, "## ") && !strings.Contains(message, "\n## ") {
+		return namesDecisionOrNone(whole, id), false
+	}
+	lines, ok := split(message)
+	if !ok {
+		can = namesDecisionOrNone(whole, id)
+		return can, !can
+	}
+	var own []string
+	for _, l := range lines {
+		if !l.Quoted {
+			own = append(own, l.Text)
+		}
+	}
+	text := QuoteNormal(strings.Join(own, "\n"))
+	if text == "" {
+		text = whole
+	}
+	return namesDecisionOrNone(text, id), false
 }
 
 func newTimedScan(id string, acted []string, since bound) *timedScan {
@@ -693,7 +734,11 @@ func (s *timedScan) lostQuestion(a timedReply) (lostLine, bool) {
 	if s.calls[a.useID] {
 		return lostLine{}, false
 	}
-	if text := QuoteNormal(trimSpace(a.text)); text == "" || !OperatorAnswers(text, false, s.id) {
+	text := trimSpace(a.text)
+	if QuoteNormal(text) == "" {
+		return lostLine{}, false
+	}
+	if can, unsure := answerable(text, false, s.id, s.split); !can && !unsure {
 		return lostLine{}, false
 	}
 	for _, d := range s.lost {

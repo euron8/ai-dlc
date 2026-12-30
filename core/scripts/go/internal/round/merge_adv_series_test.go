@@ -262,7 +262,7 @@ func TestMergeMap(t *testing.T) {
 		printed := s.ctl.Stdout()
 		s.same(mode+" map", was)
 		s.merged()
-		if want := strings.Join(mergeAdvDeriveMap([]byte(s.tree()[s.out()])), "\n") + "\n"; r.Exit != 0 || printed != want || strings.Count(printed, "\n") != s.K {
+		if want := strings.Join(testMapRows(s.tree()[s.out()]), "\n") + "\n"; r.Exit != 0 || printed != want || strings.Count(printed, "\n") != s.K {
 			t.Errorf("%s: %+v\n got %q\nwant %q", mode, r, printed, want)
 		}
 	}

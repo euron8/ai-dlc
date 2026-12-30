@@ -1,6 +1,7 @@
 package steer
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -507,6 +508,77 @@ func TestTimedOperatorRecords(t *testing.T) {
 		{name: "an unbound block beside an early one", lines: []any{said(0, "m1", posted(dp, "01:10", optA, optB)), said(60, "m2", posted(dp, "01:20", optA, optB+" for pass-3")), theAct},
 			mod: func(q *TimedQuery) { q.Binds = []string{"pass-3"} }, pending: pendingEntry(dp, "2030-01-02T01:31Z"), want: TimedUnbound + " pass-3"},
 	})
+}
+
+// A history entry quoted in a message names no decision for it: the ids counted are those of the operator's own lines.
+func TestTimedQuotedHistory(t *testing.T) {
+	const id = "DP-9-1"
+	entry := func(at, tag string) string {
+		return record.DecHistFormat(record.DecHistEntry{Heading: at + " -- (typed)", Before: []string{"- Session: s", "- Pending decision: " + tag}, Body: "keep it"})
+	}
+	other := entry("2030-01-01T00:00:00Z", "DP-9-2")
+	mine := entry("2030-01-01T00:00:01Z", id)
+	unrecorded := entry("2030-01-01T00:00:02Z", "DP-9-2")
+	stop := "no, stop that\n" + other
+	// An entry on record in the answers history alone.
+	answer := record.DecHistFormat(record.DecHistEntry{Heading: "2030-01-01T00:00:03Z -- AskUserQuestion", Before: []string{"- Session: s"},
+		After: []string{"- Question (lead-authored, NOT covered by the hash): DP-9-2: which way?"}, Body: "keep it"})
+	msg := func(text string) []any {
+		return []any{said(0, "m1", posted(id, "01:30", optA, optB)), userText(900, text), theAct}
+	}
+	queued := []any{said(0, "m1", posted(id, "01:30", optA, optB)),
+		attachment(900, obj{"type": "queued_command", "prompt": stop, "origin": obj{"kind": "human"}}), theAct}
+	command := []any{said(0, "m1", posted(id, "01:30", optA, optB)), typedCommand(900, SkillPipeline, strings.ReplaceAll(stop, "\n", `\n`)), theAct}
+	spoke := TimedOperatorSpoke + " " + at(900)
+	pend := pendingEntry(id, "2030-01-02T01:30Z")
+
+	w, ctl := world(t)
+	log := record.HistoryRequestsPath(w)
+	put(t, log, []byte(other+mine))
+	put(t, record.HistoryAnswersPath(w), []byte(answer))
+	for _, c := range []struct {
+		name  string
+		lines []any
+		want  string
+	}{
+		{"own words over an entry of another decision", msg(stop), spoke},
+		{"own words over a picked answer", msg("no, stop that\n" + answer), spoke},
+		{"own words that name another decision", msg("for DP-9-2: no, stop that\n" + other), released},
+		{"own words that name another decision over an entry of this one", msg("for DP-9-2: no, stop that\n" + mine), released},
+		{"the entry alone", msg(other), released},
+		{"own words over an entry that is not on record", msg("no, stop that\n" + unrecorded), released},
+		{"a command's arguments", command, spoke},
+		{"queued mid-turn", queued, spoke},
+	} {
+		a := timedIn(t, w, ctl, timedCase{lines: c.lines, pending: pend, mod: func(q *TimedQuery) { q.ID = id }})
+		exit := 1
+		if c.want == released {
+			exit = 0
+		}
+		if a.Answer != c.want || a.Exit != exit || a.Late != "" || a.Damaged {
+			t.Errorf("%s: %+v, want %q", c.name, a, c.want)
+		}
+	}
+
+	w, ctl = world(t)
+	log = record.HistoryRequestsPath(w)
+	if err := os.MkdirAll(log, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mod := func(q *TimedQuery) { q.ID = id }
+	a := timedIn(t, w, ctl, timedCase{lines: msg(stop), pending: pend, mod: mod})
+	note := log + " cannot be read, and a message at " + at(900) + " may answer " + id + ". Fix: make that file readable, then run the command again."
+	if a.Exit != 2 || !a.Damaged || a.Answer != "" || len(a.Notes) != 1 || !strings.Contains(a.Notes[0], note) {
+		t.Errorf("a history that cannot be read: %+v", a)
+	}
+	a = timedIn(t, w, ctl, timedCase{lines: msg("for DP-9-2: go ahead"), pending: pend, mod: mod})
+	if a.Exit != 0 || a.Damaged || a.Answer != released {
+		t.Errorf("a history that cannot be read, a message that can hold no quote: %+v", a)
+	}
+	a = timedIn(t, w, ctl, timedCase{lines: msg("no, stop that"), pending: pend, mod: mod})
+	if a.Exit != 1 || a.Damaged || a.Answer != spoke {
+		t.Errorf("a history that cannot be read, a message with no id: %+v", a)
+	}
 }
 
 func TestTimedBinds(t *testing.T) {

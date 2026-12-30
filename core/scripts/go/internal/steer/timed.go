@@ -22,6 +22,8 @@ type TimedQuery struct {
 	ActedPath   []string // the act is the first write, after the block, of a path any of these names
 	ActedAt     string   // the act's time, when the caller holds it
 	Pending     []string // the escalation files; none given reads the project's two
+	Requests    string   // the history of typed requests a quote is known by; empty is the World's own
+	Answers     string   // the history of picked answers, likewise
 }
 
 // TimedAnswer is the judgment of one timed decision.
@@ -35,8 +37,9 @@ type TimedAnswer struct {
 	Blocks  []string // each time the block was put up, the newest first, and the first act after it (timedScan.facts)
 	Failed  []string // each act that failed, and when its result came
 	Notes   []string // what goes to standard error
-	// Damaged: a match does not stand for a damaged line that can have held what refuses it. The exit is 2, and the one note
-	// names the line and says what to do.
+	// Damaged: a match does not stand, for a damaged line that can have held what refuses it, or for a message that may
+	// answer the decision while a history that would tell cannot be read. The exit is 2, and the one note names the line or
+	// the history and says what to do.
 	Damaged bool
 }
 
@@ -102,6 +105,33 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 	}
 	notes := []string{fmt.Sprintf("timed: scanned %d transcript(s) from %s", len(o.files), o.id)}
 	shown := func(file string) string { return base.ShownName(absolute(w, file)) }
+	// The histories are read once, and only for a message that names a decision id and has a heading line, as a quoted entry
+	// does. unread is one that cannot be read.
+	var histories [2][]byte
+	asked, unread := false, ""
+	scan.split = func(message string) ([]record.DecHistLine, bool) {
+		if !asked {
+			asked = true
+			logs := []string{q.Requests, q.Answers}
+			for i, own := range []string{record.HistoryRequestsPath(w), record.HistoryAnswersPath(w)} {
+				log := logs[i]
+				if log == "" {
+					log = own
+				}
+				raw, err := w.FS.ReadFile(log)
+				switch {
+				case err == nil:
+					histories[i] = raw
+				case !errors.Is(err, fs.ErrNotExist) && unread == "":
+					unread = log
+				}
+			}
+		}
+		if unread != "" {
+			return nil, false
+		}
+		return record.DecOwnWords([]byte(message), histories[0], histories[1]), true
+	}
 	// A refusal says how many damaged lines it was taken without.
 	no := func(token string) TimedAnswer {
 		if n := len(scan.lost); n > 0 {
@@ -144,14 +174,26 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 	if len(scan.heads) == 0 {
 		return no(TimedNoRecommendation)
 	}
-	// The operator records that can answer THIS decision.
-	var spoke []candidate
+	// The operator records that can answer THIS decision. may holds them and the unsure ones, and open the unsure alone.
+	var spoke, may, open []candidate
 	for _, c := range cands {
-		if c.timed && OperatorAnswers(c.text, c.fromArgs, q.ID) {
+		if !c.timed {
+			continue
+		}
+		can, unsure := answerable(c.raw, c.fromArgs, q.ID, scan.split)
+		if can {
 			spoke = append(spoke, c)
 		}
+		if can || unsure {
+			may = append(may, c)
+		}
+		if unsure {
+			open = append(open, c)
+		}
 	}
-	sort.SliceStable(spoke, func(i, j int) bool { return spoke[i].ms < spoke[j].ms })
+	for _, list := range [][]candidate{spoke, may, open} {
+		sort.SliceStable(list, func(i, j int) bool { return list[i].ms < list[j].ms })
+	}
 
 	pending := q.Pending
 	if len(pending) == 0 {
@@ -172,11 +214,25 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 	if q.ActedAt != "" {
 		at.ms, at.set = ParseTime(q.ActedAt, zone)
 	}
-	v := judge(scan, spoke, q.Binds, q.BindsBadged, q.ActedAt, at, minute, entryOK, w.Now().UnixMilli())
+	now := w.Now().UnixMilli()
+	judged := func(records []candidate) timedVerdict {
+		return judge(scan, records, q.Binds, q.BindsBadged, q.ActedAt, at, minute, entryOK, now)
+	}
+	v := judged(spoke)
 	var a TimedAnswer
 	if v.heading == "" {
 		a = no(v.answer)
-	} else if d, ok := scan.doubt(spoke, v); ok {
+	} else if len(open) > 0 && judged(may).heading == "" {
+		// The match falls to the unsure records, so one of them stands in its window.
+		var held candidate
+		for _, c := range open {
+			if c.ms > scan.first && c.ms <= v.end {
+				held = c
+				break
+			}
+		}
+		a = TimedAnswer{Exit: 2, Damaged: true, Notes: []string{fmt.Sprintf("%s cannot be read, and a message at %s may answer %s. Fix: make that file readable, then run the command again.", shown(unread), held.stamp, q.ID)}}
+	} else if d, ok := scan.doubt(may, v); ok {
 		a = TimedAnswer{Exit: 2, Damaged: true, Notes: []string{timedDoubtNote(q.ID, shown(d.file), d.damagedLine)}}
 	} else {
 		a = TimedAnswer{Answer: v.answer, Late: v.late, Heading: v.heading, Stated: v.stated, Act: v.act, Notes: notes}

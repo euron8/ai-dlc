@@ -73,6 +73,11 @@ func TestPartDiffShardDirectory(t *testing.T) {
 		t.Error("a SERIAL or refused run made a shard directory")
 	}
 
+	// A diff the threshold keeps whole is answered before --narrow-from is read.
+	if got := r.partDiffRun(r.w, "c0", "big", "--min-files", "99", "--narrow-from", "run/absent"); got.Exit != 0 || !strings.HasPrefix(string(got.Printed), "SERIAL: ") || len(got.PrintedErr) != 0 {
+		t.Errorf("serial with a narrow-from that is not there: exit %d, %q, %q", got.Exit, got.Printed, got.PrintedErr)
+	}
+
 	// A manifest that is there and cannot be read is not absent.
 	if err := os.MkdirAll(filepath.Join(r.w.Root, "run/sd/dir/.manifest"), 0o755); err != nil {
 		t.Fatal(err)

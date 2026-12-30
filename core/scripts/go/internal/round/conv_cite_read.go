@@ -147,6 +147,7 @@ func (r *convRun) convReleaseTimed(rec string, f convRecordFacts, idx int) (conv
 	project.Root = home
 	if home != "" {
 		q.Pending = record.DecPendingPaths(project)
+		q.Requests, q.Answers = record.HistoryRequestsPath(project), record.HistoryAnswersPath(project)
 	}
 	a := steer.Timed(r.w, q)
 	switch convTimedMeans(a.Exit, a.Answer) {
@@ -197,16 +198,17 @@ func (r *convRun) convReleaseTimed(rec string, f convRecordFacts, idx int) (conv
 // picked on a menu counts when a record can quote it.
 func (r *convRun) convAnswered(project base.World, id, act string) (string, error) {
 	log := record.HistoryRequestsPath(project)
-	hist, err := record.DecHistRead(project, log)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", err
-	}
-	if err == nil {
-		lines, err := r.w.FS.ReadFile(log)
+	// Two readings, the one that ends a line at a NUL and then the one that takes each line whole: a tag either finds on an
+	// entry ends the release.
+	for _, read := range []func(base.World, string) (record.DecHistList, error){record.DecHistRead, record.DecHistReadBytes} {
+		hist, err := read(project, log)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return "", err
 		}
-		if t := convOr(convAnsweredAfter(hist.Entries, id, act), convAnsweredLine(lines, id, act)); t != "" {
+		if t := convAnsweredAfter(hist.Entries, id, act); t != "" {
 			return t, nil
 		}
 	}

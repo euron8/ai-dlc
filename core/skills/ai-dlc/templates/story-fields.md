@@ -14,8 +14,7 @@ file's YAML frontmatter, and writes the value back into the entry.
 
 **It rewrites only the value portion of a line that is already there.** Field order,
 indentation, inline comments, block scalars, pipeline-only fields, sprint-level keys and
-every non-current-sprint block are left byte-verbatim. The envelope is hand-edited by six
-different actors and a tool that reformats it is worse than the duplication it removes.
+every non-current-sprint block are left byte-verbatim.
 
 **A field the story file does not carry is not written and not invented.** The entry keeps
 whatever it had, and that field simply contributes no comparison for that story.

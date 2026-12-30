@@ -1259,11 +1259,11 @@ non_catalog_units:
           rotate-at-close prunes exactly that block before the successor exists — so
           the number has nowhere to come from and the roll falls to whoever remembers
           to do it by hand.
-      - site: deploy-validate.md section 7 (roll, the next sprint of a multi-sprint plan)
+      - site: deploy-validate.md section 7 (ai-dlc deploy route next, which rolls to the next sprint of a multi-sprint plan)
         posture: BLOCKS on exit 1 (prior sprint not closed, or a frozen archive differs)
         why: >-
-          the next sprint of a plan starts here and not at the router. The list closes
-          the sprint and names its successor's number in the same place.
+          the next sprint of a plan starts here and not at the router. The one command closes
+          the sprint, rolls, and writes its successor's number to the snapshot last.
     checks:
       - id: preamble-only-never-greenfield
         asserts: a canonical with no `sprint:` key REFUSES (exit 1), never resolves to 1
@@ -1305,7 +1305,7 @@ non_catalog_units:
           the ONLY producer of the closure block Check 3 reads. Hand-editing
           `status: done` leaves the block unwritten, so Check 3 could never pass —
           the block had no producer at all until this `close` mode.
-      - site: deploy-validate.md section 7 (ai-dlc sprint close)
+      - site: deploy-validate.md section 7 (ai-dlc deploy route next, which runs the close)
         posture: writes status:done + the sprint_<N>_housekeeping block
         why: >-
           a sprint that shipped as one phase of a plan has no retro, and roll refuses

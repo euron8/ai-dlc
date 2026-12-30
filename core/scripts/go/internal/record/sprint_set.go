@@ -11,7 +11,7 @@ import (
 const SprintSetVerb = "sprint set"
 
 // SprintSetUsage is the verb's arguments.
-const SprintSetUsage = "[--planned-close <UTC>] [--story <key|story file|index> [--add [--key <id>]] [--deferred-acs <ids|none>] [--clear-ac <id> [--listed-in-error]]] [--sprint <N>] [--root <dir>]"
+const SprintSetUsage = "[--planned-close <UTC>] [--story <key|story file|index> [--add [--key <id>] [--refile]] [--deferred-acs <ids|none>] [--clear-ac <id> [--listed-in-error]]] [--sprint <N>] [--root <dir>]"
 
 // SprintSetGroundAsk names one id of one story, for the check that it was listed in error.
 type SprintSetGroundAsk struct {
@@ -42,7 +42,7 @@ type SprintSetGroundOf func(w base.World, ask SprintSetGroundAsk) (SprintSetGrou
 // sprintSetArgs reads the arguments. Every flag stands once, and none has an empty value but --deferred-acs, which
 // answers for its own.
 func sprintSetArgs(args []string) (map[string]string, bool) {
-	takes := map[string]bool{"--planned-close": true, "--story": true, "--add": false, "--key": true, "--deferred-acs": true,
+	takes := map[string]bool{"--planned-close": true, "--story": true, "--add": false, "--key": true, "--refile": false, "--deferred-acs": true,
 		"--clear-ac": true, "--listed-in-error": false, "--sprint": true, "--root": true}
 	vals, ok := sprintArgs(args, takes)
 	if !ok {
@@ -60,7 +60,7 @@ func sprintSetArgs(args []string) (map[string]string, bool) {
 	has := func(flag string) bool { _, given := vals[flag]; return given }
 	story := has("--add") || has("--deferred-acs") || has("--clear-ac")
 	if words != len(args) || story != has("--story") || !story && !has("--planned-close") ||
-		has("--key") && !has("--add") || has("--listed-in-error") && !has("--clear-ac") || has("--clear-ac") && (has("--add") || has("--deferred-acs")) ||
+		(has("--key") || has("--refile")) && !has("--add") || has("--listed-in-error") && !has("--clear-ac") || has("--clear-ac") && (has("--add") || has("--deferred-acs")) ||
 		has("--sprint") && !sprintDigits.MatchString(vals["--sprint"]) {
 		return nil, false
 	}
@@ -86,7 +86,7 @@ func SprintSet(w base.World, args []string, ground SprintSetGroundOf) base.Resul
 		return sprintStoryError(w, SprintSetVerb, SprintSetVerb, st.Tree, err)
 	}
 	ask := sprintSetAsk{Tree: st.Tree, Sprint: st.Ask.Sprint, Planned: vals["--planned-close"], Story: st.Ask.Story,
-		Add: vals["--add"] != "", Key: vals["--key"], Clear: vals["--clear-ac"], Listed: vals["--listed-in-error"] != "", Selected: st.Ask.Selected, Stories: st.S.StoriesDir(st.Ask.Sprint)}
+		Add: vals["--add"] != "", Key: vals["--key"], Refile: vals["--refile"] != "", Clear: vals["--clear-ac"], Listed: vals["--listed-in-error"] != "", Selected: st.Ask.Selected, Stories: st.S.StoriesDir(st.Ask.Sprint)}
 	_, ask.HasSprint = vals["--sprint"]
 	if _, given := vals["--root"]; given || st.Tree != w.Root {
 		ask.Root = st.Tree

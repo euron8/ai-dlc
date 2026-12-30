@@ -96,6 +96,10 @@ func deliveredKept(body, line string) *settledKept {
 const carriedLine = "delta, ours and more"
 
 var (
+	carriedOpen = settled(func(k *newerKit) (remote, said string) { // the override is not merged yet
+		newer := k.carriedLaid(carriedClean)
+		return "", k.b + " " + k.th + " " + newer
+	})
 	carriedMerged     = carriedKept(carriedClean, "", false, false)
 	carriedHeld       = carriedKept(carriedClean, "", true, false)
 	carriedApplied    = carriedKept(carriedClean, "", false, true)
@@ -115,13 +119,15 @@ func carriedKit(t *testing.T, from *settledKept) (k *newerKit, more string) {
 }
 
 // Each merge of an override that the finished update carries has its row, whoever committed it, and a merge that was put back has none.
+// The merge writes a clean merge's row, the apply drops it or lets it stay, and the finish changes it by pullDecisionsCarried alone: a row
+// that is there after the apply is held to that, where another case runs the finish on the same outcome. An override that was edited since, or that is not read as one, has its finish. A conflict's row is the finish's own.
 func TestOverrideRowsAreOfWhatIsCarried(t *testing.T) {
 	const hunk, drift, other = "conflict-hunk", "override-drift", applyOverridesRel + "renamed.md"
 	type steps struct {
 		k                     *newerKit
 		a, b                  string
 		back, commits, stands func()
-		ends                  func(theirs string)
+		ends, carried         func(theirs string) // carried: the apply was run, and in place of the finish what it asks
 	}
 	type opened = func(t *testing.T) (k *newerKit, newer string)
 	from := func(kept *settledKept) opened {
@@ -160,7 +166,8 @@ func TestOverrideRowsAreOfWhatIsCarried(t *testing.T) {
 		{"the apply held, merged and committed with work of the project's, then a newer release", from(carriedHeld), drift, func(s steps) {
 			put(s.k.t, s.k.w.Root, carriedOwn, "own, more\n")
 			s.k.commit()
-			s.ends(s.b)
+			s.k.types("the apply", []string{PullApplyVerb, s.k.b, s.b}, 0)
+			s.carried(s.b)
 		}},
 		{"settled, committed, merged again for the same release", from(carriedSettled), hunk, func(s steps) {
 			s.commits()
@@ -175,7 +182,8 @@ func TestOverrideRowsAreOfWhatIsCarried(t *testing.T) {
 			s.commits()
 			git(s.k.t, s.k.w, s.k.w.Root, "mv", "--", typedOverride, other)
 			s.k.commit()
-			s.ends(s.a)
+			s.k.types("the apply", []string{PullApplyVerb, s.k.b, s.a}, 0)
+			s.carried(s.a)
 		}},
 		{"settled, renamed", from(carriedSettled), hunk, func(s steps) {
 			git(s.k.t, s.k.w, s.k.w.Root, "mv", "--", typedOverride, other)
@@ -212,22 +220,23 @@ func TestOverrideRowsAreOfWhatIsCarried(t *testing.T) {
 			put(s.k.t, s.k.w.Root, ".git/shallow", git(s.k.t, s.k.w, s.k.w.Root, "rev-parse", "HEAD")+"\n")
 			s.ends(s.a)
 		}},
-		{"merged and retired, beside another that is merged", laid(carriedClean), drift, func(s steps) {
+		{"merged and retired, beside another that is merged", from(carriedOpen), drift, func(s steps) {
 			put(s.k.t, s.k.w.Root, other, s.k.read(filepath.Join(s.k.w.Root, typedOverride)))
 			s.k.commit()
 			s.k.overrideMerged(s.a, "")
 			s.k.types("the other merge", []string{PullMergeVerb, s.k.b, s.a, other}, 0)
 			s.k.types("its stamp", []string{ApplyReadoptStampVerb, "--theirs", s.a, other, "readopt"}, 0)
 			s.k.types("the way out", s.k.stamps(s.a, "retire"), 0)
-			s.ends(s.a)
+			s.k.types("the apply", []string{PullApplyVerb, s.k.b, s.a}, 0)
+			s.carried(s.a)
 		}},
-		{"merged twice before the stamp, then put back after the apply", laid(carriedClean), "", func(s steps) {
+		{"merged twice before the stamp, then put back after the apply", from(carriedOpen), "", func(s steps) {
 			s.k.types("the first merge", []string{PullMergeVerb, s.k.b, s.a, typedOverride}, 0)
 			s.k.overrideMerged(s.a, "")
 			s.k.types("the apply", []string{PullApplyVerb, s.k.b, s.a}, 0)
 			s.back()
 			s.stands()
-			s.k.types("the finish", []string{PullFinishVerb, s.k.b, s.a}, 0)
+			s.carried(s.a)
 		}},
 		{"merged, finished, committed, and the stamp's other lines changed", from(carriedMerged), drift, func(s steps) {
 			s.ends(s.a)
@@ -271,7 +280,7 @@ func TestOverrideRowsAreOfWhatIsCarried(t *testing.T) {
 		{"settled, applied, renamed, a finish withheld, renamed again, renamed", from(carriedSetApplied), hunk, func(s steps) { twice(s, other) }},
 		{"merged, applied, retired", from(carriedApplied), "", func(s steps) {
 			s.k.types("the way out", s.k.stamps(s.a, "retire"), 0)
-			s.k.types("the finish", []string{PullFinishVerb, s.k.b, s.a}, 0)
+			s.carried(s.a)
 		}},
 	} {
 		t.Run(x.name, func(t *testing.T) {
@@ -285,6 +294,12 @@ func TestOverrideRowsAreOfWhatIsCarried(t *testing.T) {
 			s.ends = func(theirs string) {
 				k.types("the apply", []string{PullApplyVerb, first, theirs}, 0)
 				k.types("the finish", []string{PullFinishVerb, first, theirs}, 0)
+			}
+			s.carried = func(theirs string) {
+				if !strings.Contains(k.overrideRows(), "override-drift") {
+					t.Fatal("no row is there for the finish to judge")
+				}
+				must(t, pullDecisionsCarried(k.r.Proj, theirs))
 			}
 			x.do(s)
 			if said := k.read(filepath.Join(k.w.Root, KeyDecisionsRel)); strings.HasSuffix(x.name, "renamed") && (!strings.Contains(said, other) || strings.Contains(said, typedOverride) || strings.Contains(said, "is gone")) {

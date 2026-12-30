@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/record"
 )
 
 // PartRoAnswer is a three-way answer about a story and a range. Its zero value is the one nobody accepts on.
@@ -27,17 +28,25 @@ func partRoCannot(why string) PartRo {
 }
 
 var (
-	partRoFence      = regexp.MustCompile("^[ \t]*(```|~~~)")
 	partRoOtherLabel = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9 _-]*:([ \t]|$)|^\*\*[A-Za-z][A-Za-z0-9 _-]*(:\*\*|\*\*:)`)
 	partRoWaivers    = regexp.MustCompile(`^##[ \t]+Canonical-run waivers[ \t]*$`)
 	partRoReviewed   = regexp.MustCompile(`^status:[[:space:]]*`)
 )
 
-// partRoTextLines is a document's lines with one trailing CR dropped, each read to its first NUL.
-func partRoTextLines(doc string) []string {
+// partRoRawLines is a document's lines, each read to its first NUL.
+func partRoRawLines(doc string) []string {
 	lines := strings.Split(strings.TrimSuffix(doc, "\n"), "\n")
 	for i, line := range lines {
-		lines[i] = strings.TrimSuffix(partRoBefore(line, "\x00"), "\r")
+		lines[i] = partRoBefore(line, "\x00")
+	}
+	return lines
+}
+
+// partRoTextLines is those lines with one trailing CR dropped.
+func partRoTextLines(doc string) []string {
+	lines := partRoRawLines(doc)
+	for i, line := range lines {
+		lines[i] = strings.TrimSuffix(line, "\r")
 	}
 	return lines
 }
@@ -45,10 +54,28 @@ func partRoTextLines(doc string) []string {
 // PartLabel is the value of the first line of a document that begins, at column 0 or after one bullet, with the
 // label exactly, outside a fence. An empty value goes on to the next block: the next line, or a fence's lines
 // joined by a blank with the first line after it; never a heading or a line opening with another label. found is
-// false when no line carries the label. An empty label is on no line.
+// false when no line carries the label, and when a fence that nothing closes holds the label or is its value:
+// PartLabelHidden names that fence. An empty label is on no line.
 func PartLabel(doc []byte, label string) (value string, found bool) {
-	if label == "" {
+	value, found, open := partRoLabel(doc, label)
+	if open > 0 {
 		return "", false
+	}
+	return value, found
+}
+
+// PartLabelHidden answers for a label that PartLabel does not find because of a fence that nothing closes: the
+// line, from 1, that opens the fence, and the value as it would read if that fence hid nothing. Below it a label
+// counts in any other fence too. open is 0 when no such fence is the reason.
+func PartLabelHidden(doc []byte, label string) (value string, open int) {
+	value, _, open = partRoLabel(doc, label)
+	return value, open
+}
+
+// partRoLabel reads a label's value for both. open is 0 for a value that no unclosed fence touches.
+func partRoLabel(doc []byte, label string) (value string, found bool, open int) {
+	if label == "" {
+		return "", false, 0
 	}
 	const (
 		seeking   = iota
@@ -56,15 +83,24 @@ func PartLabel(doc []byte, label string) (value string, found bool) {
 		inFence   // that block is a fence
 		pastFence // the fence closed; one line of counts may follow
 	)
-	at, fenced := seeking, false
-	var block []string
-	for _, line := range partRoTextLines(string(doc)) {
+	var (
+		at          = seeking
+		block       []string
+		fence       record.Fence
+		_, unclosed = record.FenceLines(doc)
+	)
+	for i, raw := range partRoRawLines(string(doc)) {
+		nr, line := i+1, strings.TrimSuffix(raw, "\r")
 		blank := strings.Trim(line, " \t") == ""
-		if partRoFence.MatchString(line) {
-			fenced = !fenced
-			if at == next && fenced {
+		was := fence.In()
+		fenced := fence.At(nr, raw)
+		if fenced && was != fence.In() {
+			switch {
+			case at == seeking && nr == unclosed:
+				fence = record.Fence{} // what stands below is read as if this fence were not there
+			case at == next && !was:
 				at = inFence
-			} else if at == inFence && !fenced {
+			case at == inFence && was:
 				at = pastFence
 			}
 			continue
@@ -76,7 +112,8 @@ func PartLabel(doc []byte, label string) (value string, found bool) {
 			}
 			continue
 		}
-		if fenced || at != seeking && blank {
+		below := at == seeking && unclosed > 0 && nr > unclosed
+		if fenced && !below || at != seeking && blank {
 			continue
 		}
 		item := line
@@ -89,24 +126,30 @@ func PartLabel(doc []byte, label string) (value string, found bool) {
 			if len(block) > 0 && !other {
 				block = append(block, text)
 			}
-			return strings.Join(block, " "), true
+			return strings.Join(block, " "), true, open
 		case next:
 			if command, ok := strings.CutPrefix(item, "Invocation:"); ok && command != "" && strings.IndexByte(" \t", command[0]) >= 0 {
-				return strings.TrimLeft(command, " \t"), true
+				return strings.TrimLeft(command, " \t"), true, open
 			}
 			if other {
-				return "", true
+				return "", true, open
 			}
-			return text, true
+			return text, true, open
 		}
 		if rest, ok := strings.CutPrefix(item, label); ok {
+			if below {
+				open, fence = unclosed, record.Fence{}
+			}
 			if rest = strings.TrimLeft(rest, " \t"); rest != "" {
-				return rest, true
+				return rest, true, open
 			}
 			at = next
 		}
 	}
-	return strings.Join(block, " "), at != seeking
+	if at == inFence {
+		open = unclosed
+	}
+	return strings.Join(block, " "), at != seeking, open
 }
 
 // partRoWaiverID is the AC id a value of the exact form `none, <AC-id> waives it` names, a `; <text>` after it
@@ -129,41 +172,65 @@ func partRoWaiverID(value string) (string, bool) {
 	return id, tail == " waives it" || strings.HasPrefix(tail, " waives it; ")
 }
 
-// partRoWaived looks for the id's entry under the story's one waivers heading, by its fixed text.
+// partRoWaived looks for the id's entry under the story's one waivers heading, by its fixed text. What stands below a
+// fence that nothing closes grants nothing; a second heading there still refuses.
 func partRoWaived(story, id, path, ref string) PartRo {
 	entry := "- **" + id + "** waives the canonical run"
-	headings, under, listed, fenced := 0, false, false, false
-	for _, line := range partRoTextLines(story) {
-		switch {
-		case partRoFence.MatchString(line):
-			fenced = !fenced
-		case fenced:
-		case partRoWaivers.MatchString(line):
-			headings++
-			under = true
-		case strings.HasPrefix(line, "## "):
-			under = false
-		case under && strings.HasPrefix(line, entry):
-			listed = true
+	lines := partRoTextLines(story)
+	fenced, open := record.FenceLines([]byte(story))
+	read := func(hidden func(i int) bool) (headings int, listed bool) {
+		under := false
+		for i, line := range lines {
+			switch {
+			case hidden(i):
+			case partRoWaivers.MatchString(line):
+				headings++
+				under = true
+			case strings.HasPrefix(line, "## "):
+				under = false
+			case under && strings.HasPrefix(line, entry):
+				listed = true
+			}
 		}
+		return headings, listed
 	}
-	at := " in " + path + " at " + ref
+	inFence := func(i int) bool { return i < len(fenced) && fenced[i] }
+	headings, listed := read(inFence)
+	all, below := read(func(i int) bool { return inFence(i) && (open == 0 || i+1 <= open) })
+	at, fence := " in "+path+" at "+ref, ""
+	if open > 0 {
+		fence = "; the fence opened at line " + strconv.Itoa(open) + " is never closed, and what stands below it grants no waiver: close it"
+	}
 	switch {
 	case headings == 0:
-		return PartRo{PartRoNo, "NOT-WAIVED: no ## Canonical-run waivers section" + at}
-	case headings > 1:
-		return PartRo{PartRoNo, "NOT-WAIVED: " + strconv.Itoa(headings) + " ## Canonical-run waivers headings" + at + ", want exactly one"}
+		if all == 0 {
+			fence = ""
+		}
+		return PartRo{PartRoNo, "NOT-WAIVED: no ## Canonical-run waivers section" + at + fence}
+	case all > 1:
+		if all == headings {
+			fence = ""
+		}
+		return PartRo{PartRoNo, "NOT-WAIVED: " + strconv.Itoa(all) + " ## Canonical-run waivers headings" + at + ", want exactly one" + fence}
 	case !listed:
-		return PartRo{PartRoNo, "NOT-WAIVED: no '" + entry + "' entry under ## Canonical-run waivers" + at}
+		if !below {
+			fence = ""
+		}
+		return PartRo{PartRoNo, "NOT-WAIVED: no '" + entry + "' entry under ## Canonical-run waivers" + at + fence}
 	}
 	return PartRo{PartRoYes, "WAIVED: " + id}
 }
 
 // partRoBaseText judges the story's own text at a base: a gate-1 base carries no full-collection label and no
-// status of a story in or past review. ok false comes with the refusal.
+// status of a story in or past review. A label that a fence nothing closes hides refuses too. ok false comes with the
+// refusal.
 func partRoBaseText(story, base string) (refusal string, ok bool) {
-	if _, found := PartLabel([]byte(story), "Full-collection run:"); found {
-		return "the story at " + base + " already carries a Full-collection run: line", false
+	const label = "Full-collection run:"
+	if _, found := PartLabel([]byte(story), label); found {
+		return "the story at " + base + " already carries a " + label + " line", false
+	}
+	if _, open := PartLabelHidden([]byte(story), label); open > 0 {
+		return "the story at " + base + " already carries a " + label + " line, and the fence opened at line " + strconv.Itoa(open) + " is never closed", false
 	}
 	for i, line := range strings.Split(story, "\n") {
 		if i == 0 {

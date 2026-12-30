@@ -310,7 +310,7 @@
 "label"	"Canonical run:"	"Canonical run:\n```\npytest -q\n```\nDependency setup: npm\n"	"0"	"pytest -q"
 "label"	"Canonical run:"	"Canonical run:\n```\npytest -q\n```\n# Next\n"	"0"	"pytest -q"
 "label"	"Canonical run:"	"Canonical run:\n```\n```\n12 passed\n"	"0"	""
-"label"	"Canonical run:"	"Canonical run:\n```\npytest -q\n"	"0"	"pytest -q"
+"label"	"Canonical run:"	"Canonical run:\n```\npytest -q\n"	"1"	""
 "label"	"Canonical run:"	"Canonical run:\n```\npytest -q\n```\n~~~\nx\n~~~\n12 passed\n"	"0"	"pytest -q 12 passed"
 "label"	"Canonical run:"	"Canonical run:"	"0"	""
 "label"	"Canonical run:"	"Canonical run:\n\n\n"	"0"	""

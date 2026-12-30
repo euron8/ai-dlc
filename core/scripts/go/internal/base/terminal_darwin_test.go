@@ -821,30 +821,53 @@ func TestPassOn(t *testing.T) {
 		{"apart, a hangup", true, GroupApart, syscall.SIGHUP, syscall.SIGHUP},
 		{"apart, a TERM", true, GroupApart, syscall.SIGTERM, 0},
 	} {
-		cmd := exec.Command("sleep", "600")
-		if c.name == "its own, stopped" { // one that handles the signal does so only when it is continued
-			cmd = exec.Command("sh", "-c", `trap "trap - TERM; kill -TERM $$" TERM; kill -STOP $$; while kill -0 $0 2>/dev/null; do sleep 0.1; done`, strconv.Itoa(os.Getpid()))
-		}
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		l := &lentTerminal{pid: cmd.Process.Pid, group: c.group, died: c.died, groups: &commandGroups{}}
-		if c.listed {
-			l.groups.live = []int{l.pid}
-		}
-		for c.name == "its own, stopped" && !isStopped(l.pid) {
-			time.Sleep(time.Millisecond)
-		}
-		l.passOn()
-		if c.want == 0 {
-			cmd.Process.Kill() // which is what it then dies of
-			c.want = syscall.SIGKILL
-		}
-		cmd.Wait()
-		if got := diedOf(cmd.ProcessState); got != c.want {
-			t.Errorf("%s: it died of %v, want %v", c.name, got, c.want)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			stopped := c.name == "its own, stopped"
+			script := `printf x; while kill -0 $0 2>/dev/null; do sleep 0.1; done`
+			if stopped { // one that handles the signal does so only when it is continued
+				script = `trap "trap - TERM; kill -TERM $$" TERM; ` + script
+			}
+			cmd := exec.Command("sh", "-c", script, strconv.Itoa(os.Getpid()))
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			ready, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			end := func() {
+				cmd.Process.Kill()
+				cmd.Wait()
+			}
+			if _, err := io.ReadFull(ready, make([]byte, 1)); err != nil {
+				end()
+				t.Fatal(err)
+			}
+			l := &lentTerminal{pid: cmd.Process.Pid, group: c.group, died: c.died, groups: &commandGroups{}}
+			if c.listed {
+				l.groups.live = []int{l.pid}
+			}
+			if stopped {
+				// The test sends the stop, not the child, so that the stop is over before passOn continues it. A child that stops
+				// itself may still be on its way there when it already reads as stopped, and a continue sent then can be lost.
+				syscall.Kill(l.pid, syscall.SIGSTOP)
+				if !isStopped(l.pid) {
+					end()
+					t.Fatal("the child is not stopped")
+				}
+			}
+			l.passOn()
+			if c.want == 0 {
+				// Not KILL: of two pending signals the lower number is taken first, so a TERM that passOn sent wrongly would not show.
+				syscall.Kill(l.pid, syscall.SIGUSR1) // which is what it then dies of
+				c.want = syscall.SIGUSR1
+			}
+			cmd.Wait()
+			if got := diedOf(cmd.ProcessState); got != c.want {
+				t.Errorf("it died of %v, want %v", got, c.want)
+			}
+		})
 	}
 }
 

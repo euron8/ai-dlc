@@ -96,7 +96,7 @@ func TestStrategyParseFences(t *testing.T) {
 		{"longer closer closes", []string{"## Strategy Test IDs", "```", "`````", row}, 1, 0},
 		{"other character does not close", []string{"## Strategy Test IDs", "```", "~~~", row}, 0, 2},
 		{"closer with text does not close", []string{"## Strategy Test IDs", "```", "``` x", row}, 0, 2},
-		{"closer with a carriage return does not close", []string{"## Strategy Test IDs", "```", "```\r", row}, 0, 2},
+		{"closer with a carriage return closes", []string{"## Strategy Test IDs", "```", "```\r", row}, 1, 0},
 		{"indented fence", []string{"## Strategy Test IDs", " \t```", row, "  ```  ", row}, 1, 0},
 		{"backtick info string holding a backtick is no fence", []string{"## Strategy Test IDs", "``` a`b", row}, 1, 0},
 		{"tilde info string may hold anything", []string{"## Strategy Test IDs", "~~~ a`b", row, "~~~", row}, 1, 0},

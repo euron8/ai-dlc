@@ -189,6 +189,9 @@ func TestConvElicShardK(t *testing.T) {
 		"```\n~~~\nshard: 1/7":                   "",
 		"```\n``` x\nshard: 1/7":                 "",
 		"``` a`b\nshard: 1/7":                    "7",
+		"```\n```\r\nshard: 1/7":                 "7",
+		"```\n```\r\r\nshard: 1/7":               "",
+		"```\r\nshard: 1/7":                      "",
 		"``\nshard: 1/7":                         "7",
 	} {
 		if got := convElicShardK([]byte(text)); got != want {

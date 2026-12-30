@@ -44,6 +44,26 @@ func pullWholeMake(t *testing.T) *pullWholeWorld {
 	return &pullWholeWorld{newerKit: kit, pair: pair, remote: remote, deliver: append([]string{PullDeliverVerb}, pair...)}
 }
 
+// wholeDelivered is the finished project after its delivery, in which nothing is called unverified, and its remote.
+var wholeDelivered = settled(func(k *newerKit) (remote, said string) {
+	k.at(k.from, k.b)
+	pair := []string{k.b, k.th}
+	d := &pullWholeWorld{newerKit: k, pair: pair, remote: k.github(), deliver: append([]string{PullDeliverVerb}, pair...)}
+	d.does(PullApplyVerb, 0)
+	d.does(PullFinishVerb, 0)
+	if text := d.delivered(d.deliver); strings.Contains(text, "deliver-files-unverified") {
+		k.t.Error(text)
+	}
+	return d.remote, ""
+})
+
+func pullWholeAfter(t *testing.T) *pullWholeWorld {
+	basetest.Beside(t)
+	kit, remote, _ := wholeDelivered.kit(t)
+	pair := []string{kit.b, kit.th}
+	return &pullWholeWorld{newerKit: kit, pair: pair, remote: remote, deliver: append([]string{PullDeliverVerb}, pair...)}
+}
+
 func (k *pullWholeWorld) does(verb string, exit int, more ...string) string {
 	k.t.Helper()
 	return k.types(verb, append(append([]string{verb}, k.pair...), more...), exit)
@@ -155,8 +175,7 @@ func TestDeliverLooksAgain(t *testing.T) {
 		}
 	})
 	t.Run("no commit that its base does not hold", func(t *testing.T) {
-		k := pullWholeMake(t)
-		k.delivered(k.deliver)
+		k := pullWholeAfter(t)
 		branch := k.g("branch", "--show-current")
 		k.g("checkout", "-q", "main")
 		k.g("merge", "-q", "--ff-only", branch)
@@ -169,17 +188,16 @@ func TestDeliverLooksAgain(t *testing.T) {
 func TestDeliverIsNotHeld(t *testing.T) {
 	for _, row := range []struct {
 		name string
+		from func(t *testing.T) *pullWholeWorld
 		do   func(k *pullWholeWorld)
 	}{
-		{"after the first apply", func(k *pullWholeWorld) {}},
-		{"after a second finish", func(k *pullWholeWorld) { k.try(append([]string{PullFinishVerb}, k.pair...)) }},
-		{"after a record of the project's own text in a core file", func(k *pullWholeWorld) {
+		{"after a second finish", pullWholeMake, func(k *pullWholeWorld) { k.try(append([]string{PullFinishVerb}, k.pair...)) }},
+		{"after a record of the project's own text in a core file", pullWholeMake, func(k *pullWholeWorld) {
 			put(k.t, k.w.Root, wholeBoth, "mine\nb\nc\nd\ne\nf\ng 2\n")
 			k.does(PullRecordVerb, 0, "--", wholeBoth)
 		}},
-		{"a second time", func(k *pullWholeWorld) { k.delivered(k.deliver) }},
-		{"a second update, on the first one delivered and not merged", func(k *pullWholeWorld) {
-			k.delivered(k.deliver)
+		{"a second time", pullWholeAfter, func(k *pullWholeWorld) {}},
+		{"a second update, on the first one delivered and not merged", pullWholeAfter, func(k *pullWholeWorld) {
 			k.pair = []string{k.th, k.drops}
 			k.does(PullApplyVerb, 0)
 			k.does(PullFinishVerb, 0)
@@ -187,7 +205,7 @@ func TestDeliverIsNotHeld(t *testing.T) {
 		}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			k := pullWholeMake(t)
+			k := row.from(t)
 			row.do(k)
 			if text := k.delivered(k.deliver); strings.Contains(text, "deliver-files-unverified") {
 				t.Error(text)

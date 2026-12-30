@@ -19,6 +19,169 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1554.0] - 2026-12-30
+
+### The architecture changelog takes a pass's verdict from its provenance block only (BL-1401)
+
+- `ai-dlc architecture close` writes the verdict and the artifact sha of each adversarial pass into the architecture changelog. It now takes both from the pass's provenance block. It used to take the last line of the whole file that opened with `verdict:` or `artifact_sha:`, so a line of prose below the block could be written down in place of the pass's verdict.
+- A block begins at any line that holds the block's marker, prose included, as for the convergence verbs. So a prose line that quotes the marker above the real block opens one, and a `verdict:` line after it is taken.
+- A pass with no provenance block, or whose block has no `verdict`, is written as `verdict: none recorded`. A sha that the block does not give is left empty.
+- Where a block gives a key twice, or a file holds two blocks, the first value is written. It used to be the last. A first `verdict:` line with nothing after the colon is also written as `none recorded`.
+- The exits do not change, and a changelog that is already written is not repaired.
+
+### A test of the signal that is passed on to a command no longer waits for ever (BL-1603)
+
+For work on ai-dlc itself; nothing changes in a project that uses it. Only tests change.
+
+- The test let a command stop itself and continued it as soon as it read as stopped. A continue sent that early can be lost, which is the likely cause of the wait. The test now sends the stop itself.
+- Each case of the test has its own name, so a case that hangs is named.
+- The same kind of lost continue may be open in the program. That is found by reading only and is filed as BL-1607.
+
+### The sprint extraction counts words typed behind a reminder block as the operator's (BL-1411)
+
+For whoever reads what the sprint extraction reports about the operator.
+
+- Words typed behind a reminder block now count as the operator's in the sprint extraction. Before, the whole message was left out.
+- A reminder opening that is never closed, or a reminder tag not written as the harness writes it, now counts as the operator's text.
+- The extraction now asks package `steer`, so typed text that mentions the teammate tag further on, or opens as the compaction prompt, no longer counts.
+- A slash command and a stopped turn still count, now also behind a reminder block. Another session's message still does not.
+
+### A retro reads the protection log archived between two sprints (BL-1601)
+
+- When the context-mode protection log was over budget at the start of a sprint, it was moved into the closed sprint's folder and no retro read it. The retro now reads those archives beside the live log.
+- A retro now records the `damaged lines` line that `steering audit` prints, and does not take zero findings beside it for a clean result.
+
+### One command starts the next sprint of a multi-sprint plan, and one takes it back (BL-1599)
+
+- `deploy route next <N>` now does all that follows from the route: it closes sprint N, writes its audit anchor with the reason `phased` (and the anchors file where there is none), rolls the status files to sprint N+1, and sets the step and the sprint number in the snapshot, in that order. Before, the lead ran five commands, and a session that stopped after the first resumed in the implementation step with the number of the closed sprint.
+- After a stop at any point the snapshot still stands at the deploy validation of sprint N. The same command goes on from there, also from where the older list of commands stopped, but for a stop inside its roll with closure evidence written by hand: there the roll prints the command that settles it. When the sprint is already routed it says so and writes nothing.
+- Until a status file is rolled, each run closes sprint N again: a criterion deferred since the last close is refused, and the closure evidence is that of this route.
+- It needs the record of `deploy record-merge`. It refuses, before it writes anything, when that record is missing or malformed or its squash is no commit here, when sprint N is anchored as `phased` at another commit, when a status file or the snapshot holds a sprint that is neither N nor N+1, or when no status file is there.
+- What the close, the anchor or the roll refuses itself, a deferred criterion for one, is refused after the operator's reply is recorded. Mend it and run the same command again.
+- `deploy pvc` now refuses a merge record whose first two fields are not a pull request's number and a full commit name. `deploy record-merge` never writes such a record.
+- New: `deploy unroute <N>` takes such a route back. It refuses, and changes nothing, once anything was added to a status file of sprint N+1 (a story entry or a planned close), when the snapshot stands at another step, or when the sprint has no `phased` entry. The sprint stays closed; the freezes and the `phased` entry of the route are removed, so that a second route or a retro can follow. An anchors file that the route made stays, with its header alone. There is no recorded case of a reversed route; the verb is there because the routing decision has to name the command that undoes it.
+- `deploy route retro` is unchanged.
+- **The multi-sprint path is still not usable end to end.** No step says yet where the stories of a later sprint are filed, or which commit carries the anchor and the rolled status files.
+
+### Tests hold two lines that no test held (BL-1606)
+
+For work on ai-dlc itself; nothing changes in a project that uses it. Only tests change.
+
+- A git write that a test hands to one of the four program functions that basetest lists as passing a test's git words on is listed as the test's. Packages `checks`, `round`, `shard` and `update` each have a test of their own function.
+- A diff that the partition threshold keeps whole is answered `SERIAL` without a check that the `--narrow-from` file can be read. A test now asks with a file that is not there.
+
+### `release go-test` keeps a pass when only the times of the repository root moved (BL-1604)
+
+For work on ai-dlc itself; nothing changes in a project that uses it.
+
+- A package's pass was dropped with "changed during the run" when a test had only asked about the repository root and its time of last change moved during the run, though its kind and mode had not. The root's kind and mode are now read at the start of a run and compared at the end.
+- Every directory below the root is judged by its times as before. A mode change of the root that is undone within one run is not seen.
+- This landing voids every recorded pass once, because the text of `gopass.go` is an input of each.
+
+### Text quoted from the operator's history no longer counts as the operator's own words (BL-1378)
+
+A message can quote an entry of the operator's history. Three checks read such a quote as if it were its own record or the operator's own words.
+
+- Joining repair parts: a ruling cite that stands only as quoted text in a message is now refused. Before, it was accepted. Remedy: cite the operator's own entry.
+- The timer of a timed decision: a decision id that stands only in a quoted entry that is on record no longer hides the operator's "no". Before, the work could be released over it. It works the other way too: an id that is only quoted no longer holds that decision when the operator's own words name another.
+- The convergence gate now LETS STAND a release it refused before, when the decision's tag stood only in an entry quoted in a message. A tag after or inside a damaged entry (cut off, or with a wrong byte count) still ends the release, as before.
+
+Three things a project can see for the first time:
+
+- A ruling cite of the entry directly after a cut-off entry in the history is refused, where it was accepted. Remedy: the operator gives the answer again; cite that new entry.
+- Joining stops, for a time or hash cite, when either operator history is there and cannot be read. Remedy: make the named file readable and run the command again.
+- `steering timed` answers exit 2 when a history cannot be read and the answer may be a message that holds a heading line, as a quoted entry does, and names another decision. Remedy: make the named file readable and run the command again.
+
+### The canonical run, a waiver and a completion marker are found by the one rule for code fences (BL-1449)
+
+- The readers of a shard, a pass or a review that still had a simple fence rule of their own follow the shared one now: a fence opens on three or more backticks with no backtick after them on the line, or on three or more tildes, and only a line of the same character, at least as long and with nothing after it, closes it. Three readers that take whatever file they are given keep a grammar of their own; the backlog names them.
+- **`round merge review` and `round merge check-serial` can newly refuse a passing QA review.** Any line that opened with three marks used to open or close a fence for them. Refused now is a review whose `Canonical run:` or `Canonical result:` line
+  - stands below a fence that is never closed;
+  - has a fence that is never closed as its value. The rest of the file used to count as the value, so any later `812 passed` was taken for the result;
+  - stands inside a closed fence, below a line in it that looks like a fence line: fewer marks, the other character, or a word after them; or inside a closed fence that stands below a line such as `` ```text``` ``. It is an example.
+- In the first two cases the refusal names the line that opened the fence: close it there. In the third it says that the review carries no such line: write it outside every fence.
+- Newly accepted: a canonical line below a closed fence that has such a line in it, or below a line such as `` ```text``` ``, which opens no fence.
+- A story's `## Canonical-run waivers` heading and entry are found in the same places. **So a waiver below such a closed fence, or below a line such as `` ```text``` ``, is granted now**; it was not seen before. One below a fence that is never closed grants nothing, and the answer names the fence's line where that is the reason. A second such heading below the fence still refuses.
+- A story whose `Full-collection run:` line stands below a fence that is never closed still counts as one that carries the line, so it gets no record-only exemption by it.
+- Newly let off, because it is an example: a `Full-collection run:` line, or a second waivers heading, inside a closed fence, below a line in it that looks like a fence line, or inside a closed fence that stands below a line such as `` ```text``` ``. It counted against the story before.
+- The handoff check takes the captures that a `Full-collection run:` line cites from the same places. A capture cited only in such an example shows no count and is not refused for a NUL byte in it; one cited below a fence that is never closed still is.
+- A cross shard's citation is compared with the other shard's by the same rule, and a line of a provenance block there is neither a heading nor a citation.
+- The ordinal map of a merged pass is read from the block below its own heading, not from an example in a closed fence.
+- **`round converge` can newly fail arm N.** A sharded later pass is refused when its map cannot be read: a fence that is never closed holds or hides it, or another fence line stands in it because its closing line is gone. The refusal names the line that opens the fence: close that fence where its block ends, for the map below its last row, and run the command again. The merge always closes its map, so only a pass file that was damaged by hand gets there. The parts used to be compared with whatever stood below the fence.
+- When the pass before has such a map, it is not read, and the full map is owed.
+- A map whose fence is written in tildes, or stands behind blanks, is read now. It counted as no map before: arm N did not judge the pass that holds it, and the pass after it owed the full map. That pass can owe fewer parts now. The merge writes neither form.
+- A sharded later pass whose only map heading stands inside a closed fence holds an example and no map: arm N answers `NOT JUDGED` for it, as for a pass with no map, where it used to compare the parts with the example.
+
+### A fence line may end in a carriage return (BL-1449)
+
+- One carriage return at the end of a line is no part of a fence line, for every reader that asks the shared rule. A closing line that ended in one used to close nothing, so in a file with CRLF line ends everything below its first fence was read as code.
+- What stands below such a fence is now read: findings, a sha and verdicts in the merges and at the gate, `carried:` lines, the rows of a story's strategy table, the falsifier blocks, the review's pattern map. **A row, a finding or a second sha there can newly count against a file.** A check that failed because such a fence was "never closed" no longer does.
+- In a file that mixes line ends and leaves a fence line without its partner, a later fence line can now open a fence where it used to close one, and what stands below it is no longer read.
+- This replaces what the sections 0.1549.0 and 0.1552.0 say of check 19m and `check carried-findings`: that such a line closes no fence.
+- Two carriage returns at the end of a closing line, or a blank after one, close nothing, for `round mark` and `round wait` too, which took them before. Where a fence holds such a line, its true closing line used to open a new fence and hide the marker below it; that marker is found now. A completion marker that itself holds a carriage return is still no marker.
+
+### A refusal about the sprint status file gives the command that mends it (BL-1404)
+
+For the lead of a sprint. Several refusals sent it to edit `sprint-status.yaml` by hand; they now print the whole command.
+
+- **`sprint roll`, sprint not closed.** It prints the `sprint close` command. When a close of that sprint is already recorded, the command repeats its evidence, its time and its retro document where each reads back whole. A value that does not, and a field that `sprint close` has no place for, are named with their lines, because the close replaces the block; so is a recorded `envelope_status` other than `done`. It no longer says to set `status: done`.
+- **`sprint roll`, the archived copy differs from the live file.** Two new flags settle it: `--keep-freeze <views>` leaves the archived copy as it is, and `--keep-view <views>` writes the live file over it. The refusal says what each one loses and prints both commands. `--keep-freeze` is refused when the archived copy does not read as that sprint, closed.
+- **`sprint set --add`, the key is taken.** The new flag `--refile` gives that entry this story's file. It is offered only when the entry leads to no story file or to several; an entry that leads to one other story is left alone, and the refusal prints the command with another `--key`.
+- **`sprint close`, an unreadable `deferred_acs`.** It prints the `sprint set --deferred-acs` command for each such story. So do `sprint check`, also when the two files hold different lists, and `sprint set --clear-ac`. One shape is still mended by hand: a list whose second line starts at the margin.
+- **A file with no `sprint:` or no `status:` line at the margin.** `roll`, `close` and `set` print the line to write, where it goes and the call to make again. This is still an edit by hand.
+- **Gate 3, a story's status in its worktree is wrong or missing.** The refusal prints the calls in their order: `sprint set --add` for a missing entry or status, `sprint derive` for a wrong one, commit, run the gate again. `gate-validation.md` Check 5 says the same; `retro.md`'s last sweep and `implementation.md` name their calls too.
+- **`sprint set --add` over a file with no story yet.** It writes the `stories:` line itself, where it refused and asked for the line. An empty value there (`{}`, `[]`, `null`, `~`) becomes a block.
+
+But for that last case, each verb accepts and refuses without a new flag what it did, with the same exits.
+
+The compaction hook, `story transition` and `check fold-architect` read the status file through package `record`. Their answers are the same, but for two: when a file has two faults at once, `check fold-architect` can name the other one, still with exit 2; and the hook records a pipe or a device in the file's place as not readable, without opening it, where it could wait on it.
+
+`templates/story-fields.md` no longer says that the file is edited by hand. The template is copied once, so a project that has it keeps the old sentence.
+
+A status file damaged by hand, such as one with two entries for a story, is still mended by hand; that is now a stated limit, and BL-1404 lists the cases found. `check fold-architect` still has the reader make a snapshot and a status file with different variants agree; that one stays open.
+
+### Gate 3 passes a story that is missing from one of the two status files (BL-1602, filed, not fixed)
+
+The gate says nothing in that case. It did so before this release.
+
+### A ledger rotation run again after a failed write archives no entry twice (BL-1605)
+
+For a project that uses the push-candidate ledger.
+
+- A rotation that could not write the ledger leaves the closed entries in both files, and the next run finishes it. That run now finds an entry that the archive holds also when a block was filed with `ledger drain-apply` in between, which puts an empty line behind the ledger's last entry. Two copies that differ by the empty lines at their ends alone are one entry. It also finds them after two failed writes in a row, where the order in the archive is not the order in the ledger.
+- `ledger drain-apply` makes the ledger's directory when it is not there. A call refused before the write makes none; when the write itself fails, the directory can stay.
+
+### Backlog entries about deleted shell files say what still holds in Go (BL-1465, BL-1395 PARTIAL)
+
+- This is for work on ai-dlc itself; nothing changes in a project.
+- BL-1465 is withdrawn and closed.
+- Five entries stay open (BL-1387, BL-1391, BL-1395, BL-1397, BL-1476), and their open items now name Go files, the push hook or `launch`.
+- Three new findings, by reading and not forced: the last stage of the repository's push hook can read a red check as passed, `launch` can keep a program that is older than its source, and a row of the flow log can be lost without a word while the log is not there yet.
+- Only text changes.
+
+### The pull tests of an update start git less often (BL-1585)
+
+- For work on ai-dlc itself; nothing changes in a project that uses it.
+- Six test files of package `update` make a starting project once and copy it. Many of their rows no longer take an update to its end where another row does so from the same state.
+
+### A stamp asks git fewer questions about each member (BL-1585)
+
+- `release stamp` reads the version file and the three ledgers of a commit in one listing, and the parents and the message of a member in one `git log`.
+- The files that a release builds itself go back to the base's with one `git checkout`, and those the base lacks are removed with one `git rm`. Neither is started with no path.
+- A stamp answers and refuses as before, and in the same order, except where `git log` itself cannot answer (a broken git setting, or a missing parent object of a merge): there a stamp that was refused with exit 1 now ends with exit 2 and git's words. One odd layout differs too: on a base with the archive and no backlog, a member that puts a plain file at `docs` is refused later than before, with exit 1.
+- The saving is for a stamp that is built. One refused before its build may read more than before: up to three more files of the base, and those ledgers of each member it had looked at, and of that member's older parent, whose bytes it had not read yet.
+- A project's own `post-checkout` hook now runs once for each member at that step, not up to four times.
+
+### The self-update stops for every open operation of git that the pull stops for (BL-1508)
+
+A project may newly see its self-update refuse. `pull apply` already refused in these states.
+
+- The self-update now also stops for an open git am, and for a series of cherry-picks or reverts that was never ended. That includes one that was forgotten long ago and of which git keeps only `.git/sequencer`.
+- The way out of such a series is `git cherry-pick --quit`: it forgets the series, for reverts too, and changes nothing else.
+- An open rebase is now named. Before, the refusal said only that the project is on no branch.
+- The update's instructions now say to ask the operator before such an operation is ended.
+- A push that goes on after an earlier one was stopped does not ask for an open operation yet, and does not name a rebase.
+
 ## [0.1553.0] - 2026-12-30
 
 ### The rest of the gate and hook tests say why they change a repository (BL-1585)

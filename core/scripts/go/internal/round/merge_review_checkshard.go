@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
 
 func init() {
@@ -134,7 +135,8 @@ func (s *mergeReviewMainSet) sibling(key string) ([]byte, bool) {
 		if err != nil {
 			s.unread = err
 		}
-		return data, err == nil && mergeReviewHasMarker(data) && mergeReviewSealOf(data) == mergeReviewSealed
+		_, marked := record.MergeMarkerLast(data)
+		return data, err == nil && marked && mergeReviewSealOf(data) == mergeReviewSealed
 	}
 	return nil, false
 }

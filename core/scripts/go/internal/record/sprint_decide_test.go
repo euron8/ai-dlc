@@ -290,27 +290,27 @@ func TestSprintRollPlanDecisions(t *testing.T) {
 			SlotDir: "/t/slot", DirKind: sprintAbsent,
 			Slot: sprintSeen{Path: "/t/slot/f", Kind: sprintAbsent}, Legacy: sprintSeen{Path: "/t/legacy", Kind: sprintAbsent}, Bmad: sprintSeen{Path: "/t/slot/bmad", Kind: sprintAbsent}}
 	}
+	s, to4 := schemaOf(t), sprintRollAsk{Sprint: 4}
 	// Half-rolled: the view already at the target is left, the one behind is completed.
-	steps, refusals := sprintRollPlan(4, []sprintRollView{view(SprintImplementation, 4, "in_progress"), view(SprintPlanning, 3, "done")})
+	steps, refusals := sprintRollPlan(s, to4, []sprintRollView{view(SprintImplementation, 4, "in_progress"), view(SprintPlanning, 3, "done")})
 	if refusals != nil || len(steps) != 1 || steps[0].View != SprintPlanning || steps[0].FreezeTo == "" {
 		t.Fatalf("half-rolled: %v %v", steps, refusals)
 	}
 	// Not half-rolled: one view at the target, the other two behind.
-	if _, refusals = sprintRollPlan(4, []sprintRollView{view(SprintImplementation, 4, "in_progress"), view(SprintPlanning, 2, "done")}); len(refusals) != 1 || !strings.Contains(refusals[0], "disagree") {
+	if _, refusals = sprintRollPlan(s, to4, []sprintRollView{view(SprintImplementation, 4, "in_progress"), view(SprintPlanning, 2, "done")}); len(refusals) != 1 || !strings.Contains(refusals[0][0], "disagree") {
 		t.Fatalf("a view two behind beside one at the target: %v", refusals)
 	}
 	// Every refusal is named, not only the first.
-	_, refusals = sprintRollPlan(4, []sprintRollView{view(SprintImplementation, 5, "in_progress"), view(SprintPlanning, 3, "review")})
-	if len(refusals) != 2 || !strings.Contains(refusals[0], "AHEAD") || !strings.Contains(refusals[1], "not closed") {
+	_, refusals = sprintRollPlan(s, to4, []sprintRollView{view(SprintImplementation, 5, "in_progress"), view(SprintPlanning, 3, "review")})
+	if len(refusals) != 2 || !strings.Contains(refusals[0][0], "AHEAD") || !strings.Contains(refusals[1][0], "not closed") {
 		t.Fatalf("two refusals: %v", refusals)
 	}
 	// Both at the target: nothing to do.
-	if steps, refusals = sprintRollPlan(4, []sprintRollView{view(SprintImplementation, 4, "x"), view(SprintPlanning, 4, "x")}); steps != nil || refusals != nil {
+	if steps, refusals = sprintRollPlan(s, to4, []sprintRollView{view(SprintImplementation, 4, "x"), view(SprintPlanning, 4, "x")}); steps != nil || refusals != nil {
 		t.Fatalf("both rolled: %v %v", steps, refusals)
 	}
 	// A file with a sprint key in the slot is a freeze whatever else it carries; one with none and a
 	// planner's key is the planner's.
-	s := schemaOf(t)
 	if sprintIsBmadCopy(s, []byte("sprint: 3\ndevelopment_status:\n  a: done\n")) || !sprintIsBmadCopy(s, []byte("# c\ndevelopment_status:\n  a: done\n")) || sprintIsBmadCopy(s, []byte("  development_status:\n")) {
 		t.Fatal("telling a planner's file from a freeze")
 	}

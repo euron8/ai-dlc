@@ -13,7 +13,11 @@ func TestFenceLines(t *testing.T) {
 		"````\n```\n~~~~\n \t````` \nc": {"xxxx.", 0},
 		"~~~ a`b\n~~\n~~~\nc\n":         {"xxx.", 0},
 		"```a`b\nc\n":                   {"..", 0},
-		"```\n```\r\nc\n":               {"xxx", 1},
+		"```\n```\r\nc\n":               {"xx.", 0},
+		"```\n```\r\r\nc\n":             {"xxx", 1},
+		"```\n``` \t\r\nc\n":            {"xx.", 0},
+		"```\r\nb\n":                    {"xx", 1},
+		"```\r\nb\n```\nc\n":            {"xxx.", 0},
 		"a\n```\nb\n```\n~~~\nc\n":      {".xxxxx", 5},
 		"a\n```\x00`\nb\n":              {".xx", 2}, // the line ends at its NUL
 		"a\n\x00":                       {".", 0},

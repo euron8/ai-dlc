@@ -117,7 +117,7 @@ func TestSprintCloseRefusesAChangedViewAndAViewWithNoSprint(t *testing.T) {
 	y := newWorld(t)
 	y.put(implView, v)
 	y.put(planView, "status: in_progress\n")
-	if r, _, errOut := y.run(SprintCloseVerb, "--evidence", "e"); r.Exit != 1 || !strings.Contains(errOut, "carries no `sprint:` key") || y.get(implView) != v {
+	if r, _, errOut := y.run(SprintCloseVerb, "--evidence", "e"); r.Exit != 1 || !strings.Contains(errOut, "No `sprint:` line with a number was found") || y.get(implView) != v {
 		t.Fatalf("a view with no sprint key: exit %d %s", r.Exit, errOut)
 	}
 	if r, _, errOut := y.run(SprintCloseVerb, "--evidence", "a\nb"); r.Exit != 2 || !strings.Contains(errOut, "--evidence holds a line break") {

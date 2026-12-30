@@ -3,10 +3,12 @@ package state
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/checks"
 	"ai-dlc/internal/record"
 )
 
@@ -127,14 +129,130 @@ func deployPassOn(r base.Result, outcome string) base.Result {
 	return retroAnswer(1, outcome)
 }
 
+// deployNextRead reads, with no write, what a route to the next sprint starts from. A state it cannot start from comes
+// back as an outcome word and why; an error is something that could not be read.
+func deployNextRead(w base.World, n string) (p deployNextPlan, outcome, why string, err error) {
+	snap, _, err := retroReadText(w, record.SnapshotPath(w))
+	if err != nil {
+		return p, "", "", err
+	}
+	sprint, _ := record.SnapshotSprintID(record.SnapshotParse(snap))
+	views, err := deployViews(w)
+	var refused *record.SprintError
+	if errors.As(err, &refused) && refused.Exit == 1 {
+		return p, "sprint", refused.Msg, nil
+	}
+	if err != nil {
+		return p, "", "", err
+	}
+	if p, why = deployNextDecide(n, sprint, views); why != "" || p.already {
+		return p, "sprint", why, nil
+	}
+	if p.merge, why, err = deployMergeRead(w, n); why != "" || err != nil {
+		return p, "merge", why, err
+	}
+	if have, err := retroIsCommit(w, p.merge.Squash); err != nil {
+		return p, "", "", err
+	} else if !have {
+		return p, "merge", fmt.Sprintf("the squash %s of %s is not a commit here; fetch it, or run `ai-dlc %s` again", p.merge.Squash, deployMergeRel(n), DeployRecordMergeVerb), nil
+	}
+	schema, err := record.CloseAnchorsLoadSchema(w)
+	if err != nil {
+		return p, "", "", err
+	}
+	path := retroAt(w, retroAnchorsRel())
+	doc, found, err := record.CloseAnchorsRead(w, path, schema.Label)
+	if err != nil {
+		return p, "", "", err
+	}
+	if !found {
+		if link, err := retroOnDisk(w, path); err != nil {
+			return p, "", "", err
+		} else if link {
+			return p, "", "", fmt.Errorf("%s is a link that leads to nothing", retroAnchorsRel())
+		}
+	}
+	held := deployAnchorOf(doc.Entries, n)
+	if held.phased() && !deploySameCommit(held.sha, p.merge.Squash) {
+		return p, "anchor", fmt.Sprintf("the entry of sprint %s in %s is anchored at %q and the merge record names the squash %s; run `ai-dlc %s %s`, then the same command again",
+			n, retroAnchorsRel(), held.sha, p.merge.Squash, DeployUnrouteVerb, n), nil
+	}
+	p.noAnchors, p.anchor = !found, !held.found
+	return p, "", "", nil
+}
+
+// deployViews reads the status views that are there.
+func deployViews(w base.World) ([]deployView, error) {
+	tree, err := record.SprintTree(w, "")
+	if err != nil {
+		return nil, err
+	}
+	var views []deployView
+	for _, name := range record.SprintViews {
+		f, found, err := record.SprintRead(w, tree, name)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			views = append(views, deployView{name, f})
+		}
+	}
+	return views, nil
+}
+
+// deployNextRun closes the sprint, gives it its audit anchor and rolls the status views to the next one, each only when the
+// plan says it is still to be done. A stop at any point leaves the snapshot at this sprint, and the same command goes on.
+func deployNextRun(w base.World, n string, p deployNextPlan) *base.Result {
+	stop := func(exit int, word, what string) *base.Result {
+		fmt.Fprintf(w.Stdout, "ROUTE: HARD_BLOCK %s — %s; mend what is named above, then run the same command again\n", word, what)
+		r := retroAnswer(exit, word)
+		return &r
+	}
+	step := func(word, verb string, run func(base.World, []string) base.Result, args ...string) *base.Result {
+		r := retroCall(w, run, args...)
+		retroShow(w, r)
+		if r.Exit == 0 {
+			return nil
+		}
+		return stop(r.Exit, word, "`ai-dlc "+verb+"` ended with exit "+strconv.Itoa(r.Exit))
+	}
+	next := deployNextSprint(n)
+	if p.close {
+		if no := step("close", record.SprintCloseVerb, record.SprintClose, "--sprint", n, "--evidence", deployEvidence(p.merge, next)); no != nil {
+			return no
+		}
+	}
+	if p.noAnchors {
+		r := retroCall(w, checks.CloseAuditRender)
+		if r.Exit != 0 {
+			retroShow(w, r)
+			return stop(r.Exit, "anchor", "the header of "+retroAnchorsRel()+" could not be made")
+		}
+		if err := retroWrite(w, retroAt(w, retroAnchorsRel()), r.Printed); err != nil {
+			fmt.Fprintf(w.Stderr, "%s: %s\n", DeployRouteVerb, retroSaid(err))
+			return stop(2, "anchor", retroAnchorsRel()+" could not be written")
+		}
+	}
+	if p.anchor {
+		if no := step("anchor", checks.CloseAuditCloseVerb, checks.CloseAuditClose, retroAnchorsRel(), n, deployPhased, p.merge.Squash); no != nil {
+			return no
+		}
+	}
+	if p.roll {
+		return step("roll", record.SprintRollVerb, record.SprintRoll, "--sprint", next)
+	}
+	return nil
+}
+
 // DeployRoute records where the pipeline goes after the checkpoint: to the retro, or to the next sprint. It
-// needs a timed decision that releases exactly that route, or a later message of the operator's own.
+// needs a timed decision that releases exactly that route, or a later message of the operator's own. On the way to the
+// next sprint it closes, anchors and rolls this one first, and the snapshot is written last.
 func DeployRoute(w base.World, args []string) base.Result {
 	if len(args) < 3 || !retroSprintOK(args[1]) {
 		return base.Usage(w, DeployRouteVerb)
 	}
 	to, n, how, heading := args[0], args[1], args[2], ""
-	step := map[string]string{"retro": "retro.md", "next": "implementation.md"}[to]
+	step := map[string]string{"retro": "retro.md", "next": deployNextStep}[to]
 	byReply := how == "--operator-reply"
 	switch {
 	case step == "", !byReply && (len(args) != 3 || !strings.HasPrefix(how, "DP-")), byReply && len(args) != 4:
@@ -157,12 +275,38 @@ func DeployRoute(w base.World, args []string) base.Result {
 		return block(r.Exit, "arm", "a timed decision for an act that cannot be undone has no dated release")
 	}
 	wrote := false
+	plan, at := deployNextPlan{}, w
+	at.Cwd = w.Root // the verbs a route to the next sprint calls look for the project from where the caller stands
+	// ready reads what such a route starts from, before anything is written; done is an answer that ends the call.
+	ready := func() (done *base.Result) {
+		if to != "next" {
+			return nil
+		}
+		p, outcome, why, err := deployNextRead(at, n)
+		var r base.Result
+		switch {
+		case err != nil:
+			r = retroCannot(w, DeployRouteVerb, err)
+		case why != "":
+			r = block(1, outcome, why+"; nothing was written")
+		case p.already:
+			fmt.Fprintf(w.Stdout, "ROUTE: sprint %s is already routed: the snapshot and the status views hold sprint %s; nothing was written\n", n, deployNextSprint(n))
+			r = retroAnswer(0, "already")
+		default:
+			plan = p
+			return nil
+		}
+		return &r
+	}
 	if !byReply {
 		r := retroCall(w, record.DecVerify, how, "--closed", "--release", "ROUTE", to, "S"+n)
 		if r.Exit != 0 {
 			retroShow(w, r)
 			fmt.Fprintf(w.Stdout, "ROUTE: HARD_BLOCK not released — %s does not release ROUTE %s S%s; when the operator replied, use --operator-reply <that message's heading>\n", how, to, n)
 			return deployPassOn(r, "not-released")
+		}
+		if done := ready(); done != nil {
+			return *done
 		}
 		fmt.Fprintf(w.Stdout, "ROUTE: released by timed decision %s, shown to the operator and not answered\n%s", how, deployLateLines(string(r.Printed)))
 	} else {
@@ -195,6 +339,9 @@ func DeployRoute(w base.World, args []string) base.Result {
 		if err != nil {
 			return retroCannot(w, DeployRouteVerb, err)
 		}
+		if done := ready(); done != nil {
+			return *done
+		}
 		if found && e.Reply == "" {
 			may := func(now record.DecEntry) error {
 				if now.Reply != "" || now.Reversed != "" {
@@ -212,10 +359,20 @@ func DeployRoute(w base.World, args []string) base.Result {
 			fmt.Fprintf(w.Stdout, "  %s\n", l)
 		}
 	}
-	if r := deployPosit(w, deployStepKey, step, deployLastKey, deployStep); r.Exit != 0 {
+	fields := []deployField{{deployStepKey, step, deployPosition}, {deployLastKey, deployStep, deployPosition}}
+	if to == "next" {
+		if no := deployNextRun(at, n, plan); no != nil {
+			return *no
+		}
+		fields = append([]deployField{deploySprintID(deployNextSprint(n))}, fields...)
+	}
+	if r := deploySet(w, fields...); r.Exit != 0 {
 		retroShow(w, r)
 		done := "nothing was written"
-		if wrote {
+		switch {
+		case to == "next":
+			done = "sprint " + n + " is closed, anchored and rolled; run the same command again"
+		case wrote:
 			done = "the reply line is recorded; run the same command again"
 		}
 		fmt.Fprintf(w.Stdout, "ROUTE: HARD_BLOCK refused — the snapshot still stands where it was: %s\n", done)

@@ -598,6 +598,7 @@ func TestHandoffBlockEpoch(t *testing.T) {
 		{"a NUL in a count", shown("$ x", "6 failed"), capture("$ x\nhead: 0123456\n6 fai\x00led\n"), 1, []string{"REFUSED capture-in-doubt", "holds a NUL"}},
 		{"a NUL that takes the count away", shown("$ x", ""), capture("$ x\nhead: 0123456\n6 failed\x00x\n"), 1, []string{"REFUSED capture-in-doubt", "holds a NUL"}},
 		{"a NUL in a capture cited for no count", strings.Replace(shown("$ x", ""), "Full-collection run: ", "", 1), capture("$ x\nhead: 0123456\n6 fai\x00led\n"), 0, []string{"OK"}},
+		{"a NUL in a count cited below a fence nothing closes", strings.Replace(shown("$ x", "6 failed"), "Full-collection run: ev/a.txt\n", "", 1) + "```\nFull-collection run: ev/a.txt\n", capture("$ x\nhead: 0123456\n6 fai\x00led\n"), 1, []string{"REFUSED capture-in-doubt", "holds a NUL"}},
 		{"a name tracked as nothing", strings.Replace(dir, "ev/d.txt", "ev/none.txt", 1), handoffStep{module: "ev/m.txt"}, 0, []string{"OK", "!capture-not-a-file"}},
 	}
 	// The rows lie in one commit, but for those with a submodule.

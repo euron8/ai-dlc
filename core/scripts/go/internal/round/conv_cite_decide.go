@@ -119,7 +119,9 @@ func convTimedRefused(id, answer, div, kind, corpus string) string {
 }
 
 // convAnsweredAfter is the time of the first operator request tagged to a decision and written after the act; ""
-// when there is none.
+// when there is none. The time is the heading's first word. The tag line counts up to a NUL, and with its NULs
+// dropped. A damaged entry can hold the entries after it, so their tags count: its own lines are read for a `## ` heading
+// that opens with a digit, and for the tag below it until a line opens with a fence.
 func convAnsweredAfter(entries []record.DecHistEntry, id, act string) string {
 	sec := func(s string) string {
 		if len(s) > 19 {
@@ -127,10 +129,34 @@ func convAnsweredAfter(entries []record.DecHistEntry, id, act string) string {
 		}
 		return s
 	}
+	tag := "- Pending decision: " + id
+	answers := func(line, at string) bool {
+		cut, _, _ := strings.Cut(line, "\x00")
+		return (cut == tag || strings.ReplaceAll(line, "\x00", "") == tag) && at > sec(act)
+	}
 	for _, e := range entries {
+		at := sec(convFirstWord(e.Heading))
 		for _, l := range e.Fields {
-			if l == "- Pending decision: "+id && sec(e.Heading) > sec(act) {
-				return sec(e.Heading) + "Z"
+			if answers(l, at) {
+				return at + "Z"
+			}
+		}
+		if !e.Malformed {
+			continue
+		}
+		open := false
+		for _, l := range e.Lines {
+			if l.Quoted {
+				continue
+			}
+			cut, _, _ := strings.Cut(l.Text, "\x00")
+			switch {
+			case len(cut) > 3 && cut[:3] == "## " && base.IsDigitC(cut[3]):
+				at, open = sec(convFirstWord(cut[3:])), true
+			case strings.HasPrefix(cut, "```"):
+				open = false
+			case open && answers(l.Text, at):
+				return at + "Z"
 			}
 		}
 	}
@@ -145,30 +171,4 @@ func convAddLine(list []string, line string) []string {
 		}
 	}
 	return append(list, line)
-}
-
-// convAnsweredLine is convAnsweredAfter read off the lines alone: a line that is exactly the tag counts wherever
-// it stands below a `## ` heading that opens with a digit, inside a message too, until a line opens with a fence. The
-// tag counts up to a NUL, and with its NULs dropped.
-func convAnsweredLine(data []byte, id, act string) string {
-	sec := func(s string) string {
-		if len(s) > 19 {
-			return s[:19]
-		}
-		return s
-	}
-	tag := "- Pending decision: " + id
-	at, open := "", false
-	for _, whole := range strings.Split(string(data), "\n") {
-		l, _, _ := strings.Cut(whole, "\x00")
-		switch {
-		case len(l) > 3 && l[:3] == "## " && base.IsDigitC(l[3]):
-			at, open = sec(convFirstWord(l[3:])), true
-		case strings.HasPrefix(l, "```"):
-			open = false
-		case open && (l == tag || strings.ReplaceAll(whole, "\x00", "") == tag) && at > sec(act):
-			return at + "Z"
-		}
-	}
-	return ""
 }

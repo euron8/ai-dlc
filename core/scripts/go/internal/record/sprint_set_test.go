@@ -45,7 +45,8 @@ func TestSprintSetArgs(t *testing.T) {
 		"--planned-close x": true, "--story a --add": true, "--story a --deferred-acs x": true, "--story a --clear-ac x": true,
 		"--story a --add --key k --deferred-acs x --planned-close y --sprint 3 --root d": true, "--story a --clear-ac x --planned-close y": true,
 		"--story a --clear-ac x --listed-in-error": true, "--story a --listed-in-error": false, "--story a --add --listed-in-error": false,
-		"--story a --deferred-acs x --listed-in-error": false, "--story a --clear-ac x --listed-in-error --listed-in-error": false,
+		"--story a --add --refile": true, "--story a --add --refile --key k": true, "--story a --refile": false, "--story a --add --refile --refile": false,
+		"--story a --deferred-acs x --refile": false, "--story a --deferred-acs x --listed-in-error": false, "--story a --clear-ac x --listed-in-error --listed-in-error": false,
 		"": false, "--sprint 3": false, "--story a": false, "--story a --planned-close x": false, "--add": false, "--deferred-acs x": false,
 		"--clear-ac x": false, "--key k --story a --deferred-acs x": false, "--story a --add --clear-ac x": false,
 		"--story a --deferred-acs x --clear-ac y": false, "--story a --clear-ac x --clear-ac y": false, "--story a --add --add": false,
@@ -103,6 +104,9 @@ func setPlan(t *testing.T, impl, plan string, ask sprintSetAsk) sprintSetPlan {
 	}
 	return sprintSetDecide(s, views, ask, func(view string, e SprintEntry) (string, []string, bool) {
 		one := e.Fields["file"]
+		if strings.HasPrefix(one, "#") {
+			one = "" // a comment where the way would be
+		}
 		return one, nil, one != "" && path.Base(one) == ask.Name
 	})
 }
@@ -125,6 +129,7 @@ func TestSprintSetOneView(t *testing.T) {
 	planned := sprintSetAsk{Planned: setTime}
 	line := "planned_close: " + setTime + "\n"
 	with := func(more string) string { return setHead + setOne + more + setTwo }
+	refile := setAdd(sprintSetAsk{Refile: true})
 	house := "sprint_2_housekeeping:\n  envelope_status: done\n  closure_evidence: \"x\"\n"
 	for _, tc := range []struct {
 		name, was string
@@ -167,9 +172,20 @@ func TestSprintSetOneView(t *testing.T) {
 		{name: "a status that needs quotes", was: setHead, ask: setAdd(sprintSetAsk{Status: "@x"}), want: setHead + strings.Replace(setAdded, "draft", `"@x"`, 1)},
 		{name: "a status no reader reads back", was: setHead, ask: setAdd(sprintSetAsk{Status: `@"x`}), refused: "would not read as it was asked for"},
 		{name: "a status with a control character", was: setHead, ask: setAdd(sprintSetAsk{Status: "a\x01"}), refused: "control character"},
-		{name: "no stories key", was: setTop, ask: setAdd(sprintSetAsk{}), refused: "Add the line `stories:` at column 0"},
-		{name: "an empty flow mapping", was: setTop + "stories: {}\n", ask: setAdd(sprintSetAsk{}), refused: "Make that line `stories:` alone"},
-		{name: "an empty flow list", was: setTop + "stories: []\n", ask: setAdd(sprintSetAsk{}), refused: "Make that line `stories:` alone"},
+		{name: "no stories key", was: setTop, ask: setAdd(sprintSetAsk{}), want: setHead + setAdded},
+		{name: "an empty flow mapping", was: setTop + "stories: {}\n", ask: setAdd(sprintSetAsk{}), want: setHead + setAdded},
+		{name: "an empty flow list", was: setTop + "stories: [ ]  # none yet\n# x\nname: n\n", ask: setAdd(sprintSetAsk{}), want: setTop + "stories:  # none yet\n" + setAdded + "# x\nname: n\n"},
+		{name: "no stories key, no final newline, after a close block", was: "sprint: 3\r\nstatus: active\r\n" + strings.TrimSuffix(strings.ReplaceAll(house, "\n", "\r\n"), "\r\n"), ask: setAdd(sprintSetAsk{Planned: setTime}),
+			want: "sprint: 3\r\nstatus: active\r\n" + strings.ReplaceAll(line+house+"stories:\n"+strings.TrimSuffix(setAdded, "\n"), "\n", "\r\n")},
+		{name: "null", was: setTop + "stories: null\n", ask: setAdd(sprintSetAsk{}), want: setHead + setAdded},
+		{name: "Null, its comment", was: setTop + "stories: Null # none yet\n", ask: setAdd(sprintSetAsk{}), want: setTop + "stories: # none yet\n" + setAdded},
+		{name: "NULL, no final newline", was: setTop + "stories: NULL", ask: setAdd(sprintSetAsk{}), want: strings.TrimSuffix(setHead+setAdded, "\n")},
+		{name: "a tilde", was: setTop + "stories: ~\n", ask: setAdd(sprintSetAsk{}), want: setHead + setAdded},
+		{name: "a tilde over an indented line", was: setTop + "stories: ~\n  a: b\n", ask: setAdd(sprintSetAsk{}), refused: "Make that line `stories:` alone"},
+		{name: "a word that begins as null", was: setTop + "stories: nullable\n", ask: setAdd(sprintSetAsk{}), refused: "Make that line `stories:` alone"},
+		{name: "a flow mapping that holds an entry", was: setTop + "stories: {a: b}\n", ask: setAdd(sprintSetAsk{}), refused: "Make that line `stories:` alone"},
+		{name: "an empty flow mapping over an indented line", was: setTop + "stories: {}\n  # x\n  a: b\n", ask: setAdd(sprintSetAsk{}), refused: "Make that line `stories:` alone"},
+		{name: "an empty flow mapping with a word after it", was: setTop + "stories: {} x\n", ask: setAdd(sprintSetAsk{}), refused: "Make that line `stories:` alone"},
 		{name: "a list", was: setHead + "  - id: story-3-2\n", ask: setAdd(sprintSetAsk{}), refused: "Make it a mapping"},
 		{name: "two stories keys", was: setHead + "stories:\n", ask: setAdd(sprintSetAsk{}), refused: "`stories:` stands at column 0 on lines 3 and 4"},
 
@@ -184,6 +200,23 @@ func TestSprintSetOneView(t *testing.T) {
 		{name: "the key leads to another file", was: setHead + strings.Replace(setOne, setFile, "story-1-z.md", 1), ask: setAdd(sprintSetAsk{}), refused: "is taken in implementation.yaml, line 4"},
 		{name: "the given key leads to another file", was: setHead + setTwo, ask: setAdd(sprintSetAsk{Key: "story-3-2"}), refused: "`story-3-2` is taken"},
 		{name: "the key leads nowhere", was: setHead + "  story-3-1:\n    status: done\n", ask: setAdd(sprintSetAsk{}), refused: "it leads to no story file"},
+
+		// --refile: the test's readers take the value of `file:` as the way, and none for a value of "".
+		{name: "refile: no file line, after the last field and its value", was: setHead + "  story-3-1:\n    status: done\n    notes: |\n      a\n      # b\n\n# c\n" + setTwo, ask: refile,
+			want: setHead + "  story-3-1:\n    status: done\n    notes: |\n      a\n      # b\n    file: " + setRel + "\n\n# c\n" + setTwo},
+		{name: "refile: after a list at the key's indent", was: setHead + "  story-3-1:\n    deferred_acs: [AC5]\n    tags:\n    - a", ask: refile,
+			want: setHead + "  story-3-1:\n    status: draft\n    deferred_acs: [AC5]\n    tags:\n    - a\n    file: " + setRel},
+		{name: "refile: an entry with no field", was: setHead + "  story-3-1:\n" + setTwo, ask: refile, want: setHead + "  story-3-1:\n    status: draft\n    file: " + setRel + "\n" + setTwo},
+		{name: "refile: an empty value, the comment and the line end stay", was: "sprint: 3\nstatus: active\nstories:\n  story-3-1:\r\n    file:   # gone\r\n    status: done\r\n", ask: refile,
+			want: "sprint: 3\nstatus: active\nstories:\n  story-3-1:\r\n    file:   " + setRel + " # gone\r\n    status: done\r\n"},
+		{name: "refile: a quoted empty value", was: setHead + "  story-3-1:\n    status: done\n    file: \"\"  # gone\n", ask: refile, want: setHead + "  story-3-1:\n    status: done\n    file: " + setRel + "  # gone\n"},
+		{name: "refile: with a list and the time", was: setHead + "  story-3-1:\n    status: done\n", ask: setAdd(sprintSetAsk{Refile: true, Planned: setTime, HasAcs: true, Acs: []string{"AC5"}}),
+			want: setTop + line + "stories:\n  story-3-1:\n    status: done\n    deferred_acs: [AC5]\n    file: " + setRel + "\n"},
+		{name: "refile: nothing needs it", was: with(""), ask: refile, want: with("")},
+		{name: "refile: no entry", was: setHead + setTwo, ask: refile, want: setHead + setTwo + setAdded},
+		{name: "refile: two file lines", was: setHead + "  story-3-1:\n    file:\n    status: done\n    file:\n", ask: refile, refused: "`file:` on lines 5 and 7"},
+		{name: "refile: a value over two lines", was: setHead + "  story-3-1:\n    file:\n      a.md\n    status: done\n", ask: refile, refused: "goes on over line 6"},
+		{name: "refile: another story's entry", was: setHead + strings.Replace(setOne, setFile, "story-1-z.md", 1), ask: refile, refused: "name another key"},
 
 		// The list.
 		{name: "a new list goes after the status", was: with(""), ask: setAcs("AC5", "AC6"),
@@ -219,7 +252,7 @@ func TestSprintSetOneView(t *testing.T) {
 		{name: "two lists", was: with("    deferred_acs: [AC5]\n    deferred_acs: [AC5]\n"), ask: setClear("AC5"), refused: "it stands on 2 lines, 7 and 8"},
 
 		{name: "another sprint", was: "sprint: 4\nstatus: active\n", ask: planned, refused: "holds sprint 4, not 3"},
-		{name: "no sprint", was: "status: active\n", ask: planned, refused: "no top-level `sprint:` key"},
+		{name: "no sprint", was: "status: active\n", ask: planned, refused: "Write this line there, above `stories:`, over any other `sprint:` line at the margin:\nsprint: <N>\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := setPlan(t, tc.was, "", tc.ask)
@@ -273,7 +306,8 @@ func TestSprintSetTwoViews(t *testing.T) {
 		{name: "clear what the second view alone holds", impl: acs("[AC5]"), plan: acs("[AC6]"), ask: setClear("AC6"), wantImpl: acs("[AC5]"), wantPlan: acs("[]")},
 		{name: "clear with the entry in one view", impl: setHead, plan: acs("[AC6]"), ask: setClear("AC6"), wantImpl: setHead, wantPlan: acs("[]")},
 		{name: "clear beside a list that is none", impl: acs("[AC5]"), plan: acs("AC5"), ask: setClear("AC5"), refused: "in planning.yaml is not one list"},
-		{name: "a refusal in the second view alone", impl: setHead, plan: setTop, ask: setAdd(sprintSetAsk{}), refused: "planning.yaml: there is no `stories:` key"},
+		{name: "a refusal in the second view alone", impl: setHead, plan: setHead + "  - id: x\n", ask: setAdd(sprintSetAsk{}), refused: "planning.yaml: the block under `stories:`"},
+		{name: "no stories key in the second view alone", impl: setHead, plan: setTop, ask: setAdd(sprintSetAsk{}), wantImpl: setHead + setAdded, wantPlan: setHead + setAdded},
 		{name: "a second view of another sprint", impl: setTop, plan: "sprint: 4\nstatus: active\n", ask: sprintSetAsk{Planned: setTime}, refused: "planning.yaml holds sprint 4"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -300,26 +334,35 @@ func TestSprintSetTwoViews(t *testing.T) {
 	}
 }
 
-// typed reads the commands a message prints, as a shell would, each `<id>` replaced.
-func typed(t *testing.T, text, id string) (cmds [][]string) {
+// typed reads the commands of `sprint set` that a message prints, as a shell would, each `<id>` replaced.
+func typed(t *testing.T, text, id string) [][]string {
 	t.Helper()
+	return typedOf(t, SprintSetVerb, text, "<id>", id)
+}
+
+// typedOf is that for another verb and another blank to fill.
+func typedOf(t *testing.T, verb, text, blank, fill string) (cmds [][]string) {
+	t.Helper()
+	program := "scripts/ai-dlc/go/ai-dlc"
 	for _, ln := range strings.Split(text, "\n") {
-		rest, ok := strings.CutPrefix(strings.TrimSpace(ln), "scripts/ai-dlc/go/ai-dlc sprint set ")
+		rest, ok := strings.CutPrefix(strings.TrimSpace(ln), program+" "+verb+" ")
 		if !ok {
 			continue
 		}
 		var words []string
-		word, quoted, escaped := "", false, false
+		word, quoted, double, escaped := "", false, false, false
 		for _, r := range rest + " " {
 			switch {
 			case escaped:
 				word, escaped = word+string(r), false
 			case r == '\\' && !quoted:
 				escaped = true
-			case r == '\'':
+			case r == '\'' && !double:
 				quoted = !quoted
-			case r == ' ' && !quoted:
-				words = append(words, strings.ReplaceAll(word, "<id>", id))
+			case r == '"' && !quoted:
+				double = !double
+			case r == ' ' && !quoted && !double:
+				words = append(words, strings.ReplaceAll(word, blank, fill))
 				word = ""
 			default:
 				word += string(r)
@@ -727,4 +770,206 @@ func TestSprintSetListedInError(t *testing.T) {
 	_, errOut := x.set(1, "--story", "story-3-1", "--clear-ac", "AC5", "--listed-in-error")
 	wantHas(t, "stderr", errOut, "leads to no story file of sprint 3")
 	x.both(gone)
+}
+
+// A key that is taken: each way out that the refusal prints is typed to the end, and one that would be refused is not
+// printed.
+func TestSprintSetTakenKeyIsFollowed(t *testing.T) {
+	const comment = "    # by hand\n"
+	head := setTop + "stories:\n"
+	nowhere := head + "  story-3-1:\n    status: review\n" + comment + "    file: gone.md # moved\n    x: 1\n"
+	filed := strings.Replace(nowhere, "gone.md", setRel, 1)
+	other := head + strings.Replace(setOne, setFile, "story-8-z.md", 1)
+	for _, tc := range []struct {
+		name, impl, plan string
+		more             []string // story files of the sprint beside the one asked for
+		refile, key      bool     // which ways are printed
+		wantImpl         string   // after --refile
+		wantPlan         string
+		says             string
+	}{
+		// Two files answer to the key's stem, so an entry whose own file is gone leads to neither.
+		{name: "two files", impl: nowhere, plan: nowhere, more: []string{"story-1-b.md"}, refile: true, key: true, wantImpl: filed, wantPlan: filed, says: "it leads to 2 files"},
+		{name: "no file", impl: strings.ReplaceAll(nowhere, "story-3-1", "login"), plan: strings.ReplaceAll(nowhere, "story-3-1", "login"), refile: true, key: true,
+			wantImpl: strings.ReplaceAll(filed, "story-3-1", "login"), wantPlan: strings.ReplaceAll(filed, "story-3-1", "login"), says: "it leads to no story file"},
+		{name: "one view leads there", impl: filed, plan: nowhere, more: []string{"story-1-b.md"}, refile: true, wantImpl: filed, wantPlan: filed, says: "No other key can be given"},
+		{name: "one view has no entry", impl: head, plan: nowhere, more: []string{"story-1-b.md"}, refile: true, key: true, wantImpl: head + setAdded, wantPlan: filed, says: "2 files"},
+		{name: "another story", impl: other, plan: other, more: []string{"story-8-z.md"}, key: true, says: "it leads to " + strings.Replace(setRel, setFile, "story-8-z.md", 1)},
+		{name: "another story in the second view alone", impl: nowhere, plan: other, more: []string{"story-1-b.md", "story-8-z.md"}, key: true, says: "--refile cannot give it this story's file: "},
+		{name: "two file lines in the second view alone", impl: nowhere, plan: nowhere + "    file: gone.md\n", more: []string{"story-1-b.md"}, key: true, says: "`file:` on lines 7 and 9"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key := "story-3-1"
+			args := []string{"--story", setFile, "--add", "--sprint", "3"}
+			if tc.name == "no file" {
+				key = "login"
+				args = append(args, "--key", key)
+			}
+			tree := func() (*tw, [][]string) {
+				x := setTree(t)
+				args := append(args, "--root", x.w.Root)
+				x.put(implView, tc.impl)
+				x.put(planView, tc.plan)
+				for _, name := range tc.more {
+					x.put(x.storyRel(3, name), storyText("done"))
+				}
+				_, errOut := x.set(1, args...)
+				wantHas(t, "stderr", errOut, tc.says)
+				wantHas(t, "stderr", errOut, "the key `"+key+"` is taken in ")
+				if x.get(implView) != tc.impl || x.get(planView) != tc.plan {
+					t.Fatal("a refused run wrote")
+				}
+				cmds := typed(t, errOut, "story-3-fresh")
+				if n := len(cmds); tc.refile && tc.key && n != 2 || tc.refile != tc.key && n != 1 || sprintIn(cmds[0], "--refile") != tc.refile {
+					t.Fatalf("%d commands: %q", n, cmds)
+				}
+				return x, cmds
+			}
+			x, cmds := tree()
+			if !tc.refile {
+				x.set(1, append(args, "--root", x.w.Root, "--refile")...)
+				if x.get(implView) != tc.impl || x.get(planView) != tc.plan {
+					t.Fatal("a refused --refile wrote")
+				}
+			} else {
+				out, _ := x.set(0, cmds[0]...)
+				if x.get(implView) != tc.wantImpl || x.get(planView) != tc.wantPlan {
+					t.Fatalf("after --refile:\n%q\n%q", x.get(implView), x.get(planView))
+				}
+				// The status is derive's, by the command that is printed.
+				next := typedOf(t, SprintDeriveVerb, out, "", "")[0]
+				r, dout, derr := x.run(SprintDeriveVerb, next...)
+				wantExit(t, r, 0, dout, derr)
+				if got := x.get(planView); got != strings.Replace(tc.wantPlan, "status: review", "status: draft", 1) {
+					t.Fatalf("after derive: %q", got)
+				}
+				out, _ = x.set(0, cmds[0]...)
+				wantHas(t, "the second run", out, "PASS: nothing to write")
+			}
+			if tc.key {
+				y, cmds := tree()
+				y.set(0, cmds[len(cmds)-1]...)
+				added := strings.Replace(setAdded, "story-3-1", "story-3-fresh", 1)
+				if y.get(implView) != tc.impl+added || y.get(planView) != tc.plan+added {
+					t.Fatalf("after --key:\n%q\n%q", y.get(implView), y.get(planView))
+				}
+			}
+		})
+	}
+}
+
+// A run that failed between the two views is completed by the same call, and an id listed in error is cleared by the
+// commands of the refusal, in their order.
+func TestSprintSetRefileRerunAndList(t *testing.T) {
+	nowhere := setHead + "  story-3-1:\n    status: draft\n    deferred_acs: [AC5]\n    file: gone.md\n"
+	seed := func() *tw {
+		x := setTree(t)
+		x.put(x.storyRel(3, "story-1-b.md"), storyText("done"))
+		x.put(implView, nowhere)
+		x.put(planView, nowhere)
+		return x
+	}
+	x := seed()
+	real := x.w.FS
+	args := []string{"--story", setFile, "--add", "--refile"}
+	x.w.FS = &failFS{FS: real, fail: planView}
+	_, errOut := x.set(2, args...)
+	wantHas(t, "stderr", errOut, "the earlier writes are in place")
+	x.w.FS = real
+	if x.get(planView) != nowhere || x.get(implView) == nowhere {
+		t.Fatal("not the state between the two writes")
+	}
+	x.set(0, args...)
+	x.both(strings.Replace(nowhere, "gone.md", setRel, 1))
+	for i, want := range []string{"[AC6, AC5]", "[AC6]"} {
+		y := seed()
+		_, errOut := y.set(1, append(args, "--deferred-acs", "AC6")...)
+		y.both(nowhere)
+		cmds := typed(t, errOut, "")
+		if len(cmds) != 4 {
+			t.Fatalf("%d commands, want one that keeps, one that files, one that clears and the first call: %q", len(cmds), cmds)
+		}
+		way := cmds[:1]
+		if i == 1 {
+			way = cmds[1:]
+		}
+		for _, c := range way {
+			y.set(0, c...)
+		}
+		y.both(strings.Replace(strings.Replace(nowhere, "gone.md", setRel, 1), "[AC5]", want, 1))
+	}
+}
+
+// A list that would drop an id does not hide --refile: the entry gets its file by itself, and the first call then ends in the
+// refusal about the id, whose commands end where it was to end.
+func TestSprintSetTakenKeyWithAListIsFollowed(t *testing.T) {
+	nowhere := setHead + "  login:\n    status: draft\n    deferred_acs: [AC5]\n    file: gone.md\n"
+	x := setTree(t)
+	x.put(implView, nowhere)
+	x.put(planView, nowhere)
+	_, errOut := x.set(1, "--story", setFile, "--add", "--key", "login", "--deferred-acs", "AC6")
+	x.both(nowhere)
+	if strings.Contains(errOut, "--refile cannot") {
+		t.Fatalf("%s", errOut)
+	}
+	cmds := typed(t, errOut, "other")
+	if len(cmds) != 3 || !sprintIn(cmds[0], "--refile") || sprintIn(cmds[0], "--deferred-acs") {
+		t.Fatalf("%q", cmds)
+	}
+	filed := strings.Replace(nowhere, "gone.md", setRel, 1)
+	x.set(0, cmds[0]...)
+	x.both(filed)
+	_, errOut = x.set(1, cmds[1]...)
+	wantHas(t, "stderr", errOut, "the new list lacks AC5")
+	x.set(0, typed(t, errOut, "")[0]...)
+	x.both(strings.Replace(filed, "[AC5]", "[AC6, AC5]", 1))
+}
+
+// --clear-ac over a list that cannot be read prints the call that replaces the list.
+func TestSprintSetClearOverAnUnreadableListIsFollowed(t *testing.T) {
+	x := setTree(t)
+	was := setHead + setOne + "    deferred_acs: AC5\n"
+	x.put(implView, was)
+	x.put(planView, was)
+	_, errOut := x.set(1, "--story", setFile, "--clear-ac", "AC5", "--listed-in-error", "--sprint", "3")
+	x.both(was)
+	x.set(0, typedOf(t, SprintSetVerb, errOut, "<ids>", "AC6,AC7")[0]...)
+	x.both(setHead + setOne + "    deferred_acs: [AC6, AC7]\n")
+}
+
+// A view that has no `stories:` is derive's nothing-to-derive; the call that derive names goes through.
+func TestSprintSetAddsTheStoriesKey(t *testing.T) {
+	x := setTree(t)
+	x.put(implView, setTop)
+	x.put(planView, setTop)
+	r, out, errOut := x.run(SprintDeriveVerb)
+	if r.Exit != 1 || !strings.Contains(out, "`ai-dlc sprint set --story <file> --add`") {
+		t.Fatalf("derive: exit %d %s%s", r.Exit, out, errOut)
+	}
+	out, _ = x.set(0, "--story", setFile, "--add")
+	wantHas(t, "stdout", out, "stories: (absent) -> added at the end of the file")
+	x.both(setHead + setAdded)
+	r, out, errOut = x.run(SprintDeriveVerb, "--check")
+	wantExit(t, r, 0, out, errOut)
+}
+
+// What check says of a list is followed to the end: an unreadable one, and two views that disagree.
+func TestSprintCheckListCommandIsFollowed(t *testing.T) {
+	for name, lists := range map[string][2]string{"unreadable": {"AC5", "AC5"}, "two lists": {"[AC5]", "[]"}} {
+		x := setTree(t)
+		of := func(list string) string { return setHead + setAdded + "    deferred_acs: " + list + "\n" }
+		x.put(implView, of(lists[0]))
+		x.put(planView, of(lists[1]))
+		r, _, _ := x.run(SprintCheckVerb)
+		if r.Exit != 1 || len(r.Findings) == 0 {
+			t.Fatalf("%s: exit %d, %v", name, r.Exit, r.Findings)
+		}
+		_, cmd, _ := strings.Cut(r.Findings[len(r.Findings)-1].Text, "`scripts/")
+		cmd, _, _ = strings.Cut(cmd, "`")
+		x.set(0, typedOf(t, SprintSetVerb, "scripts/"+cmd, "<ids>", "AC5")[0]...)
+		x.both(of("[AC5]"))
+		if r, out, errOut := x.run(SprintCheckVerb); r.Exit != 0 {
+			t.Fatalf("%s: after the command: %s%s", name, out, errOut)
+		}
+	}
 }

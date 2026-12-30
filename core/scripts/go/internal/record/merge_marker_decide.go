@@ -74,34 +74,15 @@ func MergeMarkerFormat(m MergeMarker) string {
 }
 
 // MergeMarkerLast is a file's last line that is not blank. ok says it closes the file as a marker: it opens as
-// one, holds no carriage return, and no fence is open. A line ends at its first zero byte. A fence opens on three or more backticks with no backtick
-// after them, or three or more tildes, and closes only on at least as many of the same with nothing but blanks
-// after them.
+// one, holds no carriage return, and no fence is open, as Fence follows them. A line ends at its first zero byte.
 func MergeMarkerLast(data []byte) (line string, ok bool) {
-	var char byte // the open fence's character, 0 when none is open
-	length := 0
+	var fence Fence
 	for _, l := range mergeLines(data) {
-		if z := strings.IndexByte(l, 0); z >= 0 {
-			l = l[:z]
-		}
+		l, _, _ = strings.Cut(l, "\x00")
 		if strings.Trim(l, " \t") != "" {
 			line = l
 		}
-		body := strings.TrimLeft(l, " \t")
-		if body == "" || body[0] != '`' && body[0] != '~' {
-			continue
-		}
-		after := strings.TrimLeft(body, body[:1])
-		n := len(body) - len(after)
-		switch {
-		case n < 3:
-		case char == 0:
-			if body[0] == '~' || !strings.Contains(after, "`") {
-				char, length = body[0], n
-			}
-		case body[0] == char && n >= length && strings.Trim(after, " \t\r") == "":
-			char, length = 0, 0
-		}
+		fence.Skip(l)
 	}
-	return line, char == 0 && !strings.Contains(line, "\r") && strings.HasPrefix(line, MergeMarkerPrefix)
+	return line, !fence.In() && !strings.Contains(line, "\r") && strings.HasPrefix(line, MergeMarkerPrefix)
 }

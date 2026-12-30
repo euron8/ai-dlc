@@ -32,12 +32,16 @@ type goPasses struct {
 	tools  []goPassInput
 	listed map[string]*goPassListed
 	since  time.Time // before the first look at the repository
+	top    string    // kind and mode of the top of the repository then
 }
 
 // newGoPasses looks at the tools and at the sources of the packages. An error is why no pass can be read or kept in this run.
 func newGoPasses(w base.World, common string, env, packages []string, commit string) (*goPasses, error) {
 	p := &goPasses{w: w, env: env, store: common + "/ai-dlc-go-passes", commit: commit, since: w.Now()}
 	var err error
+	if p.top, err = p.look().ask("stat ."); err != nil {
+		return nil, err
+	}
 	if p.tools, err = p.asked(); err != nil {
 		return nil, err
 	}
@@ -367,6 +371,15 @@ func (r *goPassRepo) reads(pkg string, starts *base.Starts, logs func(kind strin
 // unchanged errs when a thing in the repository may have changed since then: by the time of its last change, which no program sets back, and for
 // one that is not there by that of the nearest thing above it.
 func (r *goPassRepo) unchanged(what string, since time.Time) error {
+	// A stat of the top rests on its kind and mode alone, and programs that touch neither still move its times: a file renamed in it, its mtime set.
+	// Limit: a mode of the top changed and changed back within one run is not seen.
+	if what == "stat ." {
+		in, err := r.input(what)
+		if err == nil && in.Is != r.top {
+			err = fmt.Errorf("%s changed during the run", base.ShownName(r.w.Root))
+		}
+		return err
+	}
 	_, rel, _ := strings.Cut(what, " ")
 	at := r.w.Root + "/" + rel
 	if rel == ".git" {

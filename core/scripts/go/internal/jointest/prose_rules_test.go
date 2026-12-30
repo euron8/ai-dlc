@@ -386,3 +386,55 @@ func TestSpinePathsNamed(t *testing.T) {
 		}
 	}
 }
+
+// TestRetroReadsWhatItRotates: the retro step names the archives of the sprint before for each log it rotates, and
+// names the audit's line for damaged lines.
+func TestRetroReadsWhatItRotates(t *testing.T) {
+	root := repoRoot(t)
+	retro := proseFiles(t, root, skillDir+"/steps/")[skillDir+"/steps/retro.md"]
+	audit, err := os.ReadFile(filepath.Join(root, "core/scripts/go/internal/steer/audit.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if missing := ArchivesUnread(retro); len(missing) != 0 {
+		t.Errorf("steps/retro.md does not name what was archived between two sprints: %s", strings.Join(missing, "; "))
+	}
+	if missing := DamagedUnnamed(retro, string(audit)); len(missing) != 0 {
+		t.Errorf("steps/retro.md does not name the audit's line: %s", strings.Join(missing, "; "))
+	}
+}
+
+func TestRetroArchiveRules(t *testing.T) {
+	const at = "_bmad-output/implementation-artifacts/"
+	move := func(log string) string {
+		return "    mv _bmad-output/" + log + ".md \\\n       " + at + "s<N>/" + log + "-archive.md\n"
+	}
+	read := func(slot, log string) string { return "`" + at + slot + "/" + log + "-archive-*.md`\n" }
+	moves, both := move("a-log")+move("b-log"), read("s<N-1>", "a-log")+read("s<N-1>", "b-log")
+	const unread = at + "s<N-1>/b-log-archive-*.md"
+	for _, c := range []struct{ label, text, want string }{
+		{"all there", moves + both, ""},
+		{"the other log's path only", moves + read("s<N-1>", "a-log"), unread},
+		{"the sprint's own slot", moves + read("s<N-1>", "a-log") + read("s<N>", "b-log"), unread},
+		{"no mv lines", both, "found 0 logs the step moves, want at least 2"},
+		{"one mv line", move("a-log") + both, "found 1 logs the step moves, want at least 2"},
+		{"a log moved to another log's archive name", moves + both + strings.Replace(move("c-log"), "c-log-archive", "d-log-archive", 1), ""},
+	} {
+		if got := strings.Join(ArchivesUnread(c.text), "; "); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.label, got, c.want)
+		}
+	}
+	const source = "line += fmt.Sprintf(\" (%d damaged line(s) left out)\", rep.Damaged)\n" +
+		"fmt.Fprintf(w.Stdout, \"odd lines       : %d left out, the first is %s\\n\", rep.Damaged, rep.DamagedAt)\n"
+	const named, gone = "### 4b. a\nan `odd lines` line\n### 5b. b\n", "section 4b: `odd lines`"
+	for _, c := range []struct{ label, retro, source, want string }{
+		{"named", named, source, ""},
+		{"only in another section", "### 4b. a\n### 5b. b\nan `odd lines` line\n", source, gone},
+		{"without backquotes", "### 4b. a\nodd lines\n", source, gone},
+		{"the count's line only", named, source[:strings.Index(source, "fmt.Fprintf")], "the label of the damaged lines is not in the audit's source"},
+	} {
+		if got := strings.Join(DamagedUnnamed(c.retro, c.source), "; "); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.label, got, c.want)
+		}
+	}
+}

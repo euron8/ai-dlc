@@ -36,25 +36,42 @@ func init() {
 
 const (
 	deployStep     = "deploy-validate.md"
+	deployNextStep = "implementation.md"
 	deployPosition = "Pipeline Position"
 	deployStepKey  = "current_step_file"
 	deployLastKey  = "last_completed_step_file"
 )
 
-// deployPosit writes position fields of the snapshot, all in one call: every one is written or none is. pairs
-// is a key and its value, and so on.
+// deployPosit writes position fields of the snapshot. pairs is a key and its value, and so on.
 func deployPosit(w base.World, pairs ...string) base.Result {
-	var args []string
+	var fields []deployField
 	for i := 0; i+1 < len(pairs); i += 2 {
-		args = append(args, "--set", pairs[i], pairs[i+1], deployPosition)
+		fields = append(fields, deployField{pairs[i], pairs[i+1], deployPosition})
+	}
+	return deploySet(w, fields...)
+}
+
+// deployField is one field of the snapshot, the value it gets and the section it stands in.
+type deployField struct{ key, value, section string }
+
+// deploySprintID is the snapshot's field for the sprint, with that value.
+func deploySprintID(n string) deployField {
+	return deployField{"sprint_id", n, "Sprint Context"}
+}
+
+// deploySet writes fields of the snapshot, all in one call: every one is written or none is.
+func deploySet(w base.World, fields ...deployField) base.Result {
+	var args []string
+	for _, f := range fields {
+		args = append(args, "--set", f.key, f.value, f.section)
 	}
 	r := retroCall(w, record.SnapshotUpdate, args...)
 	if r.Exit == 0 {
 		if says := r.Values[record.SnapshotUnrecordedKey]; says != "" {
 			fmt.Fprintln(w.Stderr, says)
 		}
-		for i := 0; i+1 < len(pairs); i += 2 {
-			fmt.Fprintf(w.Stdout, "RECORD: %s: %s\n", pairs[i], pairs[i+1])
+		for _, f := range fields {
+			fmt.Fprintf(w.Stdout, "RECORD: %s: %s\n", f.key, f.value)
 		}
 	}
 	return r
@@ -303,6 +320,27 @@ func DeploySmoke(w base.World, args []string) base.Result {
 func deploySmokeRel(n string) string { return retroStateRel(retroImpl, "s"+n, "smoke-record"+".txt") }
 func deployMergeRel(n string) string {
 	return retroStateRel(retroImpl, "s"+n, "sprint-pr-merge"+".txt")
+}
+
+// deployMerge is what the record of a sprint's merge says.
+type deployMerge struct{ PR, Head, Squash string }
+
+// deployMergeRead reads the record DeployRecordMerge writes. why says that it is absent or malformed; an error is
+// a record that could not be read.
+func deployMergeRead(w base.World, n string) (m deployMerge, why string, err error) {
+	rel := deployMergeRel(n)
+	text, found, err := retroReadText(w, retroAt(w, rel))
+	if err != nil {
+		return m, "", err
+	}
+	if !found {
+		return m, fmt.Sprintf("%s is absent; run `ai-dlc %s` first", rel, DeployRecordMergeVerb), nil
+	}
+	m, ok := deployMergeParse(string(text))
+	if !ok {
+		return m, fmt.Sprintf("%s is not one line of a pull request's number, its head and its squash, each a full commit name; run `ai-dlc %s` again", rel, DeployRecordMergeVerb), nil
+	}
+	return m, "", nil
 }
 
 // DeployRecordMerge commits the record of a sprint's merge: the pull request, its head and the squash commit.

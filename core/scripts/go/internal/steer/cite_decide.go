@@ -189,6 +189,7 @@ type candidate struct {
 	ms       int64
 	timed    bool
 	text     string
+	raw      string   // text as written, its line ends kept
 	answers  []string // each answer of a question the corpus holds, as written
 	fromArgs bool     // the text is a slash command's arguments
 }
@@ -224,7 +225,7 @@ func resolve(tuples []tuple, asked map[string]bool, partial bool) []candidate {
 		if c.text == "" {
 			continue
 		}
-		c.text = QuoteNormal(c.text)
+		c.raw, c.text = c.text, QuoteNormal(c.text)
 		out = append(out, c)
 	}
 	return out

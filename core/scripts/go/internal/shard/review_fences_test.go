@@ -15,7 +15,7 @@ func TestPartRouteReviewFences(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-	if len(rows) != 11 {
+	if len(rows) != 13 {
 		t.Fatalf("%d rows", len(rows))
 	}
 	for _, row := range rows {
@@ -32,6 +32,10 @@ func TestPartRouteReviewFences(t *testing.T) {
 		}
 		if got != f[2] {
 			t.Errorf("%s: %s (%s), want %s", f[0], got, fault, f[2])
+		}
+		want := strings.Replace(strings.Replace(f[2], "two", "abcdef1", 1), "none", "", 1) // a label's first value counts
+		if got, found := PartLabel([]byte(text), "reviewed-sha:"); got != want || found != (want != "") {
+			t.Errorf("%s: PartLabel %q %v, want %q", f[0], got, found, want)
 		}
 	}
 }

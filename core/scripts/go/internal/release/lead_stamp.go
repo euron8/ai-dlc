@@ -187,6 +187,7 @@ func (d *leadDesk) stamp(ask leadStampAsk) (*leadRelease, error) {
 	}
 	r.Base = origin.Main
 	var version leadFile
+	d.ahead(r.Base)
 	if version.Data, version.Has, err = d.Main.at(r.Base, leadVersionPath); err != nil {
 		return nil, err
 	}
@@ -295,7 +296,7 @@ func (d *leadDesk) members(from string, version leadFile, names []string) ([]lea
 		if !ok {
 			return nil, leadRefuse("S1", "member "+name+" does not name a commit here", "the base is "+from, "fetch it, or ask its owner for the sha")
 		}
-		ps, err := d.Main.parents(sha)
+		ps, message, err := d.said(sha)
 		if err != nil {
 			return nil, err
 		}
@@ -318,6 +319,7 @@ func (d *leadDesk) members(from string, version leadFile, names []string) ([]lea
 			}
 		}
 		m := leadMember{SHA: sha, Short: leadShort(sha), Parent: p}
+		d.ahead(sha)
 		if m.Version.Data, m.Version.Has, err = d.Main.at(sha, leadVersionPath); err != nil {
 			return nil, err
 		}
@@ -329,6 +331,7 @@ func (d *leadDesk) members(from string, version leadFile, names []string) ([]lea
 		case seen[p]:
 			m.Was = out[leadNamed(out, p)].Version
 		default:
+			d.ahead(p)
 			if m.Was.Data, m.Was.Has, err = d.Main.at(p, leadVersionPath); err != nil {
 				return nil, err
 			}
@@ -337,7 +340,7 @@ func (d *leadDesk) members(from string, version leadFile, names []string) ([]lea
 			return nil, leadRefuse("S1", "member "+name+" changes "+leadVersionPath, "it reads "+strconv.Quote(backlogFirst(string(m.Was.Data), 40))+" in its parent and "+strconv.Quote(backlogFirst(string(m.Version.Data), 40))+" in the member",
 				"its owner takes "+leadVersionPath+" out of the commit")
 		}
-		if m.Subject, m.Body, err = d.words(sha); err != nil {
+		if m.Subject, m.Body, err = leadCommitWords(message, sha); err != nil {
 			return nil, err
 		}
 		seen[sha] = true
@@ -346,17 +349,29 @@ func (d *leadDesk) members(from string, version leadFile, names []string) ([]lea
 	return out, nil
 }
 
+// said is a commit's parents, first parent first, and its message as git prints it, both from one answer. The message
+// is not judged: leadCommitWords does that where it is wanted.
+func (d *leadDesk) said(sha string) (parents []string, message []byte, err error) {
+	b, err := d.Main.want("-c", "log.showSignature=false", "log", "-1", "--no-color", "--no-notes", "--encoding=UTF-8", "--no-patch", "--format=%P%x00%s%x00%b", sha)
+	if err != nil {
+		return nil, nil, err
+	}
+	return leadSaidCut(b, sha)
+}
+
 // words is a commit's subject and the rest of its message.
 func (d *leadDesk) words(sha string) (subject, body string, err error) {
-	b, err := d.Main.want("-c", "log.showSignature=false", "log", "-1", "--no-color", "--no-notes", "--encoding=UTF-8", "--no-patch", "--format=%s%x00%b", sha)
+	_, message, err := d.said(sha)
 	if err != nil {
 		return "", "", err
 	}
-	s, rest, ok := strings.Cut(string(b), "\x00")
-	if !ok || strings.Contains(rest, "\x00") || !utf8.Valid(b) {
-		return "", "", fmt.Errorf("the message of %s cannot be read: it holds a NUL byte or is not UTF-8", sha)
-	}
-	return s, rest, nil
+	return leadCommitWords(message, sha)
+}
+
+// ahead asks for the version file and the ledgers of a commit in one listing, before the first of them is read. Its
+// error is dropped: a failure is not kept, so the reads that follow ask again and answer it where they always did.
+func (d *leadDesk) ahead(rev string) {
+	_, _ = d.Main.all(rev, leadVersionPath, leadChangelogPath, leadBacklogPath, leadArchivePath)
 }
 
 // ledgers reads the three files a release rebuilds, as a commit holds them.
@@ -576,17 +591,25 @@ func (d *leadDesk) pick(r *leadRelease, m leadMember, all int, changed []string,
 		return leadRefuse("S2", "member "+m.Short+" could not be picked; git's own words are above", fmt.Sprintf("exit %d, no unmerged file", out.Exit), "",
 			strings.Split(strings.TrimSuffix(string(out.Stderr), "\n"), "\n")...)
 	}
+	var kept, gone []string
 	for _, p := range []string{leadChangelogPath, leadBacklogPath, leadArchivePath, leadVersionPath} {
 		if keeps[p] {
-			if _, err := r.Tree.want("checkout", "-q", r.Base, "--", p); err != nil {
-				return err
-			}
-			continue
+			kept = append(kept, p)
+		} else {
+			gone = append(gone, p)
 		}
-		if _, err := r.Tree.want("rm", "-q", "--cached", "--ignore-unmatch", "--", p); err != nil {
+	}
+	// Neither command is started with no path: a checkout of the base with none would move HEAD to it.
+	if len(kept) > 0 {
+		if _, err := r.Tree.want(append([]string{"checkout", "-q", r.Base, "--"}, kept...)...); err != nil {
 			return err
 		}
-		if err := d.remove(r.Tree.Dir, p); err != nil {
+	}
+	if len(gone) > 0 {
+		if _, err := r.Tree.want(append([]string{"rm", "-q", "--cached", "--ignore-unmatch", "--"}, gone...)...); err != nil {
+			return err
+		}
+		if err := d.remove(r.Tree.Dir, gone...); err != nil {
 			return err
 		}
 	}

@@ -6,8 +6,7 @@ import (
 )
 
 // Which lines of a file stand in a code fence, as the two finding readers see them. Both functions follow fences
-// with mergeReviewFence, the rule of the review reader. MergeAdvFindings holds the same rule in a loop of its own;
-// the tests hold MergeAdvFenceLines to it.
+// by the one rule of the module, record.Fence, as MergeAdvFindings does itself.
 //
 // The two answers can part on a provenance block, its marker lines included, and after it: the adversarial reader takes
 // the block out before it looks for a fence, so none of its lines is fenced and none opens or closes a fence, and

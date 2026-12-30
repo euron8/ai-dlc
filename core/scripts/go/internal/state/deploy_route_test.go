@@ -3,11 +3,13 @@ package state
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/checks"
 	"ai-dlc/internal/record"
 )
 
@@ -46,6 +48,7 @@ type routeKit struct {
 	exit          int
 	answer        string
 	binds         string // the literal the decision's own text names; "" for any
+	rev, said     string // for a route to the next sprint: the squash commit, and evidence other than the route's own
 }
 
 func routeNew(t *testing.T) *routeKit {
@@ -515,4 +518,419 @@ func TestRetroMerge(t *testing.T) {
 	x.want("released", 0, "merged", RetroMerge, args, "ROUTED: DP-7-1, released")
 	x.want("no number", 2, "", RetroMerge, []string{"--admin"})
 	x.want("none", 2, "", RetroMerge, nil)
+}
+
+// nextMade is a project of two commits, each of which can be the squash, with the two schemas a route to the next sprint reads, and both status views at
+// sprint 7, its stories done and the sprint still open. Several tests begin from it, and none changes it with git.
+var nextMade = retroPrepare(func(x *retroMaking) {
+	x.schema("sprint-status.json")
+	x.schema("audit-anchors.json")
+	x.put(nextView("implementation"), nextOpen)
+	x.put(nextView("planning"), nextOpen)
+	x.commit("one")
+	x.commit("two")
+})
+
+const nextOpen = "sprint: 7\nname: seven\nstatus: in_progress\nstories:\n  story-7-1:\n    status: done\n    deferred_acs: []\n"
+
+func nextView(view string) string { return retroStateRel(view+"-artifacts", "sprint-status.yaml") }
+func nextFreeze(view string) string {
+	return retroStateRel(view+"-artifacts", "s7", "sprint-status.yaml")
+}
+
+var nextArgs = []string{"next", "7", "DP-7-2"}
+
+// nextNew is a copy of nextMade at its deploy validation, with the merge record and a released decision that routes sprint 7
+// to the next one. The squash is the first of the two commits, until a test says rev.
+func nextNew(t *testing.T) *routeKit {
+	t.Helper()
+	x := routeOn(t, retroFrom(t, nextMade, nil))
+	x.binds, x.rev = "ROUTE next S7", "HEAD~1"
+	x.put(x.live, routeEntry("DP-7-2", "next", "7"))
+	x.put(deployMergeRel("7"), x.record())
+	return x
+}
+
+func (x *routeKit) squash() string { x.t.Helper(); return x.git("rev-parse", x.rev) }
+func (x *routeKit) record() string {
+	x.t.Helper()
+	return "12 " + strings.Repeat("a", 40) + " " + x.squash() + "\n"
+}
+func (x *routeKit) evidence() string {
+	x.t.Helper()
+	if x.said != "" {
+		return x.said
+	}
+	return "PR #12, squash " + x.squash() + "; routed to sprint 8"
+}
+
+// must runs a verb that has to pass, to bring the project into a state.
+func (x *routeKit) must(run func(base.World, []string) base.Result, args ...string) {
+	x.t.Helper()
+	w := retroWorld(x.w)
+	w.Cwd = w.Root
+	if r := retroCall(w, run, args...); r.Exit != 0 {
+		x.t.Fatalf("%q: exit %d %s%s", args, r.Exit, r.Printed, r.PrintedErr)
+	}
+}
+
+func (x *routeKit) closeSeven() {
+	x.t.Helper()
+	x.must(record.SprintClose, "--sprint", "7", "--evidence", x.evidence())
+}
+
+func (x *routeKit) anchorSeven() {
+	x.t.Helper()
+	x.put(retroAnchorsRel(), string(retroCall(x.w, checks.CloseAuditRender).Printed))
+	x.must(checks.CloseAuditClose, retroAnchorsRel(), "7", "phased", x.squash())
+}
+
+// files is every file of the project outside .git, with its bytes.
+func (x *routeKit) files() map[string]string {
+	x.t.Helper()
+	all := map[string]string{}
+	err := filepath.WalkDir(x.w.Root, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() && d.Name() == ".git" {
+			if err == nil {
+				err = filepath.SkipDir
+			}
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		data, err := os.ReadFile(p)
+		all[strings.TrimPrefix(p, x.w.Root+"/")] = string(data)
+		return err
+	})
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	return all
+}
+
+func (x *routeKit) same(label string, was map[string]string) {
+	x.t.Helper()
+	now := x.files()
+	for name := range was {
+		if now[name] != was[name] {
+			x.t.Errorf("%s: %s changed or went away", label, name)
+		}
+	}
+	for name := range now {
+		if _, ok := was[name]; !ok {
+			x.t.Errorf("%s: %s is new", label, name)
+		}
+	}
+}
+
+func (x *routeKit) stands(label, sprint, step string) {
+	x.t.Helper()
+	got, _ := record.SnapshotSprintID(record.SnapshotParse([]byte(x.get(retroStateRel(record.SnapshotName)))))
+	if got != sprint || x.step() != step {
+		x.t.Errorf("%s: the snapshot stands at sprint %s, %s; want sprint %s, %s", label, got, x.step(), sprint, step)
+	}
+}
+
+// routed fails unless sprint 7 is closed, frozen and anchored, and the views and the snapshot hold sprint 8.
+func (x *routeKit) routed(label string) {
+	x.t.Helper()
+	x.stands(label, "8", "implementation.md")
+	for _, view := range record.SprintViews {
+		f, found, err := record.SprintRead(x.w, x.w.Root, view)
+		if err != nil || !found || f.Sprint != 8 || f.Status != "in_progress" || f.StoriesState != record.SprintEmpty {
+			x.t.Errorf("%s: the %s view: found %v, %v\n%s", label, view, found, err, f.Text)
+		}
+		froze := x.get(nextFreeze(view))
+		if froze != nextClosed(x.evidence()) {
+			x.t.Errorf("%s: the freeze of the %s view is\n%s", label, view, froze)
+		}
+	}
+	anchors := x.get(retroAnchorsRel())
+	if strings.Count(anchors, "close_reason: phased") != 1+strings.Count(string(retroCall(x.w, checks.CloseAuditRender).Printed), "close_reason: phased") || strings.Count(anchors, x.squash()) != 1 {
+		x.t.Errorf("%s: the anchors file is\n%s", label, anchors)
+	}
+	x.must(checks.CloseAuditAnchors, retroAnchorsRel())
+}
+
+// nextClosed is nextOpen after its close.
+func nextClosed(evidence string) string {
+	return strings.Replace(nextOpen, "status: in_progress", "status: done", 1) + "sprint_7_housekeeping:\n  envelope_status: done\n  closure_evidence: \"" + evidence + "\"\n"
+}
+
+func TestDeployRouteNext(t *testing.T) {
+	x := nextNew(t)
+	x.want("routed", 0, "routed", DeployRoute, nextArgs, "RECORD: sprint_id: 8\n", "RECORD: current_step_file: implementation.md\n", "RECORD: last_completed_step_file: "+deployStep)
+	x.routed("whole")
+	was := x.files()
+	x.want("again", 0, "already", DeployRoute, nextArgs, "ROUTE: sprint 7 is already routed")
+	x.same("again", was)
+	// A late rerun does not take the position back.
+	x.must(record.SnapshotUpdate, "--set", deployStepKey, "sprint-review.md", deployPosition)
+	was = x.files()
+	x.want("late", 0, "already", DeployRoute, nextArgs)
+	x.same("late", was)
+}
+
+// From every state a stop leaves, the same command comes to the same end.
+func TestDeployRouteNextGoesOn(t *testing.T) {
+	envelope := "sprint: 8\nstatus: in_progress\nstories:\n  # populated at stories-test-strategy. A MAPPING keyed by story id\n  # (story-8-<M>:), never a list: a list form matches no reader.\n"
+	for name, state := range map[string]func(x *routeKit){
+		"closed":          func(x *routeKit) { x.closeSeven() },
+		"one view closed": func(x *routeKit) { x.closeSeven(); x.put(nextView("planning"), nextOpen) },
+		"done, no close block": func(x *routeKit) {
+			x.put(nextView("implementation"), strings.Replace(nextOpen, "in_progress", "done", 1))
+		},
+		"a header, no entry": func(x *routeKit) {
+			x.closeSeven()
+			x.put(retroAnchorsRel(), string(retroCall(x.w, checks.CloseAuditRender).Printed))
+		},
+		"closed and anchored": func(x *routeKit) { x.closeSeven(); x.anchorSeven() },
+		"the older list, after its close": func(x *routeKit) {
+			x.must(record.SnapshotUpdate, "--set", deployStepKey, "implementation.md", deployPosition)
+			x.must(record.SprintClose, "--sprint", "7", "--evidence", "by hand")
+		},
+		"the older list, after its anchor": func(x *routeKit) {
+			x.must(record.SnapshotUpdate, "--set", deployStepKey, "implementation.md", deployPosition)
+			x.must(record.SprintClose, "--sprint", "7", "--evidence", "by hand")
+			x.anchorSeven()
+		},
+		"the older list, after its roll": func(x *routeKit) {
+			x.must(record.SnapshotUpdate, "--set", deployStepKey, "implementation.md", deployPosition)
+			x.said = "by hand" // frozen, so it stays
+			x.closeSeven()
+			x.anchorSeven()
+			x.must(record.SprintRoll, "--sprint", "8")
+		},
+		"one view rolled": func(x *routeKit) {
+			x.closeSeven()
+			x.anchorSeven()
+			closed := x.get(nextView("planning"))
+			x.must(record.SprintRoll, "--sprint", "8")
+			x.put(nextView("planning"), closed)
+		},
+		"both views rolled": func(x *routeKit) { x.closeSeven(); x.anchorSeven(); x.must(record.SprintRoll, "--sprint", "8") },
+		"a view frozen and none rolled": func(x *routeKit) {
+			x.closeSeven()
+			x.anchorSeven()
+			x.put(nextFreeze("planning"), x.get(nextView("planning")))
+		},
+		"the step written before the sprint": func(x *routeKit) {
+			x.must(record.SnapshotUpdate, "--set", deployStepKey, "implementation.md", deployPosition)
+		},
+	} {
+		x := nextNew(t)
+		state(x)
+		x.want(name, 0, "routed", DeployRoute, nextArgs)
+		x.routed(name)
+		if x.get(nextView("implementation")) != envelope || x.get(nextView("planning")) != envelope {
+			t.Errorf("%s: a view is not the new sprint's envelope", name)
+		}
+	}
+}
+
+// A project with one view gets no second one, and an entry of the sprint with no reason is gone past.
+func TestDeployRouteNextOneView(t *testing.T) {
+	x := nextNew(t)
+	if err := os.Remove(filepath.Join(x.w.Root, nextView("planning"))); err != nil {
+		t.Fatal(err)
+	}
+	x.must(RetroAnchor, "7")
+	anchors := x.get(retroAnchorsRel())
+	x.want("routed", 0, "routed", DeployRoute, nextArgs)
+	x.stands("routed", "8", "implementation.md")
+	if x.get(nextFreeze("implementation")) != nextClosed(x.evidence()) || x.there(nextView("planning")) || x.get(retroAnchorsRel()) != anchors {
+		t.Errorf("the freeze is\n%s\nthe anchors file is\n%s", x.get(nextFreeze("implementation")), x.get(retroAnchorsRel()))
+	}
+}
+
+// A criterion deferred after the close is refused, by a decision and by a reply, and the same command goes on once it is cleared.
+func TestDeployRouteNextDeferredLate(t *testing.T) {
+	x := nextNew(t)
+	x.history(record.DecHistEntry{Heading: routeReply, Body: "go"})
+	x.closeSeven()
+	closed := x.get(nextView("planning"))
+	x.put(nextView("planning"), strings.Replace(closed, "[]", "[AC2]", 1))
+	was := x.files()
+	x.want("by the decision", 1, "close", DeployRoute, nextArgs, "AC2", "ROUTE: HARD_BLOCK close \u2014 ")
+	x.same("by the decision", was)
+	args := []string{"next", "7", "--operator-reply", routeReply}
+	x.want("by the reply", 1, "close", DeployRoute, args, "AC2", "ROUTE: HARD_BLOCK close \u2014 ")
+	// The reply is recorded before the close is asked, and nothing else is written.
+	if now := x.get(x.live); now != was[x.live] && strings.Contains(now, "**Operator reply:** "+routeReply) {
+		was[x.live] = now
+	} else {
+		t.Errorf("the reply is not recorded:\n%s", now)
+	}
+	x.same("by the reply", was)
+	x.put(nextView("planning"), closed)
+	x.want("cleared", 0, "routed", DeployRoute, args)
+	x.routed("cleared")
+}
+
+// A stop at each write leaves the snapshot where it was, says which part refused, and is gone past by the same command.
+func TestDeployRouteNextStops(t *testing.T) {
+	inUse := retroStateRel(".pipeline-snapshot.md.candidate.")
+	for _, c := range []struct {
+		name        string
+		exit        int
+		word        string
+		spoil, mend func(x *routeKit)
+	}{
+		{"the close", 1, "close",
+			func(x *routeKit) { x.put(nextView("planning"), strings.Replace(nextOpen, "[]", "[AC2]", 1)) },
+			func(x *routeKit) { x.put(nextView("planning"), nextOpen) }},
+		{"the anchor", 2, "anchor",
+			func(x *routeKit) {
+				x.put(retroAnchorsRel(), string(retroCall(x.w, checks.CloseAuditRender).Printed))
+				syncTestChmod(t, x.w, retroAnchorsRel(), 0o444)
+			},
+			func(x *routeKit) { syncTestChmod(t, x.w, retroAnchorsRel(), 0o644) }},
+		{"the roll", 1, "roll",
+			func(x *routeKit) { x.put(nextFreeze("planning"), "sprint: 7\nstatus: done\n") },
+			func(x *routeKit) {
+				if err := os.Remove(filepath.Join(x.w.Root, nextFreeze("planning"))); err != nil {
+					t.Fatal(err)
+				}
+			}},
+		{"the second view", 2, "roll",
+			func(x *routeKit) {
+				x.closeSeven()
+				x.put(retroStateRel(retroPlanning, "s7", "keep"), "")
+				syncTestChmod(t, x.w, retroStateRel(retroPlanning), 0o555)
+			},
+			func(x *routeKit) {
+				if got := x.get(nextView("implementation")); !strings.HasPrefix(got, "sprint: 8\n") {
+					t.Errorf("the first view is not rolled:\n%s", got)
+				}
+				syncTestChmod(t, x.w, retroStateRel(retroPlanning), 0o755)
+			}},
+		{"the snapshot", 2, "refused",
+			func(x *routeKit) { x.put(inUse+strconv.Itoa(x.w.Pid)+"/x", "") },
+			func(x *routeKit) {
+				if err := os.RemoveAll(filepath.Join(x.w.Root, inUse+strconv.Itoa(x.w.Pid))); err != nil {
+					t.Fatal(err)
+				}
+			}},
+	} {
+		x := nextNew(t)
+		c.spoil(x)
+		was := x.files()
+		x.want(c.name, c.exit, c.word, DeployRoute, nextArgs, "ROUTE: HARD_BLOCK "+c.word+" \u2014 ", "run the same command again")
+		if c.word == "close" { // the first write, refused
+			x.same(c.name, was)
+		}
+		x.stands(c.name, "7", deployStep)
+		c.mend(x)
+		x.want(c.name+", again", 0, "routed", DeployRoute, nextArgs)
+		x.routed(c.name)
+	}
+}
+
+// What can be refused before the first write is, and nothing is written then, the reply line of the decision included.
+func TestDeployRouteNextRefuses(t *testing.T) {
+	x := nextNew(t)
+	x.history(record.DecHistEntry{Heading: routeReply, Body: "go"})
+	snap, merge := retroStateRel(record.SnapshotName), deployMergeRel("7")
+	seven, eight := x.get(snap), strings.Replace(nextOpen, "sprint: 7", "sprint: 8", 1)
+	at := func(n string) string { return strings.Replace(seven, "sprint_id: 7", "sprint_id: "+n, 1) }
+	phased := func(sha string) string { return "- sprint: 7\n  sha: " + sha + "\n  close_reason: phased\n" }
+	other := x.git("rev-parse", "HEAD")
+	if at("9") == seven {
+		t.Fatalf("no sprint_id in\n%s", seven)
+	}
+	for _, c := range []struct {
+		name string
+		exit int
+		word string
+		put  map[string]string // "" takes the file away
+		says string
+	}{
+		{"no merge record", 1, "merge", map[string]string{merge: ""}, "`ai-dlc " + DeployRecordMergeVerb + "`"},
+		{"a merge record of two fields", 1, "merge", map[string]string{merge: "12 " + x.squash() + "\n"}, "`ai-dlc " + DeployRecordMergeVerb + "`"},
+		{"a merge record of two lines", 1, "merge", map[string]string{merge: x.record() + x.record()}, ""},
+		{"a merge record with no number", 1, "merge", map[string]string{merge: "x" + x.record()}, ""},
+		{"a squash that is no commit here", 1, "merge", map[string]string{merge: strings.Replace(x.record(), x.squash(), strings.Repeat("b", 40), 1)}, strings.Repeat("b", 40)},
+		{"anchored at another commit", 1, "anchor", map[string]string{retroAnchorsRel(): phased(other)}, "`ai-dlc deploy unroute 7`"},
+		{"anchored at no commit", 1, "anchor", map[string]string{retroAnchorsRel(): phased("")}, "is anchored at \"\""},
+		{"a merge record that is no text", 2, "", map[string]string{merge: "\x00" + x.record()}, ""},
+		{"a view at another sprint", 1, "sprint", map[string]string{nextView("planning"): strings.Replace(nextOpen, "sprint: 7", "sprint: 9", 1)}, "the planning view holds sprint 9"},
+		{"a view with no sprint", 1, "sprint", map[string]string{nextView("planning"): "status: done\n"}, "the planning view carries no sprint"},
+		{"no view", 1, "sprint", map[string]string{nextView("planning"): "", nextView("implementation"): ""}, "no status view"},
+		{"the snapshot at another sprint", 1, "sprint", map[string]string{snap: at("9")}, "\"9\""},
+		{"the snapshot names none", 1, "sprint", map[string]string{snap: at("x")}, "\"\""},
+		{"the snapshot ahead of a view", 1, "sprint", map[string]string{snap: at("8"), nextView("implementation"): eight}, "still holds sprint 7"},
+		{"an anchors file that is no text", 2, "", map[string]string{retroAnchorsRel(): "\xff\n"}, ""},
+	} {
+		kept := x.files()
+		for rel, text := range c.put {
+			if text != "" {
+				x.put(rel, text)
+			} else if err := os.Remove(filepath.Join(x.w.Root, rel)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		was := x.files()
+		for how, args := range map[string][]string{"by the decision": nextArgs, "by a reply": {"next", "7", "--operator-reply", routeReply}} {
+			x.want(c.name+", "+how, c.exit, c.word, DeployRoute, args, c.says)
+			x.same(c.name+", "+how, was)
+		}
+		for rel := range was {
+			if _, ok := kept[rel]; !ok {
+				os.Remove(filepath.Join(x.w.Root, rel))
+			}
+		}
+		for rel, text := range kept {
+			if was[rel] != text {
+				x.put(rel, text)
+			}
+		}
+	}
+	// The control: the same project, with nothing taken away, is routed by the reply.
+	x.want("the reply", 0, "routed", DeployRoute, []string{"next", "7", "--operator-reply", routeReply})
+	x.stands("the reply", "8", "implementation.md")
+	if !strings.Contains(x.get(x.live), "**Operator reply:** "+routeReply) || x.get(nextFreeze("planning")) != nextClosed(x.evidence()) {
+		t.Error("the reply is not recorded")
+	}
+}
+
+func TestDeployNextDecide(t *testing.T) {
+	basetest.Beside(t)
+	view := func(n int, status string) deployView {
+		return deployView{"a", record.SprintFile{HasSprint: true, Sprint: n, Status: status}}
+	}
+	for _, c := range []struct {
+		name, sprint string
+		views        []deployView
+		want         deployNextPlan
+		refused      bool
+	}{
+		{"open", "7", []deployView{view(7, "in_progress")}, deployNextPlan{close: true, roll: true}, false},
+		{"closed", "7", []deployView{view(7, "done"), view(7, "done")}, deployNextPlan{close: true, roll: true}, false},
+		{"one rolled", "7", []deployView{view(8, "in_progress"), view(7, "done")}, deployNextPlan{roll: true}, false},
+		{"the other rolled", "7", []deployView{view(7, "done"), view(8, "in_progress")}, deployNextPlan{roll: true}, false},
+		{"both rolled", "7", []deployView{view(8, "in_progress"), view(8, "in_progress")}, deployNextPlan{}, false},
+		{"routed", "8", []deployView{view(8, "in_progress")}, deployNextPlan{already: true}, false},
+		{"the snapshot with a leading zero", "07", []deployView{view(7, "done")}, deployNextPlan{}, true},
+		{"one further", "8", []deployView{view(9, "in_progress")}, deployNextPlan{}, true},
+	} {
+		got, why := deployNextDecide("7", c.sprint, c.views)
+		if (why != "") != c.refused || !c.refused && got != c.want {
+			t.Errorf("%s: %+v %q", c.name, got, why)
+		}
+	}
+	entry := func(v string) []record.CloseAnchorsEntry {
+		return []record.CloseAnchorsEntry{{Fields: map[string]string{"sprint": "6"}}, {Fields: map[string]string{"sprint": v}}}
+	}
+	for v, want := range map[string]bool{"7": true, "007": true, "70": false, "17": false, "": false, "7x": false} {
+		if got := deployAnchorOf(entry(v), "7").found; got != want {
+			t.Errorf("an entry of sprint %q: %v", v, got)
+		}
+	}
+	full := strings.Repeat("ab", 20)
+	for sha, want := range map[string]bool{full: true, full[:7]: true, strings.ToUpper(full): true, full + "ab": true, "": false, "b" + full[1:]: false, "PENDING": false} {
+		if got := deploySameCommit(sha, full); got != want {
+			t.Errorf("%q: %v", sha, got)
+		}
+	}
 }
