@@ -1,6 +1,7 @@
 package shard_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,16 +23,16 @@ func citePut(t *testing.T, root, rel, text string) {
 	}
 }
 
-func citeGit(t *testing.T, w base.World, dir string, args ...string) {
-	t.Helper()
+func citeGit(w base.World, dir string, args ...string) error {
 	if o := base.Git(w, dir, args...); o.Err != nil || o.Exit != 0 {
-		t.Fatalf("git %v: %v exit %d: %s", args, o.Err, o.Exit, o.Stderr)
+		return fmt.Errorf("git %v: %v exit %d: %s", args, o.Err, o.Exit, o.Stderr)
 	}
+	return nil
 }
 
-// citeProject seeds a project: tracked files, an ignored one on disk, a subject file.
-func citeProject(t *testing.T, w base.World) {
-	t.Helper()
+// citeLay lays a project out: tracked files, an ignored one on disk, a subject file, and a second worktree beside it.
+func citeLay(m *basetest.Making) error {
+	w := m.World
 	for rel, text := range map[string]string{
 		"core/scripts/look.py":     "x\n",
 		"core/scripts/lib/util.py": "x\n",
@@ -41,10 +42,28 @@ func citeProject(t *testing.T, w base.World) {
 		"work/subject.md": "Reads `core/scripts/look.py:3`, `scripts/look.py`, `util.py`, `core/gone.py`,\n" +
 			"`local/ignored.py`, `core/scripts` and `core/scripts/look.py` again, never `fetch` or `main..HEAD`.\n",
 	} {
-		citePut(t, w.Root, rel, text)
+		p := filepath.Join(w.Root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			return err
+		}
 	}
-	citeGit(t, w, w.Root, "add", "-A")
+	for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "one"},
+		{"worktree", "add", "-q", "--detach", m.Place("second")}} {
+		if err := citeGit(w, w.Root, args...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
+
+var (
+	citeRead      = basetest.Share(citeLay)
+	citeInstalled = basetest.Share(citeLay, basetest.Installed())
+	citeCopied    = basetest.Prepare(citeLay)
+)
 
 const citeProjectBlock = "cited-paths: 1 subject file(s), 6 cited, 3 found, 1 resolved by suffix, 1 ambiguous, 1 absent\n" +
 	"SUFFIX scripts/look.py core/scripts/look.py\n" +
@@ -53,15 +72,17 @@ const citeProjectBlock = "cited-paths: 1 subject file(s), 6 cited, 3 found, 1 re
 
 // The block for one project, from the root and from a subdirectory, in both layouts, twice (must-not 1, 9).
 func TestCiteResolve(t *testing.T) {
-	for name, opts := range map[string][]basetest.Option{
-		"distribution":           nil,
-		"installed":              {basetest.Installed()},
-		"from a subdirectory":    {basetest.In("work")},
-		"installed subdirectory": {basetest.Installed(), basetest.In("work")},
+	for name, c := range map[string]struct {
+		project *basetest.Shared
+		opts    []basetest.Option
+	}{
+		"distribution":           {citeRead, nil},
+		"installed":              {citeInstalled, nil},
+		"from a subdirectory":    {citeRead, []basetest.Option{basetest.In("work")}},
+		"installed subdirectory": {citeInstalled, []basetest.Option{basetest.In("work")}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w, _ := basetest.World(t, opts...)
-			citeProject(t, w)
+			w, _, _ := c.project.ReadOnly(t, c.opts...)
 			subject := "work/subject.md"
 			if w.Cwd != w.Root {
 				subject = "subject.md"
@@ -95,21 +116,18 @@ func TestCiteResolveRefusals(t *testing.T) {
 		refused(t, base.Call(w, shard.CiteResolveVerb), "usage: cite resolve <subject-file>")
 	})
 	t.Run("a missing subject file among readable ones", func(t *testing.T) {
-		w, _ := basetest.World(t)
-		citeProject(t, w)
+		w, _, _ := citeRead.ReadOnly(t)
 		refused(t, base.Call(w, shard.CiteResolveVerb, "work/subject.md", "work/none.md"), "cannot read subject file: work/none.md")
 	})
 	t.Run("a directory as subject file", func(t *testing.T) {
-		w, _ := basetest.World(t)
-		citeProject(t, w)
+		w, _, _ := citeRead.ReadOnly(t)
 		refused(t, base.Call(w, shard.CiteResolveVerb, "work"), "cannot read subject file: work")
 	})
 	t.Run("an unreadable subject file", func(t *testing.T) {
 		if os.Getuid() == 0 {
 			t.Skip("the super-user reads every file")
 		}
-		w, _ := basetest.World(t)
-		citeProject(t, w)
+		w, _, _ := citeCopied.Copy(t)
 		if err := os.Chmod(filepath.Join(w.Root, "work/subject.md"), 0o000); err != nil {
 			t.Fatal(err)
 		}
@@ -138,14 +156,12 @@ func TestCiteResolveRefusals(t *testing.T) {
 
 // A second worktree answers for its own files.
 func TestCiteResolveSecondWorktree(t *testing.T) {
-	w, _ := basetest.World(t)
-	citeProject(t, w)
-	citeGit(t, w, w.Root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "one")
-	other := filepath.Join(filepath.Dir(w.Root), filepath.Base(w.Root)+"-second")
-	citeGit(t, w, w.Root, "worktree", "add", "-q", "--detach", other)
-	t.Cleanup(func() { os.RemoveAll(other) })
+	w, _, places := citeCopied.CopyToChange(t, basetest.OnlyThisTest)
+	other := places["second"]
 	citePut(t, other, "only/here.py", "x\n")
-	citeGit(t, w, other, "add", "-A")
+	if err := citeGit(w, other, "add", "-A"); err != nil {
+		t.Fatal(err)
+	}
 	citePut(t, other, "s.md", "`only/here.py` and `here.py` and `local/ignored.py`\n")
 	w2 := w
 	w2.Root, w2.Cwd = other, other
@@ -162,8 +178,7 @@ func TestCiteResolveSecondWorktree(t *testing.T) {
 // errors) for a subject that holds every strip and drop of the span rule, run from the project root. The one input left out is the shell's defect: a
 // backticked word with no dot that ends in the letters of an extension (the shell calls `fetch` a path).
 func TestCiteResolveAgreesWithTheShell(t *testing.T) {
-	w, _ := basetest.World(t)
-	citeProject(t, w)
+	w, _, _ := citeCopied.Copy(t)
 	wide := strings.Join([]string{
 		"`core/scripts/look.py:3` `core/scripts/look.py:3-9` `core/scripts/look.py::test_x` `./core/scripts/look.py`",
 		"`scripts/look.py).` `util.py,` `lib/util.py;` `hooks/util.py:` `core/gone.py` `gone/dir/` `core/hooks`",
@@ -203,8 +218,7 @@ func TestCiteResolveAgreesWithTheShell(t *testing.T) {
 // Must-not 1, 2 (tip reading D2, D4): a file cited with a closing slash is not there; a path under a
 // directory that cannot be read is exit 2 and no block, unless it is tracked as cited.
 func TestCiteResolveSlashAndUnreadable(t *testing.T) {
-	w, _ := basetest.World(t)
-	citeProject(t, w)
+	w, _, _ := citeCopied.Copy(t)
 	citePut(t, w.Root, "work/slash.md", "`local/ignored.py/` `local/ignored.py` `local/` `core/scripts/look.py`\n")
 	r := base.Call(w, shard.CiteResolveVerb, "work/slash.md")
 	want := "cited-paths: 1 subject file(s), 4 cited, 3 found, 0 resolved by suffix, 0 ambiguous, 1 absent\nABSENT local/ignored.py/\n"
@@ -235,8 +249,7 @@ func TestCiteResolveSlashAndUnreadable(t *testing.T) {
 // The names are resolved against the project's own tracked files: another repository's GIT_DIR is refused, and its
 // index is not read.
 func TestCiteResolveInheritedGitDir(t *testing.T) {
-	w, _ := basetest.World(t)
-	citeProject(t, w)
+	w, _, _ := citeRead.ReadOnly(t)
 	twin := basetest.Twin(t, w)
 	for _, c := range []struct {
 		name, value string

@@ -34,6 +34,18 @@ type remedBox struct {
 func remedNew(t *testing.T, opts ...basetest.Option) *remedBox {
 	t.Helper()
 	w, c := basetest.World(t, opts...)
+	return remedOver(t, w, c)
+}
+
+// remedTrees is the box over a copy of a repository with linked worktrees, and their places.
+func remedTrees(t *testing.T, made *basetest.Prepared) (*remedBox, basetest.Places) {
+	t.Helper()
+	w, c, places := made.Copy(t)
+	return remedOver(t, w, c), places
+}
+
+func remedOver(t *testing.T, w base.World, c *basetest.Control) *remedBox {
+	t.Helper()
 	b := &remedBox{t: t, w: w, c: c, transcript: filepath.Join(t.TempDir(), "session.jsonl")}
 	b.put(remedState+record.SnapshotName, "# snapshot\n")
 	origin, err := record.StatefileOriginPath(w)

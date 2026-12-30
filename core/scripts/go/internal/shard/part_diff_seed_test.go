@@ -18,9 +18,7 @@ type partDiffRepo struct {
 	t    *testing.T
 	w    base.World
 	c    *basetest.Control
-	refs map[string]string // branch name -> full sha
-
-	stream strings.Builder // the commits, in the form git fast-import reads
+	refs map[string]string // branch name -> full sha; the test's own
 }
 
 func (r *partDiffRepo) git(stdin string, args ...string) string {
@@ -43,25 +41,28 @@ func (r *partDiffRepo) put(rel, text string) {
 	}
 }
 
-// commit adds a commit to the stream git imports: branch name, from parent, with these files written; a file
+// partDiffStream is commits in the form git fast-import reads.
+type partDiffStream struct{ strings.Builder }
+
+// commit adds a commit to the stream: branch name, from parent, with these files written; a file
 // whose text is partDiffGone is removed, and one whose text is partDiffLink and a sha is a submodule at that sha.
-func (r *partDiffRepo) commit(name, parent string, files map[string]string) {
-	fmt.Fprintf(&r.stream, "commit refs/heads/%s\ncommitter seed <seed@invalid> 1893456000 +0000\ndata %d\n%s\n", name, len(name), name)
+func (r *partDiffStream) commit(name, parent string, files map[string]string) {
+	fmt.Fprintf(r, "commit refs/heads/%s\ncommitter seed <seed@invalid> 1893456000 +0000\ndata %d\n%s\n", name, len(name), name)
 	if parent != "" {
-		fmt.Fprintf(&r.stream, "from refs/heads/%s\n", parent)
+		fmt.Fprintf(r, "from refs/heads/%s\n", parent)
 	}
 	for p, text := range files {
 		if text == partDiffGone {
-			fmt.Fprintf(&r.stream, "D %s\n", p)
+			fmt.Fprintf(r, "D %s\n", p)
 			continue
 		}
 		if sha, link := strings.CutPrefix(text, partDiffLink); link {
-			fmt.Fprintf(&r.stream, "M 160000 %s %s\n", sha, p)
+			fmt.Fprintf(r, "M 160000 %s %s\n", sha, p)
 			continue
 		}
-		fmt.Fprintf(&r.stream, "M 100644 inline %s\ndata %d\n%s\n", p, len(text), text)
+		fmt.Fprintf(r, "M 100644 inline %s\ndata %d\n%s\n", p, len(text), text)
 	}
-	r.stream.WriteString("\n")
+	r.WriteString("\n")
 }
 
 const (
@@ -88,10 +89,8 @@ const (
 	partDiffStory = "# Story\n\n## Acceptance\n\n- one\n\n## Dev Agent Record\n\n- did it\n\n### Files\n\n- x\n\n## Tasks\n\n- t\n"
 )
 
-func partDiffSeed(t *testing.T, opts ...basetest.Option) *partDiffRepo {
-	t.Helper()
-	w, c := basetest.World(t, opts...)
-	r := &partDiffRepo{t: t, w: w, c: c, refs: map[string]string{}}
+var partDiffState = prepare(func(s *seeder) {
+	var r partDiffStream
 	r.commit("c0", "", map[string]string{
 		"core/skills/ai-dlc/artifact-path-grammar.md": partDiffGrammar,
 		"core/skills/ai-dlc/layer-contract.yaml":      "x: y\n",
@@ -147,11 +146,11 @@ func partDiffSeed(t *testing.T, opts ...basetest.Option) *partDiffRepo {
 	r.commit("side", "c0", map[string]string{"side.txt": "1\n"})
 
 	// Reworks of big.
-	edit := func(s, from, to string) string {
-		if strings.Count(s, from) != 1 {
-			t.Fatalf("seed edit %q occurs %d times", from, strings.Count(s, from))
+	edit := func(text, from, to string) string {
+		if strings.Count(text, from) != 1 && s.err == nil {
+			s.err = fmt.Errorf("seed edit %q occurs %d times", from, strings.Count(text, from))
 		}
-		return strings.Replace(s, from, to, 1)
+		return strings.Replace(text, from, to, 1)
 	}
 	r.commit("rework", "big", map[string]string{
 		"web/app/a.js":       edit(partDiffJs, "a = 1", "a = 2") + partDiffRows("a", 30),
@@ -186,33 +185,57 @@ func partDiffSeed(t *testing.T, opts ...basetest.Option) *partDiffRepo {
 	r.commit("accept", "big", map[string]string{"plan/story.md": edit(partDiffStory, "- one", "- two")})
 	r.commit("tasks", "big", map[string]string{"plan/story.md": edit(partDiffStory, "- t\n", "- u\n")})
 	r.commit("nostory", "big", map[string]string{"plan/story.md": partDiffGone})
-	r.git(r.stream.String(), "fast-import", "--quiet")
-	for _, l := range strings.Split(r.git("", "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads"), "\n") {
-		name, sha, _ := strings.Cut(l, " ")
-		r.refs[name] = sha
+	s.gitIn(s.w.Root, r.String(), "fast-import", "--quiet")
+	s.git("checkout", "-q", "big")
+	s.git("init", "-q", "--bare", "other.git")
+	if s.err != nil {
+		return
 	}
-	r.git("", "checkout", "-q", "big")
-	r.git("", "init", "-q", "--bare", "other.git")
-
+	refs, err := branchesOf(s.w.Root)
+	if s.err = err; err != nil {
+		return
+	}
 	for name, text := range partDiffPriors {
-		r.put("run/"+name+".md", r.fill(text))
+		s.put("run/"+name+".md", partDiffFill(refs, text))
 	}
 	for name, text := range partDiffLists {
-		r.put("run/"+name, text)
+		s.put("run/"+name, text)
 	}
-	if err := os.Symlink("..", filepath.Join(r.w.Root, "run", "link")); err != nil {
-		t.Fatal(err)
-	}
-	return r
+	s.link("..", "run/link")
+})
+
+// partDiffSeed is a copy of the seeded repository: the test, or a program it runs, writes there, or the test asks whether one did.
+func partDiffSeed(t *testing.T) *partDiffRepo {
+	t.Helper()
+	w, c, _ := partDiffState.Copy(t)
+	return &partDiffRepo{t: t, w: w, c: c, refs: branches(t, w)}
+}
+
+// partDiffSeedToChange is one that the test changes with git.
+func partDiffSeedToChange(t *testing.T, why basetest.WhyChange) *partDiffRepo {
+	t.Helper()
+	w, c, _ := partDiffState.CopyToChange(t, why)
+	return &partDiffRepo{t: t, w: w, c: c, refs: branches(t, w)}
+}
+
+// partDiffReadOnly is the one that nothing writes.
+func partDiffReadOnly(t *testing.T) *partDiffRepo {
+	t.Helper()
+	w, c, _ := partDiffState.ReadOnly(t)
+	return &partDiffRepo{t: t, w: w, c: c, refs: branches(t, w)}
 }
 
 // fill puts the real shas in the place of @<branch>@ and the worktree in the place of @WT@.
 func (r *partDiffRepo) fill(s string) string {
-	for name, sha := range r.refs {
+	return strings.ReplaceAll(partDiffFill(r.refs, s), "@WT@", r.w.Root)
+}
+
+func partDiffFill(refs map[string]string, s string) string {
+	for name, sha := range refs {
 		s = strings.ReplaceAll(s, "@"+name+"@", sha)
 		s = strings.ReplaceAll(s, "@"+name+":12@", sha[:12])
 	}
-	return strings.ReplaceAll(s, "@WT@", r.w.Root)
+	return s
 }
 
 const partDiffHead = "# Review\n\nreviewed-sha: `@big@`\n\n## Findings\n\n### Critical\n\n"

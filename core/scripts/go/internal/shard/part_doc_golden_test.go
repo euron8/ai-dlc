@@ -62,6 +62,18 @@ func partDocVerb(w base.World, name string, args ...string) (base.Result, string
 
 func partDocNewlines(s string) int { return strings.Count(s, "\n") }
 
+// partDocBases is a commit that holds the base of every recorded document that has one.
+var partDocBases = prepare(func(s *seeder) {
+	bases, err := filepath.Glob("testdata/part_doc/sc-*.base.txt")
+	if s.err = err; len(bases) == 0 && err == nil {
+		s.err = fmt.Errorf("no recorded base")
+	}
+	for _, at := range bases {
+		s.put(strings.TrimSuffix(filepath.Base(at), ".base.txt")+".txt", s.read(at))
+	}
+	s.commit()
+})
+
 // Every recorded document: the map's printed rows, the digests, and a split's files (must-nots 1 and 10).
 func TestPartDocGoldens(t *testing.T) {
 	docs, err := filepath.Glob("testdata/part_doc/*.doc.txt")
@@ -72,16 +84,15 @@ func TestPartDocGoldens(t *testing.T) {
 		stem := strings.TrimSuffix(path, ".doc.txt")
 		name := filepath.Base(stem)
 		t.Run(name, func(t *testing.T) {
-			w, _ := basetest.World(t)
+			var w base.World
 			doc := name + ".txt"
 			scope, ref := []string(nil), ""
 			if strings.HasPrefix(name, "sc-") {
-				if b, err := os.ReadFile(stem + ".base.txt"); err == nil {
-					partDocWrite(t, w.Root+"/"+doc, string(b))
-				}
-				partDocCommit(t, w)
+				w, _, _ = partDocBases.Copy(t)
 				ref = "HEAD"
 				scope = []string{"--scope-ref", ref}
+			} else {
+				w, _ = basetest.World(t)
 			}
 			partDocWrite(t, w.Root+"/"+doc, partDocText(t, path))
 			want := partDocText(t, stem+".map.txt")
@@ -161,87 +172,107 @@ func TestPartCrossGolden(t *testing.T) {
 	}
 }
 
-// partSubjWorld lays a recorded subject out: the base committed on the trunk, the changed files on disk.
-func partSubjWorld(t *testing.T, name string, opts ...basetest.Option) (w base.World, commit string) {
-	t.Helper()
-	w, _ = basetest.World(t, opts...)
-	from := "testdata/part_subject/" + name + "/"
-	plan := w.Root + "/" + record.OutputName + "/planning-artifacts/"
-	spec := w.Root + "/" + record.OutputName + "/specs/s3/kernel/SPEC.md"
-	four := name == "four"
-	put := func(which, brief string, impact int) {
-		partDocWrite(t, spec, partDocText(t, from+"spec."+which+".txt"))
-		partDocWrite(t, plan+"prd.md", partDocText(t, from+"prd."+which+".txt"))
-		if four {
-			partDocWrite(t, plan+"product-brief.md", brief)
-			text := ""
-			for i := 1; i <= impact; i++ {
-				text += fmt.Sprintf("impact %d\n", i)
+// partSubjLay lays a recorded subject out: the base committed on the trunk, the changed files on disk.
+func partSubjLay(name string) func(s *seeder) {
+	return func(s *seeder) {
+		from := "testdata/part_subject/" + name + "/"
+		const plan, spec = record.OutputName + "/planning-artifacts/", record.OutputName + "/specs/s3/kernel/SPEC.md"
+		four := name == "four"
+		put := func(which, brief string, impact int) {
+			s.put(spec, s.read(from+"spec."+which+".txt"))
+			s.put(plan+"prd.md", s.read(from+"prd."+which+".txt"))
+			if four {
+				s.put(plan+"product-brief.md", brief)
+				text := ""
+				for i := 1; i <= impact; i++ {
+					text += fmt.Sprintf("impact %d\n", i)
+				}
+				s.put(plan+"architecture-impact.md", text)
 			}
-			partDocWrite(t, plan+"architecture-impact.md", text)
+		}
+		put("base", "brief\n", 3)
+		s.commit()
+		s.git("checkout", "-q", "-b", "work")
+		put("now", "brief two\n", 4)
+		if s.err == nil {
+			s.err = os.MkdirAll(s.w.Root+"/"+plan+"s3", 0o755)
+		}
+		if four {
+			s.put(plan+"s3/"+partSubjManifestName, strings.ReplaceAll(s.read(from+"manifest.txt"), "@BASE@", s.git("rev-parse", "main")))
 		}
 	}
-	put("base", "brief\n", 3)
-	commit = partDocCommit(t, w)
-	partDocRepo(t, w, "checkout", "-q", "-b", "work")
-	put("now", "brief two\n", 4)
-	if err := os.MkdirAll(plan+"s3", 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if four {
-		partDocWrite(t, plan+"s3/"+partSubjManifestName, strings.ReplaceAll(partDocText(t, from+"manifest.txt"), "@BASE@", commit))
-	}
-	return w, commit
+}
+
+var partSubjStates = map[string]prepared{"two": prepare(partSubjLay("two")), "four": prepare(partSubjLay("four"))}
+
+// partSubjWorld is a copy of a recorded subject that several tests begin from, with the subject's base.
+func partSubjWorld(t *testing.T, name string) (w base.World, commit string) {
+	t.Helper()
+	w, _, _ = partSubjStates[name].Copy(t)
+	return w, branches(t, w)["main"]
 }
 
 func TestPartSubjectGoldens(t *testing.T) {
-	for _, name := range []string{"two", "specrow", "four"} {
-		for _, opts := range [][]basetest.Option{nil, {basetest.Installed()}} {
-			w, commit := partSubjWorld(t, name, opts...)
-			from := "testdata/part_subject/" + name + "/"
-			want := func(file string) string {
-				return strings.NewReplacer("@ROOT@", w.Root, "@BASE@", commit, "@MAP@", partDocWriter).Replace(partDocText(t, from+file))
+	for _, c := range []struct {
+		name string
+		opts []basetest.Option // the installed layout once: no program of a subject asks for the layout
+	}{{"two", nil}, {"two", []basetest.Option{basetest.Installed()}}, {"specrow", nil}, {"four", nil}} {
+		name := c.name
+		var w base.World
+		if _, shared := partSubjStates[name]; shared && c.opts == nil {
+			w, _ = partSubjWorld(t, name)
+		} else {
+			w = seedAlone(t, partSubjLay(name), c.opts...)
+		}
+		commit := branches(t, w)["main"]
+		from := "testdata/part_subject/" + name + "/"
+		want := func(file string) string {
+			return strings.NewReplacer("@ROOT@", w.Root, "@BASE@", commit, "@MAP@", partDocWriter).Replace(partDocText(t, from+file))
+		}
+		manifest := w.Root + "/" + record.OutputName + "/planning-artifacts/s3/" + partSubjManifestName
+		if name != "four" {
+			if r, _, errb := partDocVerb(w, PartSubjectMapVerb, "3", "--read-only"); r.Exit != 1 || !strings.Contains(errb, "no subject manifest at") || partDocExists(w, manifest) {
+				t.Errorf("%s: read-only before the first map: %d %s", name, r.Exit, errb)
 			}
-			manifest := w.Root + "/" + record.OutputName + "/planning-artifacts/s3/" + partSubjManifestName
-			if name != "four" {
-				if r, _, errb := partDocVerb(w, PartSubjectMapVerb, "3", "--read-only"); r.Exit != 1 || !strings.Contains(errb, "no subject manifest at") || partDocExists(w, manifest) {
-					t.Errorf("%s: read-only before the first map: %d %s", name, r.Exit, errb)
-				}
-			}
-			r, out, errb := partDocVerb(w, PartSubjectMapVerb, "3", "--base", commit)
-			if out != want("map.txt") || errb != want("map.err.txt") || r.Exit != 0 || strings.HasPrefix(out, "SERIAL: ") != (r.Values["serial"] != "") {
-				t.Errorf("%s: map: %+v\n%s%s", name, r, out, errb)
-			}
-			if got := partDocText(t, manifest); got != want("manifest.txt") {
-				t.Errorf("%s: manifest\n%s", name, got)
-			}
-			if _, out, errb := partDocVerb(w, PartSubjectMapVerb, "3", "--manifest", manifest); out != want("map.txt") || errb != want("map.err.txt") {
-				t.Errorf("%s: the manifest alone:\n%s%s", name, out, errb)
-			}
-			dir := filepath.Dir(manifest) + "/repair"
-			r, out, errb = partDocVerb(w, PartSubjectSplitVerb, "s3", dir)
-			if out != want("split.txt") || errb != want("split.err.txt") || (r.Exit == 0) != (out != "") || r.Exit > 1 {
-				t.Errorf("%s: split: %d\n%s%s", name, r.Exit, out, errb)
-			}
-			if out == "" {
-				continue
-			}
-			if got := partDocText(t, dir+"/.subject"); got != want("subject.txt") {
-				t.Errorf("%s: record\n%s", name, got)
-			}
-			if got := partDocText(t, dir+"/.before/SPEC"); got != partDocText(t, from+"spec.now.txt") {
-				t.Errorf("%s: the spec's copy: %q", name, got)
-			}
-			done, err := PartSubjectAssemble(w, dir)
-			if err != nil || len(done) != 1 || done[0].Line()+"\n" != want("assemble.txt") {
-				t.Errorf("%s: assemble: %v %v", name, done, err)
-			}
-			if done, err := PartSubjectAssemble(w, dir); err != nil || len(done) != 1 || done[0].Word != "UNCHANGED" {
-				t.Errorf("%s: assemble again: %v %v", name, done, err)
-			}
+		}
+		r, out, errb := partDocVerb(w, PartSubjectMapVerb, "3", "--base", commit)
+		if out != want("map.txt") || errb != want("map.err.txt") || r.Exit != 0 || strings.HasPrefix(out, "SERIAL: ") != (r.Values["serial"] != "") {
+			t.Errorf("%s: map: %+v\n%s%s", name, r, out, errb)
+		}
+		if got := partDocText(t, manifest); got != want("manifest.txt") {
+			t.Errorf("%s: manifest\n%s", name, got)
+		}
+		if _, out, errb := partDocVerb(w, PartSubjectMapVerb, "3", "--manifest", manifest); out != want("map.txt") || errb != want("map.err.txt") {
+			t.Errorf("%s: the manifest alone:\n%s%s", name, out, errb)
+		}
+		dir := filepath.Dir(manifest) + "/repair"
+		r, out, errb = partDocVerb(w, PartSubjectSplitVerb, "s3", dir)
+		if out != want("split.txt") || errb != want("split.err.txt") || (r.Exit == 0) != (out != "") || r.Exit > 1 {
+			t.Errorf("%s: split: %d\n%s%s", name, r.Exit, out, errb)
+		}
+		if out == "" {
+			continue
+		}
+		if got := partDocText(t, dir+"/.subject"); got != want("subject.txt") {
+			t.Errorf("%s: record\n%s", name, got)
+		}
+		if got := partDocText(t, dir+"/.before/SPEC"); got != partDocText(t, from+"spec.now.txt") {
+			t.Errorf("%s: the spec's copy: %q", name, got)
+		}
+		done, err := PartSubjectAssemble(w, dir)
+		if err != nil || len(done) != 1 || done[0].Line()+"\n" != want("assemble.txt") {
+			t.Errorf("%s: assemble: %v %v", name, done, err)
+		}
+		if done, err := PartSubjectAssemble(w, dir); err != nil || len(done) != 1 || done[0].Word != "UNCHANGED" {
+			t.Errorf("%s: assemble again: %v %v", name, done, err)
 		}
 	}
 }
+
+var partDirOneMade = prepare(func(s *seeder) {
+	s.put(record.OutputName+"/planning-artifacts/prd.md", "## A\n")
+	s.commit()
+})
 
 // The recorded answers of the pass-directory call. exit is the verb's own number; the recorded one differs
 // where the exit numbers were ruled anew.
@@ -270,10 +301,8 @@ func TestPartDirGoldens(t *testing.T) {
 		{"series", nil, []string{record.OutputName + "/planning-artifacts/s3/prd-adversarial.md", "1"}, 2},
 		{"pass0", nil, append([]string{prd, "0"}, in3...), 2},
 	} {
-		w, _ := basetest.World(t)
+		w, _, _ := partDirOneMade.Copy(t)
 		plan := w.Root + "/" + record.OutputName + "/planning-artifacts/"
-		partDocWrite(t, plan+"prd.md", "## A\n")
-		partDocCommit(t, w)
 		for f, text := range c.files {
 			if strings.HasSuffix(f, "/") {
 				os.MkdirAll(plan+f, 0o755)

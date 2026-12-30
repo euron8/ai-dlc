@@ -25,36 +25,21 @@ func joinSaid(w base.World, f ruleFunc, args ...string) (base.Result, string) {
 	return r.Result, r.Panic + strings.Join(r.Lines, "\n")
 }
 
-// joinFinished is a project whose retro of sprint 3 is merged and pushed, with verdicts of sprints 3 and 4 live.
-func joinFinished(t *testing.T) (w base.World, mine, other string) {
-	t.Helper()
-	w, _ = basetest.World(t)
-	for _, name := range []string{"pipeline-state-paths.json", "audit-anchors.json"} {
-		armsPutOurs(t, w, "core/schemas/"+name, transitionShipped(t, "schemas/"+name))
-	}
+// joinNamed is a World whose git has a committer.
+func joinNamed(w base.World) base.World {
 	run := w.Run
 	w.Run = func(c base.Cmd) base.Out {
 		c.Env = append([]string{"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid"}, c.Env...)
 		return run(c)
 	}
-	put(t, w, outDir+"/keep", "")
-	must := func(f ruleFunc, args ...string) {
-		t.Helper()
-		if res, said := joinSaid(w, f, args...); res.Exit != 0 {
-			t.Fatalf("%v: %+v\n%s", args, res, said)
-		}
-	}
-	must(record.SnapshotUpdate, "--init", "retro"+".md", "3")
-	must(state.RetroAnchor, "3")
-	mine = rotatePut(t, w, "p", rotateT1, "p-s3-x", "FAIL")
-	other = rotatePut(t, w, "q", rotateT1, "q-s4-x", "FAIL")
-	git(t, w, w.Root, "add", "-A")
-	git(t, w, w.Root, "commit", "-q", "-m", "merged")
-	bare := filepath.Join(t.TempDir(), "origin.git")
-	git(t, w, w.Root, "init", "-q", "--bare", "-b", "main", bare)
-	git(t, w, w.Root, "remote", "add", "origin", bare)
-	git(t, w, w.Root, "push", "-q", "origin", "main")
-	return w, mine, other
+	return w
+}
+
+// joinFinished is a copy of joinFinishedMade.
+func joinFinished(t *testing.T) (w base.World, mine, other string) {
+	t.Helper()
+	w, _, _ = joinFinishedMade.Copy(t)
+	return joinNamed(w), joinMine, joinOther
 }
 
 // TestJoinRetroFinishRotates: `retro finish` calls the rotation, and what it moved is in finish's own commit.
@@ -132,19 +117,10 @@ func TestJoinRulesAreTheVerbs(t *testing.T) {
 func TestJoinEveryRowsRule(t *testing.T) {
 	for _, g := range GateTable() {
 		t.Run(g.ID, func(t *testing.T) {
-			w, _ := armsProject(t)
+			armsInDistribution(t)
+			w, _, _ := joinRowsMade.Copy(t)
 			w = atRoot(w, w.Root)
-			put(t, w, planDir+"/s7/stories/a.md", "---\nstatus: review\n---\n# A\n")
-			put(t, w, pendingFile, "")
-			put(t, w, "talk/t.jsonl", "")
-			put(t, w, planDir+"/s7/r.md", "# R\n")
-			put(t, w, outDir+"/specs/s7/one/SPEC.md", "# S\n")
-			put(t, w, "docs/retro/s7/retro"+".md", "# Retro\n")
-			armsPutOurs(t, w, "core/skills/ai-dlc/artifact-path-grammar"+".md", transitionShipped(t, "skills/ai-dlc/artifact-path-grammar"+".md"))
-			armsPutOurs(t, w, "core/skills/ai-dlc/layer-contract"+".yaml", transitionShipped(t, "skills/ai-dlc/layer-contract"+".yaml"))
-			git(t, w, w.Root, "add", "-A")
-			git(t, w, w.Root, "commit", "-q", "-m", "one")
-			sha := git(t, w, w.Root, "rev-parse", "HEAD")
+			sha := joinRowsSha
 			ask := armsAsk{Gate: g.ID, Sprint: "7", Step: "s.md", Base: sha, Sha: sha, Transcript: "talk/t.jsonl", TranscriptDir: "talk",
 				Worktree: w.Root, Review: w.Root + "/" + planDir + "/s7/r.md", Series: []string{planDir + "/s7/x"}}
 			o := armsGate(w, ask)

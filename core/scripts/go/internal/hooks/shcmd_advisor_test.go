@@ -35,6 +35,11 @@ type tAdvWorld struct {
 func tAdvNew(t *testing.T, lines ...string) *tAdvWorld {
 	t.Helper()
 	w, c := basetest.World(t, basetest.Installed())
+	return tAdvOver(t, w, c, lines...)
+}
+
+func tAdvOver(t *testing.T, w base.World, c *basetest.Control, lines ...string) *tAdvWorld {
+	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -468,17 +473,6 @@ func (x *tAdvWorld) commit(dir, file string) {
 	x.run(dir, "commit", "-q", "-m", file)
 }
 
-// published makes the root's branch main, tracked at what it holds now.
-func (x *tAdvWorld) published() {
-	x.commit(x.w.Root, "core.txt")
-	x.run(x.w.Root, "config", "--local", "remote.origin.url", "/nowhere")
-	x.run(x.w.Root, "config", "--local", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
-	x.run(x.w.Root, "config", "--local", "branch.main.remote", "origin")
-	x.run(x.w.Root, "config", "--local", "branch.main.merge", "refs/heads/main")
-	x.run(x.w.Root, "update-ref", "refs/remotes/origin/main", "HEAD")
-	x.run(x.w.Root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-}
-
 // The git questions are asked where the call stands, with no inherited git variable, and end.
 func (x *tAdvWorld) gitWasClean(dir string) {
 	x.t.Helper()
@@ -499,10 +493,8 @@ func (x *tAdvWorld) gitWasClean(dir string) {
 }
 
 func TestShcmdAdvUpdateBranch(t *testing.T) {
-	x := tAdvNew(t, tAdvGrant, tAdvMine("x"))
-	x.commit(x.w.Root, "core.txt")
-	tree := filepath.Join(filepath.Dir(x.tr), "tree")
-	x.run(x.w.Root, "worktree", "add", "-q", "-b", shcmdAdvUpdate+"x", tree)
+	w, c, places := tAdvUpdateMade.CopyToChange(t, basetest.BetweenRuns)
+	x, tree := tAdvOver(t, w, c, tAdvGrant, tAdvMine("x")), places[madeTree]
 	for _, c := range []struct {
 		dir, command string
 		deny         string
@@ -549,8 +541,8 @@ func TestShcmdAdvUpdateBranch(t *testing.T) {
 
 func TestShcmdAdvPushOfTheStateDirectoryAlone(t *testing.T) {
 	basetest.Beside(t)
-	x := tAdvNew(t, tAdvGrant)
-	x.published()
+	w, c, places := tAdvPublishedMade.CopyToChange(t, basetest.BetweenRuns)
+	x := tAdvOver(t, w, c, tAdvGrant)
 	root := x.w.Root
 	free := func(name, command, cwd string, want bool) {
 		t.Helper()
@@ -582,8 +574,8 @@ func TestShcmdAdvPushOfTheStateDirectoryAlone(t *testing.T) {
 	x.commit(root, "core2.txt")
 	free("another path too", "git push -u origin HEAD", root, false)
 	x.run(root, "checkout", "-q", "main")
-	tree := filepath.Join(filepath.Dir(x.tr), "tree")
-	x.run(root, "worktree", "add", "-q", "-b", "second", tree)
+	tree := places[madeTree]
+	x.run(tree, "reset", "-q", "--hard", "main")
 	free("a second worktree", "git push -u origin HEAD", tree, true)
 	x.commit(tree, "core3.txt")
 	free("a second worktree with another path", "git push -u origin HEAD", tree, false)

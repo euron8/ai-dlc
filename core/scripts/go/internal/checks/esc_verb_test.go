@@ -401,9 +401,7 @@ func TestEscSprintRelabel(t *testing.T) {
 	}
 	// The variables a git hook exports, naming another repository, change nothing.
 	elsewhere, _ := filepath.EvalSymlinks(t.TempDir())
-	if out := w.Run(base.Cmd{Dir: elsewhere, Argv: []string{"git", "init", "-q", "."}}); out.Err != nil || out.Exit != 0 {
-		t.Fatalf("git init: %v %s", out.Err, out.Stderr)
-	}
+	basetest.EmptyAt(t, w, elsewhere)
 	hooked := func() []string {
 		return append(basetest.CleanEnv(), "GIT_DIR="+filepath.Join(elsewhere, ".git"), "GIT_WORK_TREE="+elsewhere, "GIT_REFERENCE_BACKEND=files://"+filepath.Join(elsewhere, ".git"))
 	}

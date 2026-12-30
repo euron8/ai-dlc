@@ -27,16 +27,18 @@ func uExit(err error) string {
 	return "error"
 }
 
-func uDoc(t *testing.T) base.World {
-	t.Helper()
-	w, _ := basetest.World(t)
-	partDocWrite(t, w.Root+"/sub/doc.md", partDocThree)
-	partDocRepo(t, w, "tag", "was", partDocCommit(t, w))
-	partDocWrite(t, w.Root+"/sub/new.md", partDocThree)
-	partDocWrite(t, w.Root+"/taken/sections/a", "a")
-	partDocWrite(t, w.Root+"/notes/cited.txt", "see `sub/gone.md:1`\n")
-	return w
-}
+var uDocMade = prepare(func(s *seeder) {
+	s.put("sub/doc.md", partDocThree)
+	s.commit()
+	s.git("tag", "was")
+	s.put("sub/new.md", partDocThree)
+	s.put("taken/sections/a", "a")
+	s.put("notes/cited.txt", "see `sub/gone.md:1`\n")
+})
+
+// uDoc is a copy of it, and uDocRead the one that nothing writes.
+func uDoc(t *testing.T) base.World     { w, _, _ := uDocMade.Copy(t); return w }
+func uDocRead(t *testing.T) base.World { w, _, _ := uDocMade.ReadOnly(t); return w }
 
 func TestUnreadIsAnError(t *testing.T) {
 	ends := func(op, tail string) func(string) bool {
@@ -75,9 +77,9 @@ func TestUnreadIsAnError(t *testing.T) {
 	}
 	split := func(w base.World) string { _, err := PartSubjectSplit(w, "3", "out", "", ""); return uExit(err) }
 	// Rows that only read share one repository.
-	story, _ := basetest.World(t)
-	partRoSeed(t, story)
-	partRoRun(t, story, "checkout", "-q", "--detach", "records")
+	story, _, places := partRoState.ReadOnly(t)
+	story = partRoStand(story, places["records"])
+	story.Root = story.Cwd
 	seeded := func(*testing.T) base.World { return story }
 	ro := func(q func(w base.World) PartRo) func(w base.World) string {
 		return func(w base.World) string {
@@ -87,7 +89,7 @@ func TestUnreadIsAnError(t *testing.T) {
 			return "answered"
 		}
 	}
-	repo := partDiffSeed(t)
+	repo := partDiffReadOnly(t)
 	refs := repo.refs
 	diffs := func(*testing.T) base.World { return repo.w }
 	for _, c := range []struct {
@@ -97,10 +99,10 @@ func TestUnreadIsAnError(t *testing.T) {
 		fails func(string) bool
 		clean string // the answer with nothing failing; rows whose ask writes start it with "wrote "
 	}{
-		{"scope of a document the commit holds, git", uDoc, sections("sub/doc.md"), git("cat-file", "ls-tree"), "exit 0"},
-		{"scope of a document the commit does not hold, git", uDoc, sections("sub/new.md"), git("cat-file", "ls-tree"), "exit 0"},
-		{"scope of a document the commit holds, git on the object alone", uDoc, sections("sub/doc.md"), git("cat-file -e"), "exit 0"},
-		{"digests, the second read", uDoc, func(w base.World) string { _, err := PartDigests(w, "sub/doc.md", ""); return uExit(err) }, ends("read", "/sub/doc.md"), "exit 0"},
+		{"scope of a document the commit holds, git", uDocRead, sections("sub/doc.md"), git("cat-file", "ls-tree"), "exit 0"},
+		{"scope of a document the commit does not hold, git", uDocRead, sections("sub/new.md"), git("cat-file", "ls-tree"), "exit 0"},
+		{"scope of a document the commit holds, git on the object alone", uDocRead, sections("sub/doc.md"), git("cat-file -e"), "exit 0"},
+		{"digests, the second read", uDocRead, func(w base.World) string { _, err := PartDigests(w, "sub/doc.md", ""); return uExit(err) }, ends("read", "/sub/doc.md"), "exit 0"},
 		{"split, the reads of the document", uDoc, verb(PartSplitVerb, "sub/doc.md", "x"), ends("read", "/sub/doc.md"), "wrote exit 0"},
 		{"subject map, git on a file at the base", subject("two"), verb(PartSubjectMapVerb, "3"), git("cat-file", "ls-tree"), "wrote exit 0"},
 		{"split, where it goes", uDoc, verb(PartSplitVerb, "sub/doc.md", "taken"), ends("stat", "/taken"), "wrote exit 1"},
@@ -148,8 +150,8 @@ func TestUnreadIsAnError(t *testing.T) {
 		{"route, git on the story", diffs, func(w base.World) string {
 			return string(PartRouteG3(w, w.Root, refs["big"], refs["big"], refs["record"], "plan/story.md", "").Word)
 		}, git("show"), "ROUTE"},
-		{"cites resolved, a path that is not tracked", uDoc, verb(CiteResolveVerb, "notes/cited.txt"), ends("stat", "/sub/gone.md"), "exit 0"},
-		{"cites shown, the look at a file", uDoc, func(w base.World) string {
+		{"cites resolved, a path that is not tracked", uDocRead, verb(CiteResolveVerb, "notes/cited.txt"), ends("stat", "/sub/gone.md"), "exit 0"},
+		{"cites shown, the look at a file", uDocRead, func(w base.World) string {
 			r, err := CiteShow(w, CiteShowInput{Cites: []string{"sub/doc.md:1-1"}})
 			if err != nil || strings.Contains(fmt.Sprintf("%+v", r), "cannot tell") {
 				return "exit 2"
@@ -192,7 +194,7 @@ func TestUnreadIsAnError(t *testing.T) {
 // The story file is not at one of the two commits, and git fails on it at the other alone: two empty texts are not
 // a story that did not change.
 func TestRouteStoryUnreadOnce(t *testing.T) {
-	repo := partDiffSeed(t)
+	repo := partDiffSeedToChange(t, basetest.OnlyThisTest)
 	repo.refs["restored"] = repo.git("", "-c", "user.name=seed", "-c", "user.email=seed@invalid", "commit-tree", "-m", "restored", "-p", repo.refs["nostory"], repo.refs["big"]+"^{tree}")
 	for name, c := range map[string]struct{ passed, to, unread string }{
 		"deleted, unread where QA passed": {"big", "nostory", "big"},
@@ -221,13 +223,9 @@ func TestPassArtifactUnread(t *testing.T) {
 
 // The lead checkout's copy of an artifact in a linked worktree cannot be read: that is not "differs".
 func TestPassTwinUnread(t *testing.T) {
-	w, _, _ := partDirWorld(t)
-	partDocWrite(t, w.Root+"/notes/design.md", partDocThree)
-	partDocCommit(t, w)
-	tree := t.TempDir() + "/linked"
-	partDocRepo(t, w, "worktree", "add", "-q", "--detach", tree)
+	w, _, places := partDirLinkedMade.Copy(t)
 	there := w
-	there.Cwd = tree
+	there.Cwd = places["linked"]
 	for _, k := range []int{1, 9} { // 9: never
 		f, seen := failAt(there, func(q string) bool { return q == "read "+w.Root+"/notes/design.md" }, k, false)
 		r, _, errb := partDocVerb(f, PartDirVerb, "notes/design.md", "1", "--sprint", "3")
@@ -240,7 +238,7 @@ func TestPassTwinUnread(t *testing.T) {
 // A path that a commit does not hold is told from a git that failed, for a path of any name, from any directory,
 // and in a repository that has lost an object.
 func TestHeldAtACommit(t *testing.T) {
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	names := []string{"plain.md", ":colon.md", ":(top)x.md", "a*.md", "-dash.md", "a b\u00e9.md"}
 	for _, n := range names {
 		partDocWrite(t, w.Root+"/sub/"+n, partDocThree)
@@ -394,7 +392,7 @@ func TestSubjectHiddenSpec(t *testing.T) {
 
 // A review file of the pass before that lies in no repository narrows nothing.
 func TestNarrowFromOutsideGit(t *testing.T) {
-	r := partDiffSeed(t)
+	r := partDiffReadOnly(t)
 	partDiffStub(t)
 	away, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -442,7 +440,7 @@ func TestSubjectSplitTaken(t *testing.T) {
 
 // A file that moved between two reads is refused as moved, exit 1; one that cannot be read again is an error.
 func TestMovedBetweenTwoReads(t *testing.T) {
-	doc := uDoc(t)
+	doc := uDocRead(t)
 	subject, _ := partSubjWorld(t, "two")
 	out, _, dir := partDocSplitOut(t)
 	for name, c := range map[string]struct {

@@ -101,7 +101,7 @@ func TestPartDocDiffTwoFiles(t *testing.T) {
 }
 
 func TestPartDocMapVerb(t *testing.T) {
-	w, _ := basetest.World(t)
+	w := uDoc(t)
 	doc := w.Root + "/doc.txt"
 	for _, c := range []struct {
 		args []string
@@ -122,7 +122,6 @@ func TestPartDocMapVerb(t *testing.T) {
 		t.Errorf("%d %q", r.Exit, out)
 	}
 	// A ref that names nothing is never "the file is not there" (must-not 4).
-	partDocCommit(t, w)
 	if r, _, errb := partDocVerb(w, PartMapVerb, "doc.txt", "--scope-ref", "nosuch"); r.Exit != 2 || !strings.Contains(errb, "nosuch does not name a commit in "+w.Root) {
 		t.Errorf("%d %s", r.Exit, errb)
 	}
@@ -130,7 +129,7 @@ func TestPartDocMapVerb(t *testing.T) {
 	if r, out, _ := partDocVerb(w, PartMapVerb, "new.txt", "--scope-ref", "HEAD"); r.Exit != 0 || partDocNewlines(out) != 3 {
 		t.Errorf("a file the commit does not have: %d %q", r.Exit, out)
 	}
-	if r, out, errb := partDocVerb(w, PartMapVerb, "doc.txt", "--scope-ref", "HEAD"); r.Exit != 0 || out+errb != "" || r.Values["serial"] != "" {
+	if r, out, errb := partDocVerb(w, PartMapVerb, "sub/doc.md", "--scope-ref", "HEAD"); r.Exit != 0 || out+errb != "" || r.Values["serial"] != "" {
 		t.Errorf("nothing in scope: %d %q %q", r.Exit, out, errb)
 	}
 	partDocUnreadable(t, doc)
@@ -142,7 +141,7 @@ func TestPartDocMapVerb(t *testing.T) {
 // No repository above the document, and a repository a hook named that is not the document's: a scoped map refuses, and
 // the pass directory and the subject's map, whose scripts drop the variable, answer.
 func TestPartDocWhichRepository(t *testing.T) {
-	w, _ := basetest.World(t)
+	w := uDoc(t)
 	outside, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -151,15 +150,13 @@ func TestPartDocWhichRepository(t *testing.T) {
 	if r, _, errb := partDocVerb(w, PartMapVerb, outside+"/doc.txt", "--scope-ref", "HEAD"); r.Exit != 2 || !strings.Contains(errb, "git finds no repository at "+outside) {
 		t.Errorf("%d %s", r.Exit, errb)
 	}
-	partDocWrite(t, w.Root+"/doc.txt", partDocThree)
-	partDocCommit(t, w)
-	partDocWrite(t, w.Root+"/doc.txt", strings.Replace(partDocThree, "bbbb", "BBBB", 1))
+	partDocWrite(t, w.Root+"/sub/doc.md", strings.Replace(partDocThree, "bbbb", "BBBB", 1))
 	other, _ := basetest.World(t)
 	hooked := w
 	for name, value := range map[string]string{"GIT_DIR": "/.git", "GIT_WORK_TREE": "", "GIT_INDEX_FILE": "/.git/index"} {
 		hooked = basetest.Inherit(hooked, name, other.Root+value)
 	}
-	if r, out, errb := partDocVerb(hooked, PartMapVerb, "doc.txt", "--scope-ref", "HEAD"); r.Exit != 2 || out != "" || !strings.Contains(errb, "GIT_DIR names "+other.Root) {
+	if r, out, errb := partDocVerb(hooked, PartMapVerb, "sub/doc.md", "--scope-ref", "HEAD"); r.Exit != 2 || out != "" || !strings.Contains(errb, "GIT_DIR names "+other.Root) {
 		t.Errorf("map: %d %q %s", r.Exit, out, errb)
 	}
 	prd := record.OutputName + "/planning-artifacts/prd.md"
@@ -222,7 +219,7 @@ func TestPartDocSplitVerb(t *testing.T) {
 }
 
 func TestPartDigests(t *testing.T) {
-	w, _ := basetest.World(t)
+	w, _, _ := partDocBases.Copy(t)
 	doc := w.Root + "/doc.txt"
 	partDocWrite(t, doc, partDocThree)
 	if _, err := PartDigests(w, doc, "ab"); err == nil || err.(*PartDocRefusal).Exit != 1 {
@@ -244,17 +241,15 @@ func TestPartDigests(t *testing.T) {
 		}
 	}
 	// The runs of a subject's rows come from the file's scoped map, in the rows' numbers.
-	table := partDocText(t, "testdata/part_doc/sc-table.base.txt")
-	partDocWrite(t, doc, table)
-	partDocCommit(t, w)
+	doc = w.Root + "/sc-table.txt"
 	partDocWrite(t, doc, partDocText(t, "testdata/part_doc/sc-table.doc.txt"))
 	m, err := PartSections(w, doc, "HEAD")
 	if err != nil || len(m.Runs) != 1 {
 		t.Fatalf("%v %v", err, m.Runs)
 	}
-	rows = []record.PartSubjectRow{{Ordinal: "1", File: "doc.txt", First: 1, Last: 2}}
+	rows = []record.PartSubjectRow{{Ordinal: "1", File: "sc-table.txt", First: 1, Last: 2}}
 	for i, r := range m.Rows {
-		rows = append(rows, record.PartSubjectRow{Ordinal: fmt.Sprint(i + 2), File: "doc.txt", First: r.First, Last: r.Last})
+		rows = append(rows, record.PartSubjectRow{Ordinal: fmt.Sprint(i + 2), File: "sc-table.txt", First: r.First, Last: r.Last})
 	}
 	d, err = PartDigestRows(w, PartSubjectMapped{Root: w.Root, Rows: rows, Base: "HEAD"})
 	if err != nil || fmt.Sprint(d.Runs) != "[run:2,3,4,5,6,7,8,9]" || len(d.Parts) != 9 {
@@ -404,14 +399,34 @@ func TestPartReassemble(t *testing.T) {
 	}
 }
 
-// partDirWorld is a World with a committed PRD, the plan directory and the arguments that open its passes.
-func partDirWorld(t *testing.T, opts ...basetest.Option) (w base.World, plan, prd string) {
-	t.Helper()
-	w, _ = basetest.World(t, opts...)
+func partDirPaths(w base.World) (plan, prd string) {
 	plan = w.Root + "/" + record.OutputName + "/planning-artifacts"
-	prd = plan + "/prd.md"
-	partDocWrite(t, prd, partDocThree)
-	partDocCommit(t, w)
+	return plan, plan + "/prd.md"
+}
+
+const partDirPRD = record.OutputName + "/planning-artifacts/prd.md"
+
+func partDirLay(s *seeder) {
+	s.put(partDirPRD, partDocThree)
+	s.commit()
+}
+
+// partDirMade is a project with a committed PRD. partDirLinkedMade holds a committed design beside it, and a linked worktree.
+var (
+	partDirMade       = prepare(partDirLay)
+	partDirLinkedMade = prepare(func(s *seeder) {
+		partDirLay(s)
+		s.put("notes/design.md", partDocThree)
+		s.commit()
+		s.git("worktree", "add", "-q", "--detach", s.place("linked"))
+	})
+)
+
+// partDirWorld is a copy of it, the plan directory and the arguments that open its passes.
+func partDirWorld(t *testing.T) (w base.World, plan, prd string) {
+	t.Helper()
+	w, _, _ = partDirMade.Copy(t)
+	plan, prd = partDirPaths(w)
 	return w, plan, prd
 }
 
@@ -534,7 +549,8 @@ func TestPartDirSubjectMap(t *testing.T) {
 
 // The ledger that cannot be read whole refuses, but not a pass that is only resumed.
 func TestPartDirLedger(t *testing.T) {
-	w, plan, prd := partDirWorld(t, basetest.Installed())
+	w := seedAlone(t, partDirLay, basetest.Installed())
+	plan, prd := partDirPaths(w)
 	ledger := plan + "/.artifact-writes.jsonl"
 	row := string(record.ArtifactWriteEncode(record.ArtifactWrite{Path: record.OutputName + "/planning-artifacts/s3/shards/other-p1/a.md"}))
 	run := func(args ...string) (int, string) {
@@ -560,12 +576,9 @@ func TestPartDirLedger(t *testing.T) {
 
 // Which checkout's state a pass directory lands under (must-not 14).
 func TestPartDirWorktree(t *testing.T) {
-	w, plan, _ := partDirWorld(t)
-	partDocWrite(t, w.Root+"/notes/design.md", partDocThree)
-	partDocCommit(t, w)
-	tree := filepath.Dir(w.Root) + "/tree-" + filepath.Base(w.Root)
-	partDocRepo(t, w, "worktree", "add", "-q", "--detach", tree)
-	t.Cleanup(func() { os.RemoveAll(tree) })
+	w, _, places := partDirLinkedMade.Copy(t)
+	plan, _ := partDirPaths(w)
+	tree := places["linked"]
 	there := w
 	there.Root, there.Cwd, there.FS, there.Run = tree, tree, base.OSFS(tree), base.OSRunEnv(tree, basetest.CleanEnv)
 	r, out, errb := partDocVerb(there, PartDirVerb, "notes/design.md", "1", "--sprint", "3")
@@ -602,7 +615,8 @@ func TestPartDirWorktree(t *testing.T) {
 
 // A committed round lets the next pass open, and a pass over a series' earlier records is no opening pass.
 func TestPartDirRounds(t *testing.T) {
-	w, plan, prd := partDirWorld(t)
+	w, _, _ := partDirMade.CopyToChange(t, basetest.BetweenRuns)
+	plan, prd := partDirPaths(w)
 	run := func(pass string) (int, string, string) {
 		r, out, errb := partDocVerb(w, PartDirVerb, prd, pass, "--sprint", "3")
 		return r.Exit, strings.TrimSuffix(out, "\n"), errb
@@ -625,7 +639,8 @@ func TestPartDirRounds(t *testing.T) {
 }
 
 func TestPartSubjectVerbs(t *testing.T) {
-	w, commit := partSubjWorld(t, "two")
+	w, _, _ := partSubjStates["two"].CopyToChange(t, basetest.BetweenRuns)
+	commit := branches(t, w)["main"]
 	plan := w.Root + "/" + record.OutputName + "/planning-artifacts"
 	manifest := plan + "/s3/" + partSubjManifestName
 	refused := func(name string, exit int, says string, args ...string) {
@@ -772,7 +787,7 @@ func TestPartMapReadAbsent(t *testing.T) {
 // Where a directory stands is kept for that directory alone: a file of another one keeps its own name in the repository.
 func TestPartDocSpotIsOfOneDirectory(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	files := []string{"top.md", "one/a.md", "two/b.md", "one/c.md"}
 	for _, f := range files {
 		if err := os.MkdirAll(filepath.Dir(w.Root+"/"+f), 0o755); err != nil {

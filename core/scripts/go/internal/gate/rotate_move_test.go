@@ -13,10 +13,7 @@ import (
 // rotateWorld is a project with three files to move: a tracked verdict, one that is not, and a tracked
 // sidecar, moved in that order.
 func rotateWorld(t *testing.T) (base.World, *basetest.Control) {
-	w, c := basetest.World(t)
-	put(t, w, rotatePut(t, w, "a", rotateT1, "p-s3-x", "FAIL")+".repair.md", "r")
-	git(t, w, w.Root, "add", "-A")
-	git(t, w, w.Root, "commit", "-qm", "x")
+	w, c, _ := rotateMade.Copy(t)
 	rotatePut(t, w, "b", rotateT2, "p-s3-x", "PASS")
 	return w, c
 }
@@ -46,6 +43,7 @@ func rotateAt(w *base.World, nth int, hook func(c base.Cmd, run func(base.Cmd) b
 
 // A signal at any place in the moves puts every file back, on disk and in the index, and starts no later one.
 func TestRotateSignal(t *testing.T) {
+	before := "" // of every row: each begins from the same files
 	paths := func(c base.Cmd) (from, to string) { return c.Argv[len(c.Argv)-2], c.Argv[len(c.Argv)-1] }
 	for _, c := range []struct {
 		name string
@@ -65,7 +63,10 @@ func TestRotateSignal(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w, ctl := rotateWorld(t)
-			before, x := rotateState(t, w), w
+			x := w
+			if before == "" {
+				before = rotateState(t, w)
+			}
 			ended := make(chan int, 1)
 			later := rotateAt(&x, c.nth, func(cmd base.Cmd, run func(base.Cmd) base.Out) base.Out {
 				c.do(cmd, run)
@@ -104,6 +105,7 @@ func TestRotateNoSignal(t *testing.T) {
 
 // A move that fails with no signal puts the others back; git's failure is no reason to move the file without it.
 func TestRotateMoveFails(t *testing.T) {
+	before := "" // of every row: each begins from the same files
 	refuse := func(base.Cmd, func(base.Cmd) base.Out) base.Out { return base.Out{Exit: 128, Stderr: []byte("no")} }
 	for _, c := range []struct {
 		name string
@@ -114,7 +116,10 @@ func TestRotateMoveFails(t *testing.T) {
 		{"mv says it moved and did not", 2, func(base.Cmd, func(base.Cmd) base.Out) base.Out { return base.Out{} }},
 	} {
 		w, ctl := rotateWorld(t)
-		before, x := rotateState(t, w), w
+		x := w
+		if before == "" {
+			before = rotateState(t, w)
+		}
 		rotateAt(&x, c.nth, c.hook)
 		if exit := rotateRun(x, "--sprint", "s3", "--apply"); exit != 1 || !strings.Contains(ctl.Stderr(), "HARD_BLOCK") || !strings.Contains(ctl.Stderr(), "is back in") {
 			t.Errorf("%s: %d %q", c.name, exit, ctl.Stderr())
@@ -163,7 +168,7 @@ func TestRotateRestoreFails(t *testing.T) {
 
 // The restore goes by the disk and the index, and touches no file that is in both places or in neither.
 func TestRotateRestore(t *testing.T) {
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	step := func(n string, tracked bool) rotateStep {
 		return rotateStep{Name: n, From: w.Root + "/from/" + n, To: w.Root + "/to/" + n, Tracked: tracked}
 	}

@@ -14,8 +14,7 @@ import (
 func TestCarriedErrorsLoose(t *testing.T) {
 	basetest.Beside(t)
 	for _, rule := range append(append([]string{}, carriedOldPaths...), carriedGoPaths...) {
-		b := carriedSeed(t)
-		b.commit(carriedP1, carriedOne, carriedP2, "x\n")
+		b := carriedCopy(t, carriedPair)
 		b.write(b.w.Root, rule[:strings.LastIndex(rule, "/")]+"/beside.txt", "x\n")
 		open := b.w.FS
 		b.want(rule+" is not there", 0, "pre-adoption", "PENDING: ", carriedP1, carriedP2)
@@ -40,8 +39,8 @@ func TestCarriedErrorsLoose(t *testing.T) {
 // A git that fails says nothing of the role file at the reviewed sha, and the one in the checkout is not asked.
 func TestCarriedErrorsLegacy(t *testing.T) {
 	const without = "# QA\n"
-	b := carriedSeed(t)
-	none := b.commit(carriedGoPaths[1], "x\n")
+	b := carriedCopy(t, carriedModule)
+	none := testTip(t, b.w.Root, "")
 	b.write(b.w.Root, carriedRolePaths[0], without, carriedQ1, carriedOne, carriedQ2, "reviewed-sha: "+none+"\n")
 	b.want("no role file at the sha", 0, "pre-adoption", "(on disk: qa.md is tracked", carriedQ1, carriedQ2)
 	w := b.w
@@ -72,8 +71,7 @@ func TestCarriedErrorsLegacy(t *testing.T) {
 
 // A git that fails says neither that the review is in no repository nor that no commit brought the rule.
 func TestCarriedErrorsLocate(t *testing.T) {
-	b := carriedSeed(t)
-	b.commit(carriedP1, carriedOne, carriedP2, "x\n")
+	b := carriedToChange(t, carriedPair, basetest.BetweenRuns)
 	b.want("git answers", 0, "pre-adoption", "PENDING: ", carriedP1, carriedP2)
 	w := b.w
 	b.w = errorsGit(w, "--show-toplevel")
@@ -96,8 +94,7 @@ func TestCarriedErrorsLocate(t *testing.T) {
 
 // A branch whose file git cannot read is no branch without a commit.
 func TestCarriedErrorsBranchUnread(t *testing.T) {
-	b := carriedSeed(t)
-	b.commit(carriedP1, carriedOne, carriedP2, "x\n")
+	b := carriedCopy(t, carriedPair)
 	file := b.w.Root + "/.git/" + strings.TrimSpace(b.git(b.w.Root, "symbolic-ref", "HEAD"))
 	if err := os.Chmod(file, 0); err != nil {
 		t.Fatal(err)
@@ -108,7 +105,7 @@ func TestCarriedErrorsBranchUnread(t *testing.T) {
 
 // In a repository with no commit yet, and in none at all, the rule binds.
 func TestCarriedErrorsLocateNone(t *testing.T) {
-	b := carriedSeed(t)
+	b := carriedPlain(t)
 	b.write(b.w.Root, carriedP1, carriedOne, carriedP2, "x\n")
 	b.want("no commit yet", 1, "", "has no carried: line", carriedP1, carriedP2)
 	w := b.w

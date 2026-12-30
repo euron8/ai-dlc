@@ -243,6 +243,11 @@ func TestLifePrecompact(t *testing.T) {
 	}
 }
 
+// lifeNoGit is a git that answers nothing, for rows about the part of the file that git has no say in.
+func lifeNoGit(base.Cmd) base.Out {
+	return base.Out{Exit: 128, Stderr: []byte("fatal: bad config line 8\n")}
+}
+
 // What git was asked and did not say is written down as that, not as what it says of a project in no repository.
 func TestLifePrecompactGitFails(t *testing.T) {
 	w, _, _ := lifeRoundWorld(t)
@@ -253,7 +258,7 @@ func TestLifePrecompactGitFails(t *testing.T) {
 		}
 	}
 	bad, slow := w, w
-	bad.Run = func(base.Cmd) base.Out { return base.Out{Exit: 128, Stderr: []byte("fatal: bad config line 8\n")} }
+	bad.Run = lifeNoGit
 	said := "(git did not answer: fatal: bad config line 8)"
 	want("git fails", bad, said, said, said)
 	slow.Run = func(base.Cmd) base.Out { return base.Out{Err: base.ErrTimeout} }
@@ -269,7 +274,7 @@ func TestLifePrecompactGitFails(t *testing.T) {
 	if s := lifeSidecarRead(part, "auto"); s.Branch != "main" || s.Commit != "(git did not answer: fatal: bad config line 8)" {
 		t.Errorf("git fails for the commit alone: %q %q", s.Branch, s.Commit)
 	}
-	remedGit(t, w.Root, "commit", "-q", "--allow-empty", "-m", "x")
+	w, _, _ = remedCommitMade[0].Copy(t)
 	file := w.Root + "/.git/refs/heads/main"
 	if err := os.Chmod(file, 0); err != nil {
 		t.Fatal(err)
@@ -326,6 +331,7 @@ func TestLifePrecompactRealLook(t *testing.T) {
 		}, "seats=2 marked=0 kind="},
 	} {
 		w, ctl, p := lifeRoundWorld(t, c.opts...)
+		w.Run = lifeNoGit
 		lifeRoundLook = real
 		slot := record.OutputPath(w, "planning-artifacts/s7")
 		lifePut(t, w, slot+"/shards/beta/two.md", "x\n")
@@ -360,6 +366,7 @@ func TestLifePrecompactLinkedRound(t *testing.T) {
 		"the output directory": {"", "../out", true},
 	} {
 		w, ctl, p := lifeRoundWorld(t)
+		w.Run = lifeNoGit
 		lifeRoundLook = real
 		from, to := strings.TrimSuffix(record.OutputPath(w, c.from), "/"), record.OutputPath(w, c.to)
 		if c.from == "" {
@@ -379,6 +386,7 @@ func TestLifePrecompactLinkedRound(t *testing.T) {
 	}
 	// The look stands in the project, wherever the caller stands.
 	w, _, p := lifeRoundWorld(t)
+	w.Run = lifeNoGit
 	w.Cwd = t.TempDir()
 	cwd := ""
 	lifeRoundLook = func(w base.World, _ string, _ bool, _ time.Time) ([]string, bool) {
@@ -418,6 +426,7 @@ func TestLifePrecompactRoundFails(t *testing.T) {
 		}, false},
 	} {
 		w, ctl, p := lifeRoundWorld(t)
+		w.Run = lifeNoGit
 		c.change(w, ctl)
 		a := lifePrecompact(w, p)
 		got := lifeGet(t, w, record.OutputPath(w, lifeSidecarName))
@@ -447,6 +456,7 @@ func TestLifePrecompactListingFails(t *testing.T) {
 		"it holds no entry": {func(w *base.World) { lifePut(t, *w, w.Root+lifePendingAt, "# Pending\n\nNothing.\n") }, "it is not there or holds no entry"},
 	} {
 		w, _, p := lifeRoundWorld(t)
+		w.Run = lifeNoGit
 		d.change(&w)
 		lifePrecompact(w, p)
 		got = lifeGet(t, w, record.OutputPath(w, lifeSidecarName))
@@ -456,6 +466,7 @@ func TestLifePrecompactListingFails(t *testing.T) {
 	}
 	// The look took all the time: neither search is started, and each says so.
 	w, c, p := lifeRoundWorld(t)
+	w.Run = lifeNoGit
 	lifeRoundLook = func(w base.World, dir string, _ bool, _ time.Time) ([]string, bool) {
 		c.SetNow(p.Deadline.Add(-lifeRoundMargin))
 		return []string{dir + "/ seats=1"}, true
@@ -471,6 +482,7 @@ func TestLifePrecompactListingFails(t *testing.T) {
 func TestLifePrecompactLookBound(t *testing.T) {
 	for _, c := range []struct{ row, want time.Duration }{{time.Minute, lifeLookWait}, {20 * time.Second, 20*time.Second - lifeRoundMargin}} {
 		w, _, p := lifeRoundWorld(t)
+		w.Run = lifeNoGit
 		p.Deadline = w.Now().Add(c.row)
 		var got time.Duration
 		lifeRoundLook = func(w base.World, _ string, _ bool, end time.Time) ([]string, bool) {

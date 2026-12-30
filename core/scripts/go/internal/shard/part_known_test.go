@@ -38,17 +38,28 @@ func partKnownMap(t *testing.T, w base.World, commit, path string) (rows []recor
 	return rows, m.bases[path], reads
 }
 
+const partKnownWas = "# P\n\n## One\n\nold\n"
+
+var partKnownMade = prepare(func(s *seeder) {
+	s.put("specs/prd.md", partKnownWas)
+	s.commit()
+})
+
 // What the subject's map read of the base stands for the file's own question where both name one file, and there alone.
 func TestPartSubjectBaseIsReadOnce(t *testing.T) {
 	basetest.Beside(t)
-	const was, now = "# P\n\n## One\n\nold\n", "# P\n\n## One\n\nnew\n"
-	seed := func(t *testing.T, path string) (w base.World, commit string) {
-		w, _ = basetest.World(t)
+	const was, now = partKnownWas, "# P\n\n## One\n\nnew\n"
+	seed := func(t *testing.T) (w base.World, commit string) {
+		w, _, _ = partKnownMade.Copy(t)
+		return w, branches(t, w)["main"]
+	}
+	alone := func(t *testing.T, path string) base.World {
+		w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 		partDocWrite(t, w.Root+"/"+path, was)
-		return w, partDocCommit(t, w)
+		return w
 	}
 	t.Run("one file", func(t *testing.T) {
-		w, commit := seed(t, "specs/prd.md")
+		w, commit := seed(t)
 		partDocWrite(t, w.Root+"/specs/prd.md", now)
 		if rows, old, reads := partKnownMap(t, w, commit, "specs/prd.md"); len(rows) == 0 || !old.held || string(old.data) != was || old.name != "specs/prd.md" || reads != 1 {
 			t.Errorf("%d rows, %+v, %d reads", len(rows), old, reads)
@@ -56,14 +67,15 @@ func TestPartSubjectBaseIsReadOnce(t *testing.T) {
 	})
 	t.Run("a directory with a line end in its name", func(t *testing.T) {
 		const path = "sp\necs/prd.md"
-		w, commit := seed(t, path)
+		w := alone(t, path)
+		commit := partDocCommit(t, w)
 		partDocWrite(t, w.Root+"/"+path, now)
 		if _, old, reads := partKnownMap(t, w, commit, path); !old.held || string(old.data) != was || old.name != path || reads != 2 { // two lines cannot be told apart, so git is asked again
 			t.Errorf("%+v, %d reads", old, reads)
 		}
 	})
 	t.Run("a directory that is a link now", func(t *testing.T) {
-		w, commit := seed(t, "specs/prd.md")
+		w, commit := seed(t)
 		partDocWrite(t, w.Root+"/moved/prd.md", now)
 		if err := os.RemoveAll(w.Root + "/specs"); err != nil {
 			t.Fatal(err)
@@ -76,7 +88,7 @@ func TestPartSubjectBaseIsReadOnce(t *testing.T) {
 		}
 	})
 	t.Run("a link at the base", func(t *testing.T) {
-		w, _ := seed(t, "real/prd.md")
+		w := alone(t, "real/prd.md")
 		if err := os.Symlink("real", w.Root+"/specs"); err != nil {
 			t.Fatal(err)
 		}
@@ -89,7 +101,7 @@ func TestPartSubjectBaseIsReadOnce(t *testing.T) {
 	// A repository in specs/ that has the commit, but whose work tree is set to a directory above the root: there the commit holds
 	// no file of that name.
 	t.Run("a repository in between with its work tree above", func(t *testing.T) {
-		w, commit := seed(t, "specs/prd.md")
+		w, commit := seed(t)
 		if err := os.CopyFS(w.Root+"/specs/.git", os.DirFS(w.Root+"/.git")); err != nil {
 			t.Fatal(err)
 		}
@@ -97,14 +109,15 @@ func TestPartSubjectBaseIsReadOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		partDocRepo(t, w, "config", "--file", w.Root+"/specs/.git/config", "core.worktree", filepath.Dir(root))
+		conf := w.Root + "/specs/.git/config"
+		partDocWrite(t, conf, partDocText(t, conf)+"[core]\n\tworktree = "+filepath.Dir(root)+"\n")
 		partDocWrite(t, w.Root+"/specs/prd.md", now)
 		if _, old, _ := partKnownMap(t, w, commit, "specs/prd.md"); old.held || old.name != filepath.Base(root)+"/specs/prd.md" {
 			t.Errorf("%+v", old)
 		}
 	})
 	t.Run("a repository in between without the commit", func(t *testing.T) {
-		w, commit := seed(t, "specs/prd.md")
+		w, commit := seed(t)
 		empty, _ := basetest.World(t)
 		if err := os.Rename(empty.Root+"/.git", w.Root+"/specs/.git"); err != nil {
 			t.Fatal(err)
@@ -124,7 +137,7 @@ func TestPartSubjectBaseIsReadOnce(t *testing.T) {
 // A split takes what the map read of the base for that file and that commit, and asks for anything else.
 func TestPartSplitTakesTheMapsBase(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	partDocWrite(t, w.Root+"/prd.md", "# P\n\n## One\n\nold\n\n## Two\n\nold\n")
 	commit := partDocCommit(t, w)
 	partDocWrite(t, w.Root+"/prd.md", "# P\n\n## One\n\nold\n\n## Two\n\nnew\n")

@@ -71,6 +71,10 @@ func TestTransitionOneFirst(t *testing.T) {
 
 func TestTransitionOneRefuses(t *testing.T) {
 	b := newTransitionBed(t)
+	fs := b.w.FS
+	b.w.FS = transitionFS{FS: fs, write: transitionNo(".plan")}
+	b.stops("a plan that cannot be written", 2, []string{"the plan cannot be written"}, b.args("1", "1")...)
+	b.w.FS = fs
 	b.stops("no commit past the base", 1, []string{"REFUSED commit-presence", "remedy: "}, "1-1", "1", "--pass", "1", "-C", b.tree, "--base", b.sha, "--sprint", "7", "--story-file", transitionStory)
 	b.stops("a base that is none", 2, []string{"COULD NOT RUN commit-presence"}, "1-1", "1", "--pass", "1", "-C", b.tree, "--base", "nowhere", "--sprint", "7", "--story-file", transitionStory)
 	b.stops("no such worktree", 2, []string{"is not a directory"}, "1-1", "1", "--pass", "1", "-C", b.tree+"x", "--base", b.base, "--sprint", "7", "--story-file", transitionStory)
@@ -82,11 +86,6 @@ func TestTransitionOneRefuses(t *testing.T) {
 	b.stops("a prior review that is no file", 2, []string{"COULD NOT RUN prior-review"}, b.args("1", "3")...)
 	b.commit(transitionStory, strings.Replace(transitionStatus, "review", "dev", 1)+transitionDone)
 	b.stops("a story not handed off", 1, []string{"REFUSED handoff-evidence"}, b.args("1", "1")...)
-
-	fs := b.w.FS
-	b.w.FS = transitionFS{FS: fs, write: transitionNo(".plan")}
-	b.commit(transitionStory, transitionStatus+transitionDone+"\n")
-	b.stops("a plan that cannot be written", 2, []string{"the plan cannot be written"}, b.args("1", "1")...)
 }
 
 // Git that answers one question with an error of its own.

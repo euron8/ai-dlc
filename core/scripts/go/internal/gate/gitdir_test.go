@@ -14,9 +14,8 @@ import (
 // git is asked first, so a value that never reached git fails the test.
 func strangers(t *testing.T, w base.World) (other string, dirs []string) {
 	t.Helper()
-	other = t.TempDir()
-	git(t, w, other, "init", "-q")
-	git(t, w, other, "commit", "-q", "--allow-empty", "-m", "other")
+	_, _, places := otherMade.Copy(t)
+	other = places[basetest.Project]
 	dirs = []string{other + "/.git", "/nowhere"}
 	for i, want := range []string{"other\n", ""} {
 		if out := base.Git(basetest.Inherit(w, "GIT_DIR", dirs[i]), w.Root, "log", "-1", "--format=%s"); string(out.Stdout) != want || (out.Exit == 0) != (want != "") {
@@ -96,10 +95,8 @@ func TestArmsInheritsGitDir(t *testing.T) {
 		}
 	}
 	// --root names the project: its own repository is asked about, not the one the caller stands in.
-	git(t, w, w.Root, "add", "-A")
-	git(t, w, w.Root, "commit", "-q", "-m", "all")
-	tree := t.TempDir() + "/tree"
-	git(t, w, w.Root, "worktree", "add", "-q", "--detach", tree)
+	w, c, places := armsTreeMade.Copy(t)
+	tree := places[madeTree]
 	for dir, want := range map[string]int{w.Root + "/.git": 2, git(t, w, tree, "rev-parse", "--absolute-git-dir"): 1} {
 		earlier := len(c.Stderr())
 		if res := Arms(basetest.Inherit(w, "GIT_DIR", dir), append([]string{"--root", tree}, args...)); res.Exit != want || strings.Contains(c.Stderr()[earlier:], "GIT_DIR") != (want == 2) {
@@ -112,12 +109,10 @@ func TestArmsInheritsGitDir(t *testing.T) {
 // can have the caller's GIT_DIR. Neither is refused for it: the gate has judged it before.
 func TestArmsRowsAnswerForWhatTheyName(t *testing.T) {
 	for _, story := range []bool{false, true} {
-		w, _ := armsProject(t)
+		armsInDistribution(t)
+		w, _, places := armsTreeMade.Copy(t)
 		w = atRoot(w, w.Root)
-		git(t, w, w.Root, "add", "-A")
-		git(t, w, w.Root, "commit", "-q", "-m", "theirs")
-		tree := t.TempDir() + "/tree"
-		git(t, w, w.Root, "worktree", "add", "-q", "--detach", tree)
+		tree := places[madeTree]
 		known := map[string]ruleFunc{"asks": func(w base.World, _ []string) base.Result {
 			for _, at := range []string{w.Root, tree} {
 				if _, err := base.OwnGitDir(w, at); err != nil {
@@ -140,14 +135,12 @@ func TestArmsRowsAnswerForWhatTheyName(t *testing.T) {
 // TestArmsProjectCheckReadsTheProject: the git of a project's own check answers for the project, whatever GIT_DIR the
 // caller has: a transition takes the one of the story's worktree.
 func TestArmsProjectCheckReadsTheProject(t *testing.T) {
-	w, _ := armsProject(t)
+	armsInDistribution(t)
+	w, _, places := armsTreeMade.CopyToChange(t, basetest.OnlyThisTest)
 	w = atRoot(w, w.Root)
 	armsPutOurs(t, w, armsExtFile, armsEntry("EXT-1|<!-- GATE_ARM: a.sh | native -->"))
 	put(t, w, armsTestHome+"a.sh", "echo GATE-ARM EXT-1 PASS examined=1 at:$(git log -1 --format=%s)\n")
-	git(t, w, w.Root, "add", "-A")
-	git(t, w, w.Root, "commit", "-q", "-m", "theirs")
-	tree := t.TempDir() + "/tree"
-	git(t, w, w.Root, "worktree", "add", "-q", "--detach", tree)
+	tree := places[madeTree]
 	git(t, w, tree, "commit", "-q", "--allow-empty", "-m", "story")
 	dir := git(t, w, tree, "rev-parse", "--absolute-git-dir")
 	if out := base.Git(basetest.Inherit(w, "GIT_DIR", dir), w.Root, "log", "-1", "--format=%s"); string(out.Stdout) != "story\n" {

@@ -144,7 +144,7 @@ func TestPartDiffNoRepository(t *testing.T) {
 
 // An empty threshold in the environment is an unset one.
 func TestPartDiffEmptyEnvironment(t *testing.T) {
-	r := partDiffSeed(t)
+	r := partDiffReadOnly(t)
 	r.c.SetEnv(partDiffMinFilesEnv, "")
 	if got := r.partDiffRun(r.w, "c0", "even"); got.Exit != 0 || !strings.Contains(got.Values["serial"], "below the threshold of 8 (the built-in default;") {
 		t.Errorf("exit %d, %q", got.Exit, got.Values["serial"])
@@ -219,7 +219,7 @@ func TestPartGate1RerunSubmodule(t *testing.T) {
 // Must-not 23: a path is that file and never a pattern, so a change in a file with an odd name is read, and a
 // change in another file its name would match is not.
 func TestPartGate1RerunOddNames(t *testing.T) {
-	r := partDiffSeed(t)
+	r := partDiffReadOnly(t)
 	literal := r.w
 	literal.Run = func(x base.Cmd) base.Out {
 		if len(x.Unset) == 0 { // what a caller exports reaches every git that does not drop it
@@ -244,7 +244,7 @@ func TestPartGate1RerunOddNames(t *testing.T) {
 }
 
 func TestPartRouteFindingsNotBuilt(t *testing.T) {
-	r := partDiffSeed(t)
+	r := partDiffReadOnly(t)
 	for _, n := range base.Names() {
 		if n == partRouteFindingsVerb {
 			t.Skip("the verb is linked into this test")
@@ -256,7 +256,7 @@ func TestPartRouteFindingsNotBuilt(t *testing.T) {
 }
 
 func TestPartNarrowLists(t *testing.T) {
-	r := partDiffSeed(t)
+	r := partDiffReadOnly(t)
 	partDiffStub(t)
 	n := PartNarrow(r.w, r.w.Root, "run/code.md", r.refs["rework"], "")
 	if n.Word != PartRouteNarrow || n.Base != r.refs["big"] ||
@@ -267,7 +267,7 @@ func TestPartNarrowLists(t *testing.T) {
 
 // The questions answer REFUSED or FULL, never a pass, when an argument is missing.
 func TestPartRouteMissingArguments(t *testing.T) {
-	r := partDiffSeed(t)
+	r := partDiffReadOnly(t)
 	partDiffStub(t)
 	big, root := r.refs["big"], r.w.Root
 	for i, a := range []PartRouteAnswer{

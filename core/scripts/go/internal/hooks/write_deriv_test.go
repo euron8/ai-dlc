@@ -3,7 +3,6 @@ package hooks
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -241,24 +240,16 @@ func (b writeDerivBench) git(dir string, args ...string) {
 	}
 }
 
-// writeDerivCheckouts commits a project holding data.txt (two lines) at sub and makes a second checkout of
-// it, where data.txt has three.
+// writeDerivCheckouts is a copy of writeDerivMade for the project at sub, and the second checkout of it.
 func writeDerivCheckouts(t *testing.T, sub string) (b writeDerivBench, second string) {
-	b = writeDerivNew(t)
-	top := b.w.Root
-	b.w.Root = top + sub
-	b.put(".claude/skills/ai-dlc/SKILL.md", "s\n")
-	b.put("data.txt", "a\nb\n")
-	b.git(top, "add", "-A")
-	b.git(top, "commit", "-q", "-m", "x")
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	second = dir + "/second"
-	b.git(top, "worktree", "add", "-q", "--detach", second)
-	b.put(second+sub+"/data.txt", "a\nb\nc\n")
-	return b, second
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TMPDIR", t.TempDir())
+	w, c, places := writeDerivMade[sub].Copy(t)
+	w.Root += sub
+	b = writeDerivBench{t, w, c, t.TempDir()}
+	c.SetEnv("TMPDIR", b.tmp)
+	return b, places[madeTree]
 }
 
 func TestWriteDerivCheckout(t *testing.T) {
@@ -289,14 +280,7 @@ func TestWriteDerivCheckout(t *testing.T) {
 	b := writeDerivNew(t)
 	b.put("data.txt", "a\nb\n")
 	b.put("inner/data.txt", "a\n")
-	if out, err := func() ([]byte, error) {
-		c := exec.Command("git", "init", "-q", b.path("inner"))
-		c.Dir = b.w.Root
-		c.Env = basetest.CleanEnv()
-		return c.CombinedOutput()
-	}(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
+	basetest.EmptyAt(t, b.w, b.path("inner"))
 	writeDerivQuiet(t, "another repository", b.write("inner/n.md", two))
 }
 

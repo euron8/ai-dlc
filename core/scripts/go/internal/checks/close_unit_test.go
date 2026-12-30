@@ -234,7 +234,6 @@ func TestCloseOddNamesArePrintedQuoted(t *testing.T) {
 func TestCloseAnchorsUnknownRegionHidesNothing(t *testing.T) {
 	basetest.Beside(t)
 	w, _ := closeAnchorsTestWorld(t)
-	closeTestGit(t, w, "init", "-q", "-b", "main")
 	sha := closeTestCommit(t, w, "one", "a", "1\n")
 	open := "<!-- BEGIN GENERATED: audit-anchors-header — source: schemas/audit-anchors.json; rendered by hand; do not edit by hand -->\n"
 	shut := "<!-- END GENERATED: audit-anchors-header -->\n"

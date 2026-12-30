@@ -16,7 +16,8 @@ import (
 	"ai-dlc/internal/steer"
 )
 
-// shcmdCommitRig is a project with a real repository, a second worktree outside it, a snapshot and a session.
+// shcmdCommitRig is a project, a second working tree outside it, a snapshot and a session. What git says of the directories is
+// stated (says), or asked of git in the rig that newShcmdCommitAsked makes.
 type shcmdCommitRig struct {
 	t          *testing.T
 	w          base.World
@@ -45,12 +46,62 @@ func shcmdCommitDir(t *testing.T) string {
 	return d
 }
 
+// shcmdCommitOdd is a directory of the other tree with a line end in its name.
+const shcmdCommitOdd = "a\nb"
+
+// says is the top of the working tree that git names for each directory a test here has the guard ask about, "" for a
+// directory in none. TestShcmdCommitStated holds every line of it to git.
+func (r *shcmdCommitRig) says() map[string]string {
+	return map[string]string{
+		r.lead: r.lead, r.lead + "/sub": r.lead, r.lead + "/commit": r.lead + "/commit",
+		r.tree: r.tree, r.tree + "/sub": r.tree, r.tree + "/" + shcmdCommitOdd: r.tree,
+		filepath.Dir(r.tree): "", r.plain: "",
+	}
+}
+
+const shcmdCommitNone = "fatal: not a git repository (or any of the parent directories): .git\n"
+
+func shcmdCommitStated(top string) base.Out {
+	if top == "" {
+		return base.Out{Exit: 128, Stderr: []byte(shcmdCommitNone)}
+	}
+	return base.Out{Stdout: []byte(top + "\n")}
+}
+
+func shcmdCommitIsAsk(c base.Cmd) bool {
+	return slices.Equal(c.Argv, []string{"git", "rev-parse", "--show-toplevel"})
+}
+
+// newShcmdCommitRig states git's answers: a directory with none stated fails the test.
 func newShcmdCommitRig(t *testing.T, rows ...string) *shcmdCommitRig {
 	t.Helper()
 	w, c := basetest.World(t)
-	r := &shcmdCommitRig{t: t, w: w, c: c, lead: w.Root, tree: filepath.Join(shcmdCommitDir(t), "wt"), plain: shcmdCommitDir(t)}
-	r.git("commit", "-q", "--allow-empty", "-m", "base")
-	r.git("worktree", "add", "-q", "--detach", r.tree)
+	r := shcmdCommitRigOf(t, w, c, filepath.Join(shcmdCommitDir(t), "wt"), rows)
+	says, run := r.says(), r.w.Run
+	r.w.Run = func(c base.Cmd) base.Out {
+		if !shcmdCommitIsAsk(c) {
+			return run(c)
+		}
+		top, stated := says[c.Dir]
+		if !stated {
+			t.Errorf("git is asked about %q, for which no answer is stated", c.Dir)
+			return base.Out{Exit: 128}
+		}
+		return shcmdCommitStated(top)
+	}
+	return r
+}
+
+// newShcmdCommitAsked is the rig over a real repository with a linked worktree: git itself is asked.
+func newShcmdCommitAsked(t *testing.T, rows ...string) *shcmdCommitRig {
+	t.Helper()
+	w, c, places := shcmdCommitMade.Copy(t)
+	return shcmdCommitRigOf(t, w, c, places[madeTree], rows)
+}
+
+func shcmdCommitRigOf(t *testing.T, w base.World, c *basetest.Control, tree string, rows []string) *shcmdCommitRig {
+	t.Helper()
+	r := &shcmdCommitRig{t: t, w: w, c: c, lead: w.Root, tree: tree, plain: shcmdCommitDir(t)}
 	for _, d := range []string{filepath.Join(r.lead, "sub"), filepath.Join(r.tree, "sub")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
@@ -60,14 +111,6 @@ func newShcmdCommitRig(t *testing.T, rows ...string) *shcmdCommitRig {
 	shcmdCommitPut(t, r.transcript, `{"type":"user","message":{"role":"user","content":"hello"}}`+"\n")
 	r.table(rows...)
 	return r
-}
-
-func (r *shcmdCommitRig) git(args ...string) {
-	r.t.Helper()
-	out := base.Git(r.w, r.lead, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid"}, args...)...)
-	if out.Err != nil || out.Exit != 0 {
-		r.t.Fatalf("git %v: %d %v %s", args, out.Exit, out.Err, out.Stderr)
-	}
 }
 
 func (r *shcmdCommitRig) table(rows ...string) {
@@ -125,6 +168,34 @@ func (r *shcmdCommitRig) first(command, cwd string) bool {
 }
 
 const shcmdCommitBusy = "dev-1 | dev | a.md | t | in-flight"
+
+// Every answer the tables here state is the one git gives to the guard's own question.
+func TestShcmdCommitStated(t *testing.T) {
+	r := newShcmdCommitAsked(t, shcmdCommitBusy)
+	basetest.EmptyAt(t, r.w, r.lead+"/commit")
+	if err := os.MkdirAll(r.tree+"/"+shcmdCommitOdd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	said, run := map[string]base.Out{}, r.w.Run
+	r.w.Run = func(c base.Cmd) base.Out {
+		out := run(c)
+		if shcmdCommitIsAsk(c) {
+			said[c.Dir] = out
+		}
+		return out
+	}
+	for dir, top := range r.says() {
+		clear(said)
+		r.first("git commit", dir)
+		got, asked := said[dir]
+		want := shcmdCommitStated(top)
+		// What follows these words names where git's search ended, which is the disk's to say.
+		none := "fatal: not a git repository (or any"
+		if !asked || got.Err != nil || got.Exit != want.Exit || string(got.Stdout) != string(want.Stdout) || strings.HasPrefix(string(got.Stderr), none) != (top == "") {
+			t.Errorf("%q: git was asked %v and says exit %d, %q, %q, %v; stated is exit %d, %q", dir, asked, got.Exit, got.Stdout, got.Stderr, got.Err, want.Exit, want.Stdout)
+		}
+	}
+}
 
 func TestShcmdCommitTarget(t *testing.T) {
 	basetest.Beside(t)
@@ -285,12 +356,9 @@ func TestShcmdCommitTarget(t *testing.T) {
 
 // A repository named by the environment is not the one asked about, and no question goes on without an end.
 func TestShcmdCommitInheritedRepository(t *testing.T) {
-	r := newShcmdCommitRig(t, shcmdCommitBusy)
+	r := newShcmdCommitAsked(t, shcmdCommitBusy)
 	run := r.w.Run
-	elsewhere := shcmdCommitDir(t)
-	if out := base.Git(r.w, elsewhere, "init", "-q"); out.Exit != 0 || out.Err != nil {
-		t.Fatalf("%+v", out)
-	}
+	elsewhere := basetest.EmptyAt(t, r.w, shcmdCommitDir(t))
 	pointed, asked := elsewhere, 0
 	r.w.Run = func(c base.Cmd) base.Out {
 		asked++
@@ -526,11 +594,11 @@ func TestShcmdCommitRowsOfEitherLocale(t *testing.T) {
 func TestShcmdCommitUnnamedPlaces(t *testing.T) {
 	basetest.Beside(t)
 	r := newShcmdCommitRig(t, shcmdCommitBusy)
-	odd := filepath.Join(r.tree, "a\nb")
+	odd := filepath.Join(r.tree, shcmdCommitOdd)
 	if err := os.MkdirAll(odd, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r.git("init", "-q", filepath.Join(r.lead, "commit")) // another repository, named as the verb is
+	basetest.EmptyAt(t, r.w, r.lead+"/commit") // another repository, named as the verb is
 	for _, c := range []struct {
 		command, cwd, home string
 		deny               bool
@@ -569,7 +637,7 @@ func (f shcmdCommitShutFS) Stat(path string) (base.Info, error) {
 // resolve for another reason is refused, and so is a call for which git fails for a reason of its own.
 func TestShcmdCommitErrorsAreRefused(t *testing.T) {
 	basetest.Beside(t)
-	r := newShcmdCommitRig(t, shcmdCommitBusy)
+	r := newShcmdCommitAsked(t, shcmdCommitBusy)
 	shcmdCommitPut(t, filepath.Join(r.plain, "file"), "x")
 	if err := os.Symlink("loop", filepath.Join(r.plain, "loop")); err != nil {
 		t.Fatal(err)
@@ -618,7 +686,7 @@ func TestShcmdCommitErrorsAreRefused(t *testing.T) {
 
 func TestShcmdCommitNoTree(t *testing.T) {
 	basetest.Beside(t)
-	r := newShcmdCommitRig(t, shcmdCommitBusy)
+	r := newShcmdCommitAsked(t, shcmdCommitBusy)
 	if err := os.RemoveAll(filepath.Join(r.lead, ".git")); err != nil {
 		t.Fatal(err)
 	}
@@ -804,10 +872,6 @@ const shcmdCommitOriginTag = "<" + "task" + "-notification"
 
 // Every command a refusal prints for the lead is run through the verb it names, and then the commit passes.
 func TestShcmdCommitRemediesClear(t *testing.T) {
-	// The snapshot verb asks the size check, which is no part of what is held here.
-	basetest.Stub(t, "check artifact-budget", func(base.World, []string) base.Result {
-		return base.Result{Values: map[string]string{"tokens": "1", "budget": "1000000", "ceiling": "1000000", "bytes_per_token": "3"}}
-	})
 	for name, rows := range map[string][]string{
 		"an open dispatch":                  nil,
 		"its row in flight, by name alone":  {"ann | dev | a.md | 2030-01-02T03:04:05Z | in-flight"},
@@ -882,7 +946,7 @@ func TestShcmdCommitAttached(t *testing.T) {
 // The git the guard asks keeps the configuration the caller's environment carries: in a tree git answers
 // about only with that configuration, a commit into the lead tree is still refused.
 func TestShcmdCommitKeepsTheCallersGitConfiguration(t *testing.T) {
-	r := newShcmdCommitRig(t, shcmdCommitBusy)
+	r := newShcmdCommitAsked(t, shcmdCommitBusy)
 	run := r.w.Run
 	answered := 0
 	r.w.Run = func(c base.Cmd) base.Out {
@@ -1084,7 +1148,7 @@ func TestShcmdCommitSecondReading(t *testing.T) {
 // against the bound, and a directory in no tree is asked about again each time.
 func TestShcmdCommitAsksOnceForADirectory(t *testing.T) {
 	basetest.Beside(t)
-	r := newShcmdCommitRig(t, shcmdCommitBusy)
+	r := newShcmdCommitAsked(t, shcmdCommitBusy)
 	asked, run := 0, r.w.Run
 	r.w.Run = func(c base.Cmd) base.Out {
 		if slices.Contains(c.Argv, "--show-toplevel") {

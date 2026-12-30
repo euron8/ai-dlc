@@ -1,8 +1,11 @@
 package checks
 
 import (
+	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,8 +32,55 @@ func tablesSeed(t *testing.T, story string) *tablesBed {
 	return b
 }
 
+// The first commits that more than one test begins from: a story that names nothing, and one that names a file of sprint 3.
+var (
+	tablesX     = committed(tablesStory, "x\n", tablesArchitect, "a\n", tablesPRD, "p\n")
+	tablesNamed = committed(tablesStory, tablesPlanning+"/s3/a.yaml\n", tablesArchitect, "a\n", tablesPRD, "p\n")
+)
+
+func tablesFrom(t *testing.T, made *basetest.Prepared, why basetest.WhyChange) *tablesBed {
+	t.Helper()
+	b := &tablesBed{carriedBed: carriedToChange(t, made, why)}
+	b.base = testTip(t, b.w.Root, "")
+	b.head = b.base
+	return b
+}
+
 // next commits files on top; it is the head asked about from here on.
 func (b *tablesBed) next(files ...string) { b.t.Helper(); b.head = b.commit(files...) }
+
+// opened is the repository opened as one call of the verb opens it. It is a value of the test that asks, for the rows up to the next
+// command that writes with git; after that the test opens again.
+func (b *tablesBed) opened(table string, more ...string) tablesCommits {
+	b.t.Helper()
+	a, usage, refused := tablesParse(append([]string{table, "--story-file", tablesStory, "--base", b.base, "--sha", b.head}, more...))
+	if usage || refused != "" {
+		b.t.Fatalf("table %s: the arguments are refused: %s", table, refused)
+	}
+	c, refused := tablesOpen(b.w, a)
+	if refused != "" {
+		b.t.Fatalf("table %s: %s", table, refused)
+	}
+	return c
+}
+
+// judged is the verb's answer about a story whose text at sha is given, in a repository opened before: what the verb does after its
+// opening, which is the same for every row. Each outcome has a row that calls the verb.
+func (b *tablesBed) judged(c tablesCommits, sha, story, text string) base.Result {
+	b.t.Helper()
+	var out, said bytes.Buffer
+	c.w.Stdout, c.w.Stderr = &out, &said
+	c.head, c.story, c.text, c.ask.Story = sha, story, []byte(text), story
+	v, refused := c.judge()
+	var res base.Result
+	if refused != "" {
+		res = tablesRefuse(c.w, refused)
+	} else {
+		res = tablesSay(c.w, c.ask, v)
+	}
+	res.Printed, res.PrintedErr = out.Bytes(), said.Bytes()
+	return res
+}
 
 func (b *tablesBed) at(table string, more ...string) base.Result {
 	b.t.Helper()
@@ -61,7 +111,7 @@ func tablesWant(t *testing.T, name string, res base.Result, exit int, reason, sa
 
 func TestTablesCannotRun(t *testing.T) {
 	basetest.Beside(t)
-	b := tablesSeed(t, "x\n")
+	b := tablesFrom(t, tablesX, basetest.OnlyThisTest)
 	bad := b.commit(tablesStory, "[TODO]\n")
 	b.write(b.w.Root, "ok.plan", "sha: "+b.head+"\nbase: "+b.base+"\nstory-file: "+tablesStory+"\n", "torn.plan", "sha: "+b.head+"\nbase: "+b.base+"\nstory-file: "+tablesStory, "empty.plan", "", "sub/x", "", "r.md", "x\n", "shut", "x")
 	if err := os.Chmod(filepath.Join(b.w.Root, "shut"), 0); err != nil {
@@ -143,7 +193,7 @@ func TestTablesCannotRun(t *testing.T) {
 func TestTablesPlaceholders(t *testing.T) {
 	basetest.Beside(t)
 	const rec = "## Dev Agent Record\n"
-	for _, c := range []struct {
+	rows := []struct {
 		name, text string
 		exit       int
 		say        string
@@ -166,59 +216,71 @@ func TestTablesPlaceholders(t *testing.T) {
 		{"a long name outside ASCII", rec + "N" + strings.Repeat("\u00e9", 40) + ":\n", 1, "fields=1"},
 		{"a fence nothing closes", "a\n````\n```\n", 1, "4 FAIL examined=1 " + tablesStory + ":2 a fence opened at line 2 is never closed"},
 		{"a tilde fence closed", "~~~\n```\n~~~~\n", 0, ""},
-	} {
-		b := tablesSeed(t, c.text)
-		tablesWant(t, c.name, b.at("4"), c.exit, "", c.say)
 	}
-
-	b := tablesSeed(t, "x\n")
-	b.next("st/deep/\u00e9.md", "[TODO]\n", "st/x.txt", "[TODO]\n", "other/x.md", "[TODO]\n")
+	// One commit holds every row's story, each alone in its directory, and a row reads that directory only.
+	odd := []string{"s\u00e9.md", "a\"b.md", "a\\b.md", "a\tb.md", "a\x7fb.md"}
+	files := []string{"st/deep/\u00e9.md", "[TODO]\n", "st/x.txt", "[TODO]\n", "other/x.md", "[TODO]\n", "top.md", "x\n"}
+	at := func(i int) string { return fmt.Sprintf("row%d/s.md", i) }
+	for i, c := range rows {
+		files = append(files, at(i), c.text)
+	}
+	for i, name := range odd {
+		dir := fmt.Sprintf("own%d", i)
+		files = append(files, dir+"/alone/"+name, "x\n", dir+"/bad/"+name, "[TODO]\n",
+			dir+"/badplus/"+name, "[TODO]\n", dir+"/badplus/a b.md", "x\n", dir+"/plus/"+name, "x\n", dir+"/plus/a b.md", "x\n")
+		for _, d := range []string{"alone", "bad", "badplus", "plus"} {
+			files = append(files, dir+"/"+d+"/s.txt", "x\n")
+		}
+	}
+	b := tablesFrom(t, tablesX, basetest.OnlyThisTest)
+	b.next(files...)
+	c4 := b.opened("4") // no row writes with git
+	for i, c := range rows {
+		tablesWant(t, c.name, b.judged(c4, b.head, at(i), c.text), c.exit, "", strings.ReplaceAll(c.say, tablesStory, at(i)))
+	}
 	tablesWant(t, "every document beside the story", b.at("4"), 1, "", "placeholders=1 ", "examined=1", "evidence="+tablesStory+":1")
 
 	// A name git prints in quotes: judged, and not counted as examined.
-	for _, name := range []string{"s\u00e9.md", "a\"b.md", "a\\b.md", "a\tb.md", "a\x7fb.md"} {
-		b := tablesSeed(t, "x\n")
-		ask := func(files ...string) base.Result {
-			b.next(files...)
-			return base.Call(b.w, TablesVerb, "4", "--story-file", "own/s.txt", "--base", b.base, "--sha", b.head)
+	for i, name := range odd {
+		ask := func(dir string) base.Result {
+			return b.judged(c4, b.head, fmt.Sprintf("own%d/%s/s.txt", i, dir), "x\n")
 		}
-		tablesWant(t, name+" alone", ask("own/s.txt", "x\n", "own/"+name, "x\n"), 1, "", "examined nothing", "outcome=examined-nothing", "examined=0")
-		tablesWant(t, name+" alone, with a finding", ask("own/"+name, "[TODO]\n"), 1, "", "placeholders=1 ", "examined=0")
-		tablesWant(t, name+" with a finding, beside a plain name", ask("own/a b.md", "x\n"), 1, "", "placeholders=1 ", "examined=1")
-		tablesWant(t, name+" beside a plain name", ask("own/"+name, "x\n"), 0, "", "4 PASS", "examined=1")
+		tablesWant(t, name+" alone", ask("alone"), 1, "", "examined nothing", "outcome=examined-nothing", "examined=0")
+		tablesWant(t, name+" alone, with a finding", ask("bad"), 1, "", "placeholders=1 ", "examined=0")
+		tablesWant(t, name+" with a finding, beside a plain name", ask("badplus"), 1, "", "placeholders=1 ", "examined=1")
+		tablesWant(t, name+" beside a plain name", ask("plus"), 0, "", "4 PASS", "examined=1")
 	}
-
-	b.next("top.md", "x\n")
 	tablesWant(t, "nothing to examine", base.Call(b.w, TablesVerb, "4", "--story-file", "top.md", "--base", b.base, "--sha", b.head), 1, "",
 		"examined nothing", "outcome=examined-nothing", "examined=0", "evidence=top.md:1")
 }
+
+// tablesLinked is a project whose second commit takes the placeholder out of the story, and a linked worktree at the first.
+var tablesLinked = linked([]string{tablesStory, "[TODO]\n", tablesArchitect, "a\n", tablesPRD, "p\n"}, []string{tablesStory, "fine\n"})
 
 // What is judged is the commit, whatever the working tree or the caller's place say; a caller whose GIT_DIR is
 // another repository's is refused.
 func TestTablesFrozen(t *testing.T) {
 	basetest.Beside(t)
-	b := tablesSeed(t, "[TODO]\n")
-	bad := b.head
-	b.next(tablesStory, "fine\n")
+	w, _, places := tablesLinked.Copy(t)
+	b, wt := &tablesBed{carriedBed: carriedBed{t, w}}, places[linkedName]
+	b.base, b.head = closeHead(t, wt), testTip(t, w.Root, "")
 	b.write(b.w.Root, tablesStory, "[TODO]\n", "st/untracked.md", "[TODO]\n")
 	tablesWant(t, "clean commit, dirty tree", b.at("4"), 0, "", "4 PASS examined=1 ")
 	b.write(b.w.Root, tablesStory, "fine\n")
-	wt := filepath.Join(t.TempDir(), "wt")
-	b.git(b.w.Root, "worktree", "add", "-q", "--detach", wt, bad)
 	ask := func(root string) base.Result {
 		return base.Call(b.w, TablesVerb, "4", "--root", root, "--story-file", tablesStory, "--base", b.base, "--sha", "HEAD")
 	}
 	tablesWant(t, "HEAD of a second worktree", ask(wt), 1, "", "placeholders=1 ")
 	tablesWant(t, "HEAD of the first", ask("."), 0, "", "4 PASS")
 
-	other := tablesSeed(t, "fine\n")
+	other, _, _ := tablesLinked.Copy(t)
 	for name, value := range map[string]string{"GIT_DIR": "/.git", "GIT_WORK_TREE": "", "GIT_COMMON_DIR": "/.git", "GIT_INDEX_FILE": "/.git/index"} {
-		b.w = basetest.Inherit(b.w, name, other.w.Root+value)
+		b.w = basetest.Inherit(b.w, name, other.Root+value)
 	}
-	if out := base.Git(b.w, b.w.Root, "rev-parse", "--show-toplevel"); strings.TrimSuffix(string(out.Stdout), "\n") != other.w.Root {
+	if out := base.Git(b.w, b.w.Root, "rev-parse", "--show-toplevel"); strings.TrimSuffix(string(out.Stdout), "\n") != other.Root {
 		t.Fatalf("the environment does not lead git away: %s", out.Stdout)
 	}
-	if r := ask(wt); r.Exit != 2 || !strings.Contains(string(r.Printed)+string(r.PrintedErr), "GIT_DIR names "+other.w.Root) {
+	if r := ask(wt); r.Exit != 2 || !strings.Contains(string(r.Printed)+string(r.PrintedErr), "GIT_DIR names "+other.Root) {
 		t.Errorf("an inherited repository: exit %d %s%s", r.Exit, r.Printed, r.PrintedErr)
 	}
 }
@@ -267,7 +329,7 @@ func TestTablesArtifacts(t *testing.T) {
 		s3   = tablesPlanning + "/s3/"
 		gone = tablesPlanning + "/gone.md"
 	)
-	for _, c := range []struct {
+	rows := []struct {
 		name, text string
 		exit       int
 		say        string
@@ -289,28 +351,50 @@ func TestTablesArtifacts(t *testing.T) {
 		{"a produced one run on outside ASCII", front + s3 + here + "\n" + s3 + "no.md\u00e9\n" + s3 + "no.md (AC2)\n", 1, "missing="},
 		{"a removed one is not produced", "---\ndeferred_acs: [AC2]\n---\n" + s3 + here + "\n" + s3 + "was.md (AC2)\n", 1, "missing=" + s3 + "was.md"},
 		{"a fence nothing closes", s3 + here + "\n```\n", 1, "7 FAIL examined=1 " + tablesStory + ":"},
-	} {
-		b := &tablesBed{carriedBed: carriedSeed(t)}
-		b.base = b.commit(tablesStory, c.text, tablesArchitect, "a\n", tablesPRD, "p\n", s3+here, "", gone, "", s3+"was.md", "")
-		b.git(b.w.Root, "rm", "-q", gone, s3+"was.md")
-		b.next()
-		b.commit(s3+"lead.md", "") // past the head asked about
-		b.write(b.w.Root, s3+"loose.md", "")
-		b.lead(tablesStory)
-		tablesWant(t, c.name, b.seven(), c.exit, "", c.say)
 	}
+	// One commit holds every row's story, at a path of its own; the first row's is the one the verb is asked about.
+	at := func(i int) string {
+		if i == 0 {
+			return tablesStory
+		}
+		return fmt.Sprintf("st/row%d.md", i)
+	}
+	files := []string{tablesArchitect, "a\n", tablesPRD, "p\n", s3 + here, "", gone, "", s3 + "was.md", ""}
+	for i, c := range rows {
+		files = append(files, at(i), c.text)
+	}
+	b := &tablesBed{carriedBed: carriedSeed(t)}
+	b.base = b.commit(files...)
+	b.git(b.w.Root, "rm", "-q", gone, s3+"was.md")
+	b.next()
+	b.commit(s3+"lead.md", "") // past the head asked about
+	b.write(b.w.Root, s3+"loose.md", "")
+	c7 := b.opened("7", "--sprint", "s3", "--lead-root", ".") // no row writes with git
+	for i, c := range rows {
+		b.lead(at(i))
+		tablesWant(t, c.name, b.judged(c7, b.head, at(i), c.text), c.exit, "", strings.ReplaceAll(c.say, tablesStory, at(i)))
+	}
+	b.lead(tablesStory)
+	tablesWant(t, "all there, by the verb", b.seven(), rows[0].exit, "", rows[0].say)
 }
 
 func TestTablesArtifactsAround(t *testing.T) {
+	basetest.Beside(t)
 	s3 := tablesPlanning + "/s3/"
 	story := s3 + "a.yaml\n"
-	b := tablesSeed(t, story)
-	b.next(s3+"a.yaml", "")
+	const second = "st/t.md" // names a file that is nowhere
+	b := tablesFrom(t, tablesNamed, basetest.BetweenRuns)
+	b.next(s3+"a.yaml", "", second, story+s3+"no.md\n")
+	first := b.head
+	// The rows after a write with git open again.
+	seven := func() base.Result {
+		return b.judged(b.opened("7", "--sprint", "3", "--lead-root", "."), b.head, tablesStory, story)
+	}
 	b.lead()
 	tablesWant(t, "no entry for the story", b.seven(), 1, "", "story-not-in-sprint-status", "evidence="+tablesStory+":1", "examined=2")
 	b.lead(tablesStory)
 	b.write(b.w.Root, s3+"stories/one.md", "x\n")
-	tablesWant(t, "a story file no entry names", b.seven(), 1, "", "story-files-without-entry=one.md")
+	tablesWant(t, "a story file no entry names", seven(), 1, "", "story-files-without-entry=one.md")
 	b.lead(tablesStory, s3+"stories/one.md")
 	tablesWant(t, "both named", b.seven(), 0, "", "entries=2")
 	b.next(s3+"stories/two.md", story)
@@ -320,16 +404,23 @@ func TestTablesArtifactsAround(t *testing.T) {
 	tablesWant(t, "a story not among the sprint's", base.Call(b.w, TablesVerb, "7", "--story-file", s3+"stories/two.md", "--base", b.base, "--sha", b.head, "--sprint", "3", "--lead-root", "."), 2, "",
 		"is not among the story files of sprint 3")
 
-	b = tablesSeed(t, story+s3+"no.md\n")
-	b.next(s3+"a.yaml", "")
-	b.lead(tablesStory)
+	// back puts the first commit and the lead checkout of its one story in place again.
+	back := func() {
+		b.t.Helper()
+		b.git(b.w.Root, "reset", "-q", "--hard", first)
+		b.head = first
+		b.lead(tablesStory)
+	}
+	back()
+	b.lead(second)
 	view, err := os.ReadFile(record.SprintViewPath(b.w.Root, record.SprintImplementation))
 	if err != nil {
 		t.Fatal(err)
 	}
 	bare := t.TempDir()
-	b.write("/", record.SprintViewPath(bare, record.SprintImplementation), string(view), filepath.Join(bare, tablesStory), story)
-	tablesWant(t, "a lead checkout with no history", b.at("7", "--sprint", "3", "--lead-root", bare), 1, "", " missing="+s3+"no.md\n")
+	b.write("/", record.SprintViewPath(bare, record.SprintImplementation), string(view), filepath.Join(bare, second), story)
+	alone := b.opened("7", "--sprint", "3", "--lead-root", bare)
+	tablesWant(t, "a lead checkout with no history", b.judged(alone, first, second, story+s3+"no.md\n"), 1, "", " missing="+s3+"no.md\n")
 
 	later := func(files ...string) {
 		b.t.Helper()
@@ -342,24 +433,20 @@ func TestTablesArtifactsAround(t *testing.T) {
 		}
 		b.head = b.git(b.w.Root, "rev-parse", "HEAD")
 	}
-	b = tablesSeed(t, story)
-	b.next(s3+"a.yaml", "")
 	b.lead(tablesStory)
 	later(tablesPRD, "newer\n")
-	tablesWant(t, "the PRD is newer", b.seven(), 1, "", "stale=arch:")
+	tablesWant(t, "the PRD is newer", seven(), 1, "", "stale=arch:")
 	b.next(s3+"architecture-3.md", "x\n")
-	tablesWant(t, "the sprint has its own", b.seven(), 0, "", "architecture=2")
+	tablesWant(t, "the sprint has its own", seven(), 0, "", "architecture=2")
 
-	b = tablesSeed(t, story)
+	back()
 	b.git(b.w.Root, "rm", "-q", tablesArchitect)
-	b.next(s3+"a.yaml", "", tablesPlanning+"/\u00e9/architecture.md", "x\n")
-	b.lead(tablesStory)
-	tablesWant(t, "no architecture document", b.seven(), 1, "", "no-architecture-doc")
-	b = tablesSeed(t, story)
+	b.next(tablesPlanning+"/\u00e9/architecture.md", "x\n")
+	tablesWant(t, "no architecture document", seven(), 1, "", "no-architecture-doc")
+	back()
 	b.git(b.w.Root, "rm", "-q", tablesPRD)
-	b.next(s3+"a.yaml", "")
-	b.lead(tablesStory)
-	tablesWant(t, "no PRD", b.seven(), 1, "", "no-prd")
+	b.next()
+	tablesWant(t, "no PRD", seven(), 1, "", "no-prd")
 }
 
 func TestTablesReads(t *testing.T) {
@@ -374,35 +461,34 @@ func TestTablesReads(t *testing.T) {
 		t.Errorf("printed %q and %q, want %q", res.Printed, res.PrintedErr, want)
 	}
 
-	b = tablesSeed(t, "x\n")
-	b.git(b.w.Root, "rm", "-q", tablesArchitect, tablesPRD)
-	b.next()
-	tablesWant(t, "nothing named and nothing there", b.at("7-reads"), 0, "", "", "reads="+tablesPRD+"\n"+tablesArchitect)
 	b = tablesSeed(t, p+"a.md\n~~~\n")
 	res = b.at("7-reads")
 	tablesWant(t, "a fence nothing closes", res, 2, "", "REFUSED: 7-reads: "+tablesStory+": a fence opened at line 2 is never closed")
 	if len(res.Printed) != 0 {
 		t.Errorf("a refusal printed %q", res.Printed)
 	}
-	b.next(tablesStory, "fine\n", "st/new.md", "x\n")
-	tablesWant(t, "a fence closed since the base", b.at("7-reads"), 2, "", "never closed")
-	b = tablesSeed(t, p+"a.md\n\xff\n")
-	tablesWant(t, "a story that is not UTF-8", b.at("7-reads"), 2, "", "is not a UTF-8 text file")
-	tablesWant(t, "7, the same", b.at("7", "--sprint", "3", "--lead-root", "."), 2, "", "is not a UTF-8 text file")
-	b = tablesSeed(t, "x\n")
-	b.next("st/new.md", "x\n")
-	fresh := []string{"7-reads", "--story-file", "st/new.md", "--sha", b.head, "--base"}
-	tablesWant(t, "a story absent at the base", base.Call(b.w, TablesVerb, append(fresh, b.base)...), 2, "", "st/new.md is no file that can be read at "+b.base)
-	b.git(b.w.Root, "rm", "-q", "st/new.md")
+	const bad, fresh = "st/bad.md", "st/new.md"
+	before := b.base
+	b.next(tablesStory, "fine\n", fresh, "x\n", bad, p+"a.md\n\xff\n")
 	mid := b.head
-	b.next()
-	tablesWant(t, "a story absent at the head", base.Call(b.w, TablesVerb, "7-reads", "--story-file", "st/new.md", "--sha", b.head, "--base", mid), 2, "", "st/new.md is no file that can be read at "+b.head)
+	tablesWant(t, "a fence closed since the base", b.at("7-reads"), 2, "", "never closed")
+	ask := func(table, story, from, to string, more ...string) base.Result {
+		return base.Call(b.w, TablesVerb, append([]string{table, "--story-file", story, "--base", from, "--sha", to}, more...)...)
+	}
+	tablesWant(t, "a story absent at the base", ask("7-reads", fresh, before, mid), 2, "", fresh+" is no file that can be read at "+before)
+	tablesWant(t, "a story that is not UTF-8", ask("7-reads", bad, mid, mid), 2, "", "is not a UTF-8 text file")
+	tablesWant(t, "7, the same", ask("7", bad, mid, mid, "--sprint", "3", "--lead-root", "."), 2, "", "is not a UTF-8 text file")
+	b.git(b.w.Root, "rm", "-q", fresh, tablesArchitect, tablesPRD)
+	b.next(tablesStory, "x\n")
+	tablesWant(t, "a story absent at the head", ask("7-reads", fresh, mid, b.head), 2, "", fresh+" is no file that can be read at "+b.head)
+	b.base = b.head
+	tablesWant(t, "nothing named and nothing there", b.at("7-reads"), 0, "", "", "reads="+tablesPRD+"\n"+tablesArchitect)
 }
 
 func TestTablesDelta(t *testing.T) {
 	basetest.Beside(t)
 	const smoke = "first_run_failures transient_failures_cleared_on_retry\npersistent_failures per_action_attribution\n"
-	for _, c := range []struct {
+	rows := []struct {
 		name, table string
 		files       []string
 		exit        int
@@ -430,19 +516,34 @@ func TestTablesDelta(t *testing.T) {
 		{"a claim past a line that is not UTF-8", "8", []string{"n", "\xff\ndeployed to x\n"}, 1, "", "smoke fields missing"},
 		{"documents and tests", "10", []string{"docs/schema.x", "a/tests/schema.go", "schema.md"}, 0, "not-in-scope", ""},
 		{"a document's name outside ASCII", "10", []string{"docs/\u00e9/schema.x", "x\n"}, 1, "", "with no field-by-field"},
-	} {
-		b := tablesSeed(t, "x\n")
-		if len(c.files)%2 == 1 {
+	}
+	// Every row's commit stands on the same base, laid with one start of git; git makes each row's delta.
+	b := tablesFrom(t, tablesX, basetest.BetweenRuns)
+	steps, story := make([]handoffStep, len(rows)), make([]string, len(rows))
+	for i, c := range rows {
+		if len(c.files)%2 == 1 { // names alone
+			var named []string
 			for _, f := range c.files {
-				b.write(b.w.Root, f, "x\n")
+				named = append(named, f, "x\n")
 			}
-			c.files = nil
+			c.files = named
 		}
-		b.next(c.files...)
-		tablesWant(t, c.table+": "+c.name, b.at(c.table), c.exit, c.reason, c.say)
+		steps[i], story[i] = handoffStep{from: b.base, files: c.files, branch: fmt.Sprintf("row%d", i)}, "x\n"
+		if at := slices.Index(c.files, tablesStory); at >= 0 {
+			story[i] = c.files[at+1]
+		}
+	}
+	heads := b.lay(b.w.Run, "", steps...)
+	// No row writes with git.
+	opened := map[string]tablesCommits{"8": b.opened("8"), "10": b.opened("10")}
+	for i, c := range rows {
+		tablesWant(t, c.table+": "+c.name, b.judged(opened[c.table], heads[i], tablesStory, story[i]), c.exit, c.reason, c.say)
+		if c.name == "a claim with all" || c.name == "compared in the story" { // the verb hands on the delta, and the story at the head
+			b.head = heads[i]
+			tablesWant(t, c.table+": "+c.name+", by the verb", b.at(c.table), c.exit, c.reason, c.say)
+		}
 	}
 
-	b := tablesSeed(t, "x\n")
 	b.base = b.commit("old", "field by field\n"+smoke+strings.Repeat("l\n", 9))
 	b.git(b.w.Root, "mv", "old", "new")
 	b.next("api/x", "deployed to x\n")
@@ -450,13 +551,14 @@ func TestTablesDelta(t *testing.T) {
 	tablesWant(t, "10: evidence in a file that only moved", b.at("10"), 1, "", "with no field-by-field")
 
 	// An attributes file in the working tree that says -diff: the added lines are not seen, the changed names are.
-	b = tablesSeed(t, "x\n")
-	b.next("api/x", "field by field\ndeployed to x\n")
-	tablesWant(t, "8: a claim that is seen", b.at("8"), 1, "", "smoke fields missing")
+	b.base = b.head
+	b.next("api/y", "field by field\ndeployed to x\n")
+	eight, ten := b.opened("8"), b.opened("10") // nothing below writes with git
+	tablesWant(t, "8: a claim that is seen", b.judged(eight, b.head, tablesStory, "x\n"), 1, "", "smoke fields missing")
 	tablesWant(t, "10: evidence that is seen", b.at("10"), 0, "", "10 PASS examined=1 ")
 	b.write(b.w.Root, ".gitattributes", "* -diff\n")
 	tablesWant(t, "8: a claim that is hidden", b.at("8"), 0, "not-in-scope", "no deployment claim", "examined=1")
-	tablesWant(t, "10: evidence that is hidden", b.at("10"), 1, "", "with no field-by-field", "examined=1")
+	tablesWant(t, "10: evidence that is hidden", b.judged(ten, b.head, tablesStory, "x\n"), 1, "", "with no field-by-field", "examined=1")
 }
 
 func TestTablesMap(t *testing.T) {
@@ -510,16 +612,20 @@ func TestTablesMap(t *testing.T) {
 
 // The freeze check's own question reaches the real 7-reads: a frozen worktree may move past its pin by a path
 // Check 7 reads and by no other.
+var (
+	tablesRead   = tablesPlanning + "/brief.md"
+	tablesUnread = tablesPlanning + "/other.md"
+)
+
+// tablesPinned is a story that reads one of two planning files, and a linked worktree at its commit.
+var tablesPinned = linked([]string{tablesStory, "status: dev\n" + tablesRead + "\n## Acceptance Criteria\n1. one\n", tablesArchitect, "a\n", tablesPRD, "p\n",
+	tablesRead, "a\n", tablesUnread, "a\n"}, nil)
+
 func TestTablesFreezeAdmits(t *testing.T) {
-	read, other := tablesPlanning+"/brief.md", tablesPlanning+"/other.md"
-	b := tablesSeed(t, "status: dev\n"+read+"\n## Acceptance Criteria\n1. one\n")
-	b.base = b.commit(read, "a\n", other, "a\n")
-	wt, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	wt += "/dev"
-	b.git(b.w.Root, "worktree", "add", "-q", "--detach", wt, b.base)
+	read, other := tablesRead, tablesUnread
+	w, _, places := tablesPinned.CopyToChange(t, basetest.BetweenRuns)
+	b, wt := &tablesBed{carriedBed: carriedBed{t, w}}, places[linkedName]
+	b.base = closeHead(t, wt)
 	b.write("/", record.MergePlanDir(b.w, "3")+"/1-1-g2-p1.plan",
 		"gate: 2\nsha: "+b.base+"\nworktree: "+wt+"\nbase: "+b.base+"\nstory-file: "+tablesStory+"\n")
 	move := func(w base.World, path string) base.Result {

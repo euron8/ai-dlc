@@ -5,13 +5,15 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
 // Another process adds the second file to the index while the first one is on its way: git moves it then, so that the
 // index follows it.
 func TestRotateAsksTrackedBeforeEachMove(t *testing.T) {
-	w, c := rotateWorld(t)
+	w, c, _ := rotateMade.CopyToChange(t, basetest.OtherChange("another process writes the index while the subject runs"))
+	rotatePut(t, w, "b", rotateT2, "p-s3-x", "PASS")
 	x := w
 	rotateAt(&x, 1, func(cmd base.Cmd, run func(base.Cmd) base.Out) base.Out {
 		git(t, w, w.Root, "add", "-A")

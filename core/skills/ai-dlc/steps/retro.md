@@ -733,8 +733,8 @@ re-run.
 
 A listed escalation that is `SUPPRESSED`, or that holds a `SUPPRESSED` record, is refused with `ARCHIVE: HARD_BLOCK` naming
 its id and line, and nothing is written: take the id off the list, leave the entry in `pending.md` as it is, and re-run.
-A listed escalation with a status line below a `# ` heading is refused the same way: move that line up under the entry's own
-heading, and re-run.
+A listed escalation with a status line below a `# ` heading is refused the same way: move every such line up above the
+entry's first `# ` heading, below its other status lines and in the order they stand, and re-run.
 
 **Record results in the retro doc** under a `## Close-Out Sweep`
 section: carry-over items closed/partial, escalations resolved or
@@ -914,10 +914,11 @@ nothing about the result signals that it measured the wrong thing:
 A retro that reports zero steerability findings on a sprint in which the operator
 visibly repeated themselves has run the audit wrong.
 
-**READ THE ORDINAL SIBLINGS BESIDE THIS SPRINT'S ARCHIVE, NOT ONLY THE LIVE LOG.**
-`_bmad-output/implementation-artifacts/s<N>/pipeline-continuation-log-archive-*.md`
-holds any epoch route-fresh-start.md Step 1a rotated out mid-flight — the INTER-SPRINT window
-between the previous retro's rotation and this sprint's start. Nothing else opens
+**READ THE ORDINAL SIBLINGS BESIDE THE PREVIOUS SPRINT'S ARCHIVE, NOT ONLY THE LIVE LOG.**
+`_bmad-output/implementation-artifacts/s<N-1>/pipeline-continuation-log-archive-*.md`, where
+`s<N-1>` is the sprint that closed before this one, holds any epoch route-fresh-start.md Step 1a
+rotated out since that sprint closed — the INTER-SPRINT window
+between the previous retro's rotation and the last Step 1a rotation. Nothing else opens
 it: the previous sprint's audit had already run when those events were written,
 and they left the live log before this one began. Skipping them is not a smaller
 audit, it is a clean report over a window nobody read, which is the failure the
