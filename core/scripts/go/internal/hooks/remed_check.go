@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -31,7 +32,8 @@ func remedCheck(w base.World, p Payload) Answer {
 	clock := remedClock{now: w.Now, end: p.Deadline}
 	log := &remedLog{now: c.Now, session: c.Session}
 	answer := remedDecide(w, clock, log, c)
-	answer.Message = remedLogWrite(w, clock, log)
+	said := append(append([]string{answer.Message}, log.lost...), remedLogWrite(w, clock, log))
+	answer.Message = strings.Join(slices.DeleteFunc(said, func(s string) bool { return s == "" }), frameJoin)
 	return answer
 }
 
@@ -67,10 +69,10 @@ func remedDecide(w base.World, clock remedClock, log *remedLog, c remedCall) Ans
 		if a := remedAgentCall(w, log, c); a.Deny != "" {
 			return a
 		}
-		remedRecordAgent(w, c)
+		remedRecordAgent(w, log, c)
 		return Answer{}
 	}
-	remedRecordLead(w, c)
+	remedRecordLead(w, log, c)
 	if !remedIsEdit(c.Tool) || c.File == "" {
 		return Answer{}
 	}

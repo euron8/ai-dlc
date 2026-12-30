@@ -19,16 +19,16 @@ func (c remedCall) ownTranscript(w base.World) bool {
 }
 
 // remedRecordAgent leaves the row of a teammate's write: a verdict file's in one ledger, an artifact's, a part's
-// or a split document's in the other. The row says the write was asked for. One that cannot be left changes no
-// answer.
-func remedRecordAgent(w base.World, c remedCall) {
+// or a split document's in the other. The row says the write was asked for. One that cannot be left changes nothing
+// of what is allowed or refused, and is noted on log for the operator.
+func remedRecordAgent(w base.World, log *remedLog, c remedCall) {
 	if !remedIsEdit(c.Tool) {
 		return
 	}
 	if stem := remedVerdictStemOf(c.File); stem != "" {
-		record.StatefileVerdictAppend(w, record.StatefileVerdictWrite{V: 1, TS: c.Now, Stem: stem, AgentID: c.Agent,
-			Session: c.Session, Tool: c.Tool, ToolUseID: c.ToolUse, TranscriptPath: c.Transcript,
-			AgentHasOwn: c.ownTranscript(w)})
+		log.unwritten("verdict-write ledger", record.StatefileVerdictAppend(w, record.StatefileVerdictWrite{V: 1, TS: c.Now,
+			Stem: stem, AgentID: c.Agent, Session: c.Session, Tool: c.Tool, ToolUseID: c.ToolUse,
+			TranscriptPath: c.Transcript, AgentHasOwn: c.ownTranscript(w)}))
 	}
 	s, ok := remedSubjectOf(c.File, w.Root, true)
 	if !ok {
@@ -37,20 +37,20 @@ func remedRecordAgent(w base.World, c remedCall) {
 			return
 		}
 	}
-	remedRecordArtifact(w, c, s)
+	remedRecordArtifact(w, log, c, s)
 }
 
 // remedRecordLead leaves the row of the lead's own write of an artifact or a spec, with no agent id.
-func remedRecordLead(w base.World, c remedCall) {
+func remedRecordLead(w base.World, log *remedLog, c remedCall) {
 	if !remedIsEdit(c.Tool) || !remedLeadRecorded(c.File) {
 		return
 	}
 	if s, ok := remedSubjectOf(c.File, w.Root, false); ok {
-		remedRecordArtifact(w, c, s)
+		remedRecordArtifact(w, log, c, s)
 	}
 }
 
-func remedRecordArtifact(w base.World, c remedCall, s remedSubject) {
+func remedRecordArtifact(w base.World, log *remedLog, c remedCall, s remedSubject) {
 	root := s.Root
 	if root == "" {
 		root = "/"
@@ -58,8 +58,9 @@ func remedRecordArtifact(w base.World, c remedCall, s remedSubject) {
 	if form, ok := remedDirForm(w, root); ok {
 		root = form.Asked
 	}
-	record.ArtifactWriteAppend(w, record.ArtifactWrite{TS: c.Now, Path: s.Path, AgentID: c.Agent, Session: c.Session,
-		Tool: c.Tool, ToolUseID: c.ToolUse, TranscriptPath: c.Transcript, AgentTranscript: c.ownTranscript(w), Root: root})
+	log.unwritten("artifact-write ledger", record.ArtifactWriteAppend(w, record.ArtifactWrite{TS: c.Now, Path: s.Path,
+		AgentID: c.Agent, Session: c.Session, Tool: c.Tool, ToolUseID: c.ToolUse, TranscriptPath: c.Transcript,
+		AgentTranscript: c.ownTranscript(w), Root: root}))
 }
 
 // remedSplitDocument is the ledger's name for a file that a sections split of this project was cut from. The split

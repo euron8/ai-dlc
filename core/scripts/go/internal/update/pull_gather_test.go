@@ -25,7 +25,7 @@ func TestPullGatherOverrides(t *testing.T) {
 		g.lay(n, ovrText("O"))
 	}
 	snap := *g.snapshot()
-	u := newPullUp(t, g.w)
+	u := newPullUp(t)
 	snap.Run, snap.Theirs = "run-1-1", u.ships
 	for _, n := range names {
 		for _, step := range []struct {

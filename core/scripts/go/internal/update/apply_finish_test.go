@@ -42,7 +42,10 @@ type applyKit struct {
 func newApplyKit(t *testing.T, opts ...basetest.Option) *applyKit {
 	t.Helper()
 	from, theirs := applyKitFiles(t)
-	w, _, r := classifyPair(t, from, theirs, nil, opts...)
+	why := basetest.OtherChange("applyReleased holds these two releases with a third on them, so no prepared copy stands here, and each caller commits further releases")
+	w, _, r := classifyPairOver(t, why, from, theirs, nil, func() (base.World, *basetest.Control) {
+		return basetest.World(t, append(opts, basetest.Installed())...)
+	})
 	return applyKitOf(w, r, from, theirs)
 }
 

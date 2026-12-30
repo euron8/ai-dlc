@@ -34,8 +34,7 @@ cat "$AI_DLC_PROJECT_ROOT/VERSION"
 // releases makes a commit for each set of files, the Go tree of each whole, and returns their ids.
 func releases(t *testing.T, w base.World, dir string, trees ...map[string]string) []string {
 	t.Helper()
-	must(t, os.MkdirAll(dir, 0o755))
-	git(t, w, dir, "init", "-q", "-b", "main")
+	basetest.EmptyAtToChange(t, w, dir, basetest.OnlyThisTest)
 	var ids []string
 	for i, tree := range trees {
 		must(t, os.RemoveAll(filepath.Join(dir, "core")))

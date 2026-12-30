@@ -2,6 +2,7 @@ package update
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -209,6 +210,15 @@ func pullSettle(apart bool, staged, old, now pullEntry) (want pullEntry, merge, 
 		return want, false, false
 	}
 	return want, true, false
+}
+
+// pullStagedRenamed: the staged text of a path that HEAD has nothing at is what HEAD has under a name that the commit takes away, as a
+// `git mv` leaves it: nothing of it is lost. old is HEAD's files and gone those of them that the commit takes away.
+func pullStagedRenamed(path, blob string, old map[string]pullEntry, gone []string) bool {
+	if _, had := old[path]; had {
+		return false
+	}
+	return slices.ContainsFunc(gone, func(name string) bool { return old[name].Blob == blob })
 }
 
 // pullReplacedNote: what was staged of a file that the update commits as it is on disk is not kept.

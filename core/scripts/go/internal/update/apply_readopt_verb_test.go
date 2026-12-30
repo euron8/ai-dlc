@@ -19,7 +19,7 @@ func TestApplyReadoptVerbs(t *testing.T) {
 		core = "core/skills/ai-dlc/"
 		file = applyOverridesRel + "o.md"
 	)
-	w, _, r := classifyPair(t,
+	w, _, r := classifyPairToChange(t, basetest.OnlyThisTest,
 		classifyFiles{core + "steps/a.md": "## One\n\n" + old + "\n", core + "steps/c.md": "## One rule\n\n" + old + "\n", core + "steps/b.md": "## Two\n\ntext\n", core + "s.md": "## Rule\n\n" + old + "\n"},
 		classifyFiles{core + "steps/a.md": "## One\n\n" + new + "\n", core + "steps/c.md": "## One rule\n\n" + new + "\n", core + "s.md": "## Rule\n\nREAD AND FOLLOW `rule-bodies/rule-7.md`\n"},
 		classifyFiles{".claude/x": ""})

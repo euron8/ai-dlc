@@ -216,7 +216,7 @@ func pullSettleIndex(p Proj, s pullStaged, commit string) (notes []string, err e
 			notes = append(notes, pullKeptNote(path))
 		}
 		if !s.apart[path] && staged.Blob != "" && staged.Blob != projBlobID(nil) && // empty, or `git add -N`: nothing is lost
-			staged.Blob != s.old[path].Blob && staged.Blob != is.Blob && staged.Blob != made[path].Blob {
+			staged.Blob != s.old[path].Blob && staged.Blob != is.Blob && staged.Blob != made[path].Blob && !pullStagedRenamed(path, staged.Blob, s.old, s.Gone) {
 			notes = append(notes, pullReplacedNote(path, staged.Blob))
 		}
 		if want != staged {

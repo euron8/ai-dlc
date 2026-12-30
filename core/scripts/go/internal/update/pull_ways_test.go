@@ -703,18 +703,7 @@ func TestPullLinesAreTyped(t *testing.T) {
 	}
 
 	put(t, w.Root, typedOdd, "two\n")
-	untangle := pullUntangleWords("ai-dlc-update/untangle-1")
-	const fresh, staged = "it's untangled.md", "staged by the user.md"
-	put(t, w.Root, fresh, "one\n")
-	put(t, w.Root, staged, "mine\n")
-	g("add", "--", staged)
-	does(untangle, "git --literal-pathspecs add -- ", fresh, "index:"+fresh)
-	does(untangle, "git --literal-pathspecs commit -- ", fresh, typedHead)
-	if got := g("show", "--format=", "--name-only", "HEAD"); got != fresh {
-		t.Errorf("the untangle's commit holds %q", got)
-	}
-	g("rm", "-q", "-f", "--", staged)
-	does(untangle, "git --literal-pathspecs add -- ", typedOdd, "index:"+typedOdd)
+	g("--literal-pathspecs", "add", "--", typedOdd)
 	for _, form := range []string{"apply", "finish"} {
 		id := does(pullMovedWords(form, "B", "T", "it", []string{typedOdd}), "git hash-object ", typedOdd)
 		if id != g("rev-parse", ":"+typedOdd)+"\n" {

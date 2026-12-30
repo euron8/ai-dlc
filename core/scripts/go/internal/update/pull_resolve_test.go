@@ -49,7 +49,7 @@ var pullUpMade = basetest.Prepare(func(m *basetest.Making) error {
 }, basetest.Named("release"))
 
 // newPullUp is the releases for one test, which only reads them: a copy of the prepared ones.
-func newPullUp(t *testing.T, _ base.World) pullUp {
+func newPullUp(t *testing.T) pullUp {
 	t.Helper()
 	_, _, places := pullUpMade.Copy(t)
 	u := pullUpHeld
@@ -86,7 +86,7 @@ func pullDeclares(paths ...string) pullDeclared {
 func TestPullResolveEmptyRange(t *testing.T) {
 	basetest.Beside(t)
 	w, c := basetest.WorldToChange(t, basetest.BetweenRuns, basetest.Installed())
-	u := newPullUp(t, w)
+	u := newPullUp(t)
 	git(t, w, w.Root, "commit", "-q", "--allow-empty", "-m", "project")
 	git(t, w, w.Root, "checkout", "-q", "-B", "main")
 	stamp := func(more ...string) {
@@ -284,7 +284,7 @@ func TestPullResolveWithNoMachinery(t *testing.T) {
 func TestPullResolveRefusals(t *testing.T) {
 	basetest.Beside(t)
 	w, c := basetest.World(t, basetest.Installed())
-	u := newPullUp(t, w)
+	u := newPullUp(t)
 	row := func(name string, stamp []string, args []string, exit int, outcome, refused, line string) {
 		t.Helper()
 		must(t, os.RemoveAll(filepath.Join(w.Root, StampRel)))

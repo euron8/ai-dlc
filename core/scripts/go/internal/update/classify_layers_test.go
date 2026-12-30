@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"ai-dlc/internal/base"
@@ -57,13 +58,42 @@ func classifyLayerReleaseThen(t *testing.T) (from, theirs classifyFiles) {
 	return from, theirs
 }
 
-// classifyLayerProject lays the entries. BASE is the release's older commit, MINE one of the project's.
+// classifyLayerCommitted is a project with the one commit that a whole layer is laid on.
+var classifyLayerCommitted = basetest.Prepare(func(m *basetest.Making) error {
+	t, root := preparing{}, m.World.Root
+	put(t, root, "README", "p\n")
+	put(t, root, "tests/fixtures/there/run.sh", "x\n")
+	gitMade(m.World, root, "add", "-A")
+	classifyCommit(t, m.World, root, "-q", "-m", "a commit\tof the project with a subject longer than forty letters")
+	return nil
+}, basetest.Installed())
+
+// classifyLayerShared is the two releases that more than one test here begins from, each made once and never written.
+var classifyLayerShared struct {
+	sync.Mutex
+	live, then *sharedRelease
+}
+
+// classifyLayerReleased is classifyLayerRelease, or with then classifyLayerReleaseThen, as a repository. The first that asks brings
+// the files, for only a test can read them.
+func classifyLayerReleased(t *testing.T, then bool) *sharedRelease {
+	t.Helper()
+	read, at := classifyLayerRelease, &classifyLayerShared.live
+	if then {
+		read, at = classifyLayerReleaseThen, &classifyLayerShared.then
+	}
+	from, theirs := read(t)
+	classifyLayerShared.Lock()
+	defer classifyLayerShared.Unlock()
+	if *at == nil {
+		*at = shareRelease(func() []classifyFiles { return []classifyFiles{from, theirs} })
+	}
+	return *at
+}
+
+// classifyLayerProject lays the entries in a copy of classifyLayerCommitted. BASE is the release's older commit, MINE the project's.
 func classifyLayerProject(t *testing.T, w base.World, r ClassifyRefs, odds []classifyLayerOddOne) {
 	t.Helper()
-	put(t, w.Root, "README", "p\n")
-	put(t, w.Root, "tests/fixtures/there/run.sh", "x\n")
-	git(t, w, w.Root, "add", "-A")
-	classifyCommit(t, w, w.Root, "-q", "-m", "a commit\tof the project with a subject longer than forty letters")
 	mine := git(t, w, w.Root, "rev-parse", "HEAD")
 	over := func(name, shadows, sha, body string) {
 		put(t, w.Root, classifyLayerOverrides+"/"+name+".md", strings.NewReplacer("BASE", r.Base, "MINE", mine).Replace(
@@ -231,14 +261,14 @@ var classifyLayerStricter = map[string]bool{
 // release is laid with the contract and the schema of that day (classifyLayerReleaseThen), not with the live ones. The live
 // ones are read by TestClassifyLayersOfAProject and the tests after it.
 func TestClassifyLayersAgainstRecordedAnswers(t *testing.T) {
-	from, theirs := classifyLayerReleaseThen(t)
 	answers := classifyRecorded(t, 2)
 	classifyBoth(t, func(t *testing.T, env []string) {
 		odds := classifyLayerOdd
 		if env[0] == "LC_ALL=C" { // the shell refuses the whole run on such a byte in shadows: in the other locale, and so does the Go in both
 			odds = append(slices.Clone(odds), classifyLayerOddOne{"byte", "\xff", "head title"})
 		}
-		w, _, r := classifyPair(t, from, theirs, nil)
+		w, _, _ := classifyLayerCommitted.Copy(t)
+		r := classifyLayerReleased(t, true).over(t, w, nil)
 		classifyLayerProject(t, w, r, odds)
 		classifyLayerRecorded(t, w, r)
 		a := ClassifyLayers(w, r)
@@ -308,9 +338,9 @@ var classifyLayerEscapes = map[string]string{
 
 // The project is one for both locales: its bytes are the same in each, and so is the Go's answer. The shell's differ.
 func TestClassifyLayerEscapesAgainstRecordedAnswers(t *testing.T) {
-	from, theirs := classifyLayerReleaseThen(t)
 	answers := classifyRecorded(t, 2)
-	w, _, r := classifyPair(t, from, theirs, nil)
+	w, _ := basetest.World(t, basetest.Installed())
+	r := classifyLayerReleased(t, true).over(t, w, nil)
 	for name, value := range classifyLayerEscapes {
 		put(t, w.Root, classifyLayerOverrides+"/"+name+".md", "---\nid: "+name+"\nshadows: "+value+"\nbase_sha: "+r.Base+"\n---\n## 2. Second gate\nmine\n### deeper\nx\n## Else here\n"+classifyLayerMine+"\n")
 		put(t, w.Root, classifyLayerExtensions+"/"+name+".md", "---\nid: "+name+"\nkind: check\nhooks: steps/core.md\nextends: '"+value+"'\n---\n## Zulu of ours\n"+classifyLayerMine+"\n")
@@ -403,9 +433,9 @@ func TestClassifySectionSignsAgainstTheShell(t *testing.T) {
 
 // Every subject a verdict can be recorded on, as the shell listed them.
 func TestClassifyAdjudicableAgainstRecordedAnswers(t *testing.T) {
-	from, theirs := classifyLayerReleaseThen(t)
 	answers := classifyRecorded(t, 2)
-	w, _, r := classifyPair(t, from, theirs, nil)
+	w, _ := basetest.World(t, basetest.Installed())
+	r := classifyLayerReleased(t, true).over(t, w, nil)
 	classifyLayerRecorded(t, w, r)
 	put(t, w.Root, classifyLayerOverrides+"/lost.md", "---\nshadows: steps/carry-over-evaluation.md#2. Item Evaluation\nbase_sha: "+r.Base+"\n---\n## 2. Item Evaluation\nx\n")
 	s := ClassifyAdjudicable(w, r)
@@ -442,8 +472,8 @@ func TestClassifyAdjudicableAgainstRecordedAnswers(t *testing.T) {
 // The answers the project comes to that the shell does not hold the Go to.
 func TestClassifyLayersOfAProject(t *testing.T) {
 	basetest.Beside(t)
-	from, theirs := classifyLayerRelease(t)
-	w, _, r := classifyPair(t, from, theirs, nil)
+	w, _, _ := classifyLayerCommitted.Copy(t)
+	r := classifyLayerReleased(t, false).over(t, w, nil)
 	classifyLayerProject(t, w, r, classifyLayerOdd)
 	a := ClassifyLayers(w, r)
 	if err := a.Err(); err != nil {
@@ -610,8 +640,8 @@ func classifyLayerRecorded(t *testing.T, w base.World, r ClassifyRefs) (digest m
 
 func TestClassifyLayerVerdicts(t *testing.T) {
 	basetest.Beside(t)
-	from, theirs := classifyLayerRelease(t)
-	w, _, r := classifyPair(t, from, theirs, nil)
+	w, _ := basetest.World(t, basetest.Installed())
+	r := classifyLayerReleased(t, false).over(t, w, nil)
 	digest := classifyLayerRecorded(t, w, r)
 	// What a sprint left behind is no subject of this.
 	put(t, w.Root, classifyOut+"sprint-1/gate-log.md", "## Zulu\nhooks: steps/none.md\n")
@@ -655,20 +685,22 @@ func classifyLayerCount(rows []ClassifyLayer, status string) (n int) {
 	return n
 }
 
-// classifyLayerSmall is a project with one entry that a verdict clears, for the tests that take one thing away.
-func classifyLayerSmall(t *testing.T) (base.World, *basetest.Control, ClassifyRefs) {
-	t.Helper()
-	from, theirs := classifyLayerRelease(t)
-	w, c, r := classifyPair(t, from, theirs, classifyFiles{
+// classifyLayerSmallFiles is a project with one entry that a verdict can clear, for the tests that take one thing away.
+func classifyLayerSmallFiles() classifyFiles {
+	return classifyFiles{
 		classifyLayerExtensions + "/one.md": "---\nid: one\nkind: check\nhooks: steps/core.md\n---\n## 1. Our words\n" + classifyLayerMine + "\n",
 		KeyRegisterRel:                      "",
-	})
+	}
+}
+
+// classifyLayerSmallCleared records the verdict that clears that entry.
+func classifyLayerSmallCleared(t *testing.T, w base.World, r ClassifyRefs) {
+	t.Helper()
 	row, _ := classifyLayerRow(ClassifyLayers(w, r).Rows, "one", ClassifyVerdictMissing)
 	put(t, w.Root, KeyRegisterRel, classifyLayerLine1(row.Digest, ClassifyKeepVerdict, ""))
 	if a := ClassifyLayers(w, r); a.Err() != nil || len(a.Rows) != 2 || a.Rows[1].Verdict != ClassifyKeepVerdict {
 		t.Fatalf("%v %+v", a.Err(), a.Rows)
 	}
-	return w, c, r
 }
 
 func classifyLayerLine1(digest, verdict, more string) string {
@@ -678,7 +710,13 @@ func classifyLayerLine1(digest, verdict, more string) string {
 
 func TestClassifyLayersRefuse(t *testing.T) {
 	basetest.Beside(t)
-	w, _, r := classifyLayerSmall(t)
+	// The release is this test's own: the last case moves one of its objects.
+	from, theirs := classifyLayerRelease(t)
+	loose := basetest.OtherChange("a refusal is tried by moving one loose object of the release, and a prepared copy holds its objects packed")
+	w, _, r := classifyPairOver(t, loose, from, theirs, classifyLayerSmallFiles(), func() (base.World, *basetest.Control) {
+		return basetest.World(t, basetest.Installed())
+	})
+	classifyLayerSmallCleared(t, w, r)
 	register, err := os.ReadFile(filepath.Join(w.Root, KeyRegisterRel))
 	must(t, err)
 	in := func(rel string) string { return filepath.Join(w.Root, rel) }
@@ -825,7 +863,15 @@ func TestClassifyLayersRefuseTheRelease(t *testing.T) {
 
 func TestClassifyLayersStandAlone(t *testing.T) {
 	basetest.Beside(t)
-	w, c, r := classifyLayerSmall(t)
+	w, c := basetest.World(t, basetest.Installed())
+	// The test writes the release's settings: a copy of the shared one's files.
+	released := classifyLayerReleased(t, false)
+	_, _, places := released.ReadOnly(t)
+	dist := filepath.Join(filepath.Dir(w.Root), "release")
+	must(t, os.CopyFS(dist, os.DirFS(places[basetest.Project])))
+	classifyLayerSmallFiles().lay(t, w.Root)
+	r := releaseRefs(t, w, dist, released.ids)
+	classifyLayerSmallCleared(t, w, r)
 	want := fmt.Sprint(ClassifyLayers(w, r))
 	for k, v := range map[string]string{"GIT_DIR": "/nowhere", "GIT_WORK_TREE": "/nowhere", "GIT_LITERAL_PATHSPECS": "0", "GIT_ICASE_PATHSPECS": "1",
 		"GIT_EXTERNAL_DIFF": "false", "GIT_DIFF_OPTS": "-U9", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "diff.noprefix", "GIT_CONFIG_VALUE_0": "true"} {

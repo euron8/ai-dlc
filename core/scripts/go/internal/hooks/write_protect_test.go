@@ -211,31 +211,76 @@ func TestWriteProtectLayerFile(t *testing.T) {
 	}
 }
 
-// A log that cannot be written changes no answer, and nothing that is not a plain file is opened.
+// A log that cannot be written changes nothing of what is allowed or refused, and nothing that is not a plain file
+// is opened. An entry that was not written whole is told to the operator; a call with no entry says nothing.
 func TestWriteProtectLogUnwritable(t *testing.T) {
-	breaks := map[string]func(w *base.World, dir, log string) error{
-		"the directory is a file": func(_ *base.World, dir, _ string) error { return os.WriteFile(dir, nil, 0o644) },
-		"the log is a directory":  func(_ *base.World, _, log string) error { return os.MkdirAll(log, 0o755) },
-		"no lock": func(w *base.World, _, _ string) error {
+	const lost = "ai-dlc-protect: this call's entry was not written whole to the context-mode protection log: "
+	breaks := map[string]struct {
+		breakIt func(w *base.World, dir, log string) error
+		why     string // what the message must hold after its opening words; "" for no message
+	}{
+		"the directory is a file": {func(_ *base.World, dir, _ string) error { return os.WriteFile(dir, nil, 0o644) }, "director"},
+		"the log is a directory":  {func(_ *base.World, _, log string) error { return os.MkdirAll(log, 0o755) }, "the log is not a plain file"},
+		"no lock": {func(w *base.World, _, _ string) error {
 			w.Lock = func(base.LockSpec) (func(), error) { return nil, errors.New("held") }
 			return nil
-		},
+		}, ""},
+		"the entry is not appended": {func(w *base.World, _, _ string) error {
+			w.FS = writeProtectNoAppend{w.FS, false}
+			return nil
+		}, "no append"},
+		"the header is not appended": {func(w *base.World, _, _ string) error {
+			w.FS = writeProtectNoAppend{w.FS, true}
+			return nil
+		}, ""},
 	}
-	for name, f := range breaks {
+	for name, c := range breaks {
 		w, _ := writeTestWorld(t)
-		if err := f(&w, record.OutputDir(w), record.OutputPath(w, writeProtectLogName)); err != nil {
+		if err := c.breakIt(&w, record.OutputDir(w), record.OutputPath(w, writeProtectLogName)); err != nil {
 			t.Fatal(err)
 		}
-		if a := writeProtect(w, writeProtectPayload(t, writeProtectIndex, `{"path":"CLAUDE.md"}`)); a.Deny == "" || a.Context == "" {
+		told := func(call string, a Answer) {
+			t.Helper()
+			if c.why == "" {
+				if a.Message != "" {
+					t.Errorf("%s, %s: message %q, want none", name, call, a.Message)
+				}
+			} else if why, ok := strings.CutPrefix(a.Message, lost); !ok || !strings.Contains(why, c.why) {
+				t.Errorf("%s, %s: message %q, want %q and %q", name, call, a.Message, lost, c.why)
+			}
+		}
+		if a := writeProtect(w, Payload{}); a.Message != "" {
+			t.Errorf("%s, no entry: message %q", name, a.Message)
+		}
+		a := writeProtect(w, writeProtectPayload(t, writeProtectIndex, `{"path":"CLAUDE.md"}`))
+		if a.Deny == "" || a.Context == "" {
 			t.Errorf("%s: %+v, want a refusal with context", name, a)
 		}
-		if a := writeProtect(w, writeProtectPayload(t, writeProtectIndex, `{"path":"README.md"}`)); a.Deny != "" {
+		told("a refused call", a)
+		a = writeProtect(w, writeProtectPayload(t, writeProtectIndex, `{"path":"README.md"}`))
+		if a.Deny != "" {
 			t.Errorf("%s: an allowed call is refused: %q", name, a.Deny)
 		}
-		if name == "no lock" && strings.Count(writeProtectLogText(t, w), "## ") != 2 {
-			t.Errorf("%s: the entries are lost: %q", name, writeProtectLogText(t, w))
+		told("an allowed call", a)
+		if name == "no lock" || name == "the header is not appended" {
+			if got := writeProtectLogText(t, w); strings.Count(got, "## ") != 2 {
+				t.Errorf("%s: the entries are lost: %q", name, got)
+			}
 		}
 	}
+}
+
+// writeProtectNoAppend refuses the append of the header, or of anything but the header.
+type writeProtectNoAppend struct {
+	base.FS
+	header bool
+}
+
+func (f writeProtectNoAppend) Append(path string, data []byte, mode uint32) error {
+	if (string(data) == writeProtectHeader) == f.header {
+		return errors.New("no append")
+	}
+	return f.FS.Append(path, data, mode)
 }
 
 // Through the frame: the row is attached, and a refusal goes out with its context.

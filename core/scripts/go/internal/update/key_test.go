@@ -31,16 +31,35 @@ func TestKeyFamilies(t *testing.T) {
 	}
 }
 
-// A project with one commit.
+// keyBuild makes the one commit of a project with one commit, in root.
+func keyBuild(t testing.TB, root string, add, commit func()) {
+	put(t, root, "core/gone.md", "committed here")
+	put(t, root, "core/a b.md", "a name with a blank")
+	put(t, root, "o.md", "one\ntwo\n")
+	add()
+	commit()
+}
+
+// keyCommitted is that project, made once.
+var keyCommitted = basetest.Prepare(func(m *basetest.Making) error {
+	root := m.World.Root
+	keyBuild(preparing{}, root, func() { gitMade(m.World, root, "add", "-A") }, func() { gitMade(dated(m.World), root, "commit", "-qm", "one") })
+	return nil
+}, basetest.Installed())
+
+// keyOver opens the project of w and a reader of it as a release, and gives its commit.
+func keyOver(t *testing.T, w base.World) (base.World, Proj, *Dist, string) {
+	t.Helper()
+	p, err := ProjOpen(w, w.Root)
+	must(t, err)
+	return w, p, DistOpen(w, p.Root()), git(t, w, p.Root(), "rev-parse", "HEAD")
+}
+
+// A project with one commit: a copy of the prepared one.
 func keyWorld(t *testing.T) (base.World, Proj, *Dist, string) {
 	t.Helper()
-	w, p := openProj(t)
-	put(t, p.Root(), "core/gone.md", "committed here")
-	put(t, p.Root(), "core/a b.md", "a name with a blank")
-	put(t, p.Root(), "o.md", "one\ntwo\n")
-	git(t, w, p.Root(), "add", "-A")
-	git(t, dated(w), p.Root(), "commit", "-qm", "one")
-	return w, p, DistOpen(w, p.Root()), git(t, w, p.Root(), "rev-parse", "HEAD")
+	w, _, _ := keyCommitted.Copy(t)
+	return keyOver(t, w)
 }
 
 // The shell's side is pull-key.sh's pk_region_asks <region file> ask-families.tsv <project> <release> <project>, and
@@ -77,7 +96,10 @@ func TestKeyRegionAsksAgainstTheShell(t *testing.T) {
 
 func TestKeyRegionAsksRefuses(t *testing.T) {
 	basetest.Beside(t)
-	w, p, d, _ := keyWorld(t)
+	// The project is this test's own: the last case moves one of its objects.
+	w, _ := basetest.WorldToChange(t, basetest.OtherChange("a refusal is tried by moving one loose object of the project, and a prepared copy holds its objects packed"), basetest.Installed())
+	keyBuild(t, w.Root, func() { git(t, w, w.Root, "add", "-A") }, func() { git(t, dated(w), w.Root, "commit", "-qm", "one") })
+	_, p, d, _ := keyOver(t, w)
 	asks, err := KeyRegionAsks(d, "HEAD", p, []byte("ORPHANED-UNKNOWN->CLASSIFY  core/a b.md\n"))
 	if err != nil || len(asks) != 1 || asks[0].Path != "core/a b.md" {
 		t.Fatalf("a path with a blank: %+v, %v", asks, err)

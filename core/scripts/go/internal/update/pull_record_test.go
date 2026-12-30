@@ -13,7 +13,7 @@ import (
 func TestPullRecord(t *testing.T) {
 	basetest.Beside(t)
 	w, c := basetest.World(t, basetest.Installed())
-	u := newPullUp(t, w)
+	u := newPullUp(t)
 	_, err := CloneFetch(w, CloneSpec{Project: w.Root, Upstream: u.dir})
 	must(t, err)
 	put(t, w.Root, ".claude/schemas/pipeline-state-paths.json", pullTestSchema)

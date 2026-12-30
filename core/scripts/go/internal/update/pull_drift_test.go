@@ -14,7 +14,7 @@ import (
 func TestPullRegisterDrift(t *testing.T) {
 	basetest.Beside(t)
 	w, c := basetest.WorldToChange(t, basetest.BetweenRuns, basetest.Installed())
-	u := newPullUp(t, w)
+	u := newPullUp(t)
 	if _, err := CloneFetch(w, CloneSpec{Project: w.Root, Upstream: u.dir}); err != nil {
 		t.Fatal(err)
 	}

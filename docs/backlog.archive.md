@@ -64276,3 +64276,78 @@ Step: n/a
 Provenance: batch 286, found by STORYWRITES2 (BL-1404); id allocated by the lead.
 
 verify: sh cd core/scripts/go || exit 9; grep -q "^func TestSprintDeriveLackingEntry(" internal/record/sprint_verb_test.go || exit 1; n="$(go test -count=1 -v -run "^(TestSprintDeriveLackingEntry|TestTransitionThreeStatusMended)$" ./internal/record ./internal/gate | grep -cE "^--- PASS: (TestSprintDeriveLackingEntry|TestTransitionThreeStatusMended) ")" || n=0; [ "$n" -eq 2 ] || exit 1
+## BL-1476 — the steps of an update and their order, in Go
+
+**PARTIAL (v0.1472.0).** Batch 286, Go unit U7. Items 1 to 9 are built. The old scripts are deleted and nothing calls them. The entry stays open for item 11, `verify: manual`.
+
+**PARTIAL (v0.1554.0).** Batch 286, cluster STALERECORDS, text only. Item 11 is reworded and still open: the untangle's own delivery is settled, and two differences are left.
+
+Filed 2026-12-26 (batch 286). Owner: `core/scripts/go/internal/update/` (the `pull*` files and `replaced_u7.go`) and `core/scripts/go/internal/jointest/pull_join_test.go`.
+
+Goal, one done condition: a session runs an update from its first step to its pull request through `ai-dlc-update pull <form>`, and `pull.sh` has no caller.
+
+Work list:
+
+1. BUILT. `pull resolve [<ref>]`: the release is fetched and the two commits are printed; `EMPTY-RANGE` only when it is proven that nothing is delivered and nothing is owed.
+2. BUILT. `pull gate`, `pull dry-run`, `pull register-drift`: the self-update gate, the report without a write, and one register row written.
+3. BUILT. `pull apply`: the questions and the HARD rows are printed and stop it before the branch and before any write; then the branch, the write, and what the session owes.
+4. BUILT. `pull finish`: the finish of package `update`, its rows, and the repair rows for the escalation file, which the incoming release now answers.
+5. BUILT. `pull merge` for one override, and `pull record` for files edited after the pull wrote them.
+6. BUILT. `pull deliver`: the commit is made from an index of its own, then pushed, and one pull request is made or brought up to date. A run stopped after the commit makes no second commit and no second pull request.
+7. BUILT. `pull pr-body`, `pull cut-from`, `pull merge-approval`. No form merges.
+8. BUILT. The records under `<git dir>/ai-dlc-pull/`, in the shell's formats, read and written back byte for byte. A pull that `pull.sh` began can be finished here.
+9. BUILT. The join test: a release that changes Go source goes into a project through the project's own `launch`, from `pull resolve` to `pull deliver`, with two stops by TERM in between.
+10. BUILT by BL-1478 (0.1475.0): the step files, which name these verbs and the printed lines.
+11. DONE: (a) BUILT, (b) CLOSED BY A READING, both in the last paragraph below. Reworded in batch 286, cluster STALERECORDS: `untangle.md` step 8 forbids `pull deliver` on purpose and `core/scripts/go/internal/update/pull_deliver.go:138` refuses it: that half is settled. Was open then:
+    - (a) The two hand recipes differ. `pullUntangleWords` (`update/pull_deliver_decide.go:54`) commits by path, gives the plan as the pull request's body and does not look for an open pull request. `core/skills/ai-dlc-update/untangle.md` step 8 commits the index, writes a summary and looks for an open one first.
+    - (b) After `REFUSED deliver-committed`, `core/skills/ai-dlc-update/SKILL.md` (from `:1249`) has the session push and run `gh` by hand, and `update/pull_deliver.go:205` prints that push with the reason.
+
+    Found by reading in batch 286 (HANDSTEPS): to take an untangle's branch, `pull deliver` needs a record of the untangle's files, as `pull record` keeps for a pull, made by the step that writes them. After `deliver-committed` the program cannot tell what else the commit holds.
+
+What the Go decides otherwise than the shell. Stricter:
+
+- A record of the pull that is there and cannot be read or parsed is named. A form that rests on it is exit 2; `pull resolve` then does not take the range as empty.
+- `pull apply` over the unfinished pull of another release is refused before any question, branch or record: while its mark (`.claude/.ai-dlc-applying`) is there, whether its writes were committed or not, and on its `ai-dlc-update/*` branch until it is delivered. Without the mark and on another branch, only a file that still holds what that pull wrote stops it.
+- `pull apply` on an `ai-dlc-update/*` branch takes note of what you have changed there, as it does off one, and `pull deliver` leaves it out of the commit. The shell takes no note on such a branch and commits every changed file.
+- `pull apply` takes that note anew on every run until one has begun to write, so what you change between a question and its answer is left out of the commit, also when `pull finish` or `pull merge` ran in between. The shell keeps its first note and commits those changes without a word. A file you had changed and that now holds exactly what the release ships is delivered with the update, unless something of it is staged. An apply that is stopped or killed leaves a record of its writes, and the next one names each file edited since: on the update branch it takes the file and says so; on another branch it refuses an edited file, and a new one it takes and names. A file in which git shows no change any more, put back or taken away or ignored, stops neither: one `NOTE pull-writes-put-back` line names them, and the apply decides about them anew.
+- `pull apply` asks first of all whether a push of `self-update push` was stopped half way, and then answers exit 1 (`REFUSED apply-self-update-unfinished rc=1`) with the command that ends the push. `pull finish` does not ask it.
+- A file that was taken out of the index and is still on disk stops `pull deliver` when the pull did not write it. Once `pull record` has named it, the update commits it as it is on disk; one that the pull wrote, and that was in the index when the pull began, is committed so at once. The shell commits both so without a word. Where git ignores a file that was clean when the pull began, its removal is committed, as in the shell; here a `NOTE deliver-untracked` line tells of it in the output, in the commit message and in a pull request that the same run opens or edits.
+- Every `pull` verb asks `base.OwnGitDir` for the project before its first other git call and its first write. A caller whose `GIT_DIR` names another repository, or none, is refused with exit 2 and nothing is written. The git calls, the push with the project's own pre-push hook, and `gh` get none of the names of `base.GitVars`.
+- A file that is on disk as the release ships it and that the update's commit does not hold so, because it was staged, taken out of the index or ignored, is told of (`NOTE deliver-not-in-commit`, one line for all). So is a file that the release takes away, that is not on disk, and that the update's commit still holds because the update did not remove it (`NOTE deliver-not-removed`). So is a mode that the update's commit gives a file and that no release asked for (`NOTE deliver-mode`), and a version you had staged of a file that the update commits as it is on disk (`NOTE deliver-staged-replaced`, with the command that still prints it). By reading, the shell is silent in each.
+- `pull deliver` for another release than the one whose record stands undelivered is refused before any write, exit 1, and so is one for a release whose apply has not begun, where a record tells. When the project's commit holds that release all the same, and no other update is under way, the refusal says so (`REFUSED deliver-committed`) and how to push the branch by hand: beside another release's records the step pushes nothing. When that commit is at a third release, the refusal says that, and prints no `pull apply`. By reading, the shell commits what is there under the name it was given.
+- Every file that the update's commit takes away is told of by a `NOTE deliver-gone` line, but for one whose removal a step recorded or `--whole` named: the update's own ledgers and answers, for one, when you deleted them. So is a file that a commit hook took out of the commit, or left in it as it was before the update (`NOTE deliver-left-out`); such a file stops nothing. The lines are in the output and in a pull request that the same run opens or edits, those of the first kind in the commit message too. The shell commits such a removal, and by reading prints no line for it.
+- `pull finish`, `pull merge` and `pull record` for another release than the one whose record stands undelivered leave that record as it is. So do they for a delivered release once another has begun. The shell's `finish` writes the record anew in both cases.
+- `pull merge`: an override that holds the marks of an earlier merge, that is not UTF-8 or holds a NUL, or that is a link, is refused.
+- `pull deliver` refuses, before any write, a file that was there untracked or newly staged when the pull began and that the pull also names; `--whole <path>` takes it. A file that holds exactly what the pull writes passes. It also stops before the push when a commit hook added an edit of the operator's to a file that was taken apart; the commit stays local, and the undo it prints is `git reset --soft`, so what was staged stays staged. For what the hook made or changed itself it prints the `pull record` command to run first. The stop holds also when that commit was amended, rebased or squashed into the one below.
+- `pull deliver` refuses, before any write, a file that was made, deleted, renamed or staged, or whose kind, mode or link target changed, after the pull's last step, when neither a row of the pull nor the record of its writes names it (a mode alone, of a file the record names, is told of); one that is gone, also when a row names it. The shell commits it without a word. `pull record` takes each of them, and the refusal prints that command whole; `--whole` takes one that was made, deleted or renamed, or that you had changed before the pull and staged since. New files in the update's own directory under `_bmad-output/` pass, and agent definitions the program renders, new or taken away (the second is told of); one that it changed is refused, as in the shell. New files that the BMAD installer writes under `_bmad/` when `pull deliver` has asked for it are refused too, and `pull record` takes them.
+- `pull finish` and `pull record` leave out of the record a file that was the operator's before the pull and was staged since; the shell records it as the pull's. A new file made between two steps is recorded by both; here a `NOTE pull-writes-absorbed` line names it.
+- `pull deliver` refuses a changed file whose name holds a tab or a line end, with a line that names it, before anything is committed.
+- `pull merge-approval` never answers yes from a history that could not be read whole.
+
+Otherwise, and not stricter:
+
+- The arguments for the release's clone and the project's path are gone. The exits are 0, 1 and 2, where the shell also used 3.
+- `pull resolve` of a project that is at the release already answers `EMPTY-RANGE` with exit 0 when nothing is owed; the shell refused every equal pair. When something is owed it refuses with exit 1 and names what; when that cannot be told it is exit 2, `empty-range-unproven`. It looks for every core file the release declares, the shell only for those under `scripts/ai-dlc`, so it can answer `RESOLVE` where the shell answered `EMPTY-RANGE`.
+- A detector the report could not run is `NOTE detector-refused <name>`, no longer a line that opens with `REFUSED`.
+- `DECIDE` prints a path without `core/`. So did `WORK classify`, until BL-1531.
+- The repair rows for the escalation file come with the `pull finish` that moves the stamp, no longer with the apply.
+- A merged override keeps its last line as it was, without a line end added, and a shadowed section inside another is merged once.
+- A report with CRLF line ends is read as one with LF. The shell keeps the CR in the path and the id of a block, so a question answered under the shell is asked again here (read in both programs, not run).
+- A report's region is not kept for a later run, so `PULL seed:` and its three notes are gone.
+
+Limits: the pipeline runs on these since 0.1475.0 (BL-1478). The Go and the shell use two locks, so a session that still runs `pull.sh deliver` or `pull.sh record` by hand while another runs a Go form is not held back; no shipped text leads there. An index settled by a second `pull deliver` may stay so when that run is then refused. When `pull deliver` is killed before its commit and everything is then committed by hand, that commit is held for a look as if a hook had changed it. The same goes for a later commit of yours when every file of the pull was one you had changed too and `pull deliver` was killed after its commit.
+
+Step: n/a
+
+Provenance: batch 286, Go unit U7, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+**LANDED (v0.1559.0).** Batch 286, UPDATELEFT. Items 1 to 10 are built, as above, and item 11 is done.
+
+- 11(a) BUILT. The refusal of an untangle branch gives no recipe of its own and cites step 8 of `core/skills/ai-dlc-update/untangle.md` (`pullUntangleWords`, `core/scripts/go/internal/update/pull_deliver_decide.go:55`), so one recipe is left.
+- 11(b) CLOSED BY A READING, not built. After `REFUSED deliver-committed` the skill tells the session to "push with the command the refusal prints" (`core/skills/ai-dlc-update/SKILL.md:1251`), and that command is the one `core/scripts/go/internal/update/pull_deliver.go:205` prints, so the two do not contradict.
+- Not taken up: `pull deliver` on an untangle branch (`pull_deliver.go:138` refuses it) would need a new record step that keeps the untangle's files, which is a separate design.
+
+verify: manual
+
