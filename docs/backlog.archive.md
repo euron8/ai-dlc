@@ -63783,3 +63783,324 @@ Step: n/a
 Provenance: batch 286; id allocated by lead ai-dlc-manager.
 
 verify: sh cd core/scripts/go || exit 9; grep -qF '{"a record block quoted whole", part, ' internal/round/join_part_decide_test.go || exit 1; grep -qF '{"a later entry only quoted, three backticks in four", spec, ' internal/round/conv_j2_test.go || exit 1; n="$(go test -count=1 -v -run "^(TestJoinCiteParts|TestJoinCiteEscalated|TestJoinSeatCited|TestConvJ2Entries|TestConvJ2FenceReaders|TestConvArmJ2One|TestJoinPartFields|TestJoinPartZeroByteLine|TestJoinRecordSources)$" ./internal/round | grep -cE "^--- PASS: (TestJoinCiteParts|TestJoinCiteEscalated|TestJoinSeatCited|TestConvJ2Entries|TestConvJ2FenceReaders|TestConvArmJ2One|TestJoinPartFields|TestJoinPartZeroByteLine|TestJoinRecordSources) ")"; [ "$n" = 9 ] || exit 3
+## BL-1387 — a shell that held one old child can read a failed command as passed
+
+**PARTIAL (v0.1406.0).** Batch 286, cluster LOSTEXIT. Items 1 to 11 are built and items 12 to 15 are open, so the entry stays open, `verify: manual`.
+
+**PARTIAL (v0.1408.0).** Batch 286, cluster LOSTREAD. Item 14 is built, item 16 is built except for the lines it names, and item 12 is closed as built in 0.1407.0; items 13, 15, 16 and 17 are open.
+
+**PARTIAL (v0.1409.0).** Batch 286, PORT0, unit 0-supply (BL-1384's release). Item 15 is built, and so are the push-hook places item 16 names; item 16's other open line and items 13 and 17 are open, so the entry stays open, `verify: manual`.
+
+**PARTIAL (v0.1414.0).** Batch 286, cluster HARNESS. Item 17 is built in part: 215 lines in 49 scripts are repaired, and item 17 says how they were counted and forced, what is still exposed and what was found and not built. Its reading is not finished. Items 13 and 17 and item 16's one line in `merge-review-shards.sh` are open, so the entry stays open, `verify: manual` unchanged.
+
+**PARTIAL (v0.1554.0).** Batch 286, cluster STALERECORDS, text only. Items 13, 16 and 17 are closed, because every script and fixture they list is deleted (0.1475.0, and 0.1506.0 for the update engine); both push hooks were rewritten and read whole, and hold none of the listed places. Item 18, new, with two sites, is the one open item. Of the `.sh` paths named at daa1ec905 in this entry, BL-1391, BL-1395, BL-1397, BL-1465 and BL-1476, 166 in all, `git ls-files` lists none by file name outside `docs/analysis`; it lists `scripts/install.sh` in the same run.
+
+**LANDED (v0.1556.0).** Batch 286, cluster HOOKPID. Item 18 is built, nine commands in parentheses and one `( : )` before the removals; no item of this entry is open.
+
+**DEFECT.** Filed 2026-12-24 (batch 286). Owner: `.githooks/pre-push`, `core/scripts/go/launch` and `scripts/uninstall.sh`, item 18.
+
+Goal, one done condition: neither a confirmed site on the list below nor any site that item 18 names decides a pass or a fail on a status that bash 3.2 can lose. A number that is only as old as the commands just before it does not count: a full lap would have to fit in that gap.
+
+What was wrong. macOS bash 3.2 keeps `last_made_pid`, the pid of the shell's last plain fork: an external command, a pipeline element or a `( )` subshell. `$( )` puts the old value back, and a subshell inherits it. `execute_cmd.c:678` and `:707-727` wait for a foreground simple command only when its pid differs from that one, because the `RECYCLES_PIDS` guard at `:676` is not compiled on macOS. When the system's pid counter goes a full lap (99,899 pids; about 26 s in one sample of a busy box, 08:33 EST Dec 24) while a shell holds one old pid, and the next command is given that number, the shell never waits for it and its status reads 0. For a single command the loss is always to 0. In a function whose last plain command gets the held pid, the caller reads that command's status in place of the function's `return` value, in either direction (forced; item 16 has the sites).
+
+Two more facts, found in this release's forced runs:
+
+- The shell that does not wait for a command also does not wait for its output. So a command that SUCCEEDS can have its output file read before it is complete. Seen at `core/skills/ai-dlc-update/reconcile/pull-key.sh:323` (`/Users/n8/.cache/ai-dlc/handoffs/batch-286/HARNESS-forcing/w7/catfile.out`), `core/scripts/gate-transition.sh:598` (`g3/force.out` in that folder) and `core/scripts/validate-layer-entries.sh:2367` and `:2572` (`h2/force.out`, `g2/force.out`).
+- A background child that has exited and was never waited for by pid leaves its number behind, and then `( cmd )` and `$(exec cmd)` lose the status too: 10 of 10 forced runs. After `wait <pid>` it was 0 of 10, after a bare `wait` 10 of 10. Inside a `$( … )` forked from such a shell the loss is inherited, 10 of 10; inside a plain `( … )` it is not, 0 of 10. Two independent runs: `w7/bg.sh` with `w7/bg.out`, and `r10/rerun.sh` with `r10/rerun.out`, in the same folder. Not established: how often this happens by itself, and that the shipped `/bin/bash` behaves as the build does.
+
+Which forms keep the status, where `cmd` is one external command; each was forced. `( cmd )`, `$(exec cmd 2>&1)` and `$( ( cmd 2>&1 ) )` keep it wherever the shell has no exited background child that was not waited for by pid; with one, wait for that pid first, or start the job from a subshell. The rule line is `.claude/rules/tool-hazards.md:132`. A plain `$(cmd)` keeps it only when it has no redirect (`builtins/evalstring.c:280-291`) and runs directly in the main script or in a function called from it. It can lose it when redirected, nested in another `$( )`, in `eval`, at the top level of a sourced file or in a trap. `( function )` and `( cd x && cmd )` can lose it too. `exec` also changes one case: a program that exists but cannot start gives status 1, not 126. Where that matters, `( cmd )` is the form to use.
+
+The sighting: a sandboxed counted run of `validator-path-resolution`, 08:19 EST Dec 24, read rc=0 in one layout and rc=2 in the other from `validate-spawn-ledger.sh`, with the same refusal text in both.
+
+Forced result: with one fork given the pid of the shell's last plain fork, the fixture's own `run_one` read 0 three times of three; with no reuse, and with the reuse put on three other forks, it read 2 three times of three each.
+
+Work list:
+
+1. BUILT. `ps_run` in `.githooks/pre-push` and `core/git-hooks/pre-push`: a `( : )` before each queued step, so the step's subshell inherits a new pid and not one held since an earlier step. One added fork for each step that runs. This also repairs the hooks' agent-definitions step (`.githooks/pre-push:787`, `core/git-hooks/pre-push:550`), a shown false pass that an earlier reading had wrongly cleared: forced on the `.githooks` step, by reading on the consumer one.
+2. BUILT. `run_one` in `core/fixtures/validator-path-resolution/run.sh`: `exec`, so the substitution's own process becomes the script and no second fork is left to lose.
+3. BUILT. The `round state` grep in `core/fixtures/gate-resume/run.sh`: parentheses.
+4. BUILT. The census line of `judge_tree` in `scripts/validate-fixture-inprocess.sh`: parentheses.
+5. BUILT. The grep that decides the printed consumer rc in `scripts/seed-verdict-store.sh`: parentheses.
+6. BUILT. `arm` in `core/scripts/retro-gate.sh`: parentheses around the validator. Exposure not shown, consumer durations unmeasured.
+7. BUILT. Five lines in gate 3 of `core/scripts/gate-transition.sh`: `arm`, `derive-stories --check`, `merge-review-shards.sh --record-partition`, `validate-spawn-ledger.sh` and `gate-run.sh arms`. `exec`, so the subshell becomes the script. Exposure not shown, durations unmeasured.
+8. BUILT. The `ln` in `sp_tick` of `core/scripts/slot-pool.sh`, whose status decides which run owns the tick: parentheses. Tuner noise only, cannot turn a failure into a pass.
+9. BUILT. Twelve sites in five scripts whose false 0 lets a failure pass. Exposure not shown, durations unmeasured.
+   - `core/skills/ai-dlc-update/reconcile/apply.sh:2141`, `retired-layer-passage.sh`: no row says that the detector refused.
+   - `apply.sh:4159`, `validate-hook-registration.sh`: no row says that a hook is unregistered, or that the check could not run.
+   - `apply.sh:4394`, the transient-ignore `--check`: no row says that the block is missing or out of date.
+   - `apply.sh:4496`, the agent-definitions `--check`: no row says that the definitions are out of date or unreadable.
+   - `core/scripts/retro-close.sh:424`, `audit-rule-files.sh`: the retro commit goes ahead over a tier-1 finding.
+   - `retro-close.sh:449`, `git commit`: a refused commit is reported as made, with the old HEAD.
+   - `retro-close.sh:722`, the falsifier runner: a refused or unrun command is reported as run.
+   - `core/scripts/core-paths.sh:549`: the audit passes with a citation that the validator refused.
+   - `core-paths.sh:574`: a touched path is cleared by a timed decision that the validator refused.
+   - `core/scripts/validate-held-stories.sh:523`: a hold is released by a timed decision that does not release it.
+   - `core/scripts/validate-artifact-paths.sh:116` and `:117`: the resolver's error text is taken as its answer.
+
+   Nine use `exec`. `retro-close.sh:449` is a plain command and uses `( cmd )`. `apply.sh:4394` and `validate-held-stories.sh:523` use `$( ( cmd 2>&1 ) )`, because `apply-restamp-worklist` and `held-stories` answer those calls with a shell function named `bash`, which `exec` would pass by.
+10. BUILT. The session hooks under `core/hooks`; 38 of 38 hook files were read line by line and 12 changed. Every repair is parentheses and none is `exec`, because some fixtures replace `bash` with a function and `exec` changes the parent of the started script. 35 forced cases: each keeps its answer when repaired and changes it without the repair. Line numbers are at the base; the comment lines added here move later ones.
+
+   A check allowed wrongly:
+   - `ai-dlc-gate-remediation-guard.sh:1678`, `:1713`, `:1761`, `:1764`, `:1777`, `:1780`, `:1861`, `:1883`, `:1890`, `:1892`, `:2020`, `:2141`: a refused timed decision, citation, suppression, waiver or repair record lifts the deny.
+   - `ai-dlc-derivation-capture.sh:332` (complete mask read as empty), `:596` and `:625`: a derivation that does not hold is not reported.
+   - `ai-dlc-continue.sh:1600` and `:1880`: a series the validator refused reads as judged, and a question reads as an open decision, so the stop goes through.
+   - `ai-dlc-artifact-path-guard.sh:128`: a path outside the sprint slot reads as exempt.
+   - `ai-dlc-protected-set.sh:117`: a malformed `protected-paths.json` reads as sound, so the deny it owes is not made.
+
+   A check blocked wrongly:
+   - `ai-dlc-continue.sh:838` and `:2072`: a handoff nobody asked for is armed, and a stop is refused although the operator paused.
+   - `ai-dlc-handoff-pending.sh:86`, `:171` and `:236`: a handoff that was completed, or never asked for, reads as owed.
+   - `ai-dlc-derivation-capture.sh:332` (failed mask read as made) and `:638`: an edit is judged on a bad mask, or a crashed validator reads as a derivation that did not run.
+   - `ai-dlc-listagents-poll.sh:54`: the call's own line reads as written before it is, so the poll is judged too early.
+
+   A lost record:
+   - `ai-dlc-continue.sh:1614`: the log entry for a series that could not be judged.
+   - `ai-dlc-inflight-row.sh:289` and `:293`: the message that a row was not written.
+   - `ai-dlc-precompact.sh:169` and `:203`: a failed escalation listing reads as complete, and the round state is taken from a listing that does not name the directory.
+   - `ai-dlc-recover-gate.sh:783`: the identity of a readable file, and so the record that it was read.
+   - `ai-dlc-recover.sh:552` and `:561`: a gate close that was refused reads as made, and a temporary file is left behind.
+   - `ai-dlc-rules-floor.sh:108`: the copy of the agent definitions can be lost when `cp` starts before its directory exists. This follows from the mechanism and was not forced; what was forced is that `cp` ran with no directory.
+
+   Read and left: `ai-dlc-acknowledge.sh:505` (an Agent, Task, Skill or TaskCreate call reaches it with no plain child held) and `:534` (it follows the grep at `:512` at once); and the second grep after a repaired line in five hooks, whose held pid is milliseconds old: guard `:2045`, continue `:839`, handoff-pending `:236`, artifact-path-guard `:129`, derivation-capture `:541`.
+11. BUILT. The rule, in `.claude/rules/tool-hazards.md`, "Environment floor".
+12. BUILT in 0.1407.0 (BL-1388, ai-dlc-7f; `origin/main` 3ba2b32e3). The two sites in `scripts/pregate-self-check.sh` are repaired, and both were forced, old form wrong and new form right, on a built bash 3.2: a missing unit that read as not-selected (now `:864`) and a red fixture that read as green (now `:1190`). A third, a failed `git status` that read as a clean tree, is repaired at `:287`. The archived BL-1388 entry has the other lines put in the safe form and the plain commands left by design.
+13. CLOSED, its files are gone (0.1475.0 and 0.1506.0). As filed: OPEN. Eleven sites that go with BL-1384's port release, all still exposed:
+   - `core/fixtures/content-seal/run.sh:88`, `merge-arms.sh`
+   - `core/fixtures/content-seal/run.sh:89`, `join-arms.sh`
+   - `core/fixtures/content-seal/run.sh:90`, `gate-arms.sh`
+   - `core/fixtures/remediator-shard-join/run.sh:206`, `unit-parts.sh`
+   - `core/fixtures/remediator-shard-join/run.sh:245`, `unit-reader.sh`
+   - `core/fixtures/remediator-shard-join/run.sh:248`, `unit-bind.sh`
+
+   - `core/scripts/join-remediator-shards.sh:1362`, `:2432` and `:3982`
+   - `core/scripts/merge-review-shards.sh:1324`
+   - `core/scripts/merge-adversarial-shards.sh:2990`
+
+   The port release removes the two fixture directories and takes the five script lines. It had not landed when this was filed. As filed, all eleven were to stay open here until it did.
+14. BUILT, cluster LOSTREAD. The 212 captures a parser had marked "possible" and nobody had checked. 183 were read one by one, against how long the shell can have held the number at that line. The other 29 are in the five scripts that BL-1384's port rewrites (`join-remediator-shards.sh`, `merge-adversarial-shards.sh`, `merge-review-shards.sh`, `partition-review-diff.sh`, `validate-adversarial-convergence.sh`) and go with item 13. Of the 183, 21 were repaired, 93 are not sites, and 69 can lose a status but are left, because a later line catches it or nothing is decided on it. The reading also found plain commands with the same fault that the parser does not list; those are repaired here too.
+
+   By group, repaired / not a site / left / to the port: `core/scripts` 7/7/16/22; `core/hooks` 0/10/12/0; the push hooks 0/22/7/0; the update engine 8/16/23/0; nested 0/1/6/7; `scripts/` 6/37/5/0. These groups are the ones of the table that replaced this item's first counts (57, 23, 8 and 21, 37, 11 and 3, taken before all of 0.1406.0's repairs were in): it adds the rows the parser did not reach in three more groups, and the repository's own `scripts/`, which the first count left out. The table is `LOSTEXIT-unread.md` in the batch 286 handoff directory.
+
+   Every repair is parentheses, or a `( : )` before the call; none is `exec`. Each was forced both ways: with the held number given to the command, the old line changes its answer and the repaired line keeps it. Durations were not measured. Line numbers are at the base, 886519e33.
+
+   In a project's checks:
+   - `core/scripts/validate-escalation-resolution.sh:563`, `:595`: the waiver listing and the timed decision check.
+   - `core/scripts/validate-gate-adjudication.sh:813`, `:856`: the timed decision and the operator quote behind a gate verdict.
+   - `core/scripts/story-transition.sh:115`, `:119`, `:127`: the derived story list, the changed-file test and the snapshot update.
+   - `core/scripts/wait-for-deliverable.sh:1677`: the marker admission.
+   - `core/scripts/gate-transition.sh:186` (`run`, which every gate step goes through), `:303`, `:465`, `:540`, `:547`, `:577`, `:694`, `:772`.
+   - `core/scripts/timed-decision.sh:190`, `:194`, `:520`.
+   - `core/scripts/retro-close.sh:263`: the second `git fetch` and `git checkout main`.
+   - `core/scripts/dispatch-story.sh:60`, `:63`, `:76`, `:89`.
+   - `core/scripts/migrate-artifact-paths.sh:139`, `:140` (BL-1389 has the rest).
+
+   In the update, under `core/skills/ai-dlc-update/reconcile/`:
+   - `pull.sh:1759`, `:1870`, `:1937`, `:1955`, `:2002`, `:2079`, `:2084`.
+   - `self-update-gate.sh:1411`, `:1429`, `:1473`, `:1479`, `:1553`.
+   - `self-update-push.sh:200`, `:232`, `:260`: the push, the remote read after it, and the hook.
+   - `apply.sh:291`, `:321`, `:324`, `:413`, `:938`, `:1871`, `:3884`, `:4561`.
+   - `ledger-reverify.sh:1723`, `:2270`, `:2273` (one `( : )` serves the last two), `:3027`.
+   - `lib.sh:1214`, `:1216`, `:1255`, `:1258`.
+   - `emit-report.sh:321`, `:340`.
+   - `derivation-differential.sh:708`, `:916`, `:991`.
+
+   In this repository's own checks: `scripts/validate-enforcement-map.sh:8155`, `:8186`, `:9061`, `:12620`; `scripts/validate-fixture-hygiene.sh:1855`; `scripts/seed-verdict-store.sh:145`, `:236`.
+
+   Left, with the reason:
+   - `ps_enqueue`, `.githooks/pre-push:289` and its twin: `mktemp` has to fail first, and only then the number has to come round.
+   - `scripts/census-hermetic-coverage.sh:335`: a one-time census.
+   - `core/scripts/wait-for-deliverable.sh:854`: `seal_main` answers from its own return codes, and every command in it is caught by its output. `:856` and `:864` go with item 13: the port removes that code.
+   - `lib.sh:1235`: the repair costs a process on every reuse of a stored answer.
+   - `scripts/validate-enforcement-map.sh:4724` (in part), `:4801`, `:5031`, `:5483`, `:6191`, `:6340`, `:6469`, `:8522`: these would pass silently if the number were held long enough. It is held for milliseconds there.
+   - `core/hooks/ai-dlc-dispatch-guard.sh:1821`, `:2067` are not sites: the validator that runs before them is one `jq`, one `awk` and a `grep` for each role file (`core/scripts/validate-spawn-ledger.sh:888-957`), so the number is held only briefly.
+15. BUILT, in BL-1384's 0-supply release (ai-dlc-cb). `ai_dlc_py` in `core/scripts/py-exec.sh`. A wrapper run as its own process keeps the status. A script that loads the launcher after a plain command can read a failing Python as 0 (forced); the known callers are `look.sh` and `wait-for-deliverable.sh` on ai-dlc-14's branch. The repair is `( python3 ... ) || rc=$?` and not `exec`: with `exec`, a python3 that cannot start returns 1 and the file's "needs Python 3.9" line is lost. The carrier is ai-dlc-cb's 0-supply release, where the launcher's line is `[ "$rc" -ne 0 ] || ( python3 -I -B "$d/ai_dlc/__main__.py" "$@" ) || rc=$?` (`core/scripts/py-exec.sh:51`); the line is the one forced at `a3dd7a752`, and only the file's header comment changed after it. That committed file was forced at 16 positions and lost none; the unrepaired file lost 4 of 16 in the same call. Proof files, in the batch 286 handoff directory: `LOSTEXIT-pyexec.out`, `LOSTEXIT-pyexec-nostart.out`, `LOSTEXIT-pyexec-paren.out`, `LOSTEXIT-pyexec-a3dd.out`.
+16. CLOSED, the scripts it lists are gone (0.1475.0, and 0.1506.0 for the update engine), and both push hooks were rewritten. As filed: PARTLY BUILT, cluster LOSTREAD. The function form: a function returns one status and its caller reads another. It takes a plain command A in the function, then a plain command B that is given A's old number, then `return N`. A can be the long step itself, or something long can run between A and B. The caller then reads B's status in place of N, in either direction. Six lines show it:
+
+   ```
+   f() {
+     /usr/bin/true      # A: its number is kept
+     /usr/bin/true      # B: is given A's number
+     return 3
+   }
+   f; echo "$?"         # prints 0 then, and 3 otherwise
+   ```
+
+   `( B )` repairs it; parentheses on A do not. A `$( )` that runs after B and before the return clears it. A number held only from before the call does no harm. All of this was forced; the models are in the batch 286 handoff directory, `LOSTREAD-proof/func/`: `subnone.sh` loses the value, `subafter.sh` and `subafterarg.sh` show that a `$( )` clears it.
+
+   Built, each forced both ways:
+   - `core/scripts/wait-for-deliverable.sh:1623`: a file with a refused marker or a broken seal reads as delivered.
+   - `core/skills/ai-dlc-update/reconcile/pull-key.sh:275`: a failed read of the ask rows reads as a good one. It takes many rows to hold a number that long.
+   - `core/scripts/handoff-run.sh:336`: when a push is blocked over artifact paths and the dry run does not match the validator, the handoff reports that the files were moved when nothing was moved. The exit is still 1, so the next push is blocked again.
+   - `core/scripts/retro-close.sh:703`: on a broken install, with the escalation validator missing, a HARD_BLOCK exits 0 in place of 3.
+   - `core/scripts/retro-close.sh:245`: on `land`, when a hook wrote to a file that had been set aside, the HARD_BLOCK exits 0 in place of 1. Narrow: no file may be rewritten in the restore, since a rewrite starts a command that takes the number over.
+
+   Found by the same search, but the plain fault of item 14, and built:
+   - `core/scripts/validate-spawn-ledger.sh:650`: a story whose stamp names another one-shot passes the fold check.
+   - `core/scripts/timed-decision.sh:87`: the wrong form of `date` is used and the time comes back empty. A refusal stays a refusal.
+   - `core/scripts/retro-gate.sh:95`: a refused record of a gate arm's verdict reads as recorded.
+   - `core/scripts/deploy-validate-run.sh:101`: a failed second write of the step record prints RECORD, and the run goes on.
+
+   CLOSED: `merge-review-shards.sh` is gone and both push hooks were rewritten. Open when filed:
+   - `core/scripts/merge-review-shards.sh:2783`: a code change in a `.py` file reads as comment-only. BL-1384's port removes the line.
+   - The push hooks. Built in BL-1384's 0-supply release (ai-dlc-cb): eight places in `.githooks/pre-push` and seven in `core/git-hooks/pre-push`, each forced on the hook's own text, by this release's cases or by ai-dlc-cb's. Lines are `.githooks/pre-push`, with the consumer hook's line in brackets.
+     - `:4133` (`:3905`): the invalidation guard's own call.
+     - `:4241` (`:4009`): when the guard refuses, `rm` runs before `return 1`. The fixture step can pass with no fixture run, and by reading it then records the tree's suite key as green. The consumer hook's guard has no script to run, so no refusal arises there.
+     - `:4274` (`:4042`), "no fixtures found": the same `rm`, the same result.
+     - `:4193` (`:3965`), two places: the `mkdir` of the work folder, whose failure could read as made, and the `rm` in its failure branch.
+     - `:4246` (`:4014`): the `rm` after a refused consumer-layout selection.
+     - `:4786` (`:4518`): the `rm` on the ordinary exit of the fixture step, before `return $rc`. A red suite could reach the caller as 0.
+     - `:5111` (`fxcount_arm`, this repository's hook only): the judge's refusal to write its key rows is lost, and the counter reads as armed.
+     Not repaired there: the `rm` before `return 0` on the nothing-changed exit, which returns 0 either way.
+     Not a site: that release's new `readset_py_rows` starts the launcher in `$( )` and never reads its status; it decides from the output.
+
+   Read and cleared, because a `$( )` follows: `core/scripts/merge-review-shards.sh:1336`, `core/scripts/validate-adversarial-convergence.sh:1591`, `scripts/validate-fixture-hygiene.sh:1490`.
+
+   Forced and cleared: `core/scripts/check-owed-derivations.sh:460`. The number was given to it in every position on its own text and the answer never changed. The long step runs inside a function that this one calls, and a model of that shape keeps the status too (`LOSTREAD-proof/func/nestedloop.sh` in the batch 286 handoff directory).
+
+   Read again and cleared, not forced: `core/scripts/validate-layer-entries.sh`, `vle_main`. The commands before it are short local ones, so no number is held for long.
+
+   What the search covered: 223 files and 2986 functions. It finds the model above and the one in `lib.sh`'s stored-answer function, and passes over the safe forms. It does not follow a command run through `"$@"`, `eval`, a trap or a process substitution, and it does not rank a long plain `awk`, `find` or local `git` as long. Some rows were cleared by a search for a script call and not by a full read, `repair_record_lifts` in `core/hooks/ai-dlc-gate-remediation-guard.sh` among them.
+17. CLOSED, the scripts it lists are gone (0.1475.0, and 0.1506.0 for the update engine), and both push hooks were rewritten. As filed: STAYS OPEN, cluster HARNESS, built in part. What the reading for item 14 did not cover. The reading went by flagged site and NOT through whole files, and every repair hand saw more plain commands in the files it opened. Read at 37343a396; line numbers are this release's tree.
+   - First reading: the plain commands of `core/scripts`, 85 files, with the 23 that BL-1384's port takes left out; and the update engine outside `apply.sh` and `pull.sh`, 31 files. In `core/scripts`, 1279 sites were visited, 276 ranked high, and 251 of those cleared.
+   - `derivation-differential.sh` 120-304, 730-883 and 1014 to the end, and `emit-report.sh` 120-254, 347-459, 550-595, 731-805, 846-877, 923-1104, 1165-1224 and 1547 to the end, were read and hold no row.
+   - Second reading, as its hands reported it: the 85 files of `core/scripts` plus `gate-transition.sh`, 729 scan rows. `gate-checkpoint.sh`, `gate-slice.sh` and `gate-transition.sh` 14-879 were read whole. 59 files were read only round their flagged sites, with no list of ranges kept; 4 by the scanner only; 20 had no row. In the engine 8 files were read whole, 4 in part and 16 only round their flagged sites.
+   - Not read: `lib.sh` 331-639 of 37343a396, and by this cluster `apply.sh` and `pull.sh`. Item 14 read `apply.sh` at 288-343, 402-431, 550-745, 870-1180, 1241-1361, 1433-1544, 1681-1705, 1854-1965, 1986-2100, 2236-2487, 2815-3028, 3150-3179, 3356-4077, 4159-4270 and 4386-4625; a script searched the rest. BL-1397 read `apply.sh` and `lib.sh` whole and repaired their plain commands, except `lib.sh:247` and `:285`, and repaired `ledger-reverify.sh:2004` and `preclassify.sh:531`, which this item lists below as found and not built.
+   - The scan cannot see `"$@"`, `eval`, a trap, a process substitution, an exit under `set -e`, some sourced libraries, or a deciding command whose only holder is very short. How long a command holds a number was judged, not timed.
+   - CLOSED, these files are gone. As filed, a second sweep was owed and not built. The scanner the readers used does not recognise two shapes: `x="$(cmd … 2>&1 >/dev/null)"; rc=$?`, and `git show … > file` followed by a read of the file. Its driver also skips `apply.sh` and `pull.sh`. Session ai-dlc-c0 found 20 rows of those shapes in `apply.sh`. So "no site found" for those two shapes is unproven in every file this release read.
+   - Correction to item 14: `emit-report.sh:343` and `:819` and `derivation-differential.sh:523` and `:586` lie inside ranges that item 14 lists as read, so that reading was not complete.
+
+   A search for these has to be able to find two forms that the parser missed: a status read on the closing line of a command that spans several lines, and two long helper runs one after the other, where each holds its own number for its whole run. `gate-transition.sh:465` and `:577` are found instances.
+
+   Built: 215 lines in 49 scripts, 37 files of `core/scripts` and 12 of the update engine. The count is from this release's diff against 37343a396: an added line that equals the removed one once parentheses, `exec`, `( : )`, `;` and white space are taken out, plus `dist-clone.sh:142`, which also names `git` in place of a function. A command over several lines counts once for each line that changed. The repairs move no line; the deriver's lines moved because of BL-1351.
+
+   Each line was forced by hand, the old line and the new one, with the held number given to the command. `/Users/n8/.cache/ai-dlc/handoffs/batch-286/HARNESS-forcing/TABLE.md` has a row for each line with the run that holds it. The exceptions:
+   - No change could be forced after a fair try: `self-update-gate.sh:517` and `emit-report.sh:344`. They are repaired in the same form.
+   - `pull-key.sh:322`: the number was given to it and no answer changed; the change on record is at `:323`, the third read of the same condition.
+   - `record-only-diff.sh:820`: forced as a lifted slice; the whole script did not change its answer.
+   - `retro-open.sh:68`: the commit was forced. The `git add` before it on the line has the same form and was not forced.
+   - `validate-mutation-red.sh:439` and `:477`: shown only with the `awk` and the `cp` slowed by one second.
+
+   The rule line for authors, `.claude/rules/tool-hazards.md:132`, changed in this release: the safe forms hold only with no background child left unwaited by pid. The file is net 0 bytes, with a wording trim at `:122`. Its evidence is `w7/bg.sh`, `w7/bg.out`, `r10/rerun.sh` and `r10/rerun.out` in the folder of that table.
+
+   Cleared on reading and left as they were: `validate-layer-entries.sh:2402` (the repair is at `:2403`), `handoff-run.sh:63` and `:102`, `report-propagation-fanout.sh:217`.
+
+   In `core/scripts`:
+   - `validate-cycle-commits.sh:506`: a commit that the declared validator rejects reads CLEAN.
+   - `check-owed-derivations.sh:777`: a document that the validator refuses reads as holding.
+   - `suite-admission.sh:133`, `:139`: a lock that another run holds reads as taken by this one. `:70`, `:73`, `:84`: a red suite reads green. `:55`: a box that refuses work reads as ready.
+   - `verdict.sh:120`, `:121`, `:189`: a failing validator reads PASS, or prints FAIL and exits 0.
+   - `gate-transition.sh:268`: a sha that is not an ancestor reads as one. `:821`: a gate log with no passing check 26 reads as having it.
+   - `timed-decision.sh:718`: an irreversible act that failed is recorded with rc=0.
+   - `validate-spec-join.sh:1297`: a spine that does not bind every capability reads as binding all, which switches the capability join off for the whole spine.
+   - `architecture-close.sh:98`, `:99`, `:102`: a commit that a hook refuses reads as made, or changes read as nothing to commit.
+   - `validate-stub-audit.sh:401`: a project file reads as a core file and is EXEMPT.
+   - `retro-open.sh:66`: a file with an unstaged change reads as unchanged, and the change is discarded. `:76`: a retro branch that was not cut reads as cut. `:111`, `:149`: a PR head that is not local reads as local, and the block names another cause. `:135`: a good row from GitHub is refused.
+   - `retro-close.sh:568`: with no entry for the sprint, an unrelated uncommitted edit to the anchors file is committed as "audit-anchor backfilled". `:590`: routing keys that the snapshot does not hold are sent for deletion. `:602`: a refused push prints "closed and pushed". `:541`, `:562`, `:577`, `:598`: a refused commit reads as made. `:370`: a sprint with no audit anchor reads as having one, and none is written.
+   - `validate-mandatory-rules.sh:83`: a checkout with no `origin/main` reads as having one, and Check 7 fails in place of a skip.
+   - `deploy-validate-run.sh:140`: a malformed merge record passes the shape test, and the next test blocks it for another reason. `:440`: a squash commit that is not local reads as local, and the cluster count prints 0.
+   - `validate-mutation-red.sh:321`, `:326`: a baseline that fails the syntax check reads as passing, and a good proof reads UNEVALUABLE. `:439`: a mutation that kills nothing reads PROVEN. `:477`: the target reads as not restored.
+   - `derive-fixture-readsets.sh:811-894`: a submodule fill that failed reads as done.
+   - The other files and lines are in the table.
+
+   In the update, under `core/skills/ai-dlc-update/reconcile/`:
+   - `pull-key.sh:322-330`, the three-way merge `pk_merge3`: on the old lines a clean merge returned 1, and with a slow `git` it returned 0 WITH AN EMPTY FILE (both in `w7/catfile.out` in the evidence folder); a conflict returned 0 (`w7/force.out`, label `R6conflict`).
+   - `post-write-gates.sh:154`: a failing gate reads PASS.
+   - `self-update-gate.sh:255`: a slice that lands no machinery reads as landing some. `:1145`: a ref that the consumer is not past reads as passed. `:1608`: a diff that failed reads as "the hook did not change". `:2202`: a failing incoming validator reads 0.
+   - `consumer-read.sh:152`: a failed command reads as 0. The parentheses are nested and not `exec`, because six callers pass the builtin `pwd`.
+   - `dist-clone.sh:142`: a sha that is not on main reads as on it, and is not pinned. The line now names `git` directly, because `G` is a function.
+   - `emit-report.sh:819`: forced in the other direction. The command succeeds, and its output is read before it is written, so the report falls back from the incoming validator.
+
+   No fixture case was added for any of them, as in 0.1406.0 and 0.1408.0, because the forcing needs a special bash. No fixture runs `validate-mutation-red.sh` at all. What was forced was lifted lines or a whole script under that bash, not the shipped `/bin/bash`.
+
+   CLOSED: these scripts are gone and both push hooks were rewritten. As filed, still exposed, for a release that edits the push hooks, which the lead schedules. These are this item's rows of the highest consequence:
+   - `core/scripts/hermetic-run.sh:678`: the fixture is started as `( cd "$HR_SB" && env -i … )`, the unsafe form. A red fixture reads PASS and is stored as a pass.
+   - `core/scripts/hermetic-run.sh:705`: a required input that the fixture did not consume is not reported.
+   - `core/scripts/hermetic-run.sh:713`: a mismatch in the invocation counts is stored as a pass.
+   - All three lie in the `HR_SANDBOX` span (73-715), whose sha is a key row of every declared fixture. The repair needs one `READSET_RUNNER_CARRY` pair in both hooks (`.githooks/pre-push:3396`, `core/git-hooks/pre-push:3168`). What that mechanism asks as proof is a comment only (`.githooks/pre-push:3390-3395`). No fixture is known to test the carry (not checked). By the owner's count about 45 fixtures run again by declaration.
+   - After a background child that is never waited for by pid: `core/hooks/ai-dlc-gate-remediation-guard.sh:1679`, `:1714`, `:1762`, `:1765`, `:1778`, `:1781`, `:1862`, `:1884`, `:1891`, `:1893`, `:2021` and `:2142` (the watcher starts at `:1041`, reached only for a product path that matches a guarded pattern), and `.githooks/pre-push:4786` with `core/git-hooks/pre-push:4518` (after the detached live trace). Undecided: `.githooks/pre-push:300`, `core/git-hooks/pre-push:109` and `core/scripts/slot-pool.sh:692`. The remedy is `wait <pid>`, or starting the job from a subshell.
+   - By the owner's reading of the lines repaired in 0.1406.0, 0.1408.0, 0.1409.0 and this release, those 14 are the ones still exposed and those 3 the undecided ones. None is in this release: `derive-fixture-readsets.sh:811` follows a job that is waited for by pid.
+
+   Found, not built:
+   - `core/skills/ai-dlc-update/reconcile/unregistered-drift.sh:556-557`, the `awk` that writes the classification list, was repaired, forced red and green (`w5/force.out`), and then left as on main, because the repaired line trips the pre-check's rule against a staging redirect whose failure is folded into success; the fold `|| : > file` predates this release, and repairing the status there means deciding what a failed `awk` should do, which is a question for that script's owner.
+   - `core/scripts/slot-pool.sh:508`, `:592`, `:594`: a unit runs with no slot, or a slot that another run took reads as ours. The effect is box load only, and the pool's code changes on the operator's word.
+   - Two files bootstrap an update, so they go in a release of their own, which the lead schedules. `core/skills/ai-dlc-update/reconcile/ledger-reverify.sh:2004`: a failed `git ls-tree` in `core_map` reads as a good one, and an entry reads STILL-LIVE where NEEDS-REVIEW is due. `core/skills/ai-dlc-update/reconcile/preclassify.sh:652`, and `:531`, which needs a second failure.
+   - In files other sessions hold. `core/skills/ai-dlc-update/reconcile/lib.sh:1290`, the `mv` in `memo_has_path` (`:1262` at 37343a396; one that succeeds could turn the function's 128 into 0): repaired by ai-dlc-bb and landed in 0.1410.0.
+   - ai-dlc-7f repaired 12 commands on 13 lines in its own release, not landed when this was written. As reported by ai-dlc-7f, with its tree's line numbers: `validate-artifact-derivations.sh:2976` (`diff -q`, a failure reads as a pass), `:2372` and `:2381` (one `awk`, in `shift_strip`), `:2383` (`git hash-object`, in `shift_hash`) and `:2462` (`diff` in `shift_carried`, new code, fails closed); `validate-suppression-lifetime.sh:984`, `:1090`, `:1400` (`grep`, a failure reads as a pass), `:558`, `:1191`, `:1288` (`grep`); `rotate-snapshot-archive.sh:234` (`git rev-parse`), `:244` (`git check-ignore`). Each was forced red, then green: `force.sh` and `force.out` in `/Users/n8/.cache/ai-dlc/handoffs/batch-286/GATERECS-h5-forcing/`, both present. Not a site: `validate-suppression-lifetime.sh:804`, whose status `|| true` discards. Not forced and left there: `validate-artifact-derivations.sh:2401` and `:2464`, an `awk` that ends its function after another child, where a lost failure would read as a pass. Recorded, not forced, and on no other list: `validate-artifact-derivations.sh:3021` records a derivation's own exit status from a plain command inside `eval`, which `retro-close.sh:722` reads through `--run-cmd`.
+   - ai-dlc-42 made three repairs in its own release, not landed when this was written. As reported by ai-dlc-42: the `awk` of the new function `dg_mention_only` in `core/hooks/ai-dlc-dispatch-guard.sh`, forced red and green with the here-string call as written; and in `core/scripts/render-agent-definitions.sh` the `grep` at `:443` of 37343a396 and the new check-mode comparison `( grep -qxF -- "$_other" "$target" )`.
+
+   Needs a second failure: the command must itself fail, and the number must come round. Read, not forced, not built.
+   - In the update engine: `lib.sh:82`, `:103`, `:106`, `:212`, `:285`, `:1231`, `:1321`, `:1324`, `:1340`, `:1364`, `:1366`, `:1372`, `:1386`, `:1388`, `:1394`; `layer-drift.sh:601`, `:641`, `:745`, `:2280`, `:2457`; `settings-merge.sh:355`, `:359`; `readopt-override.sh:226`; `pull-key.sh:110`, `:206`, `:225`, `:269`, `:416`, `:417`; `push-drain.sh:184`; `self-update-gate.sh:604-858`, `:1732`, `:2157`, `:2161`, `:2162`, `:2164`, `:2173`, `:2181`, `:2220`; `retired-layer-contract.sh:225`, `:232`, `:496`; `retired-tokens.sh:213`, `:220`; `unregistered-drift.sh:702`, `:708`; `dist-clone.sh:106` (reached at `:127` and `:143`), `:133`, `:135`; `emit-report.sh:343`; `derivation-differential.sh:523`, `:586`; `ledger-reverify.sh:1964`, `:1967`, `:1968`; `apply.sh:2304`; `pull.sh:671`, `:981`, `:996`.
+   - In `core/scripts`, the function form of item 16: `timed-decision.sh:530`; `pool-run.sh:91` (through `slot-pool.sh:315`); `derive-fixture-readsets.sh:1422`, `:1500`, `:1859`, `:2219`, `:2647`, `:2660`, `:2664`, `:2703`; `migrate-artifact-paths.sh:1170`, `:1187`; `artifact-path-config.sh:428`, `:441`, `:487`, `:522`, `:531`; `validate-layer-entries.sh:684`, `:1080`, `:1128`, `:1512`, `:1565`, `:1629`, `:1631`, `:1714`, `:2636`; `validate-spawn-ledger.sh:416`, `:452`; `validate-scope-confirmation.sh:570`; `snapshot-update.sh:463`; `validate-ci-gates.sh:270`.
+   - In `core/scripts`, the sites ranked medium:
+     - `retro-close.sh:192`, `:342`, `:343`, `:574`, `:716`; `deploy-validate-run.sh:160`, `:240`, `:339`; `handoff-run.sh:70`, `:80`, `:128`, `:130`, `:189`, `:209`, `:256`, `:265`, `:287`, `:359`, `:361`, `:367`, `:382`.
+     - `gate-checkpoint.sh:520`, `:635` (a `mv` that failed prints "opened" or "recorded"); `gate-transition.sh:277`, `:332`, `:333`; `snapshot-update.sh:246`, `:1018`, `:1036`, `:1038`; `slot-pool.sh:754`, `:1089`; `record-only-diff.sh:443`, `:805`, `:808`, `:842`, `:872`, `:875`.
+     - `migrate-artifact-paths.sh:819`, `:1039`, `:1056`, `:1058`, `:1074`, `:1099`, `:1117`, `:1174`; `core-paths.sh:331`, `:448`; `check-owed-derivations.sh:335`, `:496`, `:537`, `:633`, `:825`, `:878`; `resolve-cited-paths.sh:96`; `show-cites.sh:95`, `:114`.
+     - `hermetic-run.sh:319`, `:356`, `:380`, `:434`, `:435`, `:440`, `:448`, `:449`, `:453`, `:464`, `:480`, `:483`, `:533`, `:535`, `:538`, `:539`, `:621`, `:625`, `:657`, all in the `HR_SANDBOX` span.
+     - `derive-fixture-readsets.sh:641`, `:651`, `:653`, `:669`, `:673`, `:723`, `:724`, `:732`, `:908`, `:910`, `:1044`, `:1059`, `:1075`, `:1197`, `:1216`, `:1295`, `:1334`, `:1354`, `:1406`, `:1425`, `:1427`, `:1467`, `:1493`, `:1494`, `:1516`, `:1751`, `:1880`, `:1903`, `:1943`, `:1957`, `:2036`, `:2162`, `:2206`, `:2220`, `:2230`, `:2383`, `:2652`, `:2687`, `:2689`, `:2690`, `:2697`, `:2698`. The direction of a false 0 is not settled at `:1571` and `:2437`.
+     - `validate-provenance-block.sh:206`, `:260`, `:315`; `validate-carried-findings.sh:168`, `:175`; `validate-ci-gates.sh:148`, `:189`; `validate-spawn-ledger.sh:335`, `:479`; `validate-scope-confirmation.sh:432`; `validate-snapshot-conservation.sh:291`, `:330`; `validate-layer-entries.sh:2742`; `validate-mutation-red.sh:289`, `:440`; `validate-cycle-commits.sh:478`.
+   - In files other sessions hold, untouched there. As reported by ai-dlc-7f, with its tree's line numbers: `validate-artifact-derivations.sh:2781`, `:2795`, `:2802` and `rotate-snapshot-archive.sh:255`, `:329`, `:619`, `:669`, `:671`, `:690`. Recorded by ai-dlc-42: `render-agent-definitions.sh:423` at 37343a396, and the `jq` with a `||` fallback in the lines its release adds to `core/hooks/ai-dlc-dispatch-guard.sh`.
+   - The same ai-dlc-7f sites at 37343a396: `validate-artifact-derivations.sh:2909`, `:2714`, `:2728`, `:2735`; `validate-suppression-lifetime.sh:949`, `:1053`, `:1334`; `rotate-snapshot-archive.sh:233`, `:243`, `:254`, `:328`, `:618`, `:668`, `:670`, `:689`.
+   - In the push hooks: `.githooks/pre-push:1367` (`core/git-hooks/pre-push:1147`).
+
+   Seen by the repair hands in the files they opened, not built, and not forced unless the row says so:
+   - `retro-close.sh:96`, `:100`, `:103`, `:359`, `:362`, `:463`, `:464`, and the `git add` half of `:541`; `retro-open.sh:66`, the `git checkout` in it (a failed checkout read as 0 could let the bookkeeping commit go ahead).
+   - `gate-checkpoint.sh:571`; `gate-transition.sh:167`, `:392`, `:423`, `:512`, `:560`, `:818`, `:819` (at `:392`, `:423` and `:512` the reader decides on the output text); `gate-slice.sh:160`, `:166`, `:178` (fail closed).
+   - `deploy-validate-run.sh:144`, `:150`, `:160`, `:254` (ai-dlc-7d's line), `:317`, `:318`, `:325` (these three block wrongly), `:372`, `:490`, `:495`.
+   - `validate-layer-entries.sh:405`, `:1141` (forced: a false E2), `:1762`, `:1796`, `:1900`, `:1902`, `:1904`, `:1920`, `:2174-2186`, `:2211`, `:2385` (could not be forced), `:2396`, `:2665`.
+   - `validate-spec-join.sh:271`, `:1405` (fail closed); `requirements-bookkeeping.sh:102`; `validate-mandatory-rules.sh:289`; `validate-cycle-commits.sh:283`, `:405` (fail closed); `check-owed-derivations.sh:670` (a false OPEN); `record-only-diff.sh:899` and `standing-rulings.sh:126` (fail closed); `validate-snapshot-conservation.sh:245`; `validate-carried-findings.sh:185`, `:233`, `:235`; `artifact-path-config.sh:498` (not traced); `label-source-check.sh:162` (a pipeline's status; its form is not established); `suite-admission.sh:138`; `architecture-close.sh:85`, `:94` (fails loudly later); `sprint-integration-check.sh:82`, `:95`, `:97`; `validate-trunk-audit-gate.sh:173`.
+   - In the update engine: `self-update-gate.sh:1614`; `dist-clone.sh:127`, `:130`, `:136`, `:143`; `unregistered-drift.sh:541`, `:740`, `:765`, `:777`; `setup-site-drift.sh:343`.
+   - A process substitution before a line already repaired, not tried with the forcing tool: `core/hooks/ai-dlc-gate-remediation-guard.sh:773`, `core/scripts/label-source-check.sh:171`, `scripts/validate-enforcement-map.sh:1380` and `:1408`, `core/scripts/slot-pool.sh:295-655`, `.githooks/pre-push:4403`, `scripts/seed-verdict-store.sh:204`.
+
+   Off the list. `partition-review-diff.sh:205`: BL-1384's port turns that file into a Python wrapper. Cleared on a second reading, their lines unchanged: `preclassify.sh:927`, `retired-layer-contract.sh:474`, `self-update-gate.sh:436`.
+
+   Left, with the reason:
+   - `ps_enqueue`'s inline branch, `.githooks/pre-push:289` and `core/git-hooks/pre-push:98`. Only when `mktemp -d` has failed, the steps before the suite run one after another as `if "$@"`, and a failing step can then print PASS. Parentheses are not the repair, because `"$@"` can be a function. Not forced.
+   - `core/scripts/slot-pool.sh:1007`: the ticker's TERM trap signals its sleep by the number in `$p`. A TERM that lands at `:1012` between `wait "$p"` and `p=""` signals a number already collected. The window is one command wide, once in 30 s. Read by ai-dlc-14, not forced.
+
+18. BUILT, cluster HOOKPID. Nine commands in parentheses, each now run as `( cmd )`, and one `( : )` before the removals in `scripts/uninstall.sh`, found by reading and then forced.
+   - `.githooks/pre-push:74` (`go_alone`, so the go vet and go test stages): a red stage read as passed.
+   - `.githooks/pre-push:93` (`program`, a run by hand) and `:95` (`program`, a push): a red check read as passed. At the last stage, `check pushed-tree`, the shell still held the pid of the `go test` stage (`go_alone`, then a plain `/usr/bin/env`). While that stage ran the box started about 170,000 programs (168,658 at 0.1553.0's gate, by the lead's landing record), more than one lap of 99,899 pids. `program` started the check as a plain command; given the held number, the shell did not wait and a red check read 0. The chance for one push is very small, and it matters only when that check is red.
+   - `core/scripts/go/launch:136` (`go build`, inside `$( )`): a failed build could read as a success, and an empty program be installed. The held number is that of the `rm` at `:132`, only a few commands old, so by itself this is very unlikely.
+   - `core/scripts/go/launch:138` (`touch`): it follows a whole `go build` while the pid of the `rm` at `:132` is held. Not waited for, the program could keep the time its build ended; a source file edited during the build then looked older than the program, and a stale program ran. It needs a full lap of pids within one build.
+   - `core/scripts/go/launch:152` (`touch -r "$stamp" "$failed"`, after a build that failed): its status is not read, but the stamp is removed next, so the message could keep a later time, and a source file edited during the failed build could be taken as already tried.
+   - `scripts/uninstall.sh:165` (`cmp -s`, a core file of a shared directory): an edited file read as unedited and was listed for removal.
+   - `scripts/uninstall.sh:191` (`awk`, the marker of a generated agent definition): a file without the marker read as carrying it and was listed for removal.
+   - `scripts/uninstall.sh:215` (`cmp -s`, the deploy protocol): a filled file read as the unfilled template and was listed for removal.
+
+   The line at `scripts/uninstall.sh:341`, `( : )`, covers the first commands that can follow the prompt, which can wait for any length of time, or the `ai_dlc_go` calls above it, which may build for a long time. The shell is given a fresh number before the first of them, so only a full lap within moments could still hit one.
+   - `:344` (`rm -f`, a file) and `:351` (`rm -rf`, a directory, when no single file was listed): a failed removal could read as done, be printed as "Removed", and the uninstall go on.
+   - `:389` (`cmp -s`, is an archived original ours): an original of the project could read as ours, and be passed over and not given back.
+   - `:400` (`mkdir -p`, before a restored link): found by reading, no forced run. Not waited for, it can only stop the uninstall with an error, never give a wrong answer.
+   - `:458` (`rm -rf` of the skill directory): the same as `:344`.
+
+   Forced at the nine commands in parentheses and, for the line, at `:344`, `:351`, `:389` and `:458`: the old form gave the wrong answer and the new form the right one. A mutant without one command's parentheses was caught, one a command; without the `( : )` line the text is the old form, so that is no separate mutant. With the pid of `( : )` itself given to a removal the answer is still lost (forced at `:344`); that is a lap within moments, which this does not claim to stop. `:428`, the `cmp` that decides whether the archives may go, was read and left, because its number is only as old as the `find` or the `cmp` before it. Also left as a plain command: the `mv` at `launch:138`, where the number held is that of the parentheses round the `touch`, forked directly before it.
+
+   Read, no site: `core/git-hooks/pre-push` whole (every command is in `$( )` or in a `( …; exec … )`); the four entry files `ai-dlc`, `ai-dlc-push`, `ai-dlc-release` and `ai-dlc-update` (one `exec` each); `scripts/bootstrap-update-skill.sh` whole; `scripts/install.sh` whole, with no exposed site that decides anything (`:137`, a `mkdir` whose failure shows in the next write); `core/hooks/ai-dlc-hook.sh` and `core/session-driver/ai-dlc-session-driver.sh`. Outside this reading: the five scripts under `docs/reviews/` that belong to the record of a finished ledger review, which no gate runs.
+
+   How it was forced: the reuse of a number on a build of bash 3.2, with stand-in programs. The hook ran whole, in copies with its descriptor 9 renumbered, and the old form's false passes were repeated on the unrenumbered text; `launch` ran whole on a scratch cache; the `uninstall.sh` cases ran the lifted pieces. On Apple's own `/bin/bash` 3.2.57, with no reuse, the two loops at `uninstall.sh:344` and `:351` as they now read (the base's text) ended with the status of a failed `rm` and printed no "Removed", and printed it after a good one (`result.apple.txt`, the four rows named old, none bad). The reuse itself was never forced on Apple's binary. The probe and its results are in `HOOKPID-proof` in the batch 286 handoff directory.
+
+Read again under the final rule:
+
+- `core/skills/ai-dlc-update/reconcile/apply.sh:1900-1904`: not exposed. The status is read in `detector_run`, and the held pid is one path's retired-tokens run. The file's four exposed captures are in item 9.
+- `core/scripts/slot-pool.sh`: item 8 is its one site.
+
+Left as it is, with the reason: the `env` line of `core/scripts/hermetic-run.sh` that starts the fixture. Its span is a key row of every declared fixture, so an edit runs them all again, and no long gap was found before it. Superseded: item 17 now lists that line, `:678`, as still exposed; the line was since changed to `exec` the fixture (BL-1399).
+
+Rejected, with the reason: a check over tracked files. A grammar for the shape matches 952 bodies and one confirmed site, because how long a shell has held a pid is not visible in a line.
+
+Limits:
+
+- The reuse was forced on a build of Apple's published bash source. The shipped `/bin/bash` was covered by reading its disassembly, which holds the same comparison, and not by a forced run.
+- The 08:19 sighting recorded no pids, so that this was its cause is inferred.
+- No gap between a held pid and the next command was measured at any site. (Item 18 has one count, for the go test stage.)
+- The site list is a floor, and the count of 952 bodies and one confirmed site was taken before the redirect rule was known. Item 17 held what was still to be read when this was written; those files are gone.
+- Item 1 replaces only the pid a step inherits. A step that itself holds one child for a long time and then decides on a plain command is still exposed. (Written of the hooks before 0.1475.0; item 18 is what was found in the hook of today.)
+
+Related: BL-1383 (clean-up steps that signalled a pid after its number could have changed hands), BL-1384, BL-1388.
+
+Step: n/a
+
+Provenance: batch 286, cluster LOSTEXIT; sighting reported by ai-dlc-d9; id allocated by lead ai-dlc-99.
+
+verify: manual
+
