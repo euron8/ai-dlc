@@ -132,6 +132,7 @@ type decRun struct {
 	id      string
 	closed  bool
 	pend    []string
+	quoting []string // the projects of the escalation files, for the steering check's quote marks (DecQuotingProjects)
 	entries []DecEntry
 	raw     map[string][]byte
 	e       DecEntry
@@ -469,6 +470,9 @@ func (r *decRun) ask(acted []string, want string, bound bool) bool {
 		if _, ok := r.raw[f]; ok {
 			args = append(args, "--pending", f)
 		}
+	}
+	for _, p := range r.quoting {
+		args = append(args, "--quoting", p)
 	}
 	res := base.Call(r.w, DecSteeringVerb, args...)
 	r.l1, r.late = res.Values["answer"], res.Values["late"]

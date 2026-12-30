@@ -345,25 +345,43 @@ func falsifySprint(text string, wide bool) string {
 	return ""
 }
 
-// FalsifyPlannedClose is the planned close of a sprint-status file: value, as package record read it, when the first
-// `planned_close:` line at column 0 holds that value and nothing else, plain or in one pair of quotes, a ` # comment`
-// allowed after it. Record reads more than that: a quote nothing closes, text after the closing quote, a later line when
-// the first is empty. The answer is then what the first line holds, for the
-// caller to judge; "" when it holds nothing.
-func FalsifyPlannedClose(raw, value string) string {
-	for _, l := range strings.Split(raw, "\n") {
+// FalsifyPlannedClose is the planned close of a sprint-status file, to be judged: value, as package record read it from
+// text (raw with every line ending folded to a line feed), when the first `planned_close:` line of raw at column 0
+// holds that value and nothing else, plain or in one pair of quotes, a ` # comment` allowed after it. Where that line
+// holds more (a quote nothing closes, text after the closing quote) the answer is the line's, for the caller to refuse;
+// "" when it holds nothing. twoWays is true, and there is no answer, when the first such line of raw, cut at line feeds
+// alone, is not the first such line of text that holds anything, and either record reads a value or that line of raw
+// holds something: the file then names one time to one reader and another to the next. So too when what would be
+// answered is a time that record does not read: white space that only one of the two readers takes off stood between.
+func FalsifyPlannedClose(raw, text, value string) (planned string, twoWays bool) {
+	rest, read := falsifyCloseLine(raw, false), falsifyCloseLine(text, true)
+	if rest != read && (value != "" || rest != "") {
+		return "", true
+	}
+	for _, q := range []string{"", `"`, "'"} {
+		after, ok := strings.CutPrefix(rest, q+value+q)
+		if ok && (after == "" || strings.HasPrefix(falsifyTrimLeft(after, false), "#") && after[0] != '#') {
+			return value, false
+		}
+	}
+	if rest != value && record.SprintTimeOK(rest) {
+		return "", true
+	}
+	return rest, false
+}
+
+// falsifyCloseLine is what follows `planned_close:` on the first such line of text, cut at line feeds, the white
+// space at both ends taken off; with held, the first such line that then holds anything. "" for no such line.
+func falsifyCloseLine(text string, held bool) string {
+	for _, l := range strings.Split(text, "\n") {
 		rest, ok := strings.CutPrefix(l, "planned_close:")
 		if !ok {
 			continue
 		}
 		rest = strings.TrimFunc(rest, func(r rune) bool { return falsifyIsSpace(r, false) })
-		for _, q := range []string{"", `"`, "'"} {
-			after, ok := strings.CutPrefix(rest, q+value+q)
-			if ok && (after == "" || strings.HasPrefix(falsifyTrimLeft(after, false), "#") && after[0] != '#') {
-				return value
-			}
+		if rest != "" || !held {
+			return rest
 		}
-		return rest
 	}
 	return ""
 }

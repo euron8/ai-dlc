@@ -1623,3 +1623,26 @@ func TestConvStateRulebookGitHistory(t *testing.T) {
 		t.Errorf("the hooks, a branch with no commit yet: %+v", r)
 	}
 }
+
+// The gate says why it refuses the record of the last pass, one that cites words nobody said included. A record beside
+// it that resolves another pass says nothing there.
+func TestConvStateRefusedRecordSaysWhy(t *testing.T) {
+	basetest.Beside(t)
+	s := convSceneNew(t)
+	s.pass(1, convVerdictNotMet, 1, 0, "a")
+	s.pass(2, convVerdictDivergent, 2, 0, "b")
+	s.says(convSceneTyped("2026-05-01T02:30:10Z", "the export path is gone"))
+	unsaid := "operator_authorization: 2026-05-01T02:30:00Z | \"words that nobody ever typed here\""
+	s.rec("CHANGE_APPROACH", 1, "a", "b", unsaid)
+	before := len(s.c.Stderr())
+	s.want("a record of another pass alone", "DIVERGENT")
+	if e := s.c.Stderr()[before:]; strings.Contains(e, "NOTE (RESOLUTION): ") {
+		t.Errorf("a record of another pass is said: %s", e)
+	}
+	s.rec("CHANGE_APPROACH", 2, "b", "c", unsaid)
+	before = len(s.c.Stderr())
+	s.want("an unsaid quote for the last pass", "DIVERGENT")
+	if e := s.c.Stderr()[before:]; strings.Count(e, "NOTE (RESOLUTION): ") != 1 || !strings.Contains(e, "NOTE (RESOLUTION): "+s.recAt(2)+": it quotes \"words that nobody ever typed here\", which no operator message") {
+		t.Errorf("the reason: %s", e)
+	}
+}

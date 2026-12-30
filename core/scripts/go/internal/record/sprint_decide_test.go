@@ -236,6 +236,9 @@ func TestSprintRewriteAndDeclaration(t *testing.T) {
 		{"    title: 'old # not a comment'", "new", "    title: new"},
 		{"    title: old", "", `    title: ""`},
 		{"    title: old", "- starts like a list", `    title: "- starts like a list"`},
+		{"    title: old", "fix # 3", `    title: "fix # 3"`},
+		{"    title: old", "fix\t# 3", "    title: \"fix\t# 3\""},
+		{"    title: old\t# hand note", "fix\t#3", "    title: \"fix\t#3\"\t# hand note"},
 		{"not a field line", "x", "not a field line"},
 	} {
 		got := sprintRewriteValue(tc.line, tc.value)

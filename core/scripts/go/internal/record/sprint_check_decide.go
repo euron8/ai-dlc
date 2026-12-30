@@ -29,6 +29,9 @@ type sprintStoryIO struct {
 	// Defers lists the AC ids a story file marks as deferring, from the rule that owns that grammar; why is
 	// set when the listing gave no answer.
 	Defers func(rel string) (ids []string, why string)
+	// Named says whether a resolved path and the sprint's story file that --story names are one file, as the
+	// file system has it. Asked only for a --story that names a file.
+	Named func(one string) bool
 	// LeadKeys is the --story argument resolved on the lead checkout; asked is false when none was named.
 	LeadKeys func() (keys []string, asked bool, tree string)
 }

@@ -1052,3 +1052,29 @@ func TestDeployNextDecide(t *testing.T) {
 		}
 	}
 }
+
+// A copy of a later message's heading over another body, listed out of a damaged entry, never joins the real words.
+// Two messages of one second with no damaged entry before the later one are both read.
+func TestDeployReplyCopyAfterDamaged(t *testing.T) {
+	message := func(heading, body string, malformed bool) record.DecHistEntry {
+		return record.DecHistEntry{Heading: heading, Lines: []record.DecHistLine{{Text: body}}, Malformed: malformed}
+	}
+	damaged := message("other", "cut", true)
+	for _, c := range []struct {
+		name    string
+		entries []record.DecHistEntry
+		want    deployReplyState
+		lines   string
+	}{
+		{"a copy after a damaged entry", []record.DecHistEntry{damaged, message("a", "yes", false), message("a", "no", false)}, deployReplyMalformed, ""},
+		{"a damaged entry between the two", []record.DecHistEntry{message("a", "yes", false), damaged, message("a", "no", false)}, deployReplyMalformed, ""},
+		{"two of one second, nothing damaged", []record.DecHistEntry{message("a", "yes", false), message("a", "no", false), damaged}, deployReplyOwn, "yes\nno"},
+		{"the same body twice after a damaged entry", []record.DecHistEntry{damaged, message("a", "yes", false), message("a", "yes", false)}, deployReplyOwn, "yes\nyes"},
+		{"one message after a damaged entry", []record.DecHistEntry{damaged, message("a", "yes", false)}, deployReplyOwn, "yes"},
+	} {
+		lines, state := deployReplyRead(c.entries, "a")
+		if state != c.want || strings.Join(lines, "\n") != c.lines {
+			t.Errorf("%s: %v %q", c.name, state, lines)
+		}
+	}
+}

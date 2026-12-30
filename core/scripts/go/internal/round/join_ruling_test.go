@@ -51,8 +51,9 @@ func TestJoinRulingHistories(t *testing.T) {
 	if got := ask(hex); !reflect.DeepEqual(got, []string{none(hex, answers)}) {
 		t.Errorf("no answers history: %q", got)
 	}
-	joinRulingTestPut(t, requests, "# H\n\n## "+iso+" -- (typed)\nwords\n\n## 2030-01-01T00:00:01Z -- /a-command\nx\n- SHA256: "+strings.Repeat("0b", 32)+"\n")
-	joinRulingTestPut(t, answers, "# H\n\n## "+iso+" -- q\n- SHA256: "+hex)
+	joinRulingTestPut(t, requests, "# H\n\n"+record.DecHistFormat(record.DecHistEntry{Heading: iso + " -- (typed)", Body: "words"})+
+		record.DecHistFormat(record.DecHistEntry{Heading: "2030-01-01T00:00:01Z -- /a-command", After: []string{"- SHA256: " + strings.Repeat("0b", 32)}, Body: "x"}))
+	joinRulingTestPut(t, answers, "# H\n\n"+record.DecHistFormat(record.DecHistEntry{Heading: iso + " -- q", After: []string{"- SHA256: " + hex}, Body: "yes"}))
 	for _, c := range []struct{ label, cite, want string }{
 		{"a typed request", iso, ""},
 		{"an answer", hex, ""},
@@ -83,7 +84,7 @@ func TestJoinRulingQuoted(t *testing.T) {
 	// An entry of another tree, pasted whole into a message: it is on record in neither history.
 	quoted := "see\n" + record.DecHistFormat(record.DecHistEntry{Heading: quotedAt + " -- (typed)", After: []string{"- SHA256: " + quotedHex}, Body: "other words"})
 	joinRulingTestPut(t, requests, "# H\n\n"+record.DecHistFormat(record.DecHistEntry{Heading: realAt + " -- (typed)", Body: quoted}))
-	joinRulingTestPut(t, answers, "# H\n\n## "+realAt+" -- q\n- SHA256: "+realHex+"\n\n"+record.DecHistFormat(record.DecHistEntry{Heading: realAt + " -- AskUserQuestion", Body: quoted}))
+	joinRulingTestPut(t, answers, "# H\n\n"+record.DecHistFormat(record.DecHistEntry{Heading: realAt + " -- q", After: []string{"- SHA256: " + realHex}, Body: "yes"})+record.DecHistFormat(record.DecHistEntry{Heading: realAt + " -- AskUserQuestion", Body: quoted}))
 	none := func(cite, path string) string {
 		return "5.md: the F-1 entry's ruling cite '" + cite + "' resolves to nothing in " + path + "; an operator-ruling applies an answer the operator gave, and the cite is how the join finds it"
 	}
@@ -268,5 +269,40 @@ func TestJoinRulingTimedFault(t *testing.T) {
 	refusals, _, fault := joinRulingCheck(s.w, []joinRulingCite{{File: "5.md", Part: "5.md", Entry: "--x", ID: "--x", Cite: "DP-7-1"}}, "/r/planning-artifacts/s7/shards/p", "")
 	if refusals != nil || !strings.HasPrefix(fault, "5.md: the timed-decision check of DP-7-1 could not run (exit 2): ") {
 		t.Errorf("%q %q", refusals, fault)
+	}
+}
+
+// An entry with no byte count, or a wrong one, is not read. The refusal of a cite of it says so and what to do, and the
+// same cite of a sound entry resolves.
+func TestJoinRulingDamaged(t *testing.T) {
+	w, _ := basetest.World(t)
+	requests, answers := record.HistoryRequestsPath(w), record.HistoryAnswersPath(w)
+	const soundAt, handAt, wrongAt, noneAt = "2030-01-01T00:00:00Z", "2030-01-01T00:00:01Z", "2030-01-01T00:00:02Z", "2030-01-01T00:00:03Z"
+	soundHex, handHex := strings.Repeat("0a", 32), strings.Repeat("0b", 32)
+	sound := func(heading, hash, body string) string {
+		e := record.DecHistEntry{Heading: heading, Body: body}
+		if hash != "" {
+			e.After = []string{"- SHA256: " + hash}
+		}
+		return record.DecHistFormat(e)
+	}
+	wrong := strings.Replace(sound(wrongAt+" -- (typed)", "", "words"), "- Bytes: 5", "- Bytes: 6", 1)
+	joinRulingTestPut(t, requests, "# H\n\n"+sound(soundAt+" -- (typed)", "", "words")+"## "+handAt+" -- (typed)\nwords\n\n"+wrong)
+	joinRulingTestPut(t, answers, "# H\n\n## "+handAt+" -- q\n- SHA256: "+soundHex+"\n\n## "+handAt+" -- q\n- SHA256: "+handHex+"\n\n"+sound(soundAt+" -- q", soundHex, "yes"))
+	damaged := func(cite, path string) string {
+		return "5.md: the F-1 entry's ruling cite '" + cite + "' names a damaged entry of " + path + " (no byte count, or one that does not match its body), and a damaged entry is not read; the operator gives the ruling again, and the new time or hash is cited"
+	}
+	for _, c := range []struct{ label, cite, want string }{
+		{"a sound request", soundAt, ""},
+		{"a request with no count", handAt, damaged(handAt, requests)},
+		{"a request with a wrong count", wrongAt, damaged(wrongAt, requests)},
+		{"a request never made", noneAt, "5.md: the F-1 entry's ruling cite '" + noneAt + "' resolves to nothing in " + requests + "; an operator-ruling applies an answer the operator gave, and the cite is how the join finds it"},
+		{"an answer with no count", handHex, damaged(handHex, answers)},
+		{"a hash in a sound entry and in a damaged one", soundHex, ""},
+	} {
+		refusals, _, fault := joinRulingCheck(w, []joinRulingCite{{File: "5.md", Part: "5.md", Entry: "F-1", Cite: c.cite, ID: "F-1"}}, "/r/planning-artifacts/s7/shards/x", "")
+		if got := strings.Join(refusals, "\n"); got != c.want || fault != "" {
+			t.Errorf("%s: fault %q\n got %q\nwant %q", c.label, fault, got, c.want)
+		}
 	}
 }

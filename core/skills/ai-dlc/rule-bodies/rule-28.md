@@ -268,8 +268,10 @@ whose file is delivered. The dispatcher itself is non-delivered only when
 a notification for it reads `failed`, or its meta file reads
 `"finished": true` with the return file absent; the lead reads its
 transcript's last message before any re-dispatch, because its members may
-be live. Its In-Flight Teammates row carries the round epoch as
-`dispatched-at`.
+be live. Its In-Flight Teammates row carries, as `dispatched-at`, the time
+`scripts/ai-dlc/go/ai-dlc round wait-dispatch-ts <agentId>` prints for the
+dispatcher, not the round epoch; the epoch stays in the round's Open Items
+line.
 
 **Requirements and carry-over rounds are lead-dispatched.** In the requirements and carry-over-evaluation steps the lead spawns every round's members itself: a party round, an elicitation round, a sharded repair round, an adjudication round and an adversarial pass of any width. No round-dispatcher runs there and no round-return file is written; the lead spawns in waves as "Waves" says, records the round's epoch as below, joins each wave or refill with one beat over the paths it launched and runs the round's join program.
 

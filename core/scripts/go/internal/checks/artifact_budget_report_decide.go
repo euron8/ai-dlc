@@ -66,7 +66,11 @@ func artifactBudgetSkipLines(skipped []artifactBudgetSkipped) []string {
 	for _, s := range skipped {
 		l := strings.TrimPrefix(s.Line, artifactBudgetUnjudgedTag)
 		at, _, _ := strings.Cut(l, ": when the teammate")
-		out = append(out, "SKIP  "+l, "WARN  "+at+": this row was not judged for LATE; nothing here says that its stamp is right")
+		why := "nothing here says that its stamp is right"
+		if s.Row.Stamp == "" {
+			why = "its dispatched-at holds no full stamp, and no record tells one sure time"
+		}
+		out = append(out, "SKIP  "+l, "WARN  "+at+": this row was not judged for LATE; "+why)
 	}
 	return out
 }

@@ -209,16 +209,25 @@ func TestFalsifyKeysAndValues(t *testing.T) {
 		}
 	}
 	const at = "2026-01-02T03:04:05Z"
-	for _, c := range []struct{ raw, value, want string }{ // value is what record reads
+	for _, c := range []struct{ raw, value, want string }{ // value is what record reads, "two ways" for a refusal
 		{"planned_close: " + at + " # x\n", at, at}, {"planned_close: \"" + at + "\" # x\n", at, at}, {"planned_close: '" + at + "'\r\n", at, at},
 		{"a: b\nplanned_close: \"x\"\nplanned_close: later\n", "x", "x"},
 		{"planned_close: \"" + at + "\n", at, `"` + at}, {"planned_close: '" + at + "\n", at, "'" + at},
 		{"planned_close: \"" + at + "\" x\n", at, `"` + at + `" x`}, {"planned_close: \"" + at + "\"# x\n", at, `"` + at + `"# x`},
 		{"planned_close: " + at + "\u00a0\n", at, at + "\u00a0"}, {"planned_close: \"\n", "", `"`},
-		{"planned_close:\nplanned_close: " + at + "\n", at, ""}, {"a: b\rplanned_close: " + at + "\n", at, ""},
+		{"planned_close:\nplanned_close: " + at + "\n", at, "two ways"}, {"a: b\rplanned_close: " + at + "\n", at, "two ways"},
+		{"planned_close: " + at + "\nplanned_close: x\n", at, at}, {"x: y\rplanned_close: \"\"\nplanned_close: " + at + "\n", "", "two ways"},
+		{"planned_close: \r" + at + "\n", "", "two ways"}, {"planned_close:\nplanned_close: \"\"\n", "", ""},
+		{"x: y\rplanned_close:\v\nplanned_close: " + at + "\n", "", "two ways"}, {"x: y\rplanned_close:\f\nplanned_close: " + at + "\n", "", "two ways"},
+		{"planned_close:\v\nplanned_close: " + at + "\n", "", ""}, {"x: y\rplanned_close: \"\"\nplanned_close: soon\n", "", "two ways"},
+		{"planned_close: " + at + "\rplanned_close: x\n", at, "two ways"},
 		{" planned_close: x\n", "", ""}, {"planned_close: \"\"\n", "", ""}, {"", "", ""},
 	} {
-		if got := FalsifyPlannedClose(c.raw, c.value); got != c.want {
+		got, two := FalsifyPlannedClose(c.raw, strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(c.raw), c.value)
+		if two {
+			got += "two ways"
+		}
+		if got != c.want {
 			t.Errorf("%q read as %q: planned close %q, want %q", c.raw, c.value, got, c.want)
 		}
 	}
@@ -530,9 +539,17 @@ func TestFalsifyRunWindow(t *testing.T) {
 		{"a sprint of too many digits", window(early), "5", "sprint: 1234567890123456789\n", "", 2, "is no sprint number"},
 		{"a sprint line with a wide blank above another", window(late), "300", "sprint:\u00a0300\nsprint: 2\nplanned_close: " + close + "\n", "", 2, "which sprint this is cannot be told"},
 		{"a planned close in quotes, a comment after it", window(early), "5", "sprint: 7\nplanned_close: \"" + close + "\" # c\n", "", 0, "PASS"},
+		{"a planned close with a tab before its comment", window(early), "5", "sprint: 7\nplanned_close: " + close + "\t# c\n", "", 0, "PASS"},
 		{"a planned close with a quote nothing closes", window(early), "5", "sprint: 7\nplanned_close: \"" + close + "\n", "", 1, "REFUSED planned-close-malformed"},
 		{"a planned close with text after its quote", window(early), "5", "sprint: 7\nplanned_close: \"" + close + "\" x\n", "", 1, "REFUSED planned-close-malformed"},
-		{"an empty planned close above another", window(early), "5", "sprint: 7\nplanned_close:\nplanned_close: " + close + "\n", "", 1, "REFUSED planned-close-missing"},
+		{"record's close above another, a lone carriage return before it", window(close), "5", "sprint: 7\nname: x\rplanned_close: " + early + "\nplanned_close: " + late + "\n", "", 1, "REFUSED planned-close-two-ways"},
+		{"an empty planned close above record's, another in the planning view", window(close), "5", "sprint: 7\nplanned_close:\nplanned_close: " + early + "\n", "sprint: 7\nplanned_close: " + late + "\n", 1, "REFUSED planned-close-two-ways"},
+		{"a close record does not read, above an empty one", window(close), "5", "sprint: 7\nx: y\rplanned_close: \"\"\nplanned_close: " + late + "\n", "", 1, "REFUSED planned-close-two-ways"},
+		{"a close record does not read, behind a lone carriage return", window(close), "5", "sprint: 7\nplanned_close: \r" + late + "\n", "", 1, "REFUSED planned-close-two-ways"},
+		{"two ways in the planning view, the first one silent", window(close), "5", "sprint: 7\n", "sprint: 7\nplanned_close:\nplanned_close: " + late + "\n", 1, "REFUSED planned-close-two-ways"},
+		{"an empty planned close above another", window(early), "5", "sprint: 7\nplanned_close:\nplanned_close: " + close + "\n", "", 1, "REFUSED planned-close-two-ways"},
+		{"a vertical tab behind a lone carriage return, above the filled line", window(close), "5", "sprint: 7\nx: y\rplanned_close:\v\nplanned_close: " + late + "\n", "", 1, "REFUSED planned-close-two-ways"},
+		{"a first line of a vertical tab alone, the next view's close", window(close), "5", "sprint: 7\nplanned_close:\v\nplanned_close: " + early + "\n", "sprint: 7\nplanned_close: " + late + "\n", 0, "PASS"},
 		{"a view with line ends of two bytes", window(early), "5", "sprint: 7\r\nplanned_close: " + close + "\r\n", "", 0, "PASS"},
 		{"a sprint behind a lone carriage return", window(early), "5", "name: x\rsprint: 7\nplanned_close: " + close + "\n", "", 2, "which sprint this is cannot be told"},
 		{"a sprint line with a wide blank above the same number", window(early), "5", "sprint:\u00a007\nsprint: 7\nplanned_close: " + close + "\n", "", 2, "which sprint this is cannot be told"},
@@ -696,7 +713,7 @@ func TestFalsifyReadsTheSetClose(t *testing.T) {
 			}
 			for _, v := range record.SprintViews {
 				f, _, err := record.SprintRead(w, w.Root, v)
-				if got := FalsifyPlannedClose(string(f.Raw), f.PlannedClose); err != nil || got != close || f.PlannedClose != close {
+				if got, two := FalsifyPlannedClose(string(f.Raw), f.Text, f.PlannedClose); two || err != nil || got != close || f.PlannedClose != close {
 					t.Fatalf("%s: %q, record reads %q, %v", v, got, f.PlannedClose, err)
 				}
 			}

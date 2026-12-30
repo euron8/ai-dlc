@@ -92,7 +92,11 @@ func joinRulingCheck(w base.World, cites []joinRulingCite, dir, sprint string) (
 			if err != nil {
 				return refusals, notes, err.Error()
 			}
-			if !joinRulingHolds(hist.Entries, form, cite) {
+			switch held, damaged := joinRulingHolds(hist.Entries, form, cite); {
+			case held:
+			case damaged:
+				refusals = append(refusals, head+"'s ruling cite '"+cite+"' names a damaged entry of "+path+" (no byte count, or one that does not match its body), and a damaged entry is not read; the operator gives the ruling again, and the new time or hash is cited")
+			default:
 				refusals = append(refusals, head+"'s ruling cite '"+cite+"' resolves to nothing in "+path+"; an operator-ruling applies an answer the operator gave, and the cite is how the join finds it")
 			}
 		case joinRulingTimed:

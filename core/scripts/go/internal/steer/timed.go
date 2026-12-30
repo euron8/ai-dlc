@@ -24,6 +24,7 @@ type TimedQuery struct {
 	Pending     []string // the escalation files; none given reads the project's two
 	Requests    string   // the history of typed requests a quote is known by; empty is the World's own
 	Answers     string   // the history of picked answers, likewise
+	Quoting     []string // other projects whose histories also mark quotes (OwnLines)
 }
 
 // TimedAnswer is the judgment of one timed decision.
@@ -53,9 +54,9 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 	if !decisionIDWholeRe.MatchString(q.ID) {
 		return usage(fmt.Sprintf("a timed decision is named DP-<sprint>-<n>; got %q", q.ID))
 	}
-	for _, v := range append(append(append([]string{}, q.Binds...), q.BindsBadged...), q.Pending...) {
+	for _, v := range append(append(append(append([]string{}, q.Binds...), q.BindsBadged...), q.Pending...), q.Quoting...) {
 		if v == "" {
-			return usage("a bind and a pending file take a value that is not empty")
+			return usage("a bind, a pending file and a quoting project take a value that is not empty")
 		}
 	}
 	var acted []string
@@ -106,14 +107,20 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 	notes := []string{fmt.Sprintf("timed: scanned %d transcript(s) from %s", len(o.files), o.id)}
 	shown := func(file string) string { return base.ShownName(absolute(w, file)) }
 	// unread is a history that a message's reading depends on and that cannot be read: of two, the first one.
-	own, unread := OwnLines(w, q.Requests, q.Answers), ""
-	scan.split = func(message string) ([]record.DecHistLine, error) {
-		lines, err := own(message)
-		var log *historyUnread
-		if errors.As(err, &log) {
-			unread = log.path
+	unread := ""
+	tracked := func(own ownSplit) ownSplit {
+		return func(message string) ([]record.DecHistLine, error) {
+			lines, err := own(message)
+			var log *historyUnread
+			if errors.As(err, &log) {
+				unread = log.path
+			}
+			return lines, err
 		}
-		return lines, err
+	}
+	scan.split = tracked(OwnLines(w, q.Requests, q.Answers))
+	if len(q.Quoting) > 0 {
+		scan.quoting = tracked(OwnLines(w, q.Requests, q.Answers, q.Quoting...))
 	}
 	// A refusal says how many damaged lines it was taken without.
 	no := func(token string) TimedAnswer {
@@ -163,7 +170,7 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 		if !c.timed {
 			continue
 		}
-		can, unsure := answerable(c.raw, c.fromArgs, q.ID, scan.split)
+		can, unsure := scan.answerable(c.raw, c.fromArgs)
 		if can {
 			spoke = append(spoke, c)
 		}
@@ -226,16 +233,16 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 
 // TimedVerb is `steering timed`. It always takes a corpus flag.
 func TimedVerb(w base.World, args []string) base.Result {
-	var sinces, binds, badged, acted, ats, pending []string
+	var sinces, binds, badged, acted, ats, pending, quoting []string
 	c, rest, ok := corpusFlags(args, map[string]*[]string{"--since": &sinces, "--binds": &binds,
-		"--binds-badged": &badged, "--acted-path": &acted, "--acted-at": &ats, "--pending": &pending}, nil)
+		"--binds-badged": &badged, "--acted-path": &acted, "--acted-at": &ats, "--pending": &pending, "--quoting": &quoting}, nil)
 	since, s1 := one(sinces)
 	at, s2 := one(ats)
 	if !ok || !s1 || !s2 || len(rest) != 1 || (c.Transcript == "") == (c.Dir == "") {
 		return base.Usage(w, VerbTimed)
 	}
 	a := Timed(w, TimedQuery{Corpus: c, ID: rest[0], Since: since, Binds: binds, BindsBadged: badged,
-		ActedPath: acted, ActedAt: at, Pending: pending})
+		ActedPath: acted, ActedAt: at, Pending: pending, Quoting: quoting})
 	for _, n := range a.Notes {
 		fmt.Fprintln(w.Stderr, base.ShownName(n))
 	}
@@ -256,5 +263,5 @@ func init() {
 	base.Register(base.Verb{Name: VerbCite, Run: CiteVerb,
 		Usage: "[" + corpus[1:len(corpus)-1] + "] <quote> [--since <ISO>] [--authorized-at <ISO>] [--accept-captured]; a quote that opens with -- goes last, after a bare --"})
 	base.Register(base.Verb{Name: VerbTimed, Run: TimedVerb,
-		Usage: corpus + " DP-<s>-<n> [--since <ISO>] [--binds <literal>]... [--binds-badged <literal>]... [--acted-path <literal>]... [--acted-at <ISO>] [--pending <file>]..."})
+		Usage: corpus + " DP-<s>-<n> [--since <ISO>] [--binds <literal>]... [--binds-badged <literal>]... [--acted-path <literal>]... [--acted-at <ISO>] [--pending <file>]... [--quoting <project>]..."})
 }

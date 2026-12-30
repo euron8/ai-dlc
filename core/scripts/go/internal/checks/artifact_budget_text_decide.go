@@ -24,8 +24,8 @@ const (
 	artifactBudgetLateLine = " carries an in-flight dispatched-at that is not its dispatch's ledger ts -- replace each LATE row's dispatched-at cell below with the ts its line names, then re-run; never stamp dispatched-at from a clock"
 )
 
-// artifactBudgetUnsettledLine closes the list of the rows whose dispatch time is not known. Only a row in flight that holds
-// a full stamp is judged by its time: `-` in the cell settles a row whose teammate still works, and a status or a removal
+// artifactBudgetUnsettledLine closes the list of the rows whose dispatch time is not known. A row in flight is judged by
+// its time: where no record tells it, `-` in the cell settles a row whose teammate still works, and a status or a removal
 // one whose teammate has ended.
 const artifactBudgetUnsettledLine = "an in-flight row whose dispatch time is not known cannot be judged, and is no pass: " +
 	"where its line prints a command, that command settles it, and the row stays in flight. Otherwise mend what its line names, or write the tool-use id of its dispatch, the tool_use_id of its spawn-ledger row, into its agent cell. " +
@@ -60,7 +60,8 @@ const artifactBudgetStampsRemedy = `
         BACKDATED  stamp dispatched-at from the dispatch itself: that teammate's
                    spawn-ledger row ` + "`ts`" + `. Never subtract minutes to make an older
                    deliverable count.
-        LATE       replace the row's dispatched-at cell with the ts its line names.
+        LATE       write the ts its line names as the row's dispatched-at cell, a
+                   ` + "`-`" + ` or an empty one included, and make the write again.
                    Never stamp dispatched-at from a clock.
 `
 

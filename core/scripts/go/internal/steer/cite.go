@@ -21,6 +21,8 @@ type CiteQuery struct {
 	AcceptCaptured bool
 	Requests       string // the history of typed requests a quoted entry is known by; empty is the World's own
 	Answers        string // the history of picked answers, likewise
+	// Quoting are other projects whose histories also mark quotes (OwnLines).
+	Quoting []string
 }
 
 // CitePair is one citation of a batch: the quote and the time its record states, "" for no bound.
@@ -64,7 +66,7 @@ func newCiter(w base.World, q CiteQuery) (*citer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the harness-origin declaration cannot be read: %w", err)
 	}
-	ci := &citer{w: w, sinceOK: true, sinceIn: since, own: OwnLines(w, q.Requests, q.Answers)}
+	ci := &citer{w: w, sinceOK: true, sinceIn: since, own: OwnLines(w, q.Requests, q.Answers, q.Quoting...)}
 	if since != "" {
 		ci.since.ms, ci.since.set = ParseTime(since, LocalZone(w))
 		ci.sinceOK = ci.since.set
@@ -241,9 +243,9 @@ func Cite(w base.World, q CiteQuery) CiteAnswer {
 
 // CiteBatch verifies many citations over one corpus, reading no member twice. Each pair gets the answer a
 // single citation gets, its report included, in the pairs' order; no pair's answer touches another's. An
-// error says the batch could not be put at all.
-func CiteBatch(w base.World, c Corpus, since string, pairs []CitePair) ([]CiteAnswer, error) {
-	ci, err := newCiter(w, CiteQuery{Corpus: c, Since: since})
+// error says the batch could not be put at all. quoting is CiteQuery.Quoting.
+func CiteBatch(w base.World, c Corpus, since string, pairs []CitePair, quoting ...string) ([]CiteAnswer, error) {
+	ci, err := newCiter(w, CiteQuery{Corpus: c, Since: since, Quoting: quoting})
 	if err != nil {
 		return nil, err
 	}

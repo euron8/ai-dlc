@@ -121,6 +121,9 @@ func decStart(w base.World, verb string, args []string) (r *decRun, a decArgs, r
 		return nil, a, r.unver(err.Error()).result(w), true
 	}
 	r.entries, r.raw = entries, raw
+	if r.quoting, err = DecQuotingProjects(w, r.pend); err != nil {
+		return nil, a, r.unver(err.Error()).result(w), true
+	}
 	return r, a, base.Result{}, false
 }
 
@@ -463,7 +466,7 @@ func DecArm(w base.World, args []string) base.Result {
 			fmt.Fprintf(w.Stdout, "ACT-FAILED: %s was checked, ran and failed (%s): %s\n", e.ID, rc, what)
 			continue
 		}
-		one := &decRun{w: w, id: e.ID, closed: true, pend: r.pend, entries: all, raw: r.raw, also: r.also,
+		one := &decRun{w: w, id: e.ID, closed: true, pend: r.pend, quoting: r.quoting, entries: all, raw: r.raw, also: r.also,
 			cflag: r.cflag, cval: r.cval, common: r.common, hists: r.hists, histsOK: r.histsOK}
 		ans, ok := one.load()
 		if ok {

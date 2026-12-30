@@ -1106,3 +1106,231 @@ func TestArtifactBudgetRowTime(t *testing.T) {
 	f.snap(artifactBudgetHead + artifactBudgetFlight("`r1` toolu_r1", "-", artifactBudgetAgo(61), "in-flight"))
 	f.want(2, []string{"--only", record.SnapshotName}, "UNJUDGED", "write "+artifactBudgetAgo(60)+" into it", "No command is printed for it", "!dispatched-at "+artifactBudgetAgo(60))
 }
+
+// A row in flight whose dispatched-at holds no full stamp is judged like any other where a record tells its time: it is refused with
+// the time and the command that writes it, which is typed as printed and settles it. The same row with that time passes.
+func TestArtifactBudgetRowWithNoStamp(t *testing.T) {
+	basetest.Beside(t)
+	right := artifactBudgetAgo(60)
+	row := func(ts string) string { return artifactBudgetFlight("a1 toolu_a1", "dev", ts, "in-flight") }
+	args := []string{"--only", record.SnapshotName}
+	for _, c := range []struct{ what, cell string }{
+		{"a dash", "-"}, {"about", "~2h ago"}, {"empty", ""}, {"an integer epoch", "1893553445"},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			f := artifactBudgetWorld(t, basetest.Installed())
+			f.session("a1")
+			f.ledger(artifactBudgetSpawn(right, "dev", "a1"))
+			stamps := func(cell string) []string {
+				f.snap(artifactBudgetHead)
+				return []string{"--stamps", f.put(f.out("cand"), artifactBudgetHead+row(cell)), "--payload", f.put(f.out("pay"), row(cell))}
+			}
+			f.want(1, stamps(c.cell), "LATE  cand line ", "is not its dispatch's ledger ts "+right, "--row-set a1 dispatched-at "+right, "and make the write again")
+			f.want(0, stamps(right), "!LATE", "!WARN", "!ERROR")
+			f.snap(artifactBudgetHead + row(c.cell))
+			_, o, e := f.run(args...)
+			typed := artifactBudgetRowTimeRE.FindAllStringSubmatch(o+e, -1)
+			f.want(1, args, "LATE  ", "is not its dispatch's ledger ts "+right, "!BACKDATED", "!PASS")
+			if len(typed) != 1 {
+				t.Fatalf("%d command(s) are printed:\n%s", len(typed), o+e)
+			}
+			words := strings.Fields(typed[0][1])
+			if res := base.Call(f.w, strings.Join(words[:2], " "), words[2:]...); res.Exit != 0 {
+				t.Fatalf("%q: exit %d %s%s", words, res.Exit, res.Printed, res.PrintedErr)
+			}
+			f.inflight(row(right))
+			f.want(0, args, "PASS", "!LATE", "!UNJUDGED", "!SKIP")
+		})
+	}
+}
+
+// A row with no stamp that no record tells the time of passes with a warning, in the sweep and as a row a write adds.
+func TestArtifactBudgetRowWithNoStampAndNoTime(t *testing.T) {
+	basetest.Beside(t)
+	args := []string{"--only", record.SnapshotName}
+	// The first two are the rows a project may hold already: an integer and a dash.
+	for _, c := range []struct{ what, cell string }{
+		{"an integer cell already in flight", "1893553445"}, {"a dash already in flight", "-"},
+		{"about", "~2h ago"}, {"empty", ""},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			f := artifactBudgetWorld(t, basetest.Installed())
+			f.session("a1")
+			f.ledger(artifactBudgetSpawn(artifactBudgetAgo(60), "dev", "a1"))
+			row := artifactBudgetFlight("gone", "dev", c.cell, "in-flight")
+			f.snap(artifactBudgetHead + row)
+			res := f.want(0, args, "PASS", "SKIP  ", "WARN  ", "its dispatched-at holds no full stamp", "!UNJUDGED", "!ERROR", "!LATE  ")
+			if res.Values["unjudged"] != "1" {
+				t.Errorf("unjudged %q", res.Values["unjudged"])
+			}
+			cand := []string{"--stamps", f.put(f.out("cand"), artifactBudgetHead+row), "--payload", f.put(f.out("pay"), row)}
+			f.want(0, cand, "WARN  cand line ", "!UNJUDGED", "!ERROR")
+			f.snap(artifactBudgetHead) // the write adds the row
+			f.want(0, cand, "WARN  cand line ", "!UNJUDGED", "!ERROR")
+			// What the replaced snapshot holds says nothing of a row with no stamp, so one that cannot be read stops none.
+			f.snap("x\x00")
+			f.want(0, cand, "WARN  cand line ", "!UNJUDGED", "!ERROR", "!cannot be read")
+		})
+	}
+}
+
+// Without a ledger that can be read, a row with no stamp passes with a warning, though one with a ledger would be refused. The line
+// that says nothing was compared stands where no row in flight holds a stamp, as before.
+func TestArtifactBudgetRowWithNoStampAndNoLedger(t *testing.T) {
+	basetest.Beside(t)
+	args := []string{"--only", record.SnapshotName}
+	row := artifactBudgetFlight("a1 toolu_a1", "dev", "-", "in-flight")
+	for _, c := range []struct {
+		what, says string
+		dir        bool
+	}{
+		{what: "missing", says: "there is no spawn ledger at "},
+		{what: "empty", says: " is empty"},
+		{what: "a directory", says: "the spawn ledger cannot be read", dir: true},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			f := artifactBudgetWorld(t, basetest.Installed())
+			f.session("a1")
+			switch {
+			case c.dir:
+				f.put(f.out(filepath.Base(record.SpawnLedgerPath(f.w))+"/x"), "x")
+			case c.what == "empty":
+				f.ledger("")
+			}
+			f.snap(artifactBudgetHead + row)
+			f.want(0, args, "PASS", "SKIP  ", "WARN  ", c.says, "!UNJUDGED", "!ERROR", "!LATE  ")
+			f.want(0, []string{"--stamps", f.put(f.out("cand"), artifactBudgetHead+row), "--payload", f.put(f.out("pay"), row)},
+				"WARN  cand line ", c.says, "!UNJUDGED", "!ERROR")
+		})
+	}
+}
+
+// A damaged transcript that still holds the time whole refuses a row with no stamp with that time, exit 2, as it does a stamped one;
+// one that holds no whole time passes it with a warning.
+func TestArtifactBudgetRowWithNoStampAndADamagedLead(t *testing.T) {
+	basetest.Beside(t)
+	const at = `"timestamp":"2030-01-02T02:04:05.123Z"`
+	const said = `"message":{"id":"m","role":"assistant","content":[{"type":"tool_use","id":"toolu_r1","name":"Agent","input":{"prompt":"go`
+	right := artifactBudgetAgo(60)
+	args := []string{"--only", record.SnapshotName}
+	row := func(ts string) string { return artifactBudgetFlight("r1 toolu_r1", "-", ts, "in-flight") }
+	world := func(line string) *artifactBudgetFx {
+		f := artifactBudgetWorld(t, basetest.Installed())
+		f.session("r1", "r2")
+		f.ledger(artifactBudgetSpawn(artifactBudgetAgo(59), "dev", "r2"))
+		f.lead(line + "\n")
+		return f
+	}
+	stamps := func(f *artifactBudgetFx, cell string) []string {
+		f.snap(artifactBudgetHead)
+		return []string{"--stamps", f.put(f.out("cand"), artifactBudgetHead+row(cell)), "--payload", f.put(f.out("pay"), row(cell))}
+	}
+	whole := world(`{"type":"assistant",` + at + `,` + said)
+	for _, cell := range []string{"-", "1893553445"} {
+		whole.want(2, stamps(whole, cell), "UNJUDGED  cand line ", "write "+right+" into it", "--row-set r1 dispatched-at "+right)
+		whole.snap(artifactBudgetHead + row(cell))
+		whole.want(2, args, "UNJUDGED", "write "+right+" into it", "!PASS")
+	}
+	whole.snap(artifactBudgetHead + row(right))
+	whole.want(0, args, "PASS", "WARN  ", "!UNJUDGED")
+	cut := world(`{"type":"assistant",` + said)
+	cut.want(0, stamps(cut, "-"), "WARN  cand line ", "!UNJUDGED", "!ERROR")
+	cut.snap(artifactBudgetHead + row("-"))
+	cut.want(0, args, "PASS", "SKIP  ", "WARN  ", "!UNJUDGED", "!ERROR")
+	// So does one that stands twice, cut short, with a NUL: the transcript is damaged and no time is told.
+	const twice = `{"type":"assistant",` + at + `,` + said
+	nul := world(twice + "\n" + twice + "\x00")
+	nul.want(0, stamps(nul, "-"), "WARN  cand line ", "!UNJUDGED", "!ERROR")
+	nul.snap(artifactBudgetHead + row("-"))
+	nul.want(0, args, "PASS", "SKIP  ", "WARN  ", "!UNJUDGED", "!ERROR")
+}
+
+// A row whose dispatched-at is its own dispatch's time is not BACKDATED, though another dispatch of its role is the nearer one
+// by the role cell: the time the refusal names, typed as printed, settles the row. With another time it is still refused.
+func TestArtifactBudgetOwnTimeIsNotBackdated(t *testing.T) {
+	basetest.Beside(t)
+	right, later := artifactBudgetAgo(60), artifactBudgetAgo(50)
+	wrong := artifactBudgetAgo(61)
+	args := []string{"--only", record.SnapshotName}
+	for _, c := range []struct {
+		what, agent, role, ledger, lead string
+	}{
+		{"a dispatch the transcript alone tells", "r1 toolu_r1", "adversary", artifactBudgetSpawn(later, "adversary", "r2"),
+			`{"type":"assistant","timestamp":"2030-01-02T02:04:05.123Z","message":{"id":"m","role":"assistant","content":[{"type":"tool_use","id":"toolu_r1","name":"Agent","input":{"prompt":"go"}}]}}` + "\n"},
+		{"a ledger role that the row's cell shortens", "a1 toolu_a1", "dev", artifactBudgetSpawn(right, "dev-story", "a1") + artifactBudgetSpawn(later, "dev", "b1"), ""},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			f := artifactBudgetWorld(t, basetest.Installed())
+			f.session("r1", "r2", "a1", "b1")
+			f.ledger(c.ledger)
+			f.lead(c.lead)
+			row := func(ts string) string { return artifactBudgetFlight(c.agent, c.role, ts, "in-flight") }
+			f.snap(artifactBudgetHead + row("-"))
+			f.want(1, args, "LATE  ", "!BACKDATED")
+			_, o, e := f.run(args...)
+			typed := artifactBudgetRowTimeRE.FindAllStringSubmatch(o+e, -1)
+			if len(typed) != 1 {
+				t.Fatalf("%d command(s) are printed:\n%s", len(typed), o+e)
+			}
+			words := strings.Fields(typed[0][1])
+			if res := base.Call(f.w, strings.Join(words[:2], " "), words[2:]...); res.Exit != 0 {
+				t.Fatalf("%q: exit %d %s%s", words, res.Exit, res.Printed, res.PrintedErr)
+			}
+			f.inflight(row(right))
+			f.want(0, args, "PASS", "!BACKDATED", "!LATE  ", "!UNJUDGED")
+			// The same row with a wrong time is back-dated as before.
+			f.snap(artifactBudgetHead + row(wrong))
+			f.want(1, args, "LATE  ", "BACKDATED  ")
+			// So does the check of a write: the right time passes and the dash is refused.
+			stamps := func(ts string) []string {
+				f.snap(artifactBudgetHead)
+				return []string{"--stamps", f.put(f.out("cand"), artifactBudgetHead+row(ts)), "--payload", f.put(f.out("pay"), row(ts))}
+			}
+			f.want(0, stamps(right), "!BACKDATED", "!LATE  ")
+			f.want(1, stamps("-"), "LATE  cand line ", "!BACKDATED  cand line ")
+		})
+	}
+	// A damaged transcript that holds the row's time whole exempts it too.
+	f := artifactBudgetWorld(t, basetest.Installed())
+	f.session("r1", "r2")
+	f.ledger(artifactBudgetSpawn(later, "adversary", "r2"))
+	f.lead(`{"type":"assistant","timestamp":"2030-01-02T02:04:05.123Z","message":{"content":[{"type":"tool_use","id":"toolu_r1","name":"Agent","input":{"prompt":"go` + "\n")
+	f.snap(artifactBudgetHead + artifactBudgetFlight("r1 toolu_r1", "adversary", right, "in-flight"))
+	f.want(0, args, "PASS", "WARN  ", "!BACKDATED", "!UNJUDGED")
+}
+
+// The exemption is for the row's own dispatch alone. Where the agent cell is a dispatch's ledger name alone, a row that holds
+// the earlier time of another dispatch of its role is still back-dated. With `a1 toolu_a1` in that cell the row is judged by
+// its role, and gets LATE without BACKDATED.
+func TestArtifactBudgetAnotherDispatchsTimeIsBackdated(t *testing.T) {
+	basetest.Beside(t)
+	f := artifactBudgetWorld(t, basetest.Installed())
+	f.session("a1", "b1")
+	other, own := artifactBudgetAgo(70), artifactBudgetAgo(60)
+	f.ledger(artifactBudgetSpawn(other, "dev", "b1") + artifactBudgetSpawn(own, "dev", "a1"))
+	f.snap(artifactBudgetHead + artifactBudgetFlight("a1", "dev", other, "in-flight"))
+	f.want(1, []string{"--only", record.SnapshotName}, "LATE  ", "BACKDATED  ", "is 600 s before its dispatch")
+}
+
+// One write that adds a row with no stamp and a new row with one, neither with a time any record tells: only the stamped one is
+// refused.
+func TestArtifactBudgetStampsNewRowsOfBothKinds(t *testing.T) {
+	basetest.Beside(t)
+	f := artifactBudgetWorld(t, basetest.Installed())
+	f.session("a1")
+	f.ledger(artifactBudgetSpawn(artifactBudgetAgo(60), "dev", "a1"))
+	rows := artifactBudgetFlight("gone", "dev", "-", "in-flight") + artifactBudgetFlight("who", "dev", artifactBudgetAgo(60), "in-flight")
+	f.snap(artifactBudgetHead)
+	args := []string{"--stamps", f.put(f.out("cand"), artifactBudgetHead+rows), "--payload", f.put(f.out("pay"), rows)}
+	res, o, e := f.run(args...)
+	artifactBudgetHold(t, "both kinds", res, 2, o+e, []string{`agent cell "gone"`, `agent cell "who"`, "WARN  cand line ", "ERROR: "})
+	var unjudged []string
+	for _, l := range strings.Split(o+e, "\n") {
+		if strings.HasPrefix(l, "UNJUDGED  ") {
+			unjudged = append(unjudged, l)
+		}
+	}
+	if len(unjudged) != 1 || !strings.Contains(unjudged[0], `agent cell "who"`) {
+		t.Errorf("want one UNJUDGED line, for the stamped row: %q", unjudged)
+	}
+}

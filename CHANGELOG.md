@@ -19,6 +19,67 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1558.0] - 2026-12-30
+
+### A `-` in dispatched-at where the record has the time is now refused (BL-1552)
+
+A row in flight with `-` as its dispatched-at passed the artifact-budget check even where the spawn ledger had the dispatch's time. It is refused now, exit 1. The line names the time, and for a row that is in the snapshot the lead types the command that it prints:
+
+    scripts/ai-dlc/go/ai-dlc snapshot update --row-set <agent> dispatched-at <time>
+
+For a row that a write adds, the lead writes that time into the row and makes the write again.
+
+- The same holds for every other cell of a row in flight that holds no full stamp: `~2h ago`, a bare integer epoch, an empty cell.
+- Where no record tells the time, such a row passes, in the sweep and in the check of a write, as it did before; now with a warning, where before it passed with none. That covers a missing, empty or unreadable spawn ledger, a damaged record that holds no whole time, and records that give different times.
+- Where a damaged transcript of the lead still holds the time whole, the row is refused with that time, exit 2, as a row with a stamp already is.
+- A changed answer in the other direction: a row whose dispatched-at is its own dispatch's time is no longer BACKDATED, even where another dispatch of its role is the nearer one by the check's rule. Before, such a row's true time was refused as BACKDATED, and with `-` now refused as well no value would have settled the row. A row that holds any other time, another dispatch's included, is judged as before.
+- **Projects receive:** the changes above; a round-dispatcher's row now carries the time `round wait-dispatch-ts` prints, not the round's epoch; and the step texts say that `-` stands in dispatched-at only when no record tells the time.
+
+### Gate 3 refuses a story that one status view of its worktree is missing (BL-1602)
+
+A `sprint derive --check --story <file>` that passed before can now fail, and gate 3, which runs it, can now refuse. It exits 1 when one view of the sprint's `sprint-status.yaml` holds the story's entry and another view on disk, of the same sprint, holds none. Where `--story` names a story file, an entry counts only if it leads to that file, as the file system has it: a bare name is the file of that name in the sprint's stories directory, and a path is the file it names, read from the tree. An entry under the same key that leads to another file, one of the same name elsewhere included, or to no one story file, is not the story's. Where no view's entry leads to the file and a key is selected all the same, the check refuses too, and does not compare another file and pass. One `NO ENTRY [<view>] <path>` finding names each view that lacks it, beside any drift or other finding.
+
+What to do: run `sprint set --story <file> --add`, which the refusal of gate 3 prints with its words, then the `sprint derive` it prints, commit both views and run the gate at the new commit. `sprint set` cannot add the entry to these, so edit the file first:
+
+- a `stories:` block that holds lines and no entry a reader takes: a list, wrong indents, or one-line entries such as `story-3-2: done`;
+- a value on the `stories:` line that is not an empty one;
+- two `stories:` lines at the margin;
+- a bare `deferred_acs:` line at the indent of the story keys;
+- a view with no `sprint:` line;
+- an entry under the story's key that leads to another story file: correct that entry's `file:` line if the entry is this story's; if it is the other story's, this story needs its own new key in both views, written by hand.
+
+`sprint set` names the file and what is wrong in it. Where the entry under the story's key leads to no one story file, `sprint set --add` refuses and prints the `--refile` call that gives the entry this story's file.
+
+A view that is not on disk, or that names another sprint, is not refused. `sprint derive` without `--check` exits as before.
+
+### A comment after a tab is a comment
+
+The shared reader of `sprint-status.yaml` and of a story file's frontmatter cut an unquoted value at a space followed by `#`. It now cuts it at the first `#` after a space or a tab, which is where the writer already puts the comment. So `status: done<tab># x` reads as `done`: `sprint check` and `sprint derive --check` no longer report it as drift, and `sprint derive` no longer calls it unwritable. The 0.1557.0 notes say that a tab before the comment of the intensity leaves the comment part of the value: that answer has changed, `full`, a tab and `# why` now reads as `full`, and arm L judges it. A vertical tab or a no-break space before the `#`, a `#` that touches the word, and quoted values read as before. `sprint derive` now quotes a value that holds a tab before a `#`, so it reads back whole; `sprint set` refuses a value with a tab in it. An entry that already holds such a value bare now reads as cut: `sprint derive` writes it again, quoted, and leaves the old tail behind it as a comment.
+
+The same reading answers for: every field of a story entry, `deferred_acs` among them; a story file's status and its other frontmatter fields; the top-level keys, `planned_close`, `variant` and `validation_intensity` among them; and the fields of a `sprint_<N>_housekeeping` block. So a planned close with a tab before its comment is now taken by `check ac-falsifiability`, and a variant written that way now agrees with the snapshot in `check fold-architect`.
+
+### The run-window check refuses a planned close that reads two ways
+
+`check ac-falsifiability` could compare run windows with another `planned_close` than the one the rest of the pipeline reads. It now answers `REFUSED planned-close-two-ways`, exit 1, and compares no window, where the first `planned_close:` line cut at line feeds is not the first filled one with every kind of line end counted, and either a value is read or that first line holds something, or where the time it would compare with is not the one the rest of the pipeline reads. Leave one `planned_close: <time>` line in the file named. A file with an empty `planned_close:` line above the filled one was passed over for the next view, or refused as `planned-close-missing` where no view gave a time, and is now refused this way. A first `planned_close:` line that holds only a vertical tab, with the filled line below it, is read as no planned close, and the next view still answers.
+
+### Text quoted in a message, and damaged history entries, are refused in more places (BL-1378)
+
+- **A cost first.** A ruling cite that names an answer written into a history by hand, or any damaged entry (no byte count, or one that does not match its body), is now refused when projects join their validation records. The refusal says so. What the operator does then: gives the ruling again, and the new time or hash is cited.
+- **The escalation check reads quotes by the escalation file's own project too.** Called on a file of another work tree or project, it took an earlier message pasted into a new one for the operator's own words. A cited line is now quoted when the histories of that file's project or of the program's own root hold the entry. For a timed decision, a message that answers it by the root's histories alone still answers it. A history of that project that cannot be read is not taken for an empty one. The timed check `steering timed` takes that project as a new flag, `--quoting`. Remaining gap: when neither the file's project nor the program's root holds the entry in its histories (a linked worktree run by its own programs, whose histories are elsewhere, or a work tree with no _bmad-output above it), the paste still counts as the operator's own words.
+- **A refused resolution record says why.** For a record that resolves the last pass, the reason is printed whatever it is, a quote nobody said included.
+- **A damaged entry no longer lends a reply other words.** When two messages of the named heading have different words and a damaged entry stands before the later one, the reply is refused and the operator is asked to send it again.
+
+### A test run says how much its volume in memory held (BL-1591)
+
+For work on ai-dlc itself; nothing changes in a project that uses it.
+
+- While packages run, `release go-gate` and `release go-test` read every 2 s how much the volume in memory holds. Before the volume is removed, also after a signal, the run prints a line such as `the volume in memory held 522 MiB of 4096 at the highest of 160 reading(s), one every 2 s`. What was used between two readings is not seen.
+- When no reading worked, the line says that the use is not known, and why. When only some failed, it says how many, and why the first did. A failed reading changes no result and no exit.
+- The volume stays, by the operator's decision, for the push gate and for the runs of sessions. The first gate with it, 0.1557.0, was not better than 0.1555.0, the last that ran these packages on the disk: 4,993 s of system time against 4,982 s for the same 27 packages. BL-1591 item 7 has the figures.
+- A limit: a run that is ended by KILL leaves its volume mounted, and the memory of its files taken, until the same user's next run removes it. The memory watch of a session sends KILL 5 s after TERM, and a test program may take up to 20 s to end.
+- A limit: a signal, a time limit or a failure while the device in memory is being attached, or a KILL before the volume is mounted, can leave a device without a volume until the restart. No run removes it, because `hdiutil` does not say whose it is.
+- Neither limit was seen on a real volume. What a KILL leaves is known from the code; the rest from the code and from stand-ins.
+
 ## [0.1557.0] - 2026-12-30
 
 ### The remediation guard says when its row is not in the flow log (BL-1395)

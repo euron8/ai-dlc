@@ -147,3 +147,35 @@ func goMemMounts(text []byte, uid int) (all []goMemMount) {
 
 // goMemIndexed says whether mdutil says that Spotlight indexes the volume.
 func goMemIndexed(said []byte) bool { return strings.Contains(string(said), "Indexing enabled") }
+
+// goMemUsed reads from df -k how many KiB the volume at a mount point holds. Where none is mounted, df answers for the volume around it.
+func goMemUsed(said []byte, at string) (int, error) {
+	for line := range strings.Lines(string(said)) {
+		words := base.FieldsAwk(line)
+		if len(words) == 0 || words[len(words)-1] != at {
+			continue
+		}
+		if len(words) == 9 { // the device, its size, what is used, what is free, the share, three of files, the mount point
+			if used, is := goMemNumber(words[2]); is {
+				return used, nil
+			}
+		}
+		return 0, fmt.Errorf("the line of df is not understood: %q", line)
+	}
+	return 0, fmt.Errorf("df names no volume at %s: %q", at, said)
+}
+
+// goMemUse says the highest of the readings that worked, in whole MiB rounded up, and how many failed, or why there is none. bad is why the
+// first that failed did.
+func goMemUse(most, read, failed int, bad error) string {
+	held := fmt.Sprintf("the volume in memory held %d MiB of %d at the highest of %d reading(s)", (most+1023)/1024, goMemBlocks/2048, read)
+	switch {
+	case read > 0 && failed == 0:
+		return fmt.Sprintf("%s, one every %.0f s", held, goMemEvery.Seconds())
+	case read > 0:
+		return fmt.Sprintf("%s; %d more failed: %v", held, failed, bad)
+	case failed > 0:
+		return fmt.Sprintf("how much the volume in memory held is not known: %v", bad)
+	}
+	return "how much the volume in memory held is not known: it was not read"
+}

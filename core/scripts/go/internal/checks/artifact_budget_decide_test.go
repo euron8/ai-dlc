@@ -353,9 +353,13 @@ func TestArtifactBudgetLateRow(t *testing.T) {
 		{"a damaged line, another answered", other, []round.WaitDispatch{torn(other, 2), yes("a", ts)}, artifactBudgetIsLate},
 		{"one could not be asked, another answered", other, []round.WaitDispatch{fault, yes("a", ts)}, artifactBudgetIsLate},
 	} {
-		if got, line := artifactBudgetLateRow(artifactBudgetDispatchRow{Line: 9, Cell: c.cell}, c.answers, 0, "s"); got != c.want {
+		if got, line := artifactBudgetLateRow(artifactBudgetDispatchRow{Line: 9, Cell: c.cell, Stamp: c.cell}, c.answers, 0, "s"); got != c.want {
 			t.Errorf("%s: %d %q, want %d", c.name, got, line, c.want)
 		}
+	}
+	// A row with no stamp that records give different times for is skipped as well.
+	if got, line := artifactBudgetLateRow(artifactBudgetDispatchRow{Line: 9, Cell: "-"}, []round.WaitDispatch{yes("a", ts), yes("b", other)}, 0, "s"); got != artifactBudgetIsSkipped {
+		t.Errorf("two times, no stamp: %d %q", got, line)
 	}
 	why := func(id, text string) round.WaitDispatch {
 		return round.WaitDispatch{ID: id, Cause: "no-agent", Why: text}
@@ -445,7 +449,7 @@ func TestArtifactBudgetPaths(t *testing.T) {
 // Nothing tells the time of a row that a cause of the first list stands for, as of another session's; each other
 // cause, one not known here included, is a record that is there and gives no sure time.
 func TestArtifactBudgetCausesOfNoTime(t *testing.T) {
-	r := artifactBudgetDispatchRow{Agent: "a", Cell: "x"}
+	r := artifactBudgetDispatchRow{Agent: "a", Cell: "x", Stamp: "s"}
 	for want, causes := range map[int][]string{
 		artifactBudgetIsSkipped: {round.WaitDispatchCauseID, round.WaitDispatchCauseNoRow, round.WaitDispatchCauseManyRows, round.WaitDispatchCauseNoAgent,
 			round.WaitDispatchCauseNoToolUse, round.WaitDispatchCauseNoSession, round.WaitDispatchCauseNamed},
@@ -455,6 +459,10 @@ func TestArtifactBudgetCausesOfNoTime(t *testing.T) {
 		for _, cause := range causes {
 			if got, _ := artifactBudgetLateRow(r, []round.WaitDispatch{{ID: "a", Cause: cause, Why: "w"}}, 0, "s"); got != want {
 				t.Errorf("%q: verdict %d, want %d", cause, got, want)
+			}
+			// A row with no stamp is skipped for every cause.
+			if got, _ := artifactBudgetLateRow(artifactBudgetDispatchRow{Agent: "a", Cell: "-"}, []round.WaitDispatch{{ID: "a", Cause: cause, Why: "w"}}, 0, "s"); got != artifactBudgetIsSkipped {
+				t.Errorf("%q with no stamp: verdict %d, want %d", cause, got, artifactBudgetIsSkipped)
 			}
 		}
 	}
