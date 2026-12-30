@@ -34,9 +34,9 @@ func pushRules(r base.Result) string { return r.Values["rules"] }
 func TestBacklogReceiptsVerb(t *testing.T) {
 	w, c := pushRepo(t, pushSound)
 	before := git(t, w, "status", "--porcelain")
-	r := backlogReceiptsVerb(w, nil)
-	if r.Exit != 0 || len(r.Findings) != 0 || r.Status != "" {
-		t.Fatalf("a sound ledger: %+v\n%s\n%s", r, c.Stdout(), c.Stderr())
+	// Through the runner: the checkout is removed when the verb ends.
+	if exit := base.RunProgram(w, "ai-dlc-release", strings.Split(VerbBacklogReceipts, " ")); exit != 0 {
+		t.Fatalf("a sound ledger: exit %d\n%s\n%s", exit, c.Stdout(), c.Stderr())
 	}
 	// The receipt was run and traced.
 	for _, want := range []string{"R13: 1 open shell receipt(s): 1 judged", "open receipt BL-2: "} {
@@ -206,5 +206,42 @@ func TestBacklogReceiptsVerbRunsEveryGroup(t *testing.T) {
 		if r.Exit != 1 || !strings.Contains(" "+pushRules(r)+" ", " "+c.rule+" ") {
 			t.Errorf("%s: Exit %d, rules %q, findings %+v", c.rule, r.Exit, pushRules(r), r.Findings)
 		}
+	}
+}
+
+// The base ref is moved, as by a fetch, right after it was first asked for, and HEAD after the run opened: every rule judges the commits that
+// they named then.
+func TestBacklogBaseAskedOnce(t *testing.T) {
+	w, _ := scoreRepo(t, map[string]string{"src/a.txt": "text\n", ledgerRel: pre + entry("1", "verify: manual")})
+	root := strings.TrimRight(git(t, w, "rev-parse", "HEAD"), "\n")
+	put(t, w, ledgerRel, pre+entry("1", "verify: manual")+entry("2", "**LANDED (v1.5.0, verified "+root[:12]+").**\nverify: manual"))
+	save(t, w)
+	other := strings.TrimRight(git(t, w, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit-tree", "-m", "another history", "HEAD^{tree}"), "\n")
+	run, moved := w.Run, false
+	w.Run = func(c base.Cmd) base.Out {
+		out := run(c)
+		if !moved && strings.Contains(strings.Join(c.Argv, " "), backlogPushBase) {
+			moved = true
+			git(t, w, "update-ref", "refs/remotes/"+backlogPushBase, other)
+		}
+		return out
+	}
+	r, err := backlogRunOpen(w, backlogPushBase, backlogPushLimits)
+	if err != nil || !moved {
+		t.Fatalf("%v, moved %v", err, moved)
+	}
+	if r.MergeBase != root {
+		t.Errorf("the merge base is %q, want %q", r.MergeBase, root)
+	}
+	if v := backlogTextShaRule(r, nil); v.Err != nil || len(v.Findings) != 0 {
+		t.Errorf("a sha on the base: %+v", v)
+	}
+	if s, err := backlogScoreStart(r); err != nil || s.base != root {
+		t.Errorf("the scorer: %+v %v, want the base %q", s, err, root)
+	}
+	put(t, w, "src/a.txt", "the phrase\n")
+	save(t, w)
+	if got, err := backlogEffTreeOf(r).Touched("src/a.txt", "the phrase"); err != nil || got {
+		t.Errorf("a phrase that came after the run opened: %v %v", got, err)
 	}
 }

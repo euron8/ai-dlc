@@ -38,8 +38,9 @@ type backlogRun struct {
 	W      base.World
 	L      backlogLedger // the live ledger, read and parsed; L.Top is the repository's top
 	Common string        // the repository's git common directory, absolute
-	Base   string        // the base ref
-	// MergeBase is the merge-base of Base and HEAD ("" when Base does not resolve or shares no history): a
+	Base   string        // the base ref, for messages
+	BaseID string        // the commit it named when the run opened, "" when it named none; a fetch meanwhile does not move it
+	// MergeBase is the merge-base of BaseID and Head ("" when Base does not resolve or shares no history): a
 	// rule that needs it and finds it empty reports that it could not judge; it never passes.
 	MergeBase string
 	Head      string // HEAD's commit
@@ -47,7 +48,9 @@ type backlogRun struct {
 	// Reentered: this run was started from inside a receipt of a run over this same ledger. No receipt is
 	// run then; the rules that only read text still judge.
 	Reentered bool
-	work      string // this run's scratch directory, made on first use
+	work      string       // this run's scratch directory, made on first use
+	tree      *backlogTree // the checkout made last, used again where it is shown clean
+	files     *commitFiles // the files of commits this run has read; filesOf makes it
 }
 
 // backlogVerdict is what one group of rules answers.
@@ -167,7 +170,9 @@ func (r *backlogRun) backlogWork() (string, error) {
 	return dir, nil
 }
 
-// backlogWorkRemove removes a scratch directory and the registration of every checkout under it.
+// backlogWorkRemove removes a scratch directory and the registration of every checkout under it. top is the tree as it was
+// when the ledger was opened; a receipt that ran since may have moved it. git then finds no repository there and the
+// registrations stay, so the directory is not removed from there but from its own parent, which no receipt is told of.
 func backlogWorkRemove(w base.World, top, dir string) {
 	if list := backlogGit(w, top, "worktree", "list", "--porcelain"); list.Err == nil && list.Exit == 0 {
 		for _, l := range strings.Split(string(list.Stdout), "\n") {
@@ -176,7 +181,7 @@ func backlogWorkRemove(w base.World, top, dir string) {
 			}
 		}
 	}
-	w.Run(base.Cmd{Dir: top, Argv: []string{"rm", "-rf", "--", dir}})
+	w.Run(base.Cmd{Dir: filepath.Dir(dir), Argv: []string{"rm", "-rf", "--", dir}})
 	backlogGit(w, top, "worktree", "prune")
 }
 
@@ -204,12 +209,14 @@ func (r *backlogRun) backlogCheckout(rev string) (string, error) {
 }
 
 // backlogReceiptCmd is the command that runs a receipt's one-liner in dir: the shell under the receipt
-// name, nothing on standard input, the caller's git variables dropped, and the re-entry variable set.
-func (r *backlogRun) backlogReceiptCmd(dir, text string) base.Cmd {
+// name, nothing on standard input, the caller's git variables dropped, and the re-entry variable set. It runs in a
+// process group of its own and first writes that group's number to pidFile.
+func (r *backlogRun) backlogReceiptCmd(dir, text, pidFile string) base.Cmd {
 	return base.Cmd{
-		Dir:   dir,
-		Argv:  []string{"bash", "-c", `set -uo pipefail; eval "$1"`, backlogReceiptName, text},
-		Unset: backlogGitUnset,
-		Env:   append(goTestEnv(r.W), backlogReentryEnv+"="+backlogReentryKey(r.Common, r.L.Top, r.L.Path)),
+		Dir:      dir,
+		Argv:     []string{"bash", "-c", `printf %s "$$" > "$2"; set -- "$1"; set -uo pipefail; eval "$1"`, backlogReceiptName, text, pidFile},
+		Unset:    backlogGitUnset,
+		OwnGroup: true, // with Group as it is, the shell leads its group, so its pid is the group's number
+		Env:      append(goTestEnv(r.W), backlogReentryEnv+"="+backlogReentryKey(r.Common, r.L.Top, r.L.Path)),
 	}
 }

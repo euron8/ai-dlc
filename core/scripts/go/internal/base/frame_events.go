@@ -1,6 +1,6 @@
 package base
 
-import "regexp"
+import regexp "ai-dlc/internal/base/lazyre"
 
 // The hook program is registered once per event. What is registered, and how a registration is told to be
 // ours, is said here once: the hook frame writes it, the registration rule and the settings verbs read it.

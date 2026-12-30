@@ -3,11 +3,11 @@ package round
 import (
 	"fmt"
 	"path"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/shard"
 	"ai-dlc/internal/steer"

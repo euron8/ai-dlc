@@ -2,13 +2,13 @@ package record
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // AdjudPartName is what a part file's name says: the pass, and which of how many shards.

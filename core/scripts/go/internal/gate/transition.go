@@ -24,9 +24,9 @@ type transitionOutcome struct {
 //
 // Exit 0: the plan stands and its path is the first line on Stdout, and Values["plan"]. At gate 3 the last line
 // names the rows the lead owes. Exit 1: a check refused; each is on Stderr with its remedy. Exit 2: something
-// could not be read or run, and nothing refused. With 1 and 2 no plan stands at the path, an older one included; but a
-// command line that does not say which plan is meant (an unknown flag, a missing value, a word too many, --pass or
-// --sprint given twice) is exit 2 and touches none.
+// could not be read or run, or -C is of another repository, and nothing refused. With 1 and 2 no plan stands at the
+// path, an older one included; but a command line that does not say which plan is meant (an unknown flag, a missing
+// value, a word too many, --pass or --sprint given twice) is exit 2 and touches none.
 func Transition(w base.World, args []string) base.Result {
 	o := transitionRunGate(w, args)
 	for _, l := range o.Said {
@@ -146,8 +146,8 @@ func transitionFile(w base.World, path string) (bool, error) {
 	return true, nil
 }
 
-// open finds the worktree, its frozen commit and the transcripts. from is where the caller stands: a relative
-// path starts there.
+// open finds the worktree, its frozen commit and the transcripts, and holds that the worktree is one of the project's
+// own repository. from is where the caller stands: a relative path starts there.
 func (t *transitionRun) open(from base.World) (err error) {
 	dir := func(flag, given string) (string, error) {
 		at, err := base.PhysicalPath(from.FS, from.Cwd, given)
@@ -167,15 +167,28 @@ func (t *transitionRun) open(from base.World) (err error) {
 			return err
 		}
 	}
-	top := t.git("rev-parse", "--show-toplevel")
+	top := t.git("rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
 	if top.Err != nil || top.Exit != 0 {
 		return fmt.Errorf("-C %s is in no worktree of a git repository", base.ShownName(t.tree))
 	}
-	if same, err := t.w.FS.SameFile(strings.TrimSuffix(string(top.Stdout), "\n"), t.tree); err != nil || !same {
+	said := strings.Split(strings.TrimSuffix(string(top.Stdout), "\n"), "\n")
+	if len(said) != 2 {
+		return fmt.Errorf("-C %s: git's answer is not one line for the worktree and one for its repository: a path with a line end cannot be told from two", base.ShownName(t.tree))
+	}
+	if same, err := t.w.FS.SameFile(said[0], t.tree); err != nil || !same {
 		return fmt.Errorf("-C %s is not the top of its worktree", base.ShownName(t.tree))
 	}
 	if _, err = base.OwnGitDir(t.w, t.tree); err != nil {
 		return err
+	}
+	own, err := record.GitCommonDir(t.w, t.w.Root)
+	if err != nil {
+		return fmt.Errorf("the repository of the project %s: %w", base.ShownName(t.w.Root), err)
+	}
+	if same, err := t.w.FS.SameFile(said[1], own); err != nil {
+		return fmt.Errorf("-C %s: its repository %s cannot be compared with the project's, %s: %w", base.ShownName(t.tree), base.ShownName(said[1]), base.ShownName(own), err)
+	} else if !same {
+		return fmt.Errorf("-C %s is of another repository, %s, and the project's is %s: pass the story's worktree of this project", base.ShownName(t.tree), base.ShownName(said[1]), base.ShownName(own))
 	}
 	t.w = base.GitWorld(t.w) // the GIT_DIR taken is the story's, and a row asks about the project
 	var there bool

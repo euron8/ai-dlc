@@ -80,6 +80,27 @@ func storyDispatchRow(w base.World, name string) (bool, error) {
 	return false, unread
 }
 
+// storyDispatchTop is the top of the git worktree the caller stands in, or the refusal of one that is not to be written to.
+func storyDispatchTop(w base.World) (top string, refused *base.Result) {
+	no := func(format string, a ...any) (string, *base.Result) {
+		r := storyDispatchRefuse(w, format+"; nothing created", a...)
+		return "", &r
+	}
+	out := storyTransitionGit(w, w.Cwd, "rev-parse", "--show-toplevel")
+	top = strings.TrimSuffix(string(out.Stdout), "\n")
+	if out.Err != nil || out.Exit != 0 || top == "" {
+		return no("%s is not in a git worktree", base.ShownName(w.Cwd))
+	}
+	if _, err := base.OwnGitDir(w, w.Cwd); err != nil {
+		return no("%v", err)
+	}
+	// The worktree, the record's lines and the brief all hold this path as it is, each on a line of its own.
+	if shown := base.ShownName(top); shown != top {
+		return no("the path of the git worktree %s holds a character that cannot be printed as it is", shown)
+	}
+	return top, nil
+}
+
 // StoryDispatch is the verb, run from the lead checkout. Everything that can refuse is asked before the worktree
 // is made; a step that fails after that is answered with what stands and every step still owed.
 func StoryDispatch(w base.World, args []string) base.Result {
@@ -98,17 +119,9 @@ func StoryDispatch(w base.World, args []string) base.Result {
 	if out.Err != nil || out.Exit != 0 || sha == "" {
 		return storyDispatchRefuse(w, "<base> '%s' is not a commit in %s; nothing created", call.Base, base.ShownName(w.Cwd))
 	}
-	out = storyTransitionGit(w, w.Cwd, "rev-parse", "--show-toplevel")
-	top := strings.TrimSuffix(string(out.Stdout), "\n")
-	if out.Err != nil || out.Exit != 0 || top == "" {
-		return storyDispatchRefuse(w, "%s is not in a git worktree; nothing created", base.ShownName(w.Cwd))
-	}
-	if _, err := base.OwnGitDir(w, w.Cwd); err != nil {
-		return storyDispatchRefuse(w, "%v; nothing created", err)
-	}
-	// The worktree, the record's lines and the brief all hold this path as it is, each on a line of its own.
-	if shown := base.ShownName(top); shown != top {
-		return storyDispatchRefuse(w, "the path of the git worktree %s holds a character that cannot be printed as it is; nothing created", shown)
+	top, no := storyDispatchTop(w)
+	if no != nil {
+		return *no
 	}
 
 	// The probe comes before the refusal of a worktree that is there, so a stale one never leads past it.
@@ -126,6 +139,11 @@ func StoryDispatch(w base.World, args []string) base.Result {
 		aside.Stdout = w.Stderr
 		switch res := storyDispatchProbe(aside); res.Exit {
 		case 0:
+			// The probe is a command of the project: where the worktree is was asked before it ran. The base stays the commit
+			// it named then.
+			if top, no = storyDispatchTop(w); no != nil {
+				return *no
+			}
 		case 1:
 			fmt.Fprintln(w.Stderr, "REFUSED: the declared admission probe refuses a suite run now; report this to the operator before any dev dispatch. Nothing was created.")
 			return base.Result{Exit: 1, Values: map[string]string{StoryDispatchOutcomeKey: StoryDispatchCapacityRefused}}

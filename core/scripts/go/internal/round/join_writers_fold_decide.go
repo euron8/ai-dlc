@@ -3,10 +3,10 @@ package round
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/record"
 )
 

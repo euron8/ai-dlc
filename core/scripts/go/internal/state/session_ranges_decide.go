@@ -3,10 +3,10 @@ package state
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 var (

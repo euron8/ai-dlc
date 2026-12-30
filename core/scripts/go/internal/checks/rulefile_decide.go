@@ -2,11 +2,11 @@ package checks
 
 import (
 	"cmp"
-	"regexp"
 	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 type rulefileHit struct {

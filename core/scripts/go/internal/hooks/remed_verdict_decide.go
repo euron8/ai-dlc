@@ -3,11 +3,11 @@ package hooks
 import (
 	"bytes"
 	"encoding/json"
-	"regexp"
 	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/checks"
 	"ai-dlc/internal/record"
 )

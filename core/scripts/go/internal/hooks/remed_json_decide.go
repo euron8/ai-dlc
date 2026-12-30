@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"regexp"
 	"strconv"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // remedOddNumberRE is a bare word that is a number to a lenient JSON reader and none to a strict one.

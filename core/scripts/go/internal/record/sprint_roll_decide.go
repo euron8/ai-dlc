@@ -3,9 +3,10 @@ package record
 import (
 	"bytes"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // sprintRollView is one view that is there, with what roll saw around it. The slot fields are filled for a

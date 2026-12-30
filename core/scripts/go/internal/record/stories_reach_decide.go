@@ -1,9 +1,10 @@
 package record
 
 import (
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // A path as a command writes it can reach a story without naming it: a step can be a pattern of file names. Reaches

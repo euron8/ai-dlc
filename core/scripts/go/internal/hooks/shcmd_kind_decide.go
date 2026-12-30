@@ -2,11 +2,11 @@ package hooks
 
 import (
 	"encoding/json"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/seal"
 )

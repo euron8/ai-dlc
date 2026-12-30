@@ -3,8 +3,9 @@ package seal
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"regexp"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The name the verb is registered under.

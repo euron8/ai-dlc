@@ -4,9 +4,10 @@ import (
 	"bytes"
 	"fmt"
 	"reflect"
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // SuppressGrouping names one way the escalation files are cut into entries and one way an entry's status is

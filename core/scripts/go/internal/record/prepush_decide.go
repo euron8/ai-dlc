@@ -2,8 +2,9 @@ package record
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // PrepushState says what the push record holds for one commit. The words are what callers print and compare.

@@ -8,7 +8,7 @@ import (
 )
 
 // A claim of one bundle reads each file of a commit once, however many of its rules look. A file of another commit is
-// another question even when both commits hold the same bytes, and the next claim reads for itself.
+// another question, but bytes that two commits share are read once, and the next claim reads for itself.
 func TestClaimReadsAFileOfACommitOnce(t *testing.T) {
 	t.Parallel()
 	l := newLeadLab(t)
@@ -18,8 +18,10 @@ func TestClaimReadsAFileOfACommitOnce(t *testing.T) {
 	run, looks, blobs := w.Run, map[string]int{}, map[string]int{}
 	w.Run = func(c base.Cmd) base.Out {
 		all := strings.Join(c.Argv, " ")
-		if strings.Contains(all, " ls-tree ") {
-			looks[all]++
+		if at, paths, ok := strings.Cut(all, " -- "); ok && strings.Contains(at, " ls-tree ") {
+			for _, p := range strings.Fields(paths) {
+				looks[at+" "+p]++
+			}
 		} else if strings.Contains(all, " cat-file blob ") {
 			blobs[all]++
 		}
@@ -29,21 +31,21 @@ func TestClaimReadsAFileOfACommitOnce(t *testing.T) {
 		if got, r := l.claimed(w, "--range", l.base+"..HEAD"); got != "" || r.Values["arm_g"] != claimJudged {
 			t.Fatalf("claim %d: %q %+v", claim, got, r)
 		}
-		read, same := 0, 0
+		read := 0
 		for what, n := range looks {
 			if n != claim {
 				t.Errorf("claim %d: %d times %s", claim, n, what)
 			}
 			read++
 		}
-		for _, n := range blobs {
-			if n > claim {
-				same++
+		for what, n := range blobs {
+			if n != claim {
+				t.Errorf("claim %d: %d times %s", claim, n, what)
 			}
 		}
 		// Four commits (the release, its parent, two members) hold the three ledgers, and the version file is read at one.
-		if read != 13 || same == 0 {
-			t.Errorf("claim %d: %d files read, %d blobs read for two commits: %v", claim, read, same, looks)
+		if read != 13 || len(blobs) == 0 || len(blobs) >= read {
+			t.Errorf("claim %d: %d files looked up and %d blobs read: %v", claim, read, len(blobs), looks)
 		}
 	}
 }
@@ -54,7 +56,7 @@ func TestClaimLetsFilesGo(t *testing.T) {
 	l := newLeadLab(t)
 	a, b := l.member("First", "one text", "**PARTIAL (v"+leadPH+").** x", nil), l.member("Second", "two text", "y", nil)
 	stamp := l.want(LeadStamp, 0, "", "--version", "1.6.0", "--branch", "r", a, b).Values["stamp"]
-	files := &claimFiles{leadRepo: leadRepo{l.w, l.w.Root}}
+	files := &commitFiles{leadRepo: leadRepo{l.w, l.w.Root}}
 	commits, err := claimCommits(files.leadRepo, []string{stamp})
 	if err != nil {
 		t.Fatal(err)
@@ -67,5 +69,21 @@ func TestClaimLetsFilesGo(t *testing.T) {
 	}
 	if _, err := claimArmNames(files, commits); err != nil || len(files.held) != 0 {
 		t.Errorf("%v: after the names %d commits are held", err, len(files.held))
+	}
+}
+
+// Each of a commit's three ledgers comes back as itself, one that is not there as nothing, and one that is no text is refused by its name.
+func claimLedgersAreThemselves(t *testing.T, l *leadLab) {
+	files := &commitFiles{leadRepo: leadRepo{l.w, l.w.Root}}
+	got, err := claimLedgersAt(files, l.base)
+	if err != nil || string(got.Backlog) != leadLabLive || string(got.Archive) != leadLabArch || string(got.Changelog) != leadLabLog {
+		t.Errorf("%v: backlog %q, archive %q, changelog %q", err, got.Backlog, got.Archive, got.Changelog)
+	}
+	got, err = claimLedgersAt(files, l.commit(l.base, "x\n", map[string]string{leadArchivePath: leadLabGone}))
+	if err != nil || string(got.Backlog) != leadLabLive || len(got.Archive) != 0 || string(got.Changelog) != leadLabLog {
+		t.Errorf("no archive: %v: backlog %q, archive %q, changelog %q", err, got.Backlog, got.Archive, got.Changelog)
+	}
+	if _, err = claimLedgersAt(files, l.commit(l.base, "y\n", map[string]string{leadArchivePath: "a\x00b\n"})); err == nil || !strings.Contains(err.Error(), leadArchivePath+" of commit ") {
+		t.Errorf("an archive with a NUL byte: %v", err)
 	}
 }

@@ -44,14 +44,14 @@ func backlogRunOpen(w base.World, baseRef string, lim backlogLimits) (*backlogRu
 		return nil, fmt.Errorf("the tree %s has no commit, so nothing can be checked out or compared", l.Top)
 	}
 	r.Head = head
-	mb := backlogGit(w, l.Top, "merge-base", baseRef, r.Head)
-	if mb.Err != nil || mb.Exit > 1 { // with 1 git says that they share none
-		if _, is, err := backlogCommit(w, l.Top, baseRef); err != nil {
-			return nil, err
-		} else if is || mb.Err != nil {
+	if r.BaseID, is, err = backlogCommit(w, l.Top, baseRef); err != nil {
+		return nil, err
+	}
+	if is {
+		mb := backlogGit(w, l.Top, "merge-base", r.BaseID, r.Head)
+		if mb.Err != nil || mb.Exit > 1 { // with 1 git says that they share none
 			return nil, fmt.Errorf("git could not look for the commit that %s and HEAD share%s", baseRef, base.GitSaid(mb))
 		}
-	} else {
 		r.MergeBase = strings.TrimRight(string(mb.Stdout), "\n")
 	}
 	if key := w.Env(backlogReentryEnv); key != "" && key == backlogReentryKey(r.Common, l.Top, l.Path) {

@@ -2,7 +2,8 @@ package record
 
 import (
 	"encoding/json"
-	"regexp"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // SpawnRow is one row of the spawn ledger: a dispatch the dispatch guard let through. A text field is "" where

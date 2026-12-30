@@ -258,7 +258,7 @@ func TestClaimCitedFile(t *testing.T) {
 	cited := BacklogCiteTokens("Fix sites: `core/tool.txt:2` \"the phrase\"")[0]
 	for text, want := range map[string]bool{"a\nthe phrase\n": true, "the phrase\na\n": false, "a\nthe phrase\n\x00": false, "a\nthe phrase \xff\n": false} {
 		sha := l.commit(l.base, "x\n", map[string]string{"core/tool.txt": text})
-		if ok, err := claimResolver(&claimFiles{leadRepo: leadRepo{l.w, l.w.Root}}, sha)(cited); ok != want || err != nil {
+		if ok, err := claimResolver(&commitFiles{leadRepo: leadRepo{l.w, l.w.Root}}, sha)(cited); ok != want || err != nil {
 			t.Errorf("%q: %v %v, want %v", text, ok, err, want)
 		}
 	}
@@ -472,5 +472,48 @@ func TestClaimReadsTheCommitItself(t *testing.T) {
 	back := l.commit(lost, "1.6.0: put back\n", map[string]string{leadVersionPath: "1.6.0\n", leadChangelogPath: strings.Replace(leadLabLog, "# Changes\n\n", "# Changes\n\n## [1.6.0] - d\n\n", 1)})
 	if got, r := l.claimed(l.at(back), "--range", lost+"..HEAD"); got != "" || r.Exit != 0 {
 		t.Errorf("an old heading put back, under a textconv: %q %+v", got, r)
+	}
+}
+
+// Another process moves origin's main or HEAD once the claim has read them: the rules judge the commits that were
+// read first.
+func TestClaimReadsEachNameOnce(t *testing.T) {
+	t.Parallel()
+	l := newLeadLab(t)
+	local := l.commit(l.base, "kept local\n", map[string]string{"l": "l\n"})
+	l.git("branch", "main", local)
+	mark := strings.Repeat("<", 7) + " a\n" + strings.Repeat(">", 7) + " b\n"
+	for _, c := range []struct {
+		name, tip, want string
+		word            string // the git command after which the name moves
+		move            func(w base.World)
+	}{
+		{"origin's main", l.release(local, "1.6.0", "1.6.0: one\n"), "D", "for-each-ref",
+			func(base.World) { l.git("update-ref", claimOriginMain, local) }},
+		{"HEAD", l.commit(l.base, "x\n", map[string]string{"f": mark}), "E", "rev-parse",
+			func(w base.World) {
+				if out := base.Git(l.w, w.Root, "checkout", "-q", "--detach", l.base); out.Exit != 0 {
+					t.Fatalf("%s", out.Stderr)
+				}
+			}},
+	} {
+		l.git("update-ref", claimOriginMain, l.base)
+		w := l.at(c.tip)
+		if got, r := l.claimed(w); got != c.want {
+			t.Fatalf("%s, nothing moved: %q, want %q: %+v", c.name, got, c.want, r)
+		}
+		run, moved := w.Run, false
+		w.Run = func(cmd base.Cmd) base.Out {
+			out := run(cmd)
+			said := strings.Join(cmd.Argv, " ")
+			if !moved && strings.Contains(said, c.word) && (strings.Contains(said, claimOriginMain) || strings.Contains(said, "HEAD^{commit}")) {
+				moved = true
+				c.move(w)
+			}
+			return out
+		}
+		if got, r := l.claimed(w); got != c.want || !moved {
+			t.Errorf("%s moved (%v): %q, want %q: %+v", c.name, moved, got, c.want, r)
+		}
 	}
 }

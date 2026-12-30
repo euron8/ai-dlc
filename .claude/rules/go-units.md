@@ -49,6 +49,8 @@ These rules fail a test. The push hook's Go step runs `go vet` and the tests of 
   qualified by package base (`TestDecideTakesNoWorld`). It does not see a World whose type the file does not write
   (a field of another type, a function's result, an alias declared in another file), or a type name written inside
   the expression to the left of a dot, as in `v.(base.World).FS`.
+- **A pattern of the hook program's packages is compiled at its first use.** Their non-test files import
+  `regexp "ai-dlc/internal/base/lazyre"`, never the standard `regexp` (`TestNoStandardPattern`).
 - **A `Replaced` row that names a verb names one a package registers** (`TestReplacedRowsNameVerbs`), and every
   package directly under `internal/` but `base`, `basetest` and `jointest` is linked into that test with a blank
   import (`TestEveryPackageIsLinked`).

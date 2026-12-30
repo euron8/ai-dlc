@@ -4,7 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"regexp"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // MergeSnapshotDir is the directory, inside a sprint's directory, that holds the bytes each merged pass

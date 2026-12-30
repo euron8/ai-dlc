@@ -3,8 +3,9 @@ package state
 import (
 	"bytes"
 	"fmt"
-	"regexp"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The logs of a finished sprint move whole to its archive, and a fresh log takes each one's place.

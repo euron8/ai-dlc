@@ -19,6 +19,52 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1543.0] - 2026-12-30
+
+### The hook program does far less work before it looks at a tool call (BL-1585)
+
+- The hook program starts at every tool call of a session. Each start compiled about 1,060 text patterns before it read the call, though a call needs few of them. A pattern is now compiled when it is first used. In a newly installed project with no sprint open, a simple Bash call such as `git status` compiles 12, a push command more, a Read 1 and an Edit 3. Two smaller costs of a start are gone too: a table of command options was read each time, and all command names were sorted and split again for each one registered.
+- Measured on one start with empty input, before and after: 10,544,136 bytes asked for before the program begins, now 537,888; 96,776 allocations, now 3,403. A real call also pays for the patterns it uses. How much time a call or a session saves was not measured.
+- What the guards decide and print stays the same, with one difference for a fault in the program itself. A pattern that cannot be compiled used to stop every start of the program. Now it shows only where the pattern is used: a check before a tool call still refuses the call. A check that cannot refuse prints a message and the session goes on, and so does the check at the end of a turn when it has already held that turn once. So that no such pattern is released, a test compiles all of them.
+- For work on ai-dlc itself: a push gains little. In the count on record the tests start the hook program 166 times through its entry file, 2.6 s of user and 2.0 s of system time of 2,442 s; that is the most those starts can save. The other programs and the test programs share this code; what they save was not measured. Nothing is claimed for system time.
+
+### The check of the backlog's receipts makes one checkout for each call, not four to six (BL-1585)
+
+For work on ai-dlc itself; nothing changes for a project that uses it.
+
+- `backlog receipts`, which every push runs, made a whole checkout of the repository (6,045 files) for each run of a receipt and removed it again. It now runs them all in one. On the backlog of 0.1532.0 that was one checkout for a call, before six, or four when the call finds its stored record. What that saves in seconds is not measured. Since 0.1541.0 no shell receipt is open, so an ordinary push makes no checkout and saves nothing by this until one is filed.
+- A receipt that leaves something behind there, such as a file, an empty directory, a commit, a setting or a running process, still gets the next one a new checkout. Item 24 of BL-1585 names what is not seen.
+
+### A story's status commit leaves another process's edit of a generated view alone (BL-1585)
+
+- `story transition --worktree` rewrites the generated views and commits them with the story's status. An edit that another process made to one of those views while the views were being rewritten went into that commit, under its subject. The step now stops with exit 1 before the commit and names the view. It says what it wrote itself, and prints no command that undoes the change, because that would throw the other process's edit away. The same holds when a commit hook refuses the commit and a view was written meanwhile.
+- `session admit` and `story dispatch` run a command of the project, the probe, before they go on. `story dispatch` now asks git again after it which repository it stands in, and `session admit` does so when `GIT_DIR` is set, so a probe that changes the repository no longer leads to a record or a worktree for the old one.
+- For work on ai-dlc itself: `check release-version` and `backlog receipts` look up origin's main once, and every rule of the run judges against that commit. Before, a fetch in the middle of a run could have two rules judge against two commits. A receipt that moves the tree away no longer leaves the run's scratch directory behind.
+- Still possible: another process can write a view between the last look at it and git's own read of it for the commit. An edit in the moment before the step writes a view is overwritten. An edit of the story file itself while the views are rewritten is read into them, and the commit then holds a status whose source is not committed.
+
+### A command does not read a commit's file again (BL-1585)
+
+- Mapping a review subject, and splitting it for repair, reads a changed PRD from the base commit once. Before, the map read it twice and the split a third time. The parts are the same.
+- For work on ai-dlc itself: `release stamp`, `release restack`, the check of a release's claims and `backlog receipts` keep what they read of a commit instead of reading it again for each rule. The check inside a stamp keeps its own. For a stamp and that check, a commit's three ledgers come from one listing.
+- `backlog closes` refuses a ledger or an archive that the merge-base holds as a link. Before, it read the link's target name as the text. `backlog receipts` refused one already.
+
+### A gate refuses a story worktree that belongs to another repository (BL-1501)
+
+- For a lead that runs `ai-dlc gate transition`: `-C` must name a worktree of the project's own repository. With a worktree or the main checkout of another one, a clone of the project for example, gates 1, 2, 3 and close now end with exit 2, name both repositories and leave no plan. Until now gates 1, 3 and close, and gate 2 for a small change, wrote the project's plan with the other repository's commit in it. Every worktree of the project's repository, its main checkout included, passes as before.
+- A project root that is in no git repository, or where git fails, is now exit 2 at every gate.
+- A line end in the path of the worktree or of its repository is now refused before the gate's first check, with the reason. No gate wrote a plan for a worktree with such a path before either: a partitioned gate 2 ended with exit 1 when it recorded the partition, and every other gate with exit 2 when the plan was to be written. New is the refusal at gate 3 and at close where only the repository's path holds it; gates 1 and 2, partitioned or not, ended with exit 2 at the plan there.
+- Each transition starts git once more: 35 starts instead of 34 for a small change at gate 1, 40 instead of 39 at gate 2, and 47 instead of 46 for a partitioned one.
+
+### Five instruction texts say what was missing or wrong in them (BL-1439, BL-1395, BL-1401)
+
+- Check 25 of the gate step says what to do when row 25 fails while the gate's rows run. That is an audit that could not run, not a violation: it names no call and has no count. The lead mends what the row's message names and runs the rows again. The step had only the remedies for violations, and named an unreadable transcript as the one cause.
+- The retro step no longer takes any first line of a flow log archive for its span. Only a line of the form `<!-- covers s<first>..s<last> -->` is one; any other first line means that the span was never written. The step that rotates the log between two sprints names the form to write.
+- The handoff procedure says why the push is exempt from the steering budget: either way of keeping to the budget breaks the push.
+- The text on a project's own checks says that a check without a `GATE_ARM` line gets no row when it has the number of a core check of the gate, and is named on a `NO-ROW` line.
+- The setup skill says that its Step 3 can also remove the second deploy verification line.
+- Text only: no program changes.
+- For work on ai-dlc itself: the backlog records that `steering audit` skips a damaged transcript line without a word, so its count can be too low. That is not mended here (BL-1401 item 12).
+
 ## [0.1542.0] - 2026-12-30
 
 ### A push shows the processor time of each of its stages (BL-1591)

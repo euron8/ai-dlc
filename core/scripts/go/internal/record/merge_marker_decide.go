@@ -2,11 +2,11 @@ package record
 
 import (
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // MergeMarkerPrefix opens the line a finished shard ends in.

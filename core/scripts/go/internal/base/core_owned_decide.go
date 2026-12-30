@@ -1,9 +1,10 @@
 package base
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // coreManifests is where the list of core files may be, from the root, in the order they are tried.

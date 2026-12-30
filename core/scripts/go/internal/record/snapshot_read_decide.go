@@ -1,11 +1,11 @@
 package record
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // SnapshotSectionSpan is one second-level section of a snapshot: where its heading is and where it ends.

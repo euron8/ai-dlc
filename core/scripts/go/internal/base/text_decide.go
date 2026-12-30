@@ -2,9 +2,10 @@ package base
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // Text as the shell programs match it. The Go library is wider than they are: its case folding reaches

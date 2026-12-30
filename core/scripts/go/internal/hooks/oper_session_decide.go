@@ -3,9 +3,9 @@ package hooks
 import (
 	"bytes"
 	"encoding/json"
-	"regexp"
 	"unicode/utf8"
 
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/steer"
 )

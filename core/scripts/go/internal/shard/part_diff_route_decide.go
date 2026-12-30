@@ -2,12 +2,12 @@ package shard
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // PartRouteClasses is the classes of a finding that a record-only re-review may close, separated by one blank.

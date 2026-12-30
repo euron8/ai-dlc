@@ -48,7 +48,7 @@ func backlogCommit(w base.World, dir, name string) (id string, is bool, err erro
 type backlogLedger struct {
 	Path    string // the file, every link in its directory resolved
 	Dir     string // its directory
-	Top     string // the top of the git tree it sits in
+	Top     string // the top of the git tree it sits in, asked once: a receipt that moves the tree ends it, and the next git there fails
 	Version string // that tree's version
 	Raw     []byte
 	Doc     backlogDoc

@@ -41,26 +41,12 @@ func backlogTextRel(r *backlogRun, path string) (string, error) {
 	return path[len(r.L.Top)+1:], nil
 }
 
-// backlogTextAt reads a file of a commit. ok is false when the commit has no such file; anything else that
-// keeps it from being read is an error.
-func backlogTextAt(r *backlogRun, rev, rel string) (data []byte, ok bool, err error) {
-	ls := backlogGit(r.W, r.L.Top, "ls-tree", "-z", "--full-tree", rev, "--", rel)
-	if ls.Err != nil || ls.Exit != 0 {
-		return nil, false, fmt.Errorf("the files of commit %s cannot be listed: %s", rev, strings.TrimRight(string(ls.Stderr), "\n"))
+// filesOf reads files of commits in the ledger's tree, each once for the run.
+func (r *backlogRun) filesOf() *commitFiles {
+	if r.files == nil {
+		r.files = &commitFiles{leadRepo: leadRepo{r.W, r.L.Top}}
 	}
-	if len(ls.Stdout) == 0 {
-		return nil, false, nil
-	}
-	// "<mode> <type> <object>\t<path>"
-	meta := strings.Split(strings.SplitN(string(ls.Stdout), "\t", 2)[0], " ")
-	if len(meta) != 3 || meta[1] != "blob" || !strings.HasPrefix(meta[0], "100") {
-		return nil, false, fmt.Errorf("%s is not a plain file in commit %s", rel, rev)
-	}
-	blob := backlogGit(r.W, r.L.Top, "cat-file", "blob", meta[2])
-	if blob.Err != nil || blob.Exit != 0 {
-		return nil, false, fmt.Errorf("%s cannot be read from commit %s", rel, rev)
-	}
-	return blob.Stdout, true, nil
+	return r.files
 }
 
 // backlogTextRules judges rules R10, R11, R12 and R14 over the live ledger.
@@ -177,14 +163,14 @@ func backlogTextShaRule(r *backlogRun, _ []backlogTextSpan) backlogVerdict {
 		if err != nil {
 			return fail(err)
 		}
-		head, ok, err := backlogTextAt(r, r.Head, rel)
+		head, ok, err := r.filesOf().at(r.Head, rel)
 		if err != nil {
 			return fail(err)
 		}
 		if !ok && i == 0 {
 			return fail(fmt.Errorf("the ledger %s is not in the commit being pushed", rel))
 		}
-		old, _, err := backlogTextAt(r, r.MergeBase, rel)
+		old, _, err := r.filesOf().at(r.MergeBase, rel)
 		if err != nil {
 			return fail(err)
 		}
@@ -205,7 +191,7 @@ func backlogTextShaRule(r *backlogRun, _ []backlogTextSpan) backlogVerdict {
 			if !is || !strings.HasPrefix(full, s.Sha) {
 				why = "does not name a commit"
 			} else {
-				anc := backlogGit(r.W, r.L.Top, "merge-base", "--is-ancestor", full, r.Base)
+				anc := backlogGit(r.W, r.L.Top, "merge-base", "--is-ancestor", full, r.BaseID)
 				if anc.Err != nil || anc.Exit > 1 {
 					return fail(fmt.Errorf("whether %s is on %s could not be asked: %s", s.Sha, r.Base, strings.TrimRight(string(anc.Stderr), "\n")))
 				}
@@ -257,7 +243,7 @@ func backlogCiteRule(r *backlogRun) backlogVerdict {
 		if docs[i].Rel, err = backlogTextRel(r, docs[i].Path); err != nil {
 			return fail(err)
 		}
-		if docs[i].Base, _, err = backlogTextAt(r, r.MergeBase, docs[i].Rel); err != nil {
+		if docs[i].Base, _, err = r.filesOf().at(r.MergeBase, docs[i].Rel); err != nil {
 			return fail(err)
 		}
 	}

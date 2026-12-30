@@ -108,6 +108,9 @@ func MergeRecordRun(w base.World, args []string) base.Result {
 	if err != nil {
 		return mergeRecordRefuse(w, 2, "%s: the run exited %d and its output cannot be written to %s; nothing was recorded", MergeRecordRunVerb, left, capture)
 	}
+	// The run is a command of the project, so it ended what git said before it. HEAD is asked again. Where the record lies is
+	// not: a run that took the shared git directory away leaves a worktree in which this question fails, and nothing is
+	// recorded. One that puts another repository with the same commit in its place is not guarded against.
 	now, err := mergeGitCommit(w, p.worktree, "HEAD")
 	if err != nil {
 		return mergeRecordRefuse(w, 2, "%s: the frozen worktree cannot be asked after the run: %v; nothing was recorded (the output is in %s)", MergeRecordRunVerb, err, capture)

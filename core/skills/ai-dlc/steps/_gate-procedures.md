@@ -1837,6 +1837,10 @@ carry the no-human-present additions:
    both exempt the push issued as the whole command, so the lead never
    passes `run_in_background` on it.
 
+   The push is exempt because either way of keeping to the budget breaks it: in the background its exit code,
+   which the rest of this step acts on, does not come back with the call, and a timeout inside the budget ends the wait
+   while the push hook still runs.
+
    If the push fails (no
    remote configured, offline, or a protected branch), note the reason
    in the auto-handoff line and continue with

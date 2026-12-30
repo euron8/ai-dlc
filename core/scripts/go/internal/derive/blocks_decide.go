@@ -1,10 +1,11 @@
 package derive
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The one grammar of a derived block. Check, List, the supersession pass and the capture hook's reader all

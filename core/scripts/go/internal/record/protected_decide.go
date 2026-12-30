@@ -2,7 +2,6 @@ package record
 
 import (
 	"encoding/json"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // ProtectedSet is the list of paths that must be loaded verbatim: the core patterns and exclusions, plus the

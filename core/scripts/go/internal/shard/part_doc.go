@@ -260,19 +260,25 @@ func PartSections(w base.World, doc, scopeRef string) (PartDocMap, error) {
 	if bad != nil {
 		return PartDocMap{}, bad
 	}
-	m, _, bad := partDocMapBytes(w, doc, at, data, scopeRef)
+	m, _, bad := partDocMapBytes(w, doc, at, data, scopeRef, nil)
 	if bad != nil {
 		return PartDocMap{}, bad
 	}
 	return m, nil
 }
 
-// partDocMapBytes maps bytes read from doc, which lies at at. commit is the scope's, "" with none.
-func partDocMapBytes(w base.World, doc, at string, data []byte, scopeRef string) (m PartDocMap, commit string, bad *PartDocRefusal) {
+// partDocMapBytes maps bytes read from doc, which lies at at. commit is the scope's, "" with none. read is what an
+// earlier step of this command read of the base, nil with none.
+func partDocMapBytes(w base.World, doc, at string, data []byte, scopeRef string, read *partDocBase) (m PartDocMap, commit string, bad *PartDocRefusal) {
 	if scopeRef == "" {
 		return partDocPartition(data, nil), "", nil
 	}
-	old, bad := partDocBaseOf(w, doc, at, scopeRef, nil)
+	var old partDocBase
+	if read != nil && read.of(at, scopeRef) {
+		old = *read
+	} else {
+		old, bad = partDocBaseOf(w, doc, at, scopeRef, nil, nil)
+	}
 	if bad == nil {
 		m, bad = partDocMapBase(w, doc, at, data, old)
 	}
@@ -281,6 +287,9 @@ func partDocMapBytes(w base.World, doc, at string, data []byte, scopeRef string)
 	}
 	return m, old.commit, nil
 }
+
+// of says whether this was read for the file at at in a commit. A base named by anything but its full id is asked again.
+func (b partDocBase) of(at, commit string) bool { return b.at == at && b.commit == commit }
 
 // partDocMapBase is partDocMapBytes against a file of a commit that was read before.
 func partDocMapBase(w base.World, doc, at string, data []byte, old partDocBase) (PartDocMap, *PartDocRefusal) {
@@ -302,12 +311,35 @@ type partDocBase struct {
 }
 
 // partDocSpot is where a directory stands in its work tree. An empty prefix is an answer: the directory is the top.
-type partDocSpot struct{ top, prefix string }
+type partDocSpot struct {
+	top, prefix string
+	git         string // its git directory; "" when git's answer cannot be told apart from the prefix
+}
+
+// partDocKnown is a file that a commit holds, as it was read from root: a directory with no link in its path, in a work tree.
+type partDocKnown struct {
+	root, path, commit string // the path from root; the commit in full
+	git                string // the git directory of root's repository, "" when it is not known
+	data               []byte
+}
+
+// is says whether that is the file at at, the name in a directory that stands at spot, in a commit. No link may lie between
+// root and the file, and both must be of one repository: one nested in root's can name a work tree above itself, and then has
+// other paths and other objects. Each name must be spelled as the disk has it: git was asked by those names, and another
+// spelling can be another file of the commit.
+func (k *partDocKnown) is(at, commit, name string, spot partDocSpot) bool {
+	if k == nil || k.git == "" || k.git != spot.git || k.commit != commit || at != k.root+"/"+k.path {
+		return false
+	}
+	top := strings.TrimSuffix(spot.top, "/") + "/"
+	return strings.HasPrefix(k.root+"/", top) && top+spot.prefix+name == at
+}
 
 // partDocBaseOf asks git for the file in the ref's tree: not the index, not another commit. The ref is resolved first,
 // so that one that names nothing is never read as "the file is not there". spots holds where the directories asked
-// about before stand, by their path, while nothing is written there; with nil, git is asked.
-func partDocBaseOf(w base.World, doc, at, ref string, spots map[string]partDocSpot) (old partDocBase, bad *PartDocRefusal) {
+// about before stand, by their path, while nothing is written there; with nil, git is asked. known is what the caller
+// has read of a commit, or nil.
+func partDocBaseOf(w base.World, doc, at, ref string, spots map[string]partDocSpot, known *partDocKnown) (old partDocBase, bad *PartDocRefusal) {
 	dir, name := partDocDirBase(at)
 	spot, asked := spots[dir]
 	if !asked {
@@ -325,12 +357,20 @@ func partDocBaseOf(w base.World, doc, at, ref string, spots map[string]partDocSp
 		return old, partDocCannot("--scope-ref %s does not name a commit in %s", ref, spot.top)
 	}
 	if !asked {
-		if spot.prefix, ok = partDocGitLine(w, dir, "rev-parse", "--show-prefix"); !ok {
+		both, ok := partDocGitLine(w, dir, "rev-parse", "--show-prefix", "--absolute-git-dir")
+		if spot.prefix, spot.git, _ = strings.Cut(both, "\n"); ok && strings.Contains(spot.git, "\n") { // a name holds a line end
+			spot.git = ""
+			spot.prefix, ok = partDocGitLine(w, dir, "rev-parse", "--show-prefix")
+		}
+		if !ok {
 			return old, partDocCannot("cannot locate %s inside %s", doc, spot.top)
 		}
 		if spots != nil {
 			spots[dir] = spot
 		}
+	}
+	if known.is(at, commit, name, spot) {
+		return partDocBase{at: at, commit: commit, name: spot.prefix + name, held: true, data: known.data}, nil
 	}
 	blob := commit + ":./" + name
 	held, ok := partDocHeld(w, dir, commit, name)
@@ -451,6 +491,11 @@ type PartDocSplit struct {
 // PartSplit writes a copy of each part of doc into dir/sections, the document as split beside them, and the
 // manifest last. A refusal leaves none of them. A sections directory that exists is never touched.
 func PartSplit(w base.World, doc, dir, expectSHA, scopeRef string) (PartDocSplit, error) {
+	return partDocSplitFrom(w, doc, dir, expectSHA, scopeRef, nil)
+}
+
+// partDocSplitFrom is PartSplit for a caller that may have read the base already.
+func partDocSplitFrom(w base.World, doc, dir, expectSHA, scopeRef string, read *partDocBase) (PartDocSplit, error) {
 	abs, data, bad := partDocLoad(w, doc)
 	if bad != nil {
 		return PartDocSplit{}, bad
@@ -474,7 +519,7 @@ func PartSplit(w base.World, doc, dir, expectSHA, scopeRef string) (PartDocSplit
 			return PartDocSplit{}, partDocState("%s already exists; a split never overwrites", sections)
 		}
 	}
-	m, commit, bad := partDocMapBytes(w, doc, abs, data, scopeRef)
+	m, commit, bad := partDocMapBytes(w, doc, abs, data, scopeRef, read)
 	switch {
 	case bad != nil:
 		return PartDocSplit{}, bad
@@ -616,8 +661,8 @@ func PartDigestRows(w base.World, m PartSubjectMapped) (PartDocDigests, error) {
 			if m.Base != "" {
 				old, asked := m.bases[r.File]
 				var bad *PartDocRefusal
-				if !asked || old.at != at || old.commit != m.Base {
-					if old, bad = partDocBaseOf(w, p, at, m.Base, m.spots); bad != nil {
+				if !asked || !old.of(at, m.Base) {
+					if old, bad = partDocBaseOf(w, p, at, m.Base, m.spots, nil); bad != nil {
 						return PartDocDigests{}, bad
 					}
 				}

@@ -2,10 +2,10 @@ package round
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // mergeAdvPairShard is one shard as the pairing reads it. The shards come in merge order, the part shards

@@ -1,8 +1,9 @@
 package record
 
 import (
-	"regexp"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // A push-candidate id opens a ledger heading (`## ` or `### `) or a bold list row (`- **`). The id is the

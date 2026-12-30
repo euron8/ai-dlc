@@ -1,10 +1,10 @@
 package record
 
 import (
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The two ways a dispatch's prompt names a role. The dispatch guard binds a dispatch by them, the lookup of a dispatch

@@ -50,6 +50,10 @@ func CloseTrunkCommits(w base.World, args []string) base.Result {
 		return base.Result{Status: "SKIP", Reason: "empty", Values: map[string]string{"outcome": closeTrunkWorklist}}
 	}
 
+	// Both are asked once for the audit. The project's own lines, which run for each commit in a tree of its own, end them when
+	// they move the root's git directory: the questions for the next commit then fail, and the audit ends with exit 2. After the
+	// last commit nothing is asked, and the audit ends with what it judged. No git after this one gets the caller's GIT_DIR.
+	// The exit function asks nothing: it names the worktree it takes away by path.
 	if _, err := base.OwnGitDir(w, w.Root); err != nil {
 		return die("there is no trunk to audit: %v", err)
 	}

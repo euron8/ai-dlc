@@ -2,8 +2,9 @@ package record
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // A gate-transition plan: what one gate of one story starts from, written only once every check of the gate has

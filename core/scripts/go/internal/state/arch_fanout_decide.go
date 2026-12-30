@@ -2,11 +2,11 @@ package state
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/round"
 )
 

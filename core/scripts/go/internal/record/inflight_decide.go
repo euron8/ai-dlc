@@ -2,11 +2,11 @@ package record
 
 import (
 	"bytes"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // InflightSection is the snapshot section that holds the table of dispatched teammates.

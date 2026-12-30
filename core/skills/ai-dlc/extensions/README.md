@@ -446,7 +446,9 @@ times on first contact gets disabled and then catches nothing.
   is started as itself and must be executable. The script lives
   in the consumer's machinery home (`scripts/ai-dlc-local/`) and prints native `GATE-ARM <id> PASS|FAIL|SKIP examined=N ...`
   lines; PASS with `examined=0` is FAIL and a `legacy` count is refused. `scripts/ai-dlc/go/ai-dlc gate arms` runs the check as a `script` row and
-  `scripts/ai-dlc/go/ai-dlc gate close` attributes the verdict to the script. A check with no `GATE_ARM` line stays a `lead` row. A malformed line, one
+  `scripts/ai-dlc/go/ai-dlc gate close` attributes the verdict to the script. A check with no `GATE_ARM` line stays a `lead` row,
+  unless its id is that of a core check of the gate: then it gets no row, nothing records it, and `scripts/ai-dlc/go/ai-dlc gate arms`
+  names it on a `NO-ROW` line. A malformed line, one
   placed before `GATE_TYPES`, one with a count other than `native` and an indented one each make that check alone a
   `FAIL` row of `scripts/ai-dlc/go/ai-dlc gate arms` at a gate type that selects it, citing `<entry>:<line>`; no other check and no other gate type is
   affected. The exception: a `GATE_ARM` line, refused or armed, whose id equals a core row id exits 2. An indented

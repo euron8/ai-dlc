@@ -68,33 +68,6 @@ func (t *backlogTracer) touch(flags []string, paths ...string) bool {
 	return true
 }
 
-// walk lists every path under dir, dir itself first, the tree's own git entry left out.
-func (t *backlogTracer) walk(dir string, top bool, out *[]string) error {
-	*out = append(*out, dir)
-	names, err := t.w.FS.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-	for _, name := range names {
-		if top && name == ".git" {
-			continue
-		}
-		p := dir + "/" + name
-		info, err := t.w.FS.Lstat(p)
-		if err != nil {
-			return err
-		}
-		if info.IsDir && !info.IsLink {
-			if err := t.walk(p, false, out); err != nil {
-				return err
-			}
-			continue
-		}
-		*out = append(*out, p)
-	}
-	return nil
-}
-
 // readAfter says whether a plain file was read after mark. known is false when the system gives no access
 // time for it.
 func (t *backlogTracer) readAfter(path string, mark time.Time) (read, known bool) {
@@ -223,15 +196,7 @@ func (t *backlogTracer) settle(tree string) bool {
 
 // run runs a receipt in a checkout the way the first run and every removal run are run.
 func (t *backlogTracer) run(label, dir, text string) (base.Out, error) {
-	c := t.s.r.backlogReceiptCmd(dir, text)
-	c.Unset = append(append([]string(nil), c.Unset...), backlogScoreMemo)
-	c.Env = append(append([]string(nil), c.Env...), backlogTraceEnv...)
-	c.Stdout = io.Discard
-	out := t.w.Run(c)
-	if out.Err != nil {
-		return out, fmt.Errorf("the receipt of %s could not be run: %v", label, out.Err)
-	}
-	return out, nil
+	return t.s.start(label, dir, text, backlogTraceEnv...)
 }
 
 // first traces one receipt: what it names, its record if one answers for it, and otherwise its first run
@@ -304,7 +269,7 @@ func (t *backlogTracer) first(e backlogEntry) (o *backlogTraceOne, traced bool, 
 	}
 	// Nothing reads the tree between the epoch and the receipt.
 	var all []string
-	if err := t.walk(tree, true, &all); err != nil {
+	if err := backlogWalk(t.w, tree, map[string]bool{".git": true}, func(p string, _ base.Info) { all = append(all, p) }); err != nil {
 		return refuse("epoch-walk")
 	}
 	if !t.touch([]string{"-a", "-h", "-t", backlogTraceEpoch}, append(all, ctl, control)...) {
@@ -361,7 +326,7 @@ func (t *backlogTracer) first(e backlogEntry) (o *backlogTraceOne, traced bool, 
 	return o, true, nil
 }
 
-// removed runs a receipt in a fresh checkout with paths gone from the commit and from disk.
+// removed runs a receipt in a clean checkout with paths gone from the commit and from disk.
 func (t *backlogTracer) removed(o *backlogTraceOne, name string, paths []string) (backlogTraceRow, error) {
 	broken := func(why string) (backlogTraceRow, error) {
 		return backlogTraceRow{}, fmt.Errorf("R13: the removal of %s for %s could not be made (%s); this is no reading", name, o.e.Label, why)
@@ -376,6 +341,7 @@ func (t *backlogTracer) removed(o *backlogTraceOne, name string, paths []string)
 	if err := t.w.FS.WriteFile(spec, []byte(strings.Join(paths, "\x00")+"\x00"), 0o644); err != nil {
 		return broken("no-path-list")
 	}
+	t.s.edits(tree, paths...)
 	rm := backlogGit(t.w, tree, "--literal-pathspecs", "rm", "-q", "--pathspec-from-file="+spec, "--pathspec-file-nul")
 	if rm.Err != nil || rm.Exit != 0 {
 		return broken("removal-did-not-commit")

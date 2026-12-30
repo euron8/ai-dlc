@@ -1,8 +1,9 @@
 package round
 
 import (
-	"regexp"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The reading of an adversarial findings file: one pass, line by line, over the bytes. The adversarial merge,

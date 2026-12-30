@@ -3,12 +3,13 @@ package state
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/record"
 )
 
 // The words of the answer about an automatic handoff, always the last line on standard output.
@@ -280,5 +281,53 @@ func storyTransitionSeam(mode, excluded string, readable bool) (line, seam strin
 
 // storyTransitionUndo is the command that puts the views back, for a shell to read as it stands.
 func storyTransitionUndo(wt string, views []string) string {
-	return "git -C '" + strings.ReplaceAll(wt, "'", `'\''`) + "' checkout -- " + strings.Join(views, " ")
+	return storyTransitionAt(wt) + " checkout -- " + strings.Join(views, " ")
+}
+
+func storyTransitionAt(wt string) string {
+	return "git -C '" + strings.ReplaceAll(wt, "'", `'\''`) + "'"
+}
+
+// storyTransitionOthers is the views that hold something written beside this call, by another process or by a hook of the
+// project. had is what they held before the derive, now what they hold when it is asked, after the derive or after a commit
+// that failed. A view is the derive's own when the derive read what had holds and
+// its write still stands, and untouched when it was not written and holds what it held.
+func storyTransitionOthers(views []string, had, now map[string]string, derived []record.SprintDerived) []string {
+	wrote := map[string]record.SprintDerived{}
+	for _, d := range derived {
+		wrote[d.Path] = d
+	}
+	var others []string
+	for _, v := range views {
+		want := had[v]
+		d, written := wrote[v]
+		if written {
+			want = d.Data
+		}
+		if now[v] != want || written && d.Was != had[v] {
+			others = append(others, v)
+		}
+	}
+	return others
+}
+
+// storyTransitionLook is the command that shows what the views hold beside HEAD.
+func storyTransitionLook(wt string, views []string) string {
+	return "look at them with: " + storyTransitionAt(wt) + " diff HEAD -- " + strings.Join(views, " ")
+}
+
+// storyTransitionMixed says why the views are not committed, and what to do. It gives no command that puts the views back:
+// that would throw away what was written beside this call, by another process or by a hook of the project. wrote is the
+// views this call wrote itself; unread is why they could not be looked at, nil when they were.
+func storyTransitionMixed(wt string, views, others, wrote []string, unread error) string {
+	said := "whether something else wrote the views meanwhile is not known"
+	if unread != nil {
+		said += " (" + unread.Error() + ")"
+	} else {
+		said = "something else wrote " + strings.Join(others, " and ") + " while this ran, and that change is still there"
+	}
+	if len(wrote) > 0 {
+		said += "; this call wrote " + strings.Join(wrote, " and ") + " and did not commit it"
+	}
+	return said + "; commit or undo each of these changes, then run the whole call again; " + storyTransitionLook(wt, views)
 }

@@ -22,16 +22,16 @@ func (l *leadLab) asked() *[]string {
 	return &all
 }
 
-// leadAskedTwice lists the questions about commits that were asked again in the main checkout. A blob is no
-// question of its own: two commits can hold one.
+// leadAskedTwice lists the questions about commits that were asked again in the main checkout. Bytes that two
+// commits share are asked for once as well.
 func leadAskedTwice(l *leadLab, all []string) (twice []string, files int) {
 	seen := map[string]bool{}
 	for _, a := range all {
 		dir, words, _ := strings.Cut(a, "\x00")
-		if dir != l.w.Root || strings.HasPrefix(words, "cat-file blob ") {
+		if dir != l.w.Root {
 			continue
 		}
-		if strings.HasPrefix(words, "ls-tree ") {
+		if strings.Contains(words, "ls-tree ") {
 			files++
 		}
 		if seen[words] {
@@ -48,13 +48,13 @@ func TestLeadStampReadsOnce(t *testing.T) {
 	basetest.Beside(t)
 	for _, c := range []struct {
 		name  string
-		files int // readings of a file or of a list of files
+		files int // listings: of a version file, of three ledgers, or of a whole commit
 		make  func(l *leadLab) []string
 	}{
-		{"three on the base", 20, func(l *leadLab) []string {
+		{"three on the base", 10, func(l *leadLab) []string {
 			return []string{l.member("A", "", "", map[string]string{"a": "a\n"}), l.member("B", "one text", "more", map[string]string{"b": "b\n"}), l.member("C", "", "", map[string]string{"c": "c\n"})}
 		}},
-		{"two on an older main and one on the second", 26, func(l *leadLab) []string {
+		{"two on an older main and one on the second", 14, func(l *leadLab) []string {
 			a, b := l.member("A", "", "", map[string]string{"a": "a\n"}), l.member("B", "one text", "more", map[string]string{"tool.txt": "a\nb\nc\nd\nB\n"})
 			c := l.commit(b, leadPH+": C\n\nC body\n", map[string]string{
 				leadChangelogPath: strings.Replace(l.file(b, leadChangelogPath), "- B text\n", "- B text\n\n### C\n\n- C text\n", 1),
@@ -62,7 +62,7 @@ func TestLeadStampReadsOnce(t *testing.T) {
 			l.moveMain(l.commit(l.base, "1.5.1: later\n", map[string]string{"tool.txt": "M\nb\nc\nd\ne\n", leadVersionPath: "1.5.1\n"}))
 			return []string{a, b, c}
 		}},
-		{"a base with no archive", 16, func(l *leadLab) []string {
+		{"a base with no archive", 8, func(l *leadLab) []string {
 			l.moveMain(l.commit(l.base, "1.5.0: later\n", map[string]string{leadArchivePath: leadLabGone}))
 			return []string{l.member("A", "", "", map[string]string{"a": "a\n"})}
 		}},
@@ -73,13 +73,13 @@ func TestLeadStampReadsOnce(t *testing.T) {
 		l.want(LeadStamp, 0, "", append([]string{"--version", "1.6.0", "--branch", "rel"}, members...)...)
 		twice, files := leadAskedTwice(l, *all)
 		if len(twice) > 0 || files != c.files {
-			t.Errorf("%s: %d readings of files, want %d; asked again: %q", c.name, files, c.files, twice)
+			t.Errorf("%s: %d listings, want %d; asked again: %q", c.name, files, c.files, twice)
 		}
 		for _, sha := range members {
 			own := 0
 			for _, a := range *all {
-				if strings.HasPrefix(a, l.home+"/rel/tree\x00ls-tree ") && strings.Contains(a, sha) {
-					own++
+				if strings.HasPrefix(a, l.home+"/rel/tree\x00") && strings.Contains(a, " ls-tree ") && strings.Contains(a, sha) {
+					own += len(strings.Fields(a[strings.Index(a, " -- ")+4:]))
 				}
 			}
 			if own < 3 && len(members) > 1 { // a claim compares the members of a release that has several

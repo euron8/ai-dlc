@@ -2,9 +2,10 @@ package record
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The five words a check's verdict can be. PASS, SKIP and WAIVED settle a check: a resumed gate does not

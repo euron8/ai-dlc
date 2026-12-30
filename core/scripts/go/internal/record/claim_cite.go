@@ -1,9 +1,8 @@
 package record
 
 import (
-	"regexp"
-
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The two texts by which a release names an id of a project's own ledger: the id itself, and the message

@@ -1,10 +1,10 @@
 package derive
 
 import (
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // Which words of a command name files, and whether one of them is an upstream-owned file. The words come

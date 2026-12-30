@@ -54,9 +54,9 @@ func TestCommitCut(t *testing.T) {
 
 	f := newStoryTransitionTree(t)
 	rel := func(p string) string { return strings.TrimPrefix(p, f.wt+"/") }
-	undo := "the views are changed: git -C '" + f.wt + "' checkout -- " + rel(f.impl) + " " + rel(f.plan) + "\n"
-	check("story transition", f.w, f.c, undo, func(w base.World) base.Result {
-		f.git(f.wt, "checkout", "--", rel(f.impl), rel(f.plan)) // the command it printed
+	look := "the views are changed; look at them with: git -C '" + f.wt + "' diff HEAD -- " + rel(f.impl) + " " + rel(f.plan) + "\n"
+	check("story transition", f.w, f.c, look, func(w base.World) base.Result {
+		f.git(f.wt, "checkout", "--", rel(f.impl), rel(f.plan)) // nothing else wrote them here
 		return StoryTransition(w, []string{"1.1", "in-progress", "review", "dev", "--worktree", f.wt})
 	})
 

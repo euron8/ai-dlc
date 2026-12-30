@@ -3,8 +3,9 @@ package record
 import (
 	"fmt"
 	"path"
-	"regexp"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // SprintEdge is one declared edge: Key's story needs the tip of Pred's branch.

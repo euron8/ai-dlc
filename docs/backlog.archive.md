@@ -62680,3 +62680,39 @@ Done when: after `release go-test` or `release go-gate`, or a test program that 
 
 verify: sh cd core/scripts/go || exit 9; grep -q "^func TestGoTestStoppedLeavesNoCommand(" internal/release/gotest_ending_test.go || exit 9; n="$(go test -count=1 -v -run "^(TestGoTestStoppedLeavesNoCommand|TestTerminalLeavesNoLoop)$" ./internal/release ./internal/base | grep -cE "^--- PASS: (TestGoTestStoppedLeavesNoCommand|TestTerminalLeavesNoLoop) ")" || n=0; [ "$n" -eq 2 ]
 
+## BL-1501 — `gate transition` accepts a worktree of another repository
+
+**DEFECT.** Filed 2026-12-26 (batch 286), found by a reader of BL-1488. Owner: `core/scripts/go/internal/gate/transition.go`.
+
+`gate transition` takes the story's worktree from `-C` and did not ask whether it belongs to the project's repository. With `-C` on a worktree of another repository, a gate wrote the project's plan with the other repository's commit in its `sha:` line.
+
+Read before the change, on 40997946f, with a copy of the project and of its linked worktree, tied to each other, that holds one commit more than the project's worktree. The rows of the gate's table and the rules that need a whole project were stood in for at gate 3, and the start of the next gate 3 at close. The project's own worktree passed each time.
+
+| Gate | `-C` on the other repository's worktree | Plan |
+|---|---|---|
+| 1 | exit 0 | written, with the other repository's sha and worktree |
+| 2, a change too small to partition | exit 0 | written, the same |
+| 2, partitioned | exit 1, `REFUSED record-partition`: the shard directory and the project keep different git common directories | none |
+| 3 | exit 0 | written, the same |
+| close | exit 0 | written, the same, and the next gate 3 was asked for |
+
+At gate 1 the other repository's main checkout, and its worktree with `GIT_DIR` set to its own git directory, were exit 0 with a plan too.
+
+Goal, one done condition: at every gate, `gate transition` with `-C` on a worktree whose repository is not the project's is exit 2 and leaves no plan, and every worktree of the project's own repository passes as before.
+
+Work list:
+
+1. BUILT. Before any gate's checks, the git common directory of the worktree is compared with that of the project's root, by the file system and not as text. Where they differ, or cannot be compared or read, the answer is exit 2, no plan stands, and the message names `-C` and both directories. Rows for gates 1, 2 (both shapes), 3 and close hold a worktree of another repository beside the project's linked worktree; at gate 1 also both main checkouts, `GIT_DIR` in both, two names of one common directory, a project in no repository, a git that fails there, and paths with a line end.
+
+No gate compares the `worktree:` line of an earlier plan with `-C`.
+
+What it costs: one git start for each transition.
+
+Step: n/a
+
+Provenance: batch 286, unit G1, by ai-dlc-7b in a run; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1543.0).** Batch 286, cluster WORKTREEREPO. Item 1.
+
+verify: manual
+

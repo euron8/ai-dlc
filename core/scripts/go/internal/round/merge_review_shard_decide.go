@@ -2,11 +2,11 @@ package round
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/seal"
 	"ai-dlc/internal/shard"
 )

@@ -420,7 +420,8 @@ below and note what you find. Do NOT ask the user anything yet.
   `{operations_protocol_full}` (literal string) — if the file is absent or
   lacks it, it is already configured or the project's own: Step 5 does not write
   it, and Step 3 only replaces the tokens it lists and, on the user's yes,
-  adds or replaces the two deploy verification lines
+  adds or replaces the two deploy verification lines; it removes the second
+  when the user can name no record of completed work
 - Check if `docs/coding-conventions.md` still contains
   `{project_general_conventions}` (literal string)
 

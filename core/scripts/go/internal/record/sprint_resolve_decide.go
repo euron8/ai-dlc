@@ -3,9 +3,10 @@ package record
 import (
 	"fmt"
 	"path"
-	"regexp"
 	"sort"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The two views of the status file. The implementation view is the primary: every writer writes it first and

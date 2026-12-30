@@ -1,10 +1,10 @@
 package round
 
 import (
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The `source:` lines of a repair: which seat finding each entry applies, and whether that seat file carries it.

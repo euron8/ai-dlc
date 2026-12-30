@@ -2,11 +2,11 @@ package hooks
 
 import (
 	"encoding/json"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // WriteCoreSite is one place in a core file that setup fills: the lines a pattern matches, or a block of

@@ -1,10 +1,11 @@
 package checks
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The decisions of `check locked-anchor`: where a story's locked-requirement blocks are, what each cites,

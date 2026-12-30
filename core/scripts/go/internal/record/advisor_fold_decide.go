@@ -2,7 +2,8 @@ package record
 
 import (
 	"encoding/json"
-	"regexp"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // AdvisorConsultTool is the tool an agent without the built-in advisor consults with.

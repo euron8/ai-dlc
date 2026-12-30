@@ -2,12 +2,12 @@ package hooks
 
 import (
 	"encoding/json"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/gate"
 	"ai-dlc/internal/record"
 )

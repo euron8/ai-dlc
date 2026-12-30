@@ -1,9 +1,10 @@
 package steer
 
 import (
-	"regexp"
 	"strconv"
 	"time"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // timeRe is the one grammar every flag and every record time is read by: a date, or a date, T, hours and

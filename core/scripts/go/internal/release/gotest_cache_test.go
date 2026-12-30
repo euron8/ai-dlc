@@ -156,7 +156,7 @@ func (l *cacheLab) there(path string) bool {
 // trim is what one trim says.
 func (l *cacheLab) trim() string {
 	before := len(l.c.Stderr())
-	r := goTestRun{leadDesk: &leadDesk{W: l.w, Verb: GoTestVerb, Main: leadRepo{l.w, l.main}, Common: l.w.Root + "/.git"}}
+	r := goTestRun{leadDesk: &leadDesk{W: l.w, Verb: GoTestVerb, Main: commitFiles{leadRepo: leadRepo{l.w, l.main}}, Common: l.w.Root + "/.git"}}
 	r.tellTrim()
 	return l.c.Stderr()[before:]
 }

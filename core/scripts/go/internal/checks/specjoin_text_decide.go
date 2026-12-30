@@ -1,10 +1,11 @@
 package checks
 
 import (
-	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // How `check spec-join` reads the texts it joins: blanks, identifiers, reasons and list items. Letters and

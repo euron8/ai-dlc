@@ -478,3 +478,30 @@ func TestSessionQuote(t *testing.T) {
 		}
 	}
 }
+
+// Whose repository the caller stands in is asked again after the probe, which is the project's own command: a capture
+// never names a commit of a repository that is not the caller's any more.
+func TestSessionAdmitProbeMovesTheRepository(t *testing.T) {
+	for _, c := range []struct {
+		name, probe, outcome string
+		exit                 int
+	}{
+		{"the repository stays", "true", "passed", 0},
+		{"another repository", "echo gitdir: $PWD/other.git > .git", "", 2},
+	} {
+		w, k, _, _ := sessionTestAdmit(t)
+		k.SetEnv(sessionTestProbe, "unset GIT_DIR; "+c.probe)
+		kept := t.TempDir() + "/kept.git"
+		if err := os.Rename(w.Root+"/.git", kept); err != nil {
+			t.Fatal(err)
+		}
+		syncTestPut(t, w, ".git", "gitdir: "+kept+"\n")
+		if err := os.CopyFS(w.Root+"/other.git", os.DirFS(kept)); err != nil {
+			t.Fatal(err)
+		}
+		r := SessionAdmit(basetest.Inherit(w, "GIT_DIR", kept), []string{"--capture", "run.txt", "--", "true"})
+		if r.Exit != c.exit || r.Values[sessionOutcome] != c.outcome {
+			t.Errorf("%s: %+v %s", c.name, r, k.Stderr())
+		}
+	}
+}

@@ -2,8 +2,9 @@ package prov
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // DefaultProfile is the stamp profile used when none is named: the convergence cycle's.

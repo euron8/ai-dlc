@@ -81,7 +81,7 @@ func partSubjMap(w base.World, ask PartSubjectAsk) (m PartSubjectMapped, bad *Pa
 		return m, partSubjCannot("the sprint must be a number (got '%s')", sprint)
 	}
 	m.sprint, m.bytes = sprint, map[string][]byte{}
-	m.bases, m.spots = map[string]partDocBase{}, map[string]partDocSpot{}
+	m.bases, m.spots, m.gitDir = map[string]partDocBase{}, map[string]partDocSpot{}, map[string]string{}
 	first := false // this map writes the manifest
 	if ask.Manifest != "" {
 		bad = partSubjFromManifest(w, ask.Manifest, &m)
@@ -143,6 +143,21 @@ func partSubjAt(w base.World, root, rel string) (at string, ok bool, err error) 
 	return partDocFileAt(w, root+"/"+rel)
 }
 
+// gitDirOf is the git directory of the root's repository, asked for once in a map; "" when git does not say.
+func (m PartSubjectMapped) gitDirOf(w base.World) string {
+	if dir, asked := m.gitDir[m.Root]; asked {
+		return dir
+	}
+	dir, ok := partDocGitLine(w, m.Root, "rev-parse", "--absolute-git-dir")
+	if !ok {
+		return ""
+	}
+	if m.gitDir != nil {
+		m.gitDir[m.Root] = dir
+	}
+	return dir
+}
+
 // partSubjFile is one file's rows; none when it is what the base holds.
 func partSubjFile(w base.World, m PartSubjectMapped, f record.PartSubjectFile) ([]record.PartSubjectRow, *PartDocRefusal) {
 	data := m.bytes[f.Stem]
@@ -151,6 +166,7 @@ func partSubjFile(w base.World, m PartSubjectMapped, f record.PartSubjectFile) (
 	if !ok {
 		return nil, partSubjCannot("git cannot say whether %s holds %s", m.Base, f.Path)
 	}
+	var known *partDocKnown // a file that is not held under this path may still be one: a directory on the way can be a link
 	if held {
 		old := partDocGit(w, m.Root, "cat-file", "blob", blob)
 		if old.Err != nil || old.Exit != 0 {
@@ -159,16 +175,20 @@ func partSubjFile(w base.World, m PartSubjectMapped, f record.PartSubjectFile) (
 		if bytes.Equal(old.Stdout, data) {
 			return nil, nil
 		}
+		known = &partDocKnown{root: m.Root, path: f.Path, commit: m.Base, data: old.Stdout}
 	}
 	if f.Stem == partSubjSpec {
 		return partSubjRowsOf(f, data, PartDocMap{}), nil
+	}
+	if known != nil {
+		known.git = m.gitDirOf(w)
 	}
 	file := m.Root + "/" + f.Path
 	at, err := partDocAbs(w, file)
 	if err != nil {
 		return nil, partSubjCannot("cannot read the subject file %s", f.Path)
 	}
-	old, bad := partDocBaseOf(w, file, at, m.Base, m.spots)
+	old, bad := partDocBaseOf(w, file, at, m.Base, m.spots, known)
 	var dm PartDocMap
 	if bad == nil {
 		dm, bad = partDocMapBase(w, file, at, data, old)
@@ -511,7 +531,11 @@ func partSubjWrite(w base.World, m PartSubjectMapped, real, rel string, stems []
 		if _, err := w.FS.Lstat(real + "/" + stem); errors.Is(err, fs.ErrNotExist) {
 			undo = append(undo, func() { w.FS.Remove(real + "/" + stem) }) // the split below makes it
 		}
-		s, err := PartSplit(w, m.Root+"/"+path[stem], real+"/"+stem, "", m.Base)
+		var read *partDocBase
+		if old, asked := m.bases[path[stem]]; asked {
+			read = &old
+		}
+		s, err := partDocSplitFrom(w, m.Root+"/"+path[stem], real+"/"+stem, "", m.Base, read)
 		if err != nil {
 			ran := partSubjSplitAt(path[stem], rel+"/"+stem, m.Base)
 			bad := partSubjState("%s failed: %v", ran, err)

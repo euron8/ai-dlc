@@ -3,9 +3,10 @@ package checks
 import (
 	"encoding/json"
 	"errors"
-	"regexp"
 	"sort"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // SpawnSettings is what the spawn rules read of a project's settings: the roles it declares and the models

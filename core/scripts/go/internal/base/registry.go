@@ -3,6 +3,7 @@ package base
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -89,15 +90,9 @@ func Verbs() []Verb {
 }
 
 // prefixClash returns a registered name that is the first words of name, or that name is the first words
-// of; "" for none. The caller holds regMu.
-func prefixClash(name string) string {
-	all := make([]string, 0, len(verbs))
-	for n := range verbs {
-		all = append(all, n)
-	}
-	sort.Strings(all)
-	return wordPrefixOf(name, all)
-}
+// of; "" for none. The caller holds regMu. It runs once for each verb at every start of a program, so it neither
+// sorts the names nor splits them.
+func prefixClash(name string) string { return wordPrefixOf(name, maps.Keys(verbs)) }
 
 func lookup(name string) (Verb, bool) {
 	regMu.Lock()
@@ -118,6 +113,9 @@ func lookupMain(program string) (func(w World, args []string) int, bool) {
 func Swap(v Verb) (restore func()) {
 	regMu.Lock()
 	defer regMu.Unlock()
+	if v.Name == "" || strings.Join(FieldsAwk(v.Name), " ") != v.Name {
+		panic(fmt.Sprintf("base.Swap: verb name %q is empty or not single-spaced words", v.Name))
+	}
 	if other := prefixClash(v.Name); other != "" {
 		panic(fmt.Sprintf("base.Swap: verb %q and verb %q: one name is the first words of the other", v.Name, other))
 	}

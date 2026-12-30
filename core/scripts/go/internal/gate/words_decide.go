@@ -2,8 +2,9 @@ package gate
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // rowValues is what fills the {NAME}s of a row's arguments. A name with no value is unfilled, which refuses.

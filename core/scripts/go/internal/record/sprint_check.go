@@ -252,34 +252,45 @@ func sprintDeclOf(w base.World, tree string, seen *[]sprintSeen) (sprintDecl, er
 // SprintDerive is the verb. With --check it writes nothing. Otherwise every view's new bytes are decided
 // first; then every file read is looked at again and nothing is written if one changed; then the writes.
 func SprintDerive(w base.World, args []string) base.Result {
+	res, _ := SprintDeriveWrote(w, args)
+	return res
+}
+
+// SprintDerived is one view a derive wrote: what the file held when the derive read it, and what it wrote there.
+type SprintDerived struct{ Path, Was, Data string }
+
+// SprintDeriveWrote is SprintDerive with the views it wrote, in the order of the writes, those before a failure too,
+// but not the one whose own write failed. A caller that hands the views on can tell by it what is the derive's from what was
+// written beside it.
+func SprintDeriveWrote(w base.World, args []string) (res base.Result, wrote []SprintDerived) {
 	vals, ok := sprintStoryArgs(args, "--check")
 	if !ok {
-		return base.Usage(w, SprintDeriveVerb)
+		return base.Usage(w, SprintDeriveVerb), nil
 	}
 	st, err := sprintStorySetupOf(w, vals)
 	if err != nil {
-		return sprintStoryError(w, SprintDeriveVerb, SprintDeriveRule, st.Tree, err)
+		return sprintStoryError(w, SprintDeriveVerb, SprintDeriveRule, st.Tree, err), nil
 	}
 	if st.None {
 		v := sprintNoSprintVerdict(SprintDeriveVerb, SprintDeriveRule, st.Tree)
 		v.Outcome = SprintOutcomeNoStoryFiles
-		return sprintAnswer(w, v)
+		return sprintAnswer(w, v), nil
 	}
 	decl, err := sprintDeclOf(w, st.Tree, st.Seen)
 	if err != nil {
-		return sprintResult(w, SprintDeriveVerb, err)
+		return sprintResult(w, SprintDeriveVerb, err), nil
 	}
 	v, writes := sprintDeriveDecide(st.S, st.Views, st.Ask, st.IO, decl, vals["--check"] != "")
 	if *st.Fault != nil {
-		return sprintResult(w, SprintDeriveVerb, *st.Fault)
+		return sprintResult(w, SprintDeriveVerb, *st.Fault), nil
 	}
 	if len(writes) > 0 {
 		if linked := sprintAliased(w, []string{SprintViewPath(st.Tree, SprintImplementation), SprintViewPath(st.Tree, SprintPlanning)}); linked != "" {
 			fmt.Fprintf(w.Stderr, "sprint derive: %s\n", base.ShownName(linked))
-			return base.Result{Exit: 1}
+			return base.Result{Exit: 1}, nil
 		}
 		if err := sprintUnchanged(w, *st.Seen); err != nil {
-			return sprintResult(w, SprintDeriveVerb, err)
+			return sprintResult(w, SprintDeriveVerb, err), nil
 		}
 		var written []string
 		for _, wr := range writes {
@@ -292,12 +303,13 @@ func SprintDerive(w base.World, args []string) base.Result {
 				if len(written) > 0 {
 					fmt.Fprintf(w.Stderr, "sprint derive: the earlier writes are in place (%s); re-run to complete.\n", base.ShownName(strings.Join(written, "; ")))
 				}
-				return res
+				return res, wrote
 			}
 			written = append(written, wr.Path)
+			wrote = append(wrote, SprintDerived{Path: wr.Path, Was: wr.Was, Data: wr.Data})
 		}
 	}
-	return sprintAnswer(w, v)
+	return sprintAnswer(w, v), wrote
 }
 
 func init() {

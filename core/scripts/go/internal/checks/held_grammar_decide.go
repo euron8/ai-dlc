@@ -1,11 +1,11 @@
 package checks
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // A hold is one line under the snapshot's Open Items heading:

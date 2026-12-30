@@ -1,9 +1,10 @@
 package state
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The locked bullets of one sprint, `- LR-S<N>-<m>` at the start of a line, in the slot and in the PRD. One

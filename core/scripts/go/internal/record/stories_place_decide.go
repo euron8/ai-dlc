@@ -2,8 +2,9 @@ package record
 
 import (
 	"encoding/json"
-	"regexp"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // StoriesPlace is the declared stories directory from the project root, with Slot standing for the sprint.

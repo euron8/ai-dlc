@@ -1,10 +1,10 @@
 package record
 
 import (
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // handoffRecordWords are the two words that open a handoff record line in the snapshot, each letter in either case.

@@ -233,6 +233,8 @@ func (l *retroLanding) aside(w base.World, moving []string) error {
 		}
 		files = append(files, f)
 	}
+	// Kept for the whole landing. A hook of the project that moves the git directory, at a reset or the checkout, ends it: the
+	// copies then lie where it was, or are made there anew. Nothing reads them back; what is restored is held in memory.
 	common, err := record.GitCommonDir(w, w.Root)
 	if err != nil {
 		return err

@@ -2,11 +2,11 @@ package record
 
 import (
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // decSameLine says whether the shell reader's awk takes two lines for the same line: their bytes are equal, or both

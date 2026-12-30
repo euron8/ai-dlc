@@ -1,11 +1,11 @@
 package record
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // CloseCycleSection is one `## Sprint N -- <Label>` section of the validation cycle log.

@@ -1,9 +1,10 @@
 package record
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The binding: the literal a decision block's (Recommended) line must carry for the record it releases.

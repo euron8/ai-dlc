@@ -1,11 +1,11 @@
 package checks
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // closeTrunkPattern is one extended regular expression of a project's class file. It is matched against one

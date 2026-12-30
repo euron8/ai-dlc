@@ -181,7 +181,7 @@ func LeadWindowOpen(w base.World, args []string) base.Result {
 // putBack undoes an opening that did not end: the checkout first, then the record. A record that is not
 // this opening's, and one whose checkout could not go back, stays.
 func (d *leadDesk) putBack(x base.World, stamp, was string) {
-	b := &leadDesk{W: x, Verb: d.Verb, Main: leadRepo{x, d.Main.Dir}, Common: d.Common, Home: d.Home}
+	b := &leadDesk{W: x, Verb: d.Verb, Main: commitFiles{leadRepo: leadRepo{x, d.Main.Dir}}, Common: d.Common, Home: d.Home}
 	now, err := b.window()
 	if err == nil && (now == nil || now.Stamp != stamp || now.Restore != was) {
 		return

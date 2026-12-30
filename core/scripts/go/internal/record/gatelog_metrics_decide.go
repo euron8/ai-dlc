@@ -2,10 +2,10 @@ package record
 
 import (
 	"encoding/json"
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // GatelogMetric is one row of the gate metrics ledger: one check of one gate run.

@@ -62,7 +62,8 @@ names per artifact — they are not interchangeable:
       mv _bmad-output/pipeline-continuation-log.md \
          _bmad-output/implementation-artifacts/s<N>/pipeline-continuation-log-archive-2.md
 
-  then **edit that file to put the epoch's span in its first line** — `mv`
+  then **edit that file to put the epoch's span in a new first line**,
+  `<!-- covers s<N>..s<N+1> -->` — `mv`
   preserves bytes, so the moved file opens with the log's own re-seeded
   `# Pipeline Flow Log` header and states no span until you write one. Naming
   the span is not optional here: this archive holds an INTER-SPRINT window that

@@ -1,10 +1,10 @@
 package round
 
 import (
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The entry contract. An entry is the text under one heading that carries a `disposition:` line. The scan

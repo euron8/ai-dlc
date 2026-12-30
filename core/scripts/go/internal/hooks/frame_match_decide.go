@@ -1,8 +1,9 @@
 package hooks
 
 import (
-	"regexp"
 	"sort"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // frameMatchField is the payload field an event's matchers select on: the tool's name on the two tool

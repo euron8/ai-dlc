@@ -1,10 +1,10 @@
 package round
 
 import (
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // ConvDispatchIDPattern is a real dispatch id, whole: the harness's two spellings, and a local model's call id.

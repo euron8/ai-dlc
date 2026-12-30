@@ -793,7 +793,7 @@ func TestPartDocSpotIsOfOneDirectory(t *testing.T) {
 	}
 	spots := map[string]partDocSpot{}
 	for _, f := range files {
-		old, bad := partDocBaseOf(w, f, w.Root+"/"+f, "HEAD", spots)
+		old, bad := partDocBaseOf(w, f, w.Root+"/"+f, "HEAD", spots, nil)
 		if bad != nil || old.name != f || !old.held || string(old.data) != "# "+f+"\n" {
 			t.Errorf("%s: %+v %v", f, old, bad)
 		}
