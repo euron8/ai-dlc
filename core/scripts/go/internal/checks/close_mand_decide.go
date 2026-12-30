@@ -328,8 +328,8 @@ func closeMandEnvelope(n int, st closeMandStatus) closeMandCheck {
 	}
 	var whys []closeMandWhy
 	add := func(line int, text string) { whys = append(whys, closeMandWhy{Path: st.Path, Line: line, Text: text}) }
-	if !record.CloseTextValid(st.File.Raw) || strings.IndexByte(string(st.File.Raw), 0) >= 0 {
-		return c.broken(st.Path, "is not text: it holds a NUL byte or bytes that are not UTF-8")
+	if !record.CloseTextValid(st.File.Raw) {
+		return c.broken(st.Path, "is not text: it holds bytes that are not UTF-8")
 	}
 	lines := record.CloseTextLines(string(st.File.Raw))
 	// Every line that may be the one carrying a key must say the same; the message shows the first that

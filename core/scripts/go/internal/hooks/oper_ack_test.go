@@ -608,8 +608,7 @@ func TestOperAckDenyText(t *testing.T) {
 		if strings.Contains(text, old+" ") || strings.Contains(text, old+"`") {
 			t.Error("names an old script: " + text)
 		}
-		_, cmd, _ := strings.Cut(text, shcmdProgram+" ")
-		if !strings.HasPrefix(cmd, steer.VerbSessionClearPause) {
+		if !strings.Contains(text, shcmdProgram+" "+steer.VerbSessionClearPause) {
 			t.Error(text)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 
 	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/record"
 	"ai-dlc/internal/shard"
 )
 
@@ -85,8 +86,33 @@ func (a mergeReviewCanonAsk) hidden(label string) *mergeReviewRefusal {
 	return a.refuse("%s reads PASS and its '%s' line cannot be read: the code fence opened at line %d is never closed; close it", a.File, label, open)
 }
 
-// mergeReviewCanonClaim reads the canonical run's line: a run, or a claim (true) that none was owed.
-func mergeReviewCanonClaim(a mergeReviewCanonAsk) (run string, claim bool, bad *mergeReviewRefusal) {
+// mergeReviewCanonUnshaped is the invocation of a 'Canonical run:' line the grammar takes for no run and the lead's
+// record may hold: not a none form, not a run that collects and runs no test, in an era that reads a record. ask is
+// false otherwise.
+func mergeReviewCanonUnshaped(a mergeReviewCanonAsk) (span string, ask bool) {
+	run, found := shard.PartLabel(a.Data, "Canonical run:")
+	if !found || a.Run.Era == mergeEraLegacy || shard.PartRunShape(run, a.Conv) || shard.PartNoneReason(run) != shard.PartRoNoneNot || shard.PartNoTestRun(run, a.Conv) {
+		return "", false
+	}
+	span = shard.PartRunSpan(run)
+	return span, span != ""
+}
+
+// mergeReviewCanonRecorded says whether a lead record holds a run of this invocation, of any pass and at any sha.
+// The recorded form is the one the recorder writes, mergeRecordRunInvocation(argv), and it is compared byte for
+// byte: the normal form of the result compare drops '=' and backticks.
+func mergeReviewCanonRecorded(data []byte, span string) bool {
+	for _, x := range mergeReviewBindRuns(data) {
+		if invocation, _ := record.MergeLeadTextGet(data, "run."+x.Key+".invocation"); invocation == span {
+			return true
+		}
+	}
+	return false
+}
+
+// mergeReviewCanonClaim reads the canonical run's line: a run, or a claim (true) that none was owed. recorded says
+// that the lead's record holds a run of the line's invocation, which makes it a run whatever the command is named.
+func mergeReviewCanonClaim(a mergeReviewCanonAsk, recorded bool) (run string, claim bool, bad *mergeReviewRefusal) {
 	run, found := shard.PartLabel(a.Data, "Canonical run:")
 	if !found {
 		if bad := a.hidden("Canonical run:"); bad != nil {
@@ -94,15 +120,19 @@ func mergeReviewCanonClaim(a mergeReviewCanonAsk) (run string, claim bool, bad *
 		}
 		return "", false, a.refuse("%s reads PASS and carries no 'Canonical run:' line; a PASS waits for QA's own canonical full-collection run: write 'Canonical run: <invocation and working directory>' and 'Canonical result: <its summary line with counts>' (or 'Canonical run: none, <reason>' when the story's diff is record-only). A consumer whose overrides/ entry shadows qa.md's Validation Checklist adopts these two lines into it (the reconcile's HARD-OVERRIDE-DRIFT-SECTION adjudication)", a.File)
 	}
-	if shard.PartRunShape(run, a.Conv) {
+	if recorded || shard.PartRunShape(run, a.Conv) {
 		return run, false, nil
 	}
 	if shard.PartNoneReason(run) == shard.PartRoNoneBare {
 		return run, true, a.refuse("%s 'Canonical run: %s' gives no reason; write 'none, <reason>' (accepted only on a record-only diff), 'none, <AC-id> waives it' (accepted only when the story at a lead-written base carries that AC's '## Canonical-run waivers' entry) or the run itself", a.File, run)
 	}
 	if a.Story == "" || a.Base == "" || a.Frozen == "" {
-		return run, true, a.refuse("%s 'Canonical run: %s' records no run (no backticked invocation, `$ ` line or count; a wrapper is a run only when %s declares it, with its options and a bare `--` before `<pytest args>`, and the run passes it only declared options), so it claims the record-only exemption, and no --story and --range were given to decide it; re-run with --story <story file> --range <base> <frozen>, or record the run",
-			a.File, mergePathOr(run, "<empty>"), mergeReviewCanonConv)
+		recording := ""
+		if _, ask := mergeReviewCanonUnshaped(a); ask {
+			recording = ". An invocation recorded for this story is a run too: record it with " + a.Run.remedy()
+		}
+		return run, true, a.refuse("%s 'Canonical run: %s' records no run (no backticked invocation, `$ ` line or count; a wrapper is a run only when %s declares it, with its options and a bare `--` before `<pytest args>`, and the run passes it only declared options), so it claims the record-only exemption, and no --story and --range were given to decide it; re-run with --story <story file> --range <base> <frozen>, or record the run%s",
+			a.File, mergePathOr(run, "<empty>"), mergeReviewCanonConv, recording)
 	}
 	return run, true, nil
 }

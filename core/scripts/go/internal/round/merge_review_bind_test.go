@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -239,6 +240,9 @@ func TestMergeReviewBindExemption(t *testing.T) {
 	own, waiver := "story-1-1-one.md", "---\nstatus: ready-for-dev\n---\n## Canonical-run waivers\n- **AC-1** waives the canonical run: docs only\n"
 	plain := "---\nstatus: ready-for-dev\n---\n# Story\n"
 	claim := "Canonical run: none, AC-1 waives it\n"
+	// A digit-led slug is bound by no name and by no key: only its row's `file:`, which the base read holds too.
+	led := "story-1-1-2b.md"
+	ledView := mergeReviewBindTestView("story-1-7", led, "story-1-9", "story-9-x.md")
 	shared := map[string]*mergeReviewMainFx{} // rows of one history take turns in it
 	for _, c := range []struct {
 		name, story      string
@@ -256,11 +260,19 @@ func TestMergeReviewBindExemption(t *testing.T) {
 		{"a story no row names", waiver, mergeReviewBindTestView("story-1-9", "story-9-x.md"), "same", claim, own, "is not a story the implementation view lists", true},
 		{"a second story under the index", waiver, "", mergeReviewBindTestView("story-1-1-1", own, "x", "story-1-1-two.md"), claim, own, "is not the only story under that index", true},
 		{"no view at the base", waiver, "none", mergeReviewBindTestView("story-1-1-1", own), claim, own, "gives no answer at BASE", true},
+		{"a NUL at the base, mended since", waiver, mergeReviewBindTestView("story-1-1-1", own, "story-1-9", "story-9-x.md") + "x: \x00\n", mergeReviewBindTestView("story-1-1-1", own, "story-1-9", "story-9-x.md"), claim, own, "", true},
+		{"a NUL at the frozen sha", waiver, "", mergeReviewBindTestView("story-1-1-1", own, "story-1-9", "story-9-x.md") + "x: \x00\n", claim, own, "it holds a NUL byte at line 10; mend the file, commit it, and run again at the new commit", true},
+		{"a declared row, a NUL at the base, mended since", waiver, ledView + "x: \x00\n", ledView, claim, led, "", true},
+		{"a declared row, a NUL at the frozen sha", waiver, ledView, ledView + "x: \x00\n", claim, led, "sprint-status.yaml at FROZEN: it holds a NUL byte at line 10; mend the file, commit it, and run again at the new commit", true},
 		{"a run, with another story's file", waiver, "", "", mergeReviewMainRun, "story-9-x.md", "is not story-1-1.md or story-1-1-*.md", true},
 	} {
 		install, change := mergeReviewMainInstall(), map[string]string{}
 		install[schema] = mergeReviewBindTestSchema(t)
-		install[stories+"/"+own], install[stories+"/story-9-x.md"] = c.story, plain
+		name := own
+		if c.given == led {
+			name = led
+		}
+		install[stories+"/"+name], install[stories+"/story-9-x.md"] = c.story, plain
 		sound := mergeReviewBindTestView("story-1-1-1", own, "story-1-9", "story-9-x.md")
 		if c.from != "none" {
 			install[view] = mergePathOr(c.from, sound)
@@ -290,6 +302,7 @@ func TestMergeReviewBindExemption(t *testing.T) {
 		}
 		res, out := f.merge(more...)
 		want := strings.ReplaceAll(c.want, "BASE", f.base)
+		want = strings.ReplaceAll(want, "FROZEN", f.sha[:12])
 		if (res.Exit == 0) != (want == "") || !strings.Contains(out, want) || want != "" && !strings.HasSuffix(out, " [owner: cross]\n") {
 			t.Errorf("%s: exit %d %q, want %q", c.name, res.Exit, out, want)
 		}
@@ -342,6 +355,248 @@ func TestMergeReviewBindRecord(t *testing.T) {
 		res, out := f.merge()
 		if (res.Exit == 0) != (c.want == "") || !strings.Contains(out, c.want) {
 			t.Errorf("%s: exit %d %q, want %q", c.name, res.Exit, out, c.want)
+		}
+	}
+}
+
+// mergeReviewRanScript is a script whose name the grammar takes for no test run, and mergeReviewRanSum its summary
+// line.
+const (
+	mergeReviewRanScript = "ci-local." + "sh"
+	mergeReviewRanSum    = "812 passed, 3 skipped"
+)
+
+// mergeReviewRanLines is a lead record's three lines of one pass's run.
+func mergeReviewRanLines(pass, sha, invocation string) string {
+	k := "run." + pass + "."
+	return k + "sha: " + sha + "\n" + k + "invocation: " + invocation + "\n" + k + "result: " + mergeReviewRanSum + "\n"
+}
+
+// mergeReviewRanText is a serial review that reports the value as its canonical run.
+func mergeReviewRanText(f *mergeReviewMainFx, value string) string {
+	return strings.Replace(mergeReviewSerialText(f), mergeReviewMainRun, "Canonical run: "+value+"\nCanonical result: "+mergeReviewRanSum+"\n", 1)
+}
+
+// The recorder runs a script of any name, and the check takes what it recorded; a command the recorder refuses is
+// neither recorded nor taken.
+func TestMergeReviewCanonRecordRun(t *testing.T) {
+	basetest.Beside(t)
+	f, record, _ := mergeReviewSerialFx(t, "qa", mergeReviewMainInstall(), nil)
+	mergeRecordPut(t, record, "dispatch: "+f.base+"\n")
+	lead := []string{"--lead-range", "-", f.sha}
+	// The review file is the frozen worktree's: the recorder runs in the file's repository, and the check reads the
+	// conventions there.
+	file := f.tree + "/" + mergePathReviews + "s1/" + filepath.Base(f.out)
+	mergeRecordPut(t, file, "")
+	mergeRecordPut(t, f.tree+"/"+mergeReviewRanScript, "echo "+mergeReviewRanSum+"\n")
+	res, out := f.run(MergeRecordRun, file, "--frozen", f.sha, "--", "sh", mergeReviewRanScript)
+	if res.Exit != 0 || res.Values["invocation"] != "sh "+mergeReviewRanScript || res.Values["summary"] != mergeReviewRanSum || strings.Contains(out, "would refuse") {
+		t.Fatalf("record-run: %+v %q", res, out)
+	}
+	mergeRecordPut(t, file, mergeReviewRanText(f, "`"+res.Values["invocation"]+"`"))
+	f.check("what record-run wrote", file, "ok ", lead...)
+
+	// A declared wrapper, run outside its declaration.
+	mergeRecordPut(t, f.tree+"/"+mergeReviewCanonConv, "- run form: `./tools/run-all --fast -- <pytest args>`\n")
+	mergeRecordPut(t, f.tree+"/tools/run-all", "#!/bin/sh\necho ran >> ran\necho 1 passed\n")
+	mergeRecordPut(t, record, "dispatch: "+f.base+"\n")
+	res, out = f.run(MergeRecordRun, file, "--frozen", f.sha, "--", "./tools/run-all", "--slow")
+	if have, err := os.ReadFile(record); err != nil || string(have) != "dispatch: "+f.base+"\n" || res.Exit != 1 || !strings.Contains(out, "the check half would refuse this record") {
+		t.Errorf("a command outside its declaration: %+v %q %q %v", res, out, have, err)
+	}
+	if _, err := os.Stat(f.tree + "/ran"); err == nil {
+		t.Error("the refused command was run")
+	}
+	mergeRecordPut(t, file, mergeReviewRanText(f, "`./tools/run-all --slow`"))
+	f.check("never recorded", file, "records no run", lead...)
+	mergeRecordPut(t, record, mergeReviewRanLines(filepath.Base(file), f.sha, "./tools/run-all --slow")+"dispatch: "+f.base+"\n")
+	f.check("recorded by hand, and filtered", file, "the canonical run is the full collection the project's conventions declare", lead...)
+}
+
+// A recorded invocation makes a line a run, of this story's record alone; a none form and a collect-only invocation
+// stay claims, and a record that cannot be read is exit 2.
+func TestMergeReviewCanonRecorded(t *testing.T) {
+	basetest.Beside(t)
+	f, record, _ := mergeReviewSerialFx(t, "qa", mergeReviewMainInstall(), nil)
+	lead := []string{"--lead-range", "-", f.sha}
+	ran, key := "sh "+mergeReviewRanScript, filepath.Base(f.out)
+	other := filepath.Join(filepath.Dir(record), "s1-1-2")
+	for _, c := range []struct{ name, own, theirs, value, want string }{
+		{"recorded", ran, "", "`" + ran + "`", "ok "},
+		{"recorded, and no backticks", ran, "", ran, "ok "},
+		{"another script", ran, "", "`sh other." + "sh`", "records no run"},
+		{"recorded in another story's record alone", "", ran, "`" + ran + "`", "records no run"},
+		{"a none form that names it", ran, "", "none, `" + ran + "` needs a database", "records no run"},
+		{"a collect-only run, recorded", ran + " --co", "", "`" + ran + " --co`", "records no run"},
+	} {
+		own, theirs := "dispatch: "+f.base+"\n", ""
+		if c.own != "" {
+			own += mergeReviewRanLines(key, f.sha, c.own)
+		}
+		if c.theirs != "" {
+			theirs = mergeReviewRanLines(key, f.sha, c.theirs)
+		}
+		mergeRecordPut(t, record, own)
+		mergeRecordPut(t, other, theirs)
+		mergeRecordPut(t, f.out, mergeReviewRanText(f, c.value))
+		f.check(c.name, f.out, c.want, lead...)
+	}
+	// Over --range the verb has not asked git where the record lies when the gate begins. A run taken from the record
+	// asks as often as a run the grammar takes, so the record is read once.
+	asks, run := 0, f.w.Run
+	f.w.Run = func(c base.Cmd) base.Out {
+		if slices.Contains(c.Argv, "--git-common-dir") {
+			asks++
+		}
+		return run(c)
+	}
+	var counts []int
+	for _, invocation := range []string{"python3 -m pytest", ran} {
+		mergeRecordPut(t, record, mergeReviewRanLines(key, f.sha, invocation))
+		mergeRecordPut(t, f.out, mergeReviewRanText(f, "`"+invocation+"`"))
+		asks = 0
+		f.check("asked of git: "+invocation, f.out, "ok ", "--range", f.base, f.sha)
+		counts = append(counts, asks)
+	}
+	f.w.Run = run
+	if counts[0] == 0 || counts[1] != counts[0] {
+		t.Errorf("asks for the common directory, a run the grammar takes and a recorded one: %v", counts)
+	}
+
+	// The way out there was before stays: a conventions line declares the script.
+	mergeRecordPut(t, f.w.Root+"/"+mergeReviewCanonConv, "- canonical: `./"+mergeReviewRanScript+" all`\n")
+	mergeRecordPut(t, record, mergeReviewRanLines(key, f.sha, "./"+mergeReviewRanScript+" all")+"dispatch: "+f.base+"\n")
+	mergeRecordPut(t, f.out, mergeReviewRanText(f, "`./"+mergeReviewRanScript+" all`"))
+	f.check("a declared script", f.out, "ok ", lead...)
+
+	// A record that cannot be read, through the verb and then through the gate: the verb reads the record for the
+	// dispatch before the gate does, so the gate's own reading is asked for by itself.
+	if err := os.Remove(f.w.Root + "/" + mergeReviewCanonConv); err != nil {
+		t.Fatal(err)
+	}
+	mergeRecordPut(t, f.out, mergeReviewRanText(f, "`"+ran+"`"))
+	if err := os.Remove(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(record, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if res, out := f.run(MergeCheckSerial, append([]string{f.out, "--gate", "qa"}, lead...)...); res.Exit != 2 || !strings.Contains(out, "cannot be read") || !strings.Contains(out, record) {
+		t.Errorf("the check over a record that cannot be read: %+v %q", res, out)
+	}
+	a := mergeReviewCanonAsk{File: "r.md", Owner: mergeReviewSerialOwner, Data: []byte("Canonical run: `" + ran + "`\nCanonical result: " + mergeReviewRanSum + "\n"),
+		Verdict: "PASS", Repo: f.w.Root, Frozen: f.sha,
+		Run: mergeReviewBindRun{Era: mergeEraHeld, Repo: f.w.Root, Name: "s1-1-1", Key: mergeRecordRunKey(key), Sha: f.sha, Worktree: f.w.Root}}
+	if bad := mergeReviewCanonGate(f.w, nil, a); bad == nil || bad.Exit != 2 || !strings.Contains(bad.Reason, "("+record+") cannot be read: ") {
+		t.Errorf("a record that cannot be read: %+v", bad)
+	}
+	if err := os.Remove(record); err != nil {
+		t.Fatal(err)
+	}
+	mergeRecordPut(t, record, mergeReviewRanLines(key, f.sha, ran)+"dispatch: "+f.base+"\n")
+	f.check("the record readable again", f.out, "ok ", lead...)
+	if bad := mergeReviewCanonGate(f.w, nil, a); bad != nil {
+		t.Errorf("the record readable again: %+v", bad)
+	}
+}
+
+// Over a change of record paths alone: a claim is still a claim beside a recorded run, and an earlier sha's recorded
+// script run is reused; over changed code it is not.
+func TestMergeReviewCanonRecordedRange(t *testing.T) {
+	basetest.Beside(t)
+	w := base.World{Root: t.TempDir(), Layout: base.Installed, FS: base.OSFS("/")}
+	schema, _ := base.InLayout(base.Installed, "core/schemas/sprint-status.json")
+	mergeRecordPut(t, w.Root+"/"+schema, mergeReviewBindTestSchema(t))
+	stories, err := record.SprintStoriesDir(w, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := "story-1-1-one.md"
+	install := mergeReviewMainInstall()
+	install[schema] = mergeReviewBindTestSchema(t)
+	install[stories+"/"+own] = "---\nstatus: ready-for-dev\n---\n# Story\n"
+	install[mergeReviewBindTestStories+"sprint-status.yaml"] = mergeReviewBindTestView("story-1-1-1", own)
+	f := newMergeReviewMainFx(t, "qa", 2, install, nil, basetest.OnlyThisTest)
+	note := mergePathReviews + "s1/note.md"
+	mergeRecordPut(t, f.tree+"/"+note, "n\n")
+	mergeRecordGit(t, f.w, f.tree, "add", note)
+	mergeRecordGit(t, f.w, f.tree, "commit", "-q", "-m", "record paths")
+	code := f.sha // the last commit that changes code
+	f.sha = mergeRecordGit(t, f.w, f.tree, "rev-parse", "HEAD")
+	record := filepath.Join(f.w.Root, ".git", "ai-dlc", "stories", "s1-1-1")
+	ran, story := "sh "+mergeReviewRanScript, []string{"--story", stories + "/" + own}
+	for _, c := range []struct{ name, at, from, value, want string }{
+		{"a claim in prose over record paths", code, code, "records only changed, nothing to run", "ok "},
+		{"an earlier run over record paths", code, f.base, "`" + ran + "`", "ok "},
+		{"an earlier run over changed code", f.base, f.base, "`" + ran + "`", "no canonical run is recorded at the frozen sha " + f.sha},
+	} {
+		mergeRecordPut(t, record, mergeReviewRanLines("earlier", c.at, ran))
+		mergeRecordPut(t, f.out, mergeReviewRanText(f, c.value))
+		f.check(c.name, f.out, c.want, append([]string{"--range", c.from, f.sha}, story...)...)
+	}
+	// A claim over record paths whose story record cannot be read. Over --range the verb reads no dispatch, so the
+	// read is the gate's own, and its text holds the path in brackets.
+	if err := os.Remove(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(record, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	claim := append([]string{"--range", code, f.sha}, story...)
+	mergeRecordPut(t, f.out, mergeReviewRanText(f, "records only changed, nothing to run"))
+	if res, out := f.run(MergeCheckSerial, append([]string{f.out, "--gate", "qa"}, claim...)...); res.Exit != 2 || !strings.Contains(out, "("+record+") cannot be read: ") {
+		t.Errorf("a claim over a record that cannot be read: %+v %q", res, out)
+	}
+	if err := os.Remove(record); err != nil {
+		t.Fatal(err)
+	}
+	mergeRecordPut(t, record, mergeReviewRanLines("earlier", code, ran))
+	f.check("the claim, the record readable again", f.out, "ok ", claim...)
+}
+
+// Which lines ask the record: the ones the grammar takes for no run, a none form and a collect-only run left out, in
+// an era that reads a record.
+func TestMergeReviewCanonUnshaped(t *testing.T) {
+	ran := "sh " + mergeReviewRanScript
+	for _, c := range []struct{ name, value, era, want string }{
+		{"a script", "`" + ran + "`", mergeEraHeld, ran},
+		{"a pointer that quotes it", "see `" + ran + "`", mergeEraHeld, ran},
+		{"no record is read", "`" + ran + "`", mergeEraLegacy, ""},
+		{"a none form", "none, `" + ran + "` needs a database", mergeEraHeld, ""},
+		{"collect only", "`" + ran + " --co`", mergeEraHeld, ""},
+		{"a runner", "`pytest`", mergeEraHeld, ""},
+		{"no value", "", mergeEraHeld, ""},
+	} {
+		a := mergeReviewCanonAsk{Data: []byte("Canonical run: " + c.value + "\n"), Run: mergeReviewBindRun{Era: c.era}}
+		if span, ask := mergeReviewCanonUnshaped(a); span != c.want || ask != (c.want != "") {
+			t.Errorf("%s: %q %v", c.name, span, ask)
+		}
+	}
+	// The refusal of a line that records no run says that a recorded invocation is one, where the record can decide
+	// the line.
+	for _, c := range []struct {
+		value, era string
+		say        bool
+	}{{ran, mergeEraHeld, true}, {ran, mergeEraLegacy, false}, {ran + " --co", mergeEraHeld, false}} {
+		a := mergeReviewCanonAsk{File: "r.md", Data: []byte("Canonical run: `" + c.value + "`\n"), Run: mergeReviewBindRun{Era: c.era, Arg: "r.md"}}
+		_, _, bad := mergeReviewCanonClaim(a, false)
+		said := "An invocation recorded for this story is a run too: record it with " + mergeCommand(MergeRecordRunVerb, "r.md", "[--dir <subdir>]", "--<the canonical invocation>")
+		if bad == nil || !strings.Contains(bad.Reason, "records no run") || strings.Contains(bad.Reason, said) != c.say {
+			t.Errorf("%s, era %s: %+v", c.value, c.era, bad)
+		}
+	}
+	// A script a conventions line declares is a run by the grammar, so it does not ask; the same line without it does.
+	declared := "./" + mergeReviewRanScript + " all"
+	for _, conv := range []shard.PartRoConventions{{}, {Readable: true, Text: []byte("- canonical: `" + declared + "`\n")}} {
+		a := mergeReviewCanonAsk{Data: []byte("Canonical run: `" + declared + "`\n"), Conv: conv, Run: mergeReviewBindRun{Era: mergeEraHeld}}
+		if _, ask := mergeReviewCanonUnshaped(a); ask == conv.Readable {
+			t.Errorf("declared %v: ask %v", conv.Readable, ask)
+		}
+	}
+	data := []byte(mergeReviewRanLines("a", "1", ran+" all") + mergeReviewRanLines("b", "2", ran+" =x"))
+	for span, want := range map[string]bool{ran + " all": true, ran + " =x": true, ran: false, ran + " x": false} {
+		if got := mergeReviewCanonRecorded(data, span); got != want {
+			t.Errorf("%q: %v", span, got)
 		}
 	}
 }

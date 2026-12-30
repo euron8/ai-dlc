@@ -197,7 +197,12 @@ func (c *adjudCase) verify(asks []adjudAsk, corpus steer.Corpus, esc string, out
 	if len(pairs) == 0 {
 		return good
 	}
-	answers, err := steer.CiteBatch(c.w, corpus, "", pairs)
+	// The escalation file may stand in another project, whose histories also mark the quoted lines of a message.
+	quoting, err := record.DecQuotingProjects(c.w, adjudEscFiles(esc))
+	var answers []steer.CiteAnswer
+	if err == nil {
+		answers, err = steer.CiteBatch(c.w, corpus, "", pairs, quoting...)
+	}
 	for j, i := range of {
 		switch {
 		case err != nil:
@@ -283,7 +288,10 @@ func (c *adjudCase) decision(id, header string, corpus steer.Corpus, esc string)
 	if from == "" {
 		flag, from = "--transcript", corpus.Transcript
 	}
-	beside := esc[:strings.LastIndexByte(esc, '/')+1]
+	files := adjudEscFiles(esc)
 	return base.Call(c.w, record.DecVerifyVerb, id, "--release", "ENTRY", header, flag, from,
-		"--pending", esc, "--pending", beside+suppressArchiveName)
+		"--pending", files[0], "--pending", files[1])
 }
+
+// adjudEscFiles are the escalation file and the archive beside it.
+func adjudEscFiles(esc string) []string { return []string{esc, suppressArchivePath(esc)} }

@@ -449,7 +449,7 @@ func sprintRollPlan(s *SprintSchema, ask sprintRollAsk, views []sprintRollView) 
 			step.FreezeTo, step.Freeze, step.Replaces = existing.Path, v.Raw, true
 		default:
 			f := sprintParseFile(s, existing.Data)
-			stands := f.NumberErr == nil && f.HasSprint && f.Sprint == v.Sprint && f.Status == "done"
+			stands := f.Unanswered == nil && f.HasSprint && f.Sprint == v.Sprint && f.Status == "done"
 			if answer == sprintKeepFreeze && stands {
 				break
 			}

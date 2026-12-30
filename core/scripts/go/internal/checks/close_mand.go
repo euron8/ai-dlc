@@ -137,7 +137,12 @@ func closeMandReadStatus(w base.World) closeMandStatus {
 		}
 		f, found, err := record.SprintRead(w, w.Root, view)
 		if err != nil {
-			return closeMandStatus{Path: at.Path, Err: err.Error()}
+			why := err.Error()
+			var answers *record.SprintError
+			if errors.As(err, &answers) && answers.Unanswered != nil {
+				why = answers.Unanswered.Error() // the error itself names the path again
+			}
+			return closeMandStatus{Path: at.Path, Err: why}
 		}
 		return closeMandStatus{Path: at.Path, Found: found, File: f}
 	}

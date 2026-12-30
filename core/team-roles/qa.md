@@ -293,20 +293,20 @@ For each completed task, verify:
   `docs/escalations/` and not a `*.py`, `*.sh`, `*.toml`, `*.cfg`,
   `conftest.py` or `pytest.ini`. A line with no backticked invocation, `$ `
   line or count is that claim, however it is worded. An invocation that
-  collects and runs no test (`pytest --collect-only`, `pytest --co`,
-  backticked, bare or after `$ `) is that claim too, and its collected count is
-  never the run's counts. When a requirement makes the canonical run
-  unmakeable, the one other no-run claim accepted over a code diff is
-  `Canonical run: none, <AC-id> waives it`, and only when the story file at a
-  LEAD-WRITTEN base carries a `## Canonical-run waivers` section, written at
-  planning, holding the line
-  `- **<AC-id>** waives the canonical run: <reason>`. A lead-written base is the merge's base under the lead's partition
-  record, or the dispatch sha the lead recorded with `round merge record-dispatch` and
-  read back by its `--lead-range` re-run. An entry added inside the range does
-  not count. Over your own `--range`, or a story with no dispatch record, the
-  waiver is refused naming `round merge record-dispatch`: the lead records the dispatch
-  and re-runs the check. A NEEDS_REWORK written before the run finishes is
-  allowed.
+  `round merge record-run` recorded for this story is a run, not that claim. An
+  invocation that collects and runs no test (`pytest --collect-only`,
+  `pytest --co`, backticked, bare or after `$ `) is that claim too, and its
+  collected count is never the run's counts. When a requirement makes the
+  canonical run unmakeable, the one other no-run claim accepted over a code
+  diff is `Canonical run: none, <AC-id> waives it`, and only when the story
+  file at a LEAD-WRITTEN base carries a `## Canonical-run waivers` section,
+  written at planning, holding the line `- **<AC-id>** waives the canonical run: <reason>`.
+  A lead-written base is the merge's base under the lead's partition record, or
+  the dispatch sha the lead recorded with `round merge record-dispatch` and read
+  back by its `--lead-range` re-run. An entry added inside the range does not
+  count. Over your own `--range`, or a story with no dispatch record, the waiver
+  is refused naming `round merge record-dispatch`: the lead records the dispatch
+  and re-runs the check. A NEEDS_REWORK written before the run finishes is allowed.
   **The canonical run goes through the recorder, and the result is the recorder's line.** Write a
   column-0 `Canonical result:` copied from `round merge record-run`, never typed: from the lead checkout run
   `<lead engine>/go/ai-dlc round merge record-run <shard dir, or your serial validation file's path>

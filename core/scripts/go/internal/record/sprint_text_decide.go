@@ -1,6 +1,7 @@
 package record
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"math"
@@ -44,8 +45,8 @@ type SprintFile struct {
 	Raw          []byte // the bytes on disk
 	Text         string // the same with every line ending folded to a line feed, for reading only
 	HasSprint    bool   // the key is there, its number read or not
-	Sprint       int    // of no meaning when NumberErr is set
-	NumberErr    error  // the number of the file's `sprint:` that cannot be held: the file answers nothing
+	Sprint       int    // of no meaning when Unanswered is set
+	Unanswered   error  // why the file answers nothing: a NUL byte in it, else a `sprint:` number that cannot be held
 	HasStatus    bool
 	Status       string
 	Top          map[string]string // every column-0 `key: value` scalar, first occurrence, unquoted
@@ -217,20 +218,54 @@ var (
 	sprintHouseField  = regexp.MustCompile(`^[ \t]+([A-Za-z_][A-Za-z0-9_]*):[ \t]*(.*?)[ \t]*$`)
 )
 
-// sprintParsed reads one status file's bytes for a reader that answers from them: a `sprint:` whose
-// number cannot be read is a refusal naming the file.
+// sprintParsed reads one status file's bytes for a reader that answers from them: a file that answers
+// nothing is a refusal naming it.
 func sprintParsed(s *SprintSchema, raw []byte, at string) (SprintFile, error) {
-	f := sprintParseFile(s, raw)
-	if f.NumberErr != nil {
-		return SprintFile{}, sprintBroken("%s: %v", base.ShownName(at), f.NumberErr)
+	return sprintOrRefuse(sprintParseFile(s, raw), at)
+}
+
+// sprintReader reads the bytes of a view.
+type sprintReader func(s *SprintSchema, raw []byte, at string) (SprintFile, error)
+
+// sprintParsedNulAsText is sprintParsed with a NUL byte read as text: for a commit already in history, and for the two
+// readers of SprintNextNulAsText.
+func sprintParsedNulAsText(s *SprintSchema, raw []byte, at string) (SprintFile, error) {
+	return sprintOrRefuse(sprintParseBytes(s, raw), at)
+}
+
+// sprintParsedFrozen is sprintParsed for the frozen or handoff commit: the refusal of a NUL byte says the way out, on
+// the one line a caller may print of it.
+func sprintParsedFrozen(s *SprintSchema, raw []byte, at string) (SprintFile, error) {
+	f, err := sprintParsed(s, raw, at)
+	var se *SprintError
+	if bytes.IndexByte(raw, 0) >= 0 && errors.As(err, &se) {
+		se.Msg += "; mend the file, commit it, and run again at the new commit"
+	}
+	return f, err
+}
+
+func sprintOrRefuse(f SprintFile, at string) (SprintFile, error) {
+	if f.Unanswered != nil {
+		err := sprintBroken("%s: %v", base.ShownName(at), f.Unanswered)
+		err.Unanswered = f.Unanswered
+		return SprintFile{}, err
 	}
 	return f, nil
 }
 
-// sprintParseFile reads one status file's bytes. The caller looks at NumberErr before anything else.
+// sprintParseFile reads one status file's bytes. The caller looks at Unanswered before anything else.
 func sprintParseFile(s *SprintSchema, raw []byte) SprintFile {
+	f := sprintParseBytes(s, raw)
+	if i := bytes.IndexByte(raw, 0); i >= 0 {
+		f.Unanswered = fmt.Errorf("it holds a NUL byte at line %d", strings.Count(sprintFold(string(raw[:i])), "\n")+1)
+	}
+	return f
+}
+
+// sprintParseBytes is sprintParseFile without the look for a NUL byte.
+func sprintParseBytes(s *SprintSchema, raw []byte) SprintFile {
 	f := SprintFile{Raw: raw, Text: sprintFold(string(raw)), Top: map[string]string{}}
-	f.Sprint, f.HasSprint, f.Status, f.HasStatus, f.NumberErr = sprintTop(s, f.Text)
+	f.Sprint, f.HasSprint, f.Status, f.HasStatus, f.Unanswered = sprintTop(s, f.Text)
 	lines := strings.Split(f.Text, "\n")
 	for i := 0; i < len(lines); i++ {
 		ln := lines[i]

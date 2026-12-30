@@ -100,7 +100,7 @@ func TestSprintIntensityReads(t *testing.T) {
 		{"a comment that touches the sprint", "sprint: 9# x\n" + full, "answers full"},
 		{"a word for a sprint, then a number", "sprint: nine\nsprint: 9\n" + full, "answers full"},
 		{"the sprint in quotes, then another", "sprint: \"9\"\nsprint: 8\n" + full, "of another sprint"},
-		{"a NUL after the sprint", "sprint: 9\x00\n" + full, "no plain number"},
+		{"a NUL after the sprint", "sprint: 9\x00\n" + full, "cannot be read"},
 		{"the largest number", "sprint: " + numberMost + "\n" + full, "of another sprint"},
 		{"a number too large", "sprint: " + numberLast + "\n" + full, "cannot be read"},
 
@@ -122,7 +122,7 @@ func TestSprintIntensityReads(t *testing.T) {
 		{"a form feed before", "sprint: 9\nvalidation_intensity:\ffull\n", "answers full"},
 		{"a form feed after", "sprint: 9\nvalidation_intensity: full\f\n", "answers full"},
 		{"a no-break space", "sprint: 9\nvalidation_intensity:\u00a0full\n", "answers full"},
-		{"a NUL", "sprint: 9\nvalidation_intensity: full\x00\n", "answers full\x00"},
+		{"a NUL", "sprint: 9\nvalidation_intensity: full\x00\n", "cannot be read"},
 		{"a byte of no letter", "sprint: 9\nvalidation_intensity: full\xff\n", "answers full\xff"},
 	} {
 		if got := intensityOne(x, c.text, "9"); got != c.want {

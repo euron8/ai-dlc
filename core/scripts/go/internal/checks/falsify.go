@@ -264,7 +264,12 @@ func (r *falsifyRun) judge() {
 			}
 		}
 		if err != nil {
-			r.disarm("%s could not be read: %s", base.ShownName(p), base.ShownName(err.Error()))
+			why := err.Error()
+			var answers *record.SprintError
+			if errors.As(err, &answers) && answers.Unanswered != nil {
+				why = answers.Unanswered.Error() // the error itself names the path again
+			}
+			r.disarm("%s could not be read: %s", base.ShownName(p), base.ShownName(why))
 			return
 		}
 		views = append(views, view{p, f})

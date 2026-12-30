@@ -898,15 +898,10 @@ func TestShcmdCommitRemediesClear(t *testing.T) {
 			if len(segs) != 1 {
 				t.Fatalf("%s: %q is not one command", name, parts[3])
 			}
-			args, ok := shcmdVerb(segs[0], record.SnapshotUpdateVerb)
-			if !ok {
+			if _, ok := shcmdVerb(segs[0], record.SnapshotUpdateVerb); !ok {
 				t.Fatalf("%s: %q does not run the snapshot verb", name, parts[3])
 			}
-			var words []string
-			for _, a := range args {
-				words = append(words, a.Text)
-			}
-			if res := base.Call(r.w, record.SnapshotUpdateVerb, words...); res.Exit != 0 {
+			if res := printedVerb(t, r.w, parts[3]); res.Exit != 0 {
 				t.Errorf("%s: %q: exit %d %s", name, parts[3], res.Exit, res.PrintedErr)
 			}
 			ran++

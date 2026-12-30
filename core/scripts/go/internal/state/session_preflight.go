@@ -170,8 +170,8 @@ func SessionPreflight(w base.World, args []string) base.Result {
 		if err != nil {
 			return refuse("check 7 could not run: %v", err)
 		}
-		if found && (bytes.IndexByte(f.Raw, 0) >= 0 || !utf8.Valid(f.Raw)) {
-			return refuse("check 7 could not run: the sprint status file is not text (a NUL byte, or bytes that are not UTF-8)")
+		if found && !utf8.Valid(f.Raw) {
+			return refuse("check 7 could not run: the sprint status file is not text (bytes that are not UTF-8)")
 		}
 		if found && sessionDone(f.Status, string(f.Raw)) {
 			sprint := "?"

@@ -1,6 +1,7 @@
 package round
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"strings"
@@ -652,8 +653,6 @@ func TestConvArmLIntensity(t *testing.T) {
 		{"a form feed for a sprint", "sprint:\f\nvalidation_intensity: full\n", "", "L\tno-record"},
 		{"a carriage return before an intensity above it", "sprint: 9\nname: x\rvalidation_intensity: standard\nvalidation_intensity: full\n", "", ""},
 		{"a carriage return before another sprint above it", "name: x\rsprint: 8\nsprint: 9\nvalidation_intensity: full\n", "", "L\tno-record"},
-		{"a NUL after the sprint", "sprint: 9\x00\nvalidation_intensity: full\n", "", "L\tunreadable"},
-		{"a NUL after the value", "sprint: 9\nvalidation_intensity: full\x00\n", "", "L\tunreadable"},
 		{"a quote that nothing opens", "sprint: 9\nvalidation_intensity: full\"\n", "", "L\tunreadable"},
 		{"an empty value in single quotes", "sprint: 9\nvalidation_intensity: ''\n", "", "L\tno-record"},
 		{"a form feed for a value", "sprint: 9\nvalidation_intensity:\f\n", "", "L\tno-record"},
@@ -685,6 +684,27 @@ func TestConvArmLIntensity(t *testing.T) {
 			s.want(c.name+" "+file, nil, c.rule, "no stories-elicitation record", c.unjudged)
 			s.put(file, "x\n")
 		}
+	}
+}
+
+// A NUL byte in any of the three places stops the arm.
+func TestConvArmLNulStatus(t *testing.T) {
+	basetest.Beside(t)
+	for _, text := range []string{"sprint: 9\x00\nvalidation_intensity: full\n", "sprint: 9\nvalidation_intensity: full\x00\n"} {
+		s := convElicTestNew(t, 2)
+		for _, file := range []string{convBase(convElicTestStatus(record.SprintPlanning)), convElicTestStatus(record.SprintPlanning), convElicTestStatus(record.SprintImplementation)} {
+			s.put(file, text)
+			s.stops(fmt.Sprintf("%q in %s", text, file))
+			s.put(file, "x\n")
+		}
+	}
+}
+
+// stops holds that the arm could not run over a status file with a NUL byte.
+func (s convElicTestScene) stops(name string) {
+	s.t.Helper()
+	if r, res := s.run(nil); res == nil || res.Exit != 2 || len(r.findings)+len(r.unjudged) != 0 {
+		s.t.Errorf("%s: %+v %+v %q", name, res, r.findings, r.unjudged)
 	}
 }
 
@@ -818,7 +838,7 @@ func TestConvArmLStatusOrder(t *testing.T) {
 	s.want("one with carriage returns ends the search", nil, "", "", "")
 	s.put(planning, "sprint: 9\nvalidation_intensity: standard\n")
 	s.put(slot, "sprint: 9\x00\nvalidation_intensity: full\n")
-	s.want("a NUL after the sprint: the next one answers", nil, "", "", "")
+	s.stops("a NUL after the sprint: no other file answers in its place")
 
 	// A freeze under another path is not the sprint's own.
 	s = convElicTestNew(t, 2)

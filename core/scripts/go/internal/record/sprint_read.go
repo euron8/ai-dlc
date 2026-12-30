@@ -18,6 +18,8 @@ type SprintError struct {
 	Exit    int
 	Outcome string // for Exit 1, the word a caller branches on, where one is defined
 	Msg     string
+	// For a status file that answers nothing, why, without the file's name.
+	Unanswered error
 }
 
 func (e *SprintError) Error() string { return e.Msg }
@@ -316,6 +318,10 @@ func sprintReadView(w base.World, s *SprintSchema, tree, view string) (SprintFil
 }
 
 func sprintReadPath(w base.World, s *SprintSchema, p string) (SprintFile, bool, error) {
+	return sprintReadBy(w, s, p, sprintParsed)
+}
+
+func sprintReadBy(w base.World, s *SprintSchema, p string, parsed sprintReader) (SprintFile, bool, error) {
 	got, err := sprintLook(w, p)
 	if err != nil {
 		return SprintFile{}, false, err
@@ -323,7 +329,7 @@ func sprintReadPath(w base.World, s *SprintSchema, p string) (SprintFile, bool, 
 	if got.Kind != sprintIsAFile {
 		return SprintFile{}, false, nil
 	}
-	f, err := sprintParsed(s, got.Data, got.Path)
+	f, err := parsed(s, got.Data, got.Path)
 	return f, err == nil, err
 }
 
@@ -345,9 +351,13 @@ type sprintViewFile struct {
 }
 
 func sprintViewsOf(w base.World, s *SprintSchema, tree string) ([]sprintViewFile, error) {
+	return sprintViewsBy(w, s, tree, sprintParsed)
+}
+
+func sprintViewsBy(w base.World, s *SprintSchema, tree string, parsed sprintReader) ([]sprintViewFile, error) {
 	var out []sprintViewFile
 	for _, v := range SprintViews {
-		f, found, err := sprintReadView(w, s, tree, v)
+		f, found, err := sprintReadBy(w, s, SprintViewPath(tree, v), parsed)
 		if err != nil {
 			return nil, err
 		}
@@ -379,7 +389,7 @@ func SprintFrozen(w base.World, tree, view string, n int) (f SprintFile, at stri
 // the one beside dir, and the implementation view's beside the directory that one lies in. The first whose sprint is the
 // one asked for answers, an empty value included, and from is its path; no later one is read. from is "" when none
 // answers, and unread is then the last of them that has a value at `sprint:` which is no plain number. A file that is
-// there and cannot be read, or whose number is too large to hold, is an error.
+// there and cannot be read, or that holds a NUL byte, or whose number is too large to hold, is an error.
 func SprintIntensity(w base.World, dir, sprint string) (intensity, from, unread string, err error) {
 	s, err := SprintLoadSchema(w)
 	if err != nil {

@@ -27,12 +27,22 @@ func mergeReviewCanonConventions(w base.World, repo string) (conv shard.PartRoCo
 
 // mergeReviewCanonGate holds a passing QA review to its canonical run. Any other verdict passes. A claim that no run
 // was owed is accepted only by a waiver at a base the lead wrote, or over a range that changes record paths only;
-// the story it is decided over is bound to the review's own index. A run is bound to the lead's record of it.
+// the story it is decided over is bound to the review's own index. A run is bound to the lead's record of it, and a
+// line whose invocation that record holds is a run whatever the grammar says of it.
 func mergeReviewCanonGate(w base.World, say *mergeReviewShardSay, a mergeReviewCanonAsk) *mergeReviewRefusal {
 	if a.Verdict != "PASS" {
 		return nil
 	}
-	run, claim, bad := mergeReviewCanonClaim(a)
+	recorded := false
+	var read *mergeReviewBindReading
+	if span, ask := mergeReviewCanonUnshaped(a); ask {
+		var bad *mergeReviewRefusal
+		if read, bad = mergeReviewBindRead(w, a.Run); bad != nil {
+			return bad
+		}
+		recorded = mergeReviewCanonRecorded(read.data, span)
+	}
+	run, claim, bad := mergeReviewCanonClaim(a, recorded)
 	if bad != nil {
 		return bad
 	}
@@ -50,7 +60,7 @@ func mergeReviewCanonGate(w base.World, say *mergeReviewShardSay, a mergeReviewC
 	if bad != nil {
 		return bad
 	}
-	return mergeReviewBindRecord(w, say, a, run, result)
+	return mergeReviewBindRecord(w, say, a, run, result, read)
 }
 
 // mergeReviewCanonExempt decides a claim that no canonical run was owed.

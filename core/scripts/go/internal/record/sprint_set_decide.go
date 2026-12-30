@@ -469,7 +469,7 @@ type sprintSetWant struct {
 // sprintSetGuard reads the new text as every reader does. What was asked for must be there, and every other entry,
 // top-level line and close block as before. "" when that holds.
 func sprintSetGuard(s *SprintSchema, was, now SprintFile, want sprintSetWant) string {
-	if now.NumberErr != nil || now.Sprint != was.Sprint || now.Status != was.Status {
+	if now.Unanswered != nil || now.Sprint != was.Sprint || now.Status != was.Status {
 		return "the sprint number or the status would read otherwise"
 	}
 	top := func(f SprintFile) (lines []string) {

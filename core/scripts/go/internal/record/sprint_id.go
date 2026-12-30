@@ -21,11 +21,21 @@ func sprintTops(views []sprintViewFile) []sprintViewTop {
 // SprintNext is the sprint a new pipeline uses in a tree; see sprintNextDecide. A refusal is a *SprintError
 // with Exit 1 and the outcome word.
 func SprintNext(w base.World, tree string) (int, error) {
+	return sprintNextBy(w, tree, sprintParsed)
+}
+
+// SprintNextNulAsText is SprintNext with a NUL byte in a view read as text. It is for the picker of the live review series
+// and the ruling lookup, which each arm a refusal by the number: with no number, what they deny would be let through.
+func SprintNextNulAsText(w base.World, tree string) (int, error) {
+	return sprintNextBy(w, tree, sprintParsedNulAsText)
+}
+
+func sprintNextBy(w base.World, tree string, parsed sprintReader) (int, error) {
 	s, err := SprintLoadSchema(w)
 	if err != nil {
 		return 0, err
 	}
-	views, err := sprintViewsOf(w, s, tree)
+	views, err := sprintViewsBy(w, s, tree, parsed)
 	if err != nil {
 		return 0, err
 	}

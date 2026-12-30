@@ -63,6 +63,7 @@ func lifeStopReason(a lifeStopArm, s lifeStopSaid) string {
 
 func lifeSeriesReason(s lifeStopSaid) string {
 	f, pass := s.Facts.Series, lifeBase(s.Facts.Series.Pass)
+	of := " " + operAckSeries(f.Series) // without it converge-state can judge no series and exit 0, as if nothing had stopped
 	again, only := "", "The record's after-state is the only thing wrong with it. "
 	if f.Again != "" {
 		only = ""
@@ -83,18 +84,18 @@ func lifeSeriesReason(s lifeStopSaid) string {
 		return "RULE 8 -- A REVIEW PASS CANNOT BE JUDGED AS WRITTEN (" + f.State + " at `" + pass + "`).\n\n" + again + f.Said + "\n\nThis is not a resolution " +
 			"record that waits to be filled in, and no resolution record lifts it. The series may stand at a stop that nobody can name until the " +
 			"pass is repaired. The pipeline is not paused for it, and every dispatch is denied until then. Repair the pass named above, confirm " +
-			"that " + lifeRun(steer.VerbRoundConvergeState) + " no longer answers " + f.State + " for this series, and continue."
+			"that " + lifeRun(steer.VerbRoundConvergeState+of) + " no longer answers " + f.State + " for this series, and continue."
 	}
 	if f.State == lifeSeriesUnfilled {
 		return "RULE 8 -- A RESOLUTION RECORD IS NOT FILLED IN (" + f.State + " at `" + pass + "`).\n\n" + again + f.Said + "\n\n" + only +
 			"NO OPERATOR DECISION IS OWED: the pipeline is not paused for it, do not escalate it, and do not write " +
-			"a second record. Every dispatch is denied until the record is filled in. Fill it in, confirm that " + lifeRun(steer.VerbRoundConvergeState) +
+			"a second record. Every dispatch is denied until the record is filled in. Fill it in, confirm that " + lifeRun(steer.VerbRoundConvergeState+of) +
 			" no longer answers " + f.State + " for this series, and continue."
 	}
 	what := f.Said
 	if !lifeSeriesKnown(f.State) {
 		what = "The rule reported stop state `" + lifeStopField(f.State) + "`, and this check carries no description of that state. Do not guess " +
-			"its remedy from the list below: run " + lifeRun(steer.VerbRoundConvergeState) + " on this series and read the arm it names. " + what
+			"its remedy from the list below: run " + lifeRun(steer.VerbRoundConvergeState+of) + " on this series and read the arm it names. " + what
 	}
 	paused := "the pipeline is PAUSED until this stop is adjudicated"
 	if s.RaisedNote != "" {
@@ -109,16 +110,16 @@ THE EXIT:  STOP -> ADJUDICATE -> RESOLVE -> VERIFY
 1. STOP. No further pass on the artifact as it stands: a dispatch of one is denied until step 3 is done.
 2. ADJUDICATE. Put this as a TIMED decision now: file it in ` + s.Pending + " as DP-<sprint>-<n> with its `**Proceeds at:**`, arm its wait " +
 		"(rule-bodies/rule-11.md, the timed route), and end the turn on its DECISION PENDING block, naming `" + pass + "` above the heading. With no " +
-		"answer by the stated time, proceed on your recommendation with " + lifeRun(record.DecProceedVerb) + ": step 3 records it as `timed_decision:`; an answer is quoted in " +
+		"answer by the stated time, proceed on your recommendation with " + operAckProceed(f.Series, f.Pass) + ": step 3 records it as `timed_decision:`; an answer is quoted in " +
 		"`operator_authorization:` instead. No AskUserQuestion: it holds you until it is answered. Present: (a) the finding and the repair " +
 		"that caused it; (b) whether that repair deleted or weakened something LOAD-BEARING -- an AC, a predicate, a guard, a " +
 		"LOCKED_REQUIREMENTS entry; a repair that makes a check unfalsifiable is the defect, not the fix; (c) one option line per resolution " +
 		"KIND you offer, opening with that kind, with exactly one badged `(Recommended)`, and each option's effect on a LOCKED_REQUIREMENTS " +
-		"entry it touches, including the value it leaves in force. " + lifeRun(steer.VerbRoundConvergeKinds) + ` names the kinds this series may take.
+		"entry it touches, including the value it leaves in force. " + lifeRun(steer.VerbRoundConvergeKinds+of) + ` names the kinds this series may take.
 3. RESOLVE. A repair edits the artifact to close findings on UNCHANGED scope, and doing it again is not a resolution. A resolution changes
    WHAT IS UNDER REVIEW. Write the resolution record beside the passes, then clear the pause flag. Writing that record is ALLOWED while paused.
 4. VERIFY. Run ONE pass on the resolved artifact, as the NEXT PASS NUMBER IN THIS SAME SERIES, declaring ` + "`resolves_divergence:`" + `. Do not
-   start a new series. ` + lifeRun(steer.VerbRoundConvergeState) + ` says where the series stands.`
+   start a new series. ` + lifeRun(steer.VerbRoundConvergeState+of) + ` says where the series stands.`
 }
 
 // lifeSeriesGoWords names the states that permit another pass, as the rule prints them.

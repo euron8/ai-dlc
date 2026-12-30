@@ -519,7 +519,8 @@ func operAckRule8(f operAckFacts, v *operAckVerdict) {
 				pass = "<a pass the rule did not name>"
 			}
 			v.Deny = operAckFill(operAckStopText, "{UNREAD}", unread, "{STATE}", word, "{TOOL}", f.Tool, "{PLANNING}", f.Planning,
-				"{WHAT}", operAckFill(what, "{PASS}", pass, "{STATE}", word, "{CONFIRM}", operAckConfirm(c.Series)), "{PASS}", pass)
+				"{WHAT}", operAckFill(what, "{PASS}", pass, "{STATE}", word, "{CONFIRM}", operAckConfirm(c.Series)), "{PASS}", pass,
+				"{PROCEED}", operAckProceed(c.Series, c.Pass))
 		}
 		if c.Unread {
 			why = "found with something unread: " + c.Why
@@ -606,11 +607,32 @@ func operAckPauseDeny(f operAckFacts, v operAckVerdict, file, exploreWhy string)
 	return v
 }
 
-func operAckConfirm(series string) string {
+// operAckSeries is the words that name a series to the convergence verbs, as a shell takes them.
+func operAckSeries(series string) string {
 	if series == "" {
-		series = "<series>"
+		return "--series <series>"
 	}
-	return shcmdProgram + " " + round.ConvergeStateVerb + " --series " + series
+	return "--series " + base.ShellWord(series)
+}
+
+func operAckConfirm(series string) string {
+	return shcmdProgram + " " + round.ConvergeStateVerb + " " + operAckSeries(series)
+}
+
+// operAckProceed is the command that records the proceed on a stopped series, as each block that asks for it prints it. series is the
+// series' path, which stands in the sprint's directory, and pass its last pass. What the block cannot know stays in angle brackets.
+func operAckProceed(series, pass string) string {
+	sprint, file := "<sprint>", "<pass file>"
+	if i := strings.LastIndexByte(series, '/'); i >= 0 {
+		if n, ok := strings.CutPrefix(lifeBase(series[:i]), "s"); ok && remedDigits(n) {
+			sprint = n
+		}
+	}
+	if pass != "" {
+		file = base.ShellWord(lifeBase(pass))
+	}
+	return "`" + shcmdProgram + " " + record.DecProceedVerb + " DP-" + sprint + "-<n> --release " + record.DecReleaseReview + " <KIND> " + file +
+		"` (fill each part in angle brackets: <n> is the number of the entry, <KIND> the resolution kind its (Recommended) line opens with)"
 }
 
 // operAckFill puts values into a text and turns the text's own ~ into a backtick. A value is never read again.
@@ -663,7 +685,7 @@ THE EXIT:  STOP -> ADJUDICATE -> RESOLVE -> VERIFY
 2. ADJUDICATE. Put this as a TIMED decision (rule-bodies/rule-11.md, the timed route): file it as
    DP-<sprint>-<n> with its ~**Proceeds at:**~ and its beat, and end the turn on its DECISION
    PENDING block, naming ~{PASS}~ above the heading. With no answer by the
-   stated time, proceed on your recommendation with ~`+record.DecProceedVerb+`~ and record it as ~timed_decision:~; an answer is
+   stated time, proceed on your recommendation with {PROCEED} and record it as ~timed_decision:~; an answer is
    quoted in ~operator_authorization:~ instead. Present the finding, the repair that caused it,
    whether that repair weakened something LOAD-BEARING (an AC, a predicate, a guard, a
    LOCKED_REQUIREMENTS entry -- test: after the edit, can the check still FAIL?), and your

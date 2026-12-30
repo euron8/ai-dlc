@@ -141,8 +141,9 @@ func (r *sprintRef) resolveAll(commit string, entries []SprintEntry, sprint int,
 	return out, nil
 }
 
-// view reads the implementation view at the commit; found is false when it is not tracked there.
-func (r *sprintRef) view() (f SprintFile, found bool, err error) {
+// view reads the implementation view at the commit, by the reader its caller names; found is false when it is not tracked
+// there.
+func (r *sprintRef) view(parsed sprintReader) (f SprintFile, found bool, err error) {
 	rel := sprintViewRel(SprintImplementation)
 	if err := r.learn(r.full, []string{rel}); err != nil {
 		return f, false, err
@@ -154,15 +155,15 @@ func (r *sprintRef) view() (f SprintFile, found bool, err error) {
 	if err != nil {
 		return f, false, err
 	}
-	f, err = sprintParsed(r.s, objs[0].Data, rel+" at "+sprintShort(r.full))
+	f, err = parsed(r.s, objs[0].Data, rel+" at "+sprintShort(r.full))
 	return f, err == nil, err
 }
 
 // listable reads the view at the commit for the readers that need its entries: a view that is not tracked,
 // carries no sprint, or whose stories block is not a mapping with entries gives no answer.
-func (r *sprintRef) listable() (SprintFile, error) {
+func (r *sprintRef) listable(parsed sprintReader) (SprintFile, error) {
 	rel, short := sprintViewRel(SprintImplementation), sprintShort(r.full)
-	f, found, err := r.view()
+	f, found, err := r.view(parsed)
 	switch {
 	case err != nil:
 		return f, err
@@ -183,17 +184,28 @@ func SprintReadAt(w base.World, tree, ref string) (f SprintFile, found bool, err
 	if err != nil {
 		return f, false, err
 	}
-	return r.view()
+	return r.view(sprintParsedNulAsText)
 }
 
 // SprintStoriesAt lists the implementation view's entries as a commit holds them, each resolved against the
-// files tracked at that commit. A view that gives no answer there is an error, never an empty list.
+// files tracked at that commit. A view that gives no answer there is an error, never an empty list. The commit is the
+// frozen one, which its author can mend by a later commit, so a NUL byte in the view is refused.
 func SprintStoriesAt(w base.World, tree, ref string) ([]SprintStory, error) {
+	return sprintStoriesAt(w, tree, ref, sprintParsedFrozen)
+}
+
+// SprintStoriesAtBase is SprintStoriesAt at a base, a commit already in history that nothing can mend: a NUL byte in
+// the view is read as text.
+func SprintStoriesAtBase(w base.World, tree, ref string) ([]SprintStory, error) {
+	return sprintStoriesAt(w, tree, ref, sprintParsedNulAsText)
+}
+
+func sprintStoriesAt(w base.World, tree, ref string, parsed sprintReader) ([]SprintStory, error) {
 	r, err := sprintRefOpen(w, tree, ref)
 	if err != nil {
 		return nil, err
 	}
-	f, err := r.listable()
+	f, err := r.listable(parsed)
 	if err != nil {
 		return nil, err
 	}
@@ -210,7 +222,7 @@ func SprintStoriesAt(w base.World, tree, ref string) ([]SprintStory, error) {
 
 // SprintStoryStatusAt reads one story's status and its entry's status from a commit. The story half is
 // answered even when the view half gives no answer; an error is a ref or a git that
-// failed, or a view with a sprint number that cannot be read.
+// failed, or a view that answers nothing (a NUL byte in it, or a sprint number that cannot be read).
 func SprintStoryStatusAt(w base.World, tree, ref, story string) (SprintStoryAt, error) {
 	var at SprintStoryAt
 	r, err := sprintRefOpen(w, tree, ref)
@@ -231,7 +243,7 @@ func SprintStoryStatusAt(w base.World, tree, ref, story string) (SprintStoryAt, 
 		at.Tracked = true
 		at.Status, at.How, _ = r.s.StoryFileStatus(string(objs[0].Data))
 	}
-	f, err := r.listable()
+	f, err := r.listable(sprintParsedFrozen)
 	if err != nil {
 		if se, ok := err.(*SprintError); ok && se.Exit == 1 {
 			at.RowWhy, at.ViewMissing = se.Msg, true
@@ -297,7 +309,11 @@ func SprintViewHistory(w base.World, tree, ref, baseRef string, sprint int, stor
 	for i, o := range objs {
 		reads := "none"
 		if o.Kind == "blob" {
-			f, err := sprintParsed(r.s, o.Data, viewRel+" at "+labels[i]+sprintShort(strings.SplitN(ends[i], ":", 2)[0]))
+			parsed := sprintParsedFrozen
+			if labels[i] != "" {
+				parsed = sprintParsedNulAsText // the base
+			}
+			f, err := parsed(r.s, o.Data, viewRel+" at "+labels[i]+sprintShort(strings.SplitN(ends[i], ":", 2)[0]))
 			if err != nil {
 				return h, err
 			}
@@ -401,7 +417,7 @@ func SprintViewHistory(w base.World, tree, ref, baseRef string, sprint int, stor
 		if pv[0].Kind != "blob" {
 			break
 		}
-		pf, err := sprintParsed(r.s, pv[0].Data, viewRel+" at the parent of "+sprintShort(h.Since))
+		pf, err := sprintParsedNulAsText(r.s, pv[0].Data, viewRel+" at the parent of "+sprintShort(h.Since))
 		if err != nil {
 			return h, err
 		}

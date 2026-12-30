@@ -3,7 +3,6 @@ package checks
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -308,9 +307,6 @@ func falsifyNul(text string) int {
 func falsifyViewText(raw []byte) error {
 	if !utf8.Valid(raw) {
 		return errors.New("it is not UTF-8 text")
-	}
-	if n := falsifyNul(string(raw)); n != 0 {
-		return fmt.Errorf("it holds a NUL byte at line %d", n)
 	}
 	return nil
 }

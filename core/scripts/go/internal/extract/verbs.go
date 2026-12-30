@@ -503,7 +503,7 @@ func (s *study) closings(w base.World, o options) error {
 			if f, found, err = record.SprintRead(w, o.project, record.SprintImplementation); err != nil {
 				return err
 			}
-			found = found && f.HasSprint && f.NumberErr == nil && f.Sprint == n
+			found = found && f.HasSprint && f.Unanswered == nil && f.Sprint == n
 		}
 		if found {
 			s.Stories[n] = len(f.Entries)

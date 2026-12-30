@@ -46,6 +46,11 @@ func mergeReviewBindStory(w base.World, a mergeReviewCanonAsk) (*mergeReviewBind
 		return nil, mergeReviewCannot("lead", err.Error())
 	}
 	at, err := record.SprintStoryStatusAt(view, a.Repo, a.Frozen, b.Story)
+	// A view that answers nothing is named here: index would say only that no row names the story.
+	var answers *record.SprintError
+	if errors.As(err, &answers) && answers.Unanswered != nil {
+		return nil, b.listed(at, err)
+	}
 	declared, bad := b.index(at, err)
 	if bad != nil {
 		return nil, bad
@@ -55,7 +60,7 @@ func mergeReviewBindStory(w base.World, a mergeReviewCanonAsk) (*mergeReviewBind
 		if bad := b.declaredRow(frozen, err); bad != nil {
 			return nil, bad
 		}
-		from, err := record.SprintStoriesAt(view, a.Repo, a.Base)
+		from, err := record.SprintStoriesAtBase(view, a.Repo, a.Base)
 		if bad := b.declaredAlone(from, err, frozen); bad != nil {
 			return nil, bad
 		}
@@ -74,25 +79,31 @@ func mergeReviewBindRange(w base.World, b *mergeReviewBind) *mergeReviewRefusal 
 	if err != nil {
 		return mergeReviewCannot("lead", err.Error())
 	}
-	for _, ref := range []string{a.Base, a.Frozen} {
-		rows, err := record.SprintStoriesAt(view, a.Repo, ref)
-		if bad := b.alone(ref, rows, err); bad != nil {
+	for _, end := range []struct {
+		ref  string
+		list func(base.World, string, string) ([]record.SprintStory, error)
+	}{{a.Base, record.SprintStoriesAtBase}, {a.Frozen, record.SprintStoriesAt}} {
+		rows, err := end.list(view, a.Repo, end.ref)
+		if bad := b.alone(end.ref, rows, err); bad != nil {
 			return bad
 		}
 	}
 	return b.history(record.SprintViewHistory(view, a.Repo, a.Frozen, a.Base, b.Sprint, b.Story, true))
 }
 
-// mergeReviewBindRecord holds a passing review to the lead's record of its canonical run: at the frozen sha, or an
-// earlier one when only record paths changed since. ran and reported are the review's own two values.
-func mergeReviewBindRecord(w base.World, say *mergeReviewShardSay, a mergeReviewCanonAsk, ran, reported string) *mergeReviewRefusal {
-	r := a.Run
-	if r.Era == mergeEraLegacy {
-		say.Line(r.legacy())
-		return nil
-	}
+// mergeReviewBindReading is one reading of a story's lead record, handed on inside one call of the gate. ok is false
+// with no record name, frozen sha or repository, and for a name that names no record; a record that is not there is
+// empty data.
+type mergeReviewBindReading struct {
+	path string
+	data []byte
+	ok   bool
+}
+
+// mergeReviewBindRead reads the lead record of a review's story.
+func mergeReviewBindRead(w base.World, r mergeReviewBindRun) (*mergeReviewBindReading, *mergeReviewRefusal) {
 	if r.Name == "" || r.Sha == "" || r.Repo == "" {
-		return mergeReviewBindNoRecord(a)
+		return &mergeReviewBindReading{}, nil
 	}
 	lead := r.Lead
 	if lead.said == "" {
@@ -100,15 +111,41 @@ func mergeReviewBindRecord(w base.World, say *mergeReviewShardSay, a mergeReview
 	}
 	path, err := lead.path(w, r.Name)
 	if errors.Is(err, record.ErrMergeLeadName) {
-		return mergeReviewBindNoRecord(a)
+		return &mergeReviewBindReading{}, nil
 	}
 	var data []byte
 	if err == nil {
 		data, err = record.MergeLeadRead(w, path)
 	}
 	if err != nil && (path == "" || !mergePathGone(err)) {
-		return mergeReviewCannot("lead", "the lead record "+r.Name+" cannot be read: "+err.Error())
+		name := r.Name
+		if path != "" {
+			name += " (" + path + ")"
+		}
+		return nil, mergeReviewCannot("lead", "the lead record "+name+" cannot be read: "+err.Error())
 	}
+	return &mergeReviewBindReading{path: path, data: data, ok: true}, nil
+}
+
+// mergeReviewBindRecord holds a passing review to the lead's record of its canonical run: at the frozen sha, or an
+// earlier one when only record paths changed since. ran and reported are the review's own two values. read is the
+// record as this call of the gate has read it, nil when it has not.
+func mergeReviewBindRecord(w base.World, say *mergeReviewShardSay, a mergeReviewCanonAsk, ran, reported string, read *mergeReviewBindReading) *mergeReviewRefusal {
+	r := a.Run
+	if r.Era == mergeEraLegacy {
+		say.Line(r.legacy())
+		return nil
+	}
+	if read == nil {
+		var bad *mergeReviewRefusal
+		if read, bad = mergeReviewBindRead(w, r); bad != nil {
+			return bad
+		}
+	}
+	if !read.ok {
+		return mergeReviewBindNoRecord(a)
+	}
+	path, data := read.path, read.data
 	runs := mergeReviewBindRuns(data)
 	if len(runs) == 0 {
 		return mergeReviewBindNoRun(a, path)

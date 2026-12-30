@@ -19,6 +19,47 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1562.0] - 2026-12-30
+
+### Commands that a hook message told the lead to run did not work as printed (BL-1612)
+
+- When a review series stopped, the block told the lead to run `round converge-state` and `round converge-kinds` without saying which series. Run like that, the first answered nothing and exit 0, which reads as if the stop were gone. Both are now printed with `--series` and the series.
+- The blocks about a stopped series named `decision proceed` without the decision's id and release, which the command requires, and one of them without the program's path. Both now print the command whole, with the sprint and the pass filled in. The lead fills the entry's number and the resolution kind.
+- The block about a gate left open printed `record checkpoint done` without its `--nonce`, and that command was refused as printed. It now carries the nonce.
+- A test now types the commands that the hooks' own messages print and checks what they did, except the one that needs `rg`, which is only judged. A new command of that kind with no such test fails the push. A command that reaches a message from another part of the program is not read by the test.
+
+### A quoted entry of another project's history no longer lifts a failed check (BL-1378)
+
+- When the escalation file stands in another project, such as one named by `AI_DLC_ESCALATIONS`, the adjudication verdict now reads that project's operator histories too. An entry of those histories pasted into a message is no longer counted as your own words, so it can no longer lift a failed check through a SUPPRESSED or waiving entry. Words you type yourself count as before.
+- If such a project cannot be looked for, or its history cannot be read when no other message carries the words, the check is not lifted and the block says `verifier-error`.
+
+### A recorded canonical run is read as a run whatever its command is named (BL-1613)
+
+- `round merge check-serial` and the shard merge now take a `Canonical run:` line as a run when its invocation is one that `round merge record-run` recorded for this story. A recorded `sh ci-local.sh` was refused as "records no run", and the story stopped at gate 2.
+- Such a run is then held as any run is: the run filter, the result line, the frozen sha and the recorded invocation and result.
+- The "records no run" refusal now says that a recorded invocation is a run, and gives the command that records it, where recording can decide the line: not for a `none` form, a collect-only invocation or the legacy era.
+- The cost: a recorded command that prints a count line is a run, whatever it is; a collect-only invocation is the exception.
+- A line that quotes a recorded command inside other words, such as `deferred:` and the command in backticks, is now held as a run, where it was a claim that no run was owed.
+- The QA role file, `qa.md`, now says that an invocation `round merge record-run` recorded for the story is a run, not the record-only claim.
+- Newly refused: the story's record is now also read for a claim that no run was owed, when the review passes, the line is in prose (not a `none` form, not collect-only) and reads as no run, the era is not legacy, and the record's name and the frozen sha are known. Such a claim over a record-only diff is exit 2 when the record cannot be read. In `check-serial` with `--range` it passed before; with `--lead-range` and in the shard merge an earlier read of the record already answered exit 2.
+
+### A NUL byte in a sprint status file is refused where a verb judges from it (BL-1404)
+
+A NUL byte in a `sprint-status.yaml` file is now refused, with the line it stands on, by checks and commands that judge from
+the working file. Before, some checks read it as ordinary text, and one convergence check could miss a finding because of it.
+Not every command stops: for example the update's diff, the update's predicate classification and the step look say the
+sprint could not be read and go on, the precompact hook says the round in flight was not saved and goes on without it,
+and `check artifact-budget` with no slotted file notes it and goes on. Mend the file by hand; editing it is not blocked.
+Three checks still read the sprint number from such a file, so that what they refuse stays refused: the one that stops a
+dispatch after a stopped review series, the Stop check that raises that series, and the one that holds a question a
+standing ruling already answers. A NUL byte on the `sprint:` line itself leaves no number for them to read: the dispatch
+is allowed and the lead is told, the Stop check does not raise a stopped series, and the question is not held against the
+rulings, as before.
+
+When a check reads the file as your frozen or handoff commit holds it, it refuses too: mend the file, commit it, and
+run again at the new commit. The base of a range, and the commit before the one that created the sprint's stories
+directory, are read as before, because a commit already in history cannot be mended.
+
 ## [0.1561.0] - 2026-12-30
 
 ### A write that passed before is refused now: a file name with a blank is judged like any other (BL-1610)
