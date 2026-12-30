@@ -33,7 +33,7 @@ func syncPathsLost(t *testing.T, under string) (x syncPathsTree, a *syncPathsApp
 		t.Fatal("the index still holds the source, so this test shows nothing")
 	}
 	a = &syncPathsApply{prefix: under, made: []string{"docs/reviews/s1"}, moved: []syncPathsMoved{
-		{syncPathsMove: syncPathsMove{Src: src, Dest: dest}, Entry: syncPathsEntry{Mode: f[0], Blob: f[1]}}}}
+		{SyncPathsMove: SyncPathsMove{Src: src, Dest: dest}, Entry: syncPathsEntry{Mode: f[0], Blob: f[1]}}}}
 	return x, a, src, before
 }
 

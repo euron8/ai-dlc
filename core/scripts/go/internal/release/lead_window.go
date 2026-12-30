@@ -292,11 +292,11 @@ func LeadWindowStatus(w base.World, args []string) base.Result {
 // old stamp is made void.
 //
 // Exit 0: Values "stamp", "moved" ("yes", or "no" for a new stamp). Exit 1, Values "outcome": R1 it cannot
-// be put there under these arguments; R2 the release holds the window and its tree changes; S12 the new
-// name holds a stamp; W1 another step is at the window's record, and the stamp is not moved; X1 as for a void; any row
-// of a stamp. When the members are stamped again, R2, W1 and X1 can also come after the new stamp is recorded: the old
-// one stands beside it then, and the refusal names the void that ends it. Exit 2: it could not run, or another step
-// changed the release meanwhile.
+// be put there under these arguments, or a member of it landed on its own, which landedMembers looks for; R2 the
+// release holds the window and its tree changes; S12 the new name holds a stamp; W1 another step is at the window's
+// record, and the stamp is not moved; X1 as for a void; any row of a stamp. When the members are stamped again, R2, W1
+// and X1 can also come after the new stamp is recorded: the old one stands beside it then, and the refusal names the
+// void that ends it. Exit 2: it could not run, or another step changed the release meanwhile.
 func LeadRestack(w base.World, args []string) base.Result {
 	return leadStep(w, LeadRestackVerb, func(d *leadDesk) (map[string]string, error) {
 		want, rest, err := leadWords(args)
@@ -358,13 +358,38 @@ func (d *leadDesk) restack(r *leadRelease, branch, version string) (map[string]s
 		return nil, err
 	}
 	held := win != nil && win.Stamp == r.Stamp
+	f, err := d.readPlain(r.Dir + "/members")
+	if err != nil {
+		return nil, err
+	}
+	members := leadMemberNames(f)
+	if len(members) == 0 {
+		return nil, fmt.Errorf("%s does not name the members and the subject", r.Dir)
+	}
+	if f, err = d.readPlain(r.Dir + "/candidates"); err != nil {
+		return nil, err
+	}
+	candidates := leadMemberNames(f)
+	all, landed, err := d.landedMembers(r, main, members)
+	if err != nil {
+		return nil, err
+	}
+	if landed > 0 {
+		subject, err := d.first(r.Dir + "/subject")
+		if err != nil {
+			return nil, err
+		}
+		detail, fix := leadWithoutLanded(r.Branch, r.Version, leadPlainSubject(subject, r.Version), main, all, candidates)
+		return nil, leadRefuse("R1", "a member of "+r.Branch+" landed on its own (listed above), and a restack would keep it in the release's message", fmt.Sprintf("%d of %d member(s) on origin/main %s", landed, len(members), main),
+			fix, detail...)
+	}
 	// The tree a move would give, made with no worktree touched. A conflict gives none.
 	out := d.Main.git("merge-tree", "--write-tree", "--merge-base="+r.Base, main, r.Stamp)
 	if out.Err != nil || out.Exit > 1 {
 		return nil, fmt.Errorf("git merge-tree: %s", leadWhy(out))
 	}
 	if out.Exit == 1 || strings.TrimSuffix(string(out.Stdout), "\n") != r.Object {
-		return d.stampAgain(r, branch, version, main, held)
+		return d.stampAgain(r, members, candidates, branch, version, main, held)
 	}
 	// That tree was judged on the old base. A move keeps what main changed since only when the stamp holds each such
 	// path as main has it; a merge by an attribute or a setting can give the stamp's tree and drop main's change.
@@ -378,13 +403,79 @@ func (d *leadDesk) restack(r *leadRelease, branch, version string) (map[string]s
 	}
 	for p, c := range theirs {
 		if ours[p].New != c.New {
-			return d.stampAgain(r, branch, version, main, held)
+			return d.stampAgain(r, members, candidates, branch, version, main, held)
 		}
 	}
 	if version != "" {
 		return nil, leadRefuse("R1", "the tree does not change on origin/main, so the stamp only moves, and a move cannot change the version", "the recorded version is "+r.Version+", --version gives "+version, "leave --version out")
 	}
 	return d.move(r, branch, main)
+}
+
+// landedMembers says of each member whether origin's main holds its own change already, and counts those. Such a member's
+// change, put on main, leaves main's tree as it is, and put on the release's base it does not. The second question passes
+// over a member that changes nothing, and one that takes back what another member changed. Two are not seen: a member that
+// landed in a versioned release, which writes its ledger text anew, and one whose lines main changed again after it landed.
+// The subjects are read only when a member landed.
+func (d *leadDesk) landedMembers(r *leadRelease, main string, members []string) (all []leadStanding, landed int, err error) {
+	if main == r.Base {
+		return nil, 0, nil
+	}
+	trees, err := d.Main.lines("rev-parse", main+"^{tree}", r.Base+"^{tree}")
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(trees) != 2 {
+		return nil, 0, fmt.Errorf("git rev-parse in %s did not name the trees of %s and %s", d.Main.Dir, main, r.Base)
+	}
+	for _, sha := range members {
+		ps, err := d.Main.parents(sha)
+		if err != nil {
+			return nil, 0, err
+		}
+		if len(ps) != 1 {
+			return nil, 0, fmt.Errorf("member %s of %s does not have exactly one parent", sha, r.Branch)
+		}
+		m := leadStanding{SHA: sha, Parent: ps[0]}
+		if m.Landed, err = d.addsNothing(sha, m.Parent, main, trees[0]); err != nil {
+			return nil, 0, err
+		}
+		if m.Landed {
+			before, err := d.addsNothing(sha, m.Parent, r.Base, trees[1])
+			if err != nil {
+				return nil, 0, err
+			}
+			m.Landed = !before
+		}
+		if m.Landed {
+			landed++
+		}
+		all = append(all, m)
+	}
+	if landed == 0 {
+		return all, 0, nil
+	}
+	for i := range all {
+		if all[i].Subject, _, err = d.words(all[i].SHA); err != nil {
+			return nil, 0, err
+		}
+	}
+	return all, landed, nil
+}
+
+// leadNoAttributes is git's name of the empty tree, which holds no attributes file.
+const leadNoAttributes = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+// addsNothing says whether a member's change, put on a commit, gives that commit's own tree. A conflict does not. The
+// repository's merge settings and the attributes files of its work tree are kept out: a union merge can drop the
+// member's change.
+func (d *leadDesk) addsNothing(member, parent, onto, tree string) (bool, error) {
+	out := d.Main.git("--attr-source="+leadNoAttributes, "-c", "merge.default=text", "-c", "merge.renames=true", "-c", "merge.directoryRenames=conflict", "-c", "merge.renameLimit=7000",
+		"-c", "merge.renormalize=false", "merge-tree", "--write-tree", "--merge-base="+parent, onto, member)
+	if out.Err != nil || out.Exit != 0 && out.Exit != 1 {
+		return false, fmt.Errorf("git merge-tree of member %s: %s", leadShort(member), leadWhy(out))
+	}
+	return out.Exit == 0 && strings.TrimSuffix(string(out.Stdout), "\n") == tree, nil
 }
 
 // nameFree refuses a new name for a stamped release that another release holds.
@@ -501,9 +592,9 @@ func (d *leadDesk) moveLocked(r *leadRelease, branch, main string) (stamp string
 	return stamp, true, d.write(d.windowPath(), win.text())
 }
 
-// stampAgain stamps the recorded members on origin's main, then makes the old stamp void. The old one
-// stands until the new one is recorded.
-func (d *leadDesk) stampAgain(r *leadRelease, branch, version, main string, held bool) (map[string]string, error) {
+// stampAgain stamps the members, as the release records them and its candidate lines, on origin's main, then makes the old
+// stamp void. The old one stands until the new one is recorded.
+func (d *leadDesk) stampAgain(r *leadRelease, members, candidates []string, branch, version, main string, held bool) (map[string]string, error) {
 	if held {
 		return nil, leadRefuse("R2", r.Branch+" holds the window and its tree changes on origin/main", "the main checkout stands at "+r.Stamp+"; origin/main "+main,
 			LeadWindowCloseVerb+" --release "+r.Branch+", restack, then "+LeadWindowOpenVerb+" for "+branch)
@@ -511,27 +602,18 @@ func (d *leadDesk) stampAgain(r *leadRelease, branch, version, main string, held
 	if branch == r.Branch || d.Home+"/"+branch == r.Dir {
 		return nil, leadRefuse("R1", "the tree changes on origin/main, so the members are stamped again, and that needs a name "+r.Branch+" does not hold", "origin/main "+main+", base "+r.Base, "restack --branch <a new name>")
 	}
-	ask := leadStampAsk{Version: version, Branch: branch, Again: r.Branch}
+	ask := leadStampAsk{Version: version, Branch: branch, Again: r.Branch, Members: members, Candidates: candidates}
 	if version == "" {
 		ask.Version = r.Version
 	}
-	f, err := d.readPlain(r.Dir + "/members")
-	if err != nil {
-		return nil, err
-	}
-	ask.Members = leadMemberNames(f)
 	subject, err := d.first(r.Dir + "/subject")
 	if err != nil {
 		return nil, err
 	}
-	if len(ask.Members) == 0 || subject == "" {
+	if subject == "" {
 		return nil, fmt.Errorf("%s does not name the members and the subject", r.Dir)
 	}
 	ask.Subject = leadPlainSubject(subject, r.Version)
-	if f, err = d.readPlain(r.Dir + "/candidates"); err != nil {
-		return nil, err
-	}
-	ask.Candidates = leadMemberNames(f)
 	d.note("the tree changes on origin/main " + main + ": the members are stamped again as " + branch + ", and " + r.Branch + " stands until that stamp is recorded")
 	n, err := d.stamp(ask)
 	if err != nil {

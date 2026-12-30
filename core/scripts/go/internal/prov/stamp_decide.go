@@ -108,7 +108,7 @@ type stampPlan struct {
 	Profile   Profile
 	OneShot   bool              // the profile carries no verdict: the pass reviewed one story, named by its artifact field
 	Pass      FieldSet          // the fields of the block that was read: the last
-	Block     Block             // that block, in the pass's text
+	Blocks    []Block           // every whole block of the pass, in its text: they agree, and an id is written into each
 	Values    map[string]string // what is written: the pass's batch-invariant values, the skill under its current name
 	Legacy    map[string]string // the same with the skill name as the pass wrote it: accepted on a story, never written
 	ToolUseID string
@@ -134,17 +134,25 @@ func decidePass(s Schema, profileName, passPath, text, override string) (plan st
 		}
 		return plan, 1, fmt.Sprintf("terminal pass %s carries no parseable provenance block%s", passPath, extra)
 	}
-	plan.Block = blocks[len(blocks)-1]
-	f, _, ok := Fields(s, plan.Block.Body)
+	plan.Blocks = blocks
+	last := blocks[len(blocks)-1]
+	f, _, ok := Fields(s, last.Body)
 	if !ok {
 		return plan, 1, fmt.Sprintf("terminal pass %s's provenance block is malformed", passPath)
 	}
-	if twice := Clashes(s, plan.Block.Body); len(twice) > 0 {
+	if twice := Clashes(s, last.Body); len(twice) > 0 {
 		fix := "Write the next pass, which gives the key once"
 		if plan.OneShot { // no pass follows it
 			fix = "Have the reviewer give the key once in its block, with the value the review ran with"
 		}
 		return plan, 1, fmt.Sprintf("terminal pass %s: %s. %s, then stamp again", passPath, twice[0], fix)
+	}
+	if keys := Differing(s, blocks); len(keys) > 0 {
+		fix := "Write the next pass, with one provenance block"
+		if plan.OneShot { // no pass follows it
+			fix = "Have the reviewer leave one provenance block in the file"
+		}
+		return plan, 1, fmt.Sprintf("terminal pass %s: %s. %s, then stamp again", passPath, DifferingText(keys), fix)
 	}
 	plan.Pass = f
 	plan.Verdict = f.Get("verdict")
@@ -287,27 +295,29 @@ func storyArtifact(s Schema, text string) string {
 	return f.Get("artifact")
 }
 
-// backfill writes the id into the pass: every "tool_use_id:" line of the block that was read gets the id,
-// for one left as it was would give the key two values, and no other byte of the pass changes. raw is the
-// pass as it is on disk and text the same pass as Text returns it, which is what the block's offsets count
-// in. changed is false when the block has no such line at the start of a line.
-func backfill(raw []byte, text string, b Block, tid string) (out []byte, changed bool) {
-	from, to := rawOffset(raw, b.Start), rawOffset(raw, b.End)
+// backfill writes the id into the pass: every "tool_use_id:" line of the blocks gets the id, for one left as it
+// was would give the key two values, and no other byte of the pass changes. raw is the pass as it is on disk; the
+// offsets of the blocks, which stand in the order of the file, count in the same pass as Text returns it. changed
+// is false when no block has such a line at the start of a line that does not hold the id already.
+func backfill(raw []byte, blocks []Block, tid string) (out []byte, changed bool) {
 	kept := 0 // the bytes of raw that out holds, as they were or rewritten
 	const key = "tool_use_id:"
-	for i := from; i < to; i++ {
-		atLineStart := i == from || raw[i-1] == '\n' || raw[i-1] == '\r'
-		if !atLineStart || !strings.HasPrefix(string(raw[i:min(to, i+len(key))]), key) {
-			continue
-		}
-		end := i
-		for end < len(raw) && raw[end] != '\n' && raw[end] != '\r' {
-			end++
-		}
-		line := key + " " + tid
-		if string(raw[i:end]) != line {
-			out = append(append(out, raw[kept:i]...), line...)
-			kept = end
+	for _, b := range blocks {
+		from, to := rawOffset(raw, b.Start), rawOffset(raw, b.End)
+		for i := from; i < to; i++ {
+			atLineStart := i == from || raw[i-1] == '\n' || raw[i-1] == '\r'
+			if !atLineStart || !strings.HasPrefix(string(raw[i:min(to, i+len(key))]), key) {
+				continue
+			}
+			end := i
+			for end < len(raw) && raw[end] != '\n' && raw[end] != '\r' {
+				end++
+			}
+			line := key + " " + tid
+			if string(raw[i:end]) != line {
+				out = append(append(out, raw[kept:i]...), line...)
+				kept = end
+			}
 		}
 	}
 	if kept == 0 {

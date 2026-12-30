@@ -121,9 +121,12 @@ func (r *convRun) convJ2One(last convPass, file, sha string) *base.Result {
 	if err != nil {
 		return r.convHFault("the repair records in %s cannot be read: %v", dir, err)
 	}
-	if lost != "" {
+	unread := func(why string) *base.Result {
 		return r.convJ2Answer(convJ2Release, file,
-			fmt.Sprintf("%s notarized %s at %s, the file on disk is %s, and the repair records cannot all be read: %s", convBase(last.File), file, sha, disk, lost), convJ2TextFix)
+			fmt.Sprintf("%s notarized %s at %s, the file on disk is %s, and the repair records cannot all be read: %s", convBase(last.File), file, sha, disk, why), convJ2TextFix)
+	}
+	if lost != "" {
+		return unread(lost)
 	}
 	// The first entry of each record is its link; the later entries are read only when those do not reach the
 	// bytes on disk.
@@ -150,14 +153,35 @@ func (r *convRun) convJ2One(last convPass, file, sha string) *base.Result {
 	}
 	end, forks := convJ2Walk(sha, disk, links)
 	if end != convJ2Complete {
+		// Such a mark opens and closes no fence, so which later entries the record only quotes cannot be told.
 		for _, rec := range records {
-			for _, e := range convJ2Entries(rec.Data, true) {
-				if err := add(rec, e.Artifact, convJ2Head(e.Before), convJ2Head(e.After)); err != nil {
-					return r.convHFault("the artifact of %s cannot be looked at: %v", rec.Name, err)
-				}
+			if nr := convJ2OddFence(rec.Data); nr > 0 {
+				return unread(convHJoin(dir, rec.Name) + ": line " + convItoa(nr) + " holds a code fence behind a blank that is no plain space")
 			}
 		}
+		addLater := func(entries func(text []byte) []convJ2Entry) *base.Result {
+			for _, rec := range records {
+				for _, e := range entries(rec.Data) {
+					if err := add(rec, e.Artifact, convJ2Head(e.Before), convJ2Head(e.After)); err != nil {
+						return r.convHFault("the artifact of %s cannot be looked at: %v", rec.Name, err)
+					}
+				}
+			}
+			return nil
+		}
+		if res := addLater(func(text []byte) []convJ2Entry { return convJ2Entries(text, true) }); res != nil {
+			return res
+		}
 		end, forks = convJ2Walk(sha, disk, convJ2Once(links))
+		if end == convJ2Complete {
+			// An entry below a fence left open completes no chain, and a fork it makes still counts.
+			if res := addLater(convJ2OpenEntries); res != nil {
+				return res
+			}
+			if again, at := convJ2Walk(sha, disk, convJ2Once(links)); again == convJ2Fork {
+				end, forks = again, at
+			}
+		}
 	}
 	name := convBase(last.File)
 	if end != convJ2Complete {

@@ -126,37 +126,6 @@ func joinSeatNumberLess(a, b string) bool {
 	return a < b
 }
 
-// joinSeatFence follows code fences. A fence opens on three or more backticks with no backtick after them, or on
-// three or more tildes; it closes on at least as many of the same with nothing but blanks and carriage returns
-// after them.
-type joinSeatFence struct {
-	char byte // 0: none is open
-	size int
-}
-
-// Skip says whether the line belongs to a fence, its opening and closing lines included.
-func (f *joinSeatFence) Skip(line string) bool {
-	body := strings.TrimLeft(line, base.Blanks)
-	n := 0
-	for n < len(body) && body[n] == body[0] {
-		n++
-	}
-	if n < 3 || body[0] != '`' && body[0] != '~' {
-		return f.char != 0
-	}
-	after := body[n:]
-	switch {
-	case f.char == 0:
-		if body[0] == '`' && strings.IndexByte(after, '`') >= 0 {
-			return false
-		}
-		f.char, f.size = body[0], n
-	case body[0] == f.char && n >= f.size && joinStrip(after, " \t\r") == "":
-		f.char, f.size = 0, 0
-	}
-	return true
-}
-
 var (
 	joinSeatSource = regexp.MustCompile("^[ \t\n\v\f\r-]*[*_`]*source[*_`]*:")
 	joinSeatCite   = regexp.MustCompile(`[A-Za-z0-9_./-]+\.md#`)
@@ -171,7 +140,7 @@ func joinSeatCited(records []joinFile) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, r := range records {
-		var fence joinSeatFence
+		var fence mergeReviewFence
 		for _, l := range joinLines(joinSeatText(r.Data)) {
 			if fence.Skip(l) || !joinSeatSource.MatchString(l) {
 				continue

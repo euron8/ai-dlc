@@ -13,7 +13,7 @@ import (
 
 func TestApplyRun(t *testing.T) {
 	basetest.Beside(t)
-	k := newApplyKit(t)
+	k := newApplyKitCopy(t)
 	const (
 		both  = ".claude/skills/ai-dlc/steps/both.md"
 		plain = ".claude/skills/ai-dlc/steps/plain.md"

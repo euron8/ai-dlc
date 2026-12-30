@@ -1,6 +1,7 @@
 package update
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -75,6 +76,7 @@ func taughtClassified(x *selfupPushWorld) {
 	x.t.Helper()
 	place := x.place(taughtRole)
 	made := x.read(place)
+	releases := DistOpen(x.w, x.dist.w.Root) // no row changes them
 	for _, k := range []struct{ name, text, bucket, status string }{
 		{"as rendered", made, ClassifyUpstreamOnly, ClassifyCoreAtSelf},
 		{"a byte before the examples", "x" + made, ClassifyBothChanged, ClassifyCoreDrifted},
@@ -84,7 +86,7 @@ func taughtClassified(x *selfupPushWorld) {
 		{"a byte in the second", strings.Replace(made, `"is"`, `"isx"`, 1), ClassifyBothChanged, ClassifyCoreDrifted},
 	} {
 		x.put(place, k.text)
-		refs := ClassifyRefs{Dist: DistOpen(x.w, x.dist.w.Root), Base: x.v[0], Theirs: x.v[1]}
+		refs := ClassifyRefs{Dist: releases, Base: x.v[0], Theirs: x.v[1]}
 		var err error
 		if refs.Proj, err = ProjOpen(x.w, x.w.Root); err != nil {
 			x.t.Fatal(err)
@@ -123,6 +125,7 @@ func taughtDropped(x *selfupPushWorld) {
 	}
 	theirs := x.release("1.5.0", nil)
 	x.v = x.v[:2]
+	releases := DistOpen(x.w, x.dist.w.Root) // no row changes them
 	for _, k := range []struct {
 		name, text, bucket string
 		goes               bool
@@ -131,7 +134,7 @@ func taughtDropped(x *selfupPushWorld) {
 		{"dropped, a byte more", made + "x", ClassifyUpstreamDeletedMine, false},
 	} {
 		x.put(place, k.text)
-		refs := ClassifyRefs{Dist: DistOpen(x.w, x.dist.w.Root), Base: x.v[0], Theirs: theirs}
+		refs := ClassifyRefs{Dist: releases, Base: x.v[0], Theirs: theirs}
 		var err error
 		if refs.Proj, err = ProjOpen(x.w, x.w.Root); err != nil {
 			x.t.Fatal(err)
@@ -165,7 +168,7 @@ func TestSelfupRendersTheExamples(t *testing.T) {
 		if r.Exit != 0 || !strings.HasPrefix(out, "PUSHED\n") {
 			t.Fatalf("%s: %+v\n%s\n%s", name, r, out, x.c.Stderr())
 		}
-		for place, want := range map[string]string{
+		wants, blobs := map[string]string{
 			x.place(taughtStep):             taughtText("my step", "new", "is"),
 			x.place(taughtRole):             taughtText("role", "new", "is"),
 			x.place(taughtGone):             taughtText("gone", "old", "was"),
@@ -174,13 +177,22 @@ func TestSelfupRendersTheExamples(t *testing.T) {
 			taughtDef:                       "head\n" + taughtText("role", "new", "is"),
 			taughtMine:                      taughtText("mine", "old", "was"),
 			x.place(state.TaughtSchemas[0]): taughtFiles("new", "is")[state.TaughtSchemas[0]],
-		} {
+		}, map[string]string{}
+		ask := []string{"ls-tree", "--full-tree", r.Values["sha"], "--"}
+		for place, want := range wants {
 			if got := x.read(place); got != want {
 				t.Errorf("%s: %s holds\n%s", name, place, got)
 			}
-			if x.git("rev-parse", r.Values["sha"]+":"+place) != projBlobID([]byte(want)) {
-				t.Errorf("%s: the commit does not hold %s so", name, place)
-			}
+			blobs[place] = "100644 blob " + projBlobID([]byte(want))
+			ask = append(ask, place)
+		}
+		committed := map[string]string{}
+		for _, l := range strings.Split(x.git(ask...), "\n") {
+			entry, place, _ := strings.Cut(l, "\t")
+			committed[place] = entry
+		}
+		if !maps.Equal(committed, blobs) {
+			t.Errorf("%s: the commit holds\n%v\nwant\n%v", name, committed, blobs)
 		}
 	}
 	// A kill while the pre-push file runs leaves the project on the commit.

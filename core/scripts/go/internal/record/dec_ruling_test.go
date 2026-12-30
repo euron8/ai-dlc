@@ -24,17 +24,20 @@ type decRulingSeed struct {
 }
 
 // decRulingRow1 is a sound row citing a source.
-func decRulingRow1(source string) string {
-	return "### SR-1\n- match: " + decRulingTestHeader + "\n- ruling: " + strings.ReplaceAll(decRulingTestText, "\n", "\n  ") +
+func decRulingRow1(source string) string { return decRulingRowOf(source, decRulingTestText) }
+
+// decRulingRowOf is that row with another ruling.
+func decRulingRowOf(source, ruling string) string {
+	return "### SR-1\n- match: " + decRulingTestHeader + "\n- ruling: " + strings.ReplaceAll(ruling, "\n", "\n  ") +
 		"\n- source: " + source + "\n- scope: both\n- status: active\n- expires: S7\n"
 }
 
 func decRulingAnswerSeed(g *decRulingGrammar) *decRulingSeed {
 	return &decRulingSeed{
 		record: "# Rulings\n\n" + decRulingRow1(g.Answers+":3"),
-		answers: "# Answers\n\n## 2030-01-02T03:04:05Z -- AskUserQuestion\n\n" +
-			"- Question (lead-authored, NOT covered by the hash): " + g.needle(decRulingTestHeader) + "pipeline-family; expires=S7\n" +
-			"- SHA256: " + decRulingSHA(decRulingTestText) + "\n\n## 2030-01-02T03:04:06Z -- AskUserQuestion\n\n- SHA256: other\n",
+		answers: "# Answers\n\n" + DecHistFormat(DecHistEntry{Heading: "2030-01-02T03:04:05Z -- AskUserQuestion",
+			Before: []string{"- Session: s", decRulingQuestionLine + g.needle(decRulingTestHeader) + "pipeline-family; expires=S7"}, Body: decRulingTestText}) +
+			DecHistFormat(DecHistEntry{Heading: "2030-01-02T03:04:06Z -- AskUserQuestion", Body: "other"}),
 		view: viewText(7, "in_progress"),
 	}
 }
@@ -42,8 +45,9 @@ func decRulingAnswerSeed(g *decRulingGrammar) *decRulingSeed {
 func decRulingRequestSeed(g *decRulingGrammar) *decRulingSeed {
 	return &decRulingSeed{
 		record: "# Rulings\n\n" + decRulingRow1(g.Requests+":"+decRulingTestHead),
-		requests: "# Requests\n\n" + decRulingTestHead + "\n\n- Pending decision: DP-7-1\n- SHA256: " + decRulingSHA(decRulingTestText) +
-			"\n\n## later\n\n- SHA256: other\n",
+		requests: "# Requests\n\n" + DecHistFormat(DecHistEntry{Heading: strings.TrimPrefix(decRulingTestHead, "## "),
+			Before: []string{"- Session: s"}, After: []string{"- Pending decision: DP-7-1"}, Body: decRulingTestText}) +
+			DecHistFormat(DecHistEntry{Heading: "2030-01-02T03:04:06Z -- UserPromptSubmit", Body: "other"}),
 		decisions: []string{"", "## E1\n**Decision/Question:** " + g.needle(decRulingTestHeader) + "update-family\n**Veto window:** closed, DP-7-1\n"},
 		view:      viewText(7, "in_progress"),
 	}

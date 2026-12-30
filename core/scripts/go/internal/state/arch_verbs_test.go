@@ -57,11 +57,18 @@ func TestArchRecordOf(t *testing.T) {
 			t.Errorf("%s: %v", name, got)
 		}
 	}
+	const one, two = "01-first-story@0123456789abcdef", "02-b@fedcba9876543210"
 	for _, c := range []struct {
 		kind       archRecordKind
 		text, want string
 	}{
 		{archPassRecord, archTestBlock("verdict:   PASS", "artifact_sha: 0123456789abcdef"), "- `r` -- verdict: PASS; artifact_sha: 0123456789ab\n"},
+		{archPassRecord, archTestBlock("artifact_sha: " + one + " " + two), "- `r` -- verdict: none recorded; artifact_sha: 01-first-story@0123456789ab 02-b@fedcba987654\n"},
+		{archPassRecord, archTestBlock("artifact_sha: 01-first-story=0123456789abcdef  " + two), "- `r` -- verdict: none recorded; artifact_sha: 01-first-story=0123456789ab 02-b@fedcba987654\n"},      // both separators
+		{archPassRecord, archTestBlock("artifact_sha: " + one + " " + two + " # a@0123456789abcdef"), "- `r` -- verdict: none recorded; artifact_sha: 01-first-story@0123456789ab 02-b@fedcba987654\n"}, // a comment behind the list is left out
+		{archPassRecord, archTestBlock("artifact_sha: 0123456789abcdef # the spine"), "- `r` -- verdict: none recorded; artifact_sha: 0123456789ab\n"},
+		{archPassRecord, archTestBlock("artifact_sha: " + one + " and " + two), "- `r` -- verdict: none recorded; artifact_sha: 01-first-sto\n"},                                   // a word that is no pair
+		{archPassRecord, archTestBlock("artifact_sha: " + one), "- `r` -- verdict: none recorded; artifact_sha: 01-first-sto\n"},                                                   // one pair is no list
 		{archPassRecord, archTestBlock("verdict: PASS", "artifact_sha: abc") + "verdict: FAIL\nartifact_sha: def\n", "- `r` -- verdict: PASS; artifact_sha: abc\n"},                // lines below the block
 		{archPassRecord, "verdict: FAIL\nartifact_sha: def\n" + archTestBlock("verdict: PASS", "artifact_sha: abc"), "- `r` -- verdict: PASS; artifact_sha: abc\n"},                // lines above it
 		{archPassRecord, archTestBlock("verdict: PASS", "artifact_sha: abc") + archTestBlock("verdict: FAIL", "artifact_sha: def"), "- `r` -- verdict: PASS; artifact_sha: abc\n"}, // two blocks

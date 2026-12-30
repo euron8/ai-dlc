@@ -255,29 +255,23 @@ func SpinePathsNamed(architecture, gate, stories, spine, lint string) []string {
 	return missing
 }
 
-// A log the text moves into the sprint's archive itself: the mv line and the line of its destination.
-var rotationRE = regexp.MustCompile(`(?m)^[ \t]*mv _bmad-output/([a-z-]+)\.md \\\n[ \t]*_bmad-output/implementation-artifacts/s<N>/([a-z-]+)-archive\.md[ \t]*$`)
+// How many logs the size check rotated when the floor was set.
+const rotationFloor = 4
 
-// How many logs the retro step moved when the floor was set.
-const rotationFloor = 2
-
-// ArchivesUnread lists what is missing for a retro to read what was archived between two sprints: for each log the
-// text moves into the sprint's archive, the path of the ordinal archives in the slot of the sprint before. It holds
-// the path's presence only, not that anyone reads the file.
-func ArchivesUnread(retro string) []string {
-	missing, logs := []string{}, 0
-	for _, m := range rotationRE.FindAllStringSubmatch(retro, -1) {
-		if m[1] != m[2] {
-			continue
-		}
-		logs++
-		p := "_bmad-output/implementation-artifacts/s<N-1>/" + m[1] + "-archive-*.md"
-		if !strings.Contains(retro, p) {
+// ArchivesUnread lists what is missing for a retro to read what was archived between two sprints: for each log, the
+// path of the ordinal archives in the slot of the sprint before, in section 3 or 4b. It holds the path's presence
+// only, not that anyone reads the file.
+func ArchivesUnread(retro string, logs []string) []string {
+	read := SectionBody(retro, "### 3. ") + SectionBody(retro, "### 4b. ")
+	missing := []string{}
+	for _, log := range logs {
+		p := "_bmad-output/implementation-artifacts/s<N-1>/" + strings.TrimSuffix(log, ".md") + "-archive-*.md"
+		if !strings.Contains(read, p) {
 			missing = append(missing, p)
 		}
 	}
-	if logs < rotationFloor {
-		missing = append(missing, fmt.Sprintf("found %d logs the step moves, want at least %d", logs, rotationFloor))
+	if len(logs) < rotationFloor {
+		missing = append(missing, fmt.Sprintf("found %d logs to look for, want at least %d", len(logs), rotationFloor))
 	}
 	return missing
 }

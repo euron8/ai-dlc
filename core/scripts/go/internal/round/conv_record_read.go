@@ -30,6 +30,7 @@ type convRecordAnswer struct {
 	Unbounded bool   // its citation was verified with no time of its own
 	Kind      string
 	Odd       bool // refused here for what a looser reading takes: it lifts nothing and counts as a release
+	Unread    bool // refused because an operator history that would tell whose words it quotes cannot be read
 }
 
 // convFile reads a file that may not be there. One that may be there and cannot be read is an error.
@@ -220,7 +221,7 @@ func (r *convRun) convRecordAsk(rec string, idx int) (convRecordAnswer, error) {
 	if err != nil {
 		return a, err
 	}
-	a.Unbounded = v.Unbounded
+	a.Unbounded, a.Unread = v.Unbounded, v.Unread
 	if v.Why != "" && !v.Odd {
 		return refuse(a, v.Why)
 	}

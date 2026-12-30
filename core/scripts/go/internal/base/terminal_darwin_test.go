@@ -1,6 +1,7 @@
 package base
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -25,6 +26,12 @@ import (
 // takes the terminal back, and continues it when told to. The program is a program of ours whose verb runs one
 // command.
 func terminalChild(dir string) {
+	switch os.Getenv("AI_DLC_TERMINAL_PART") { // of the tests about a lost continue
+	case "apart":
+		apartCommand()
+	case "its command stopped":
+		stoppedCommand(dir)
+	}
 	note := func(name string, v any) {
 		tmp := filepath.Join(dir, name+".tmp")
 		os.WriteFile(tmp, []byte(fmt.Sprint(v)), 0o644)
@@ -868,6 +875,429 @@ func TestPassOn(t *testing.T) {
 				t.Errorf("it died of %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+// wentOn says that a child of this process was continued since it last stopped; without keep it takes that away, so that the child reads as
+// one whose continue was lost.
+func wentOn(pid int, keep bool) bool {
+	options := uintptr(1 | 0x10) // WNOHANG, WCONTINUED
+	if keep {
+		options |= 0x20 // WNOWAIT
+	}
+	var info struct { // siginfo_t
+		signo, errno, code, pid int32
+		_                       [88]byte
+	}
+	_, _, e := syscall.Syscall6(syscall.SYS_WAITID, 1, uintptr(pid), uintptr(unsafe.Pointer(&info)), options, 0, 0)
+	return e == 0 && info.code == 6 // CLD_CONTINUED
+}
+
+// teller is a child of this process that writes a "c" for a SIGCONT and a "u" for a SIGUSR1.
+type teller struct {
+	cmd  *exec.Cmd
+	says *bufio.Reader
+	pid  int
+	born int // with a child of its own, in its group: that one
+}
+
+func startTeller(t *testing.T, ownGroup, child bool) *teller {
+	t.Helper()
+	cmd := exec.Command("/usr/bin/perl", "-e", `$c = 0;
+if ($ARGV[1]) { $p = $$; $c = fork; if (!$c) { select undef, undef, undef, .1 while getppid() == $p; exit } }
+$SIG{CONT} = sub { syswrite STDOUT, "c" }; $SIG{USR1} = sub { syswrite STDOUT, "u" };
+syswrite STDOUT, "$c\n";
+select undef, undef, undef, .1 while getppid() == $ARGV[0];
+`, strconv.Itoa(os.Getpid()), map[bool]string{true: "1", false: "0"}[child])
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: ownGroup}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	p := &teller{cmd: cmd, says: bufio.NewReader(out), pid: cmd.Process.Pid}
+	t.Cleanup(func() {
+		if p.born != 0 {
+			syscall.Kill(-p.pid, syscall.SIGKILL)
+		}
+		cmd.Process.Kill()
+		cmd.Wait()
+	})
+	line, err := p.says.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.born, _ = strconv.Atoi(strings.TrimSpace(line))
+	return p
+}
+
+// told is every "c" for a SIGCONT that the child was sent before this. It asks twice: perl calls the handlers of the signals it noted in the
+// order of their numbers, and one that comes in the middle of that is taken in the next round.
+func (p *teller) told(t *testing.T) (c string) {
+	t.Helper()
+	for range 2 {
+		syscall.Kill(p.pid, syscall.SIGUSR1)
+		said, err := p.says.ReadString('u')
+		if err != nil {
+			t.Fatal(err)
+		}
+		c += strings.TrimSuffix(said, "u")
+	}
+	return c
+}
+
+// stop returns once the child is suspended: the system does that before the call returns, when another process sends the stop.
+func (p *teller) stop(t *testing.T) {
+	t.Helper()
+	syscall.Kill(p.pid, syscall.SIGSTOP)
+	if !isStopped(p.pid) {
+		t.Fatal("the child is not stopped")
+	}
+}
+
+// lose makes the child, which was continued, read as one whose continue was lost.
+func (p *teller) lose(t *testing.T) {
+	t.Helper()
+	if p.told(t) == "" {
+		t.Fatal("the child was not continued")
+	}
+	if !wentOn(p.pid, false) || !isLost(p.pid) {
+		t.Fatal("the child does not read as lost")
+	}
+}
+
+// A continue that was lost is sent again, and only then. The moment in which one is lost cannot be forced, so these rows make the state that is
+// read afterwards. No row lets follow find a stopped command: it would stop the group of this test.
+func TestLostContinue(t *testing.T) {
+	const watcher = 1 // the lost one is the watcher
+	for _, c := range []struct {
+		name    string
+		resume  bool // what is called, in the background; else follow
+		lost    int
+		flagged bool   // the command still reads as continued
+		asked   bool   // this process asked for its own stop
+		by      string // who continued the command: "": goOn; "passOn": nobody, for passOn found no group; "another": not this program
+		again   bool
+	}{
+		{name: "follow, the command", again: true},
+		{name: "follow, the watcher", lost: watcher, again: true},
+		{name: "resume, the command", resume: true, again: true},
+		{name: "follow, not lost", flagged: true},
+		{name: "resume, not lost", resume: true, flagged: true},
+		{name: "follow, and the program's own continue is still to come", asked: true},
+		{name: "follow, and this program sent none", by: "another"},
+		{name: "follow, and passOn reached no group", by: "passOn"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := startTeller(t, c.by != "passOn", false)
+			l := &lentTerminal{fd: noTerminal, pid: p.pid, command: p.cmd.Process, group: GroupShared, groups: &commandGroups{}, asked: c.asked}
+			lost, pgid := p, p.pid
+			if c.lost == watcher {
+				lost = startTeller(t, true, false)
+				l.watcher, pgid = lost.cmd, lost.pid
+				lost.stop(t)
+			}
+			p.stop(t)
+			if c.by == "" {
+				l.goOn(pgid)
+			} else {
+				syscall.Kill(p.pid, syscall.SIGCONT)
+			}
+			if c.by == "passOn" {
+				l.died, l.groups.live = syscall.SIGTERM, []int{p.pid}
+				l.passOn()
+			}
+			if c.flagged {
+				if p.told(t) == "" || !wentOn(p.pid, true) {
+					t.Fatal("the command was not continued")
+				}
+			} else {
+				lost.lose(t)
+			}
+			if lost != p && p.told(t) == "" {
+				t.Fatal("the command was not continued")
+			}
+			if c.resume {
+				l.resume(pgid)
+			} else {
+				l.follow(pgid)
+			}
+			if c.again && !wentOn(lost.pid, true) {
+				t.Error("it still reads as lost")
+			}
+			if got := lost.told(t) != ""; got != c.again {
+				t.Errorf("it was sent a continue: %v, want %v", got, c.again)
+			}
+			if lost != p && p.told(t) != "" {
+				t.Error("the command, which was not lost, was sent a continue")
+			}
+		})
+	}
+}
+
+// The continue that is sent again reaches the command alone: a child of its own that was stopped on purpose stays stopped.
+func TestLostContinueOfTheCommandAlone(t *testing.T) {
+	p := startTeller(t, true, true)
+	l := &lentTerminal{fd: noTerminal, pid: p.pid, command: p.cmd.Process, groups: &commandGroups{}}
+	state := func() string {
+		out, _ := exec.Command("ps", "-o", "state=", "-p", strconv.Itoa(p.born)).Output()
+		return string(out)
+	}
+	p.stop(t)
+	l.goOn(p.pid)
+	p.lose(t)
+	syscall.Kill(p.born, syscall.SIGSTOP)
+	if s := state(); !strings.HasPrefix(s, "T") {
+		t.Fatalf("the command's child is not stopped: %q", s)
+	}
+	l.follow(p.pid)
+	if !wentOn(p.pid, true) {
+		t.Error("the command still reads as lost")
+	}
+	if s := state(); !strings.HasPrefix(s, "T") {
+		t.Errorf("the command's child is not stopped any more: %q", s)
+	}
+}
+
+// With the watcher stopped both are continued, as ever, also when the command's last continue was lost.
+func TestLostContinueWatcherStopped(t *testing.T) {
+	p, w := startTeller(t, true, false), startTeller(t, true, false)
+	l := &lentTerminal{fd: noTerminal, pid: p.pid, command: p.cmd.Process, watcher: w.cmd, groups: &commandGroups{live: []int{w.pid, p.pid}}}
+	p.stop(t)
+	l.goOn(w.pid)
+	p.lose(t)
+	w.stop(t)
+	l.resume(w.pid)
+	if !wentOn(p.pid, true) || !wentOn(w.pid, true) {
+		t.Errorf("continued: the command %v, the watcher %v", wentOn(p.pid, true), wentOn(w.pid, true))
+	}
+}
+
+// A child that has ended is not lost, nor is one that was waited for: its number may be another's.
+func TestIsLost(t *testing.T) {
+	p := startTeller(t, true, false)
+	p.stop(t)
+	if isLost(p.pid) {
+		t.Error("a stopped child is lost")
+	}
+	syscall.Kill(p.pid, syscall.SIGCONT)
+	if isLost(p.pid) {
+		t.Error("a continued child is lost")
+	}
+	p.lose(t)
+	if !isLost(p.pid) {
+		t.Error("asking took the answer away")
+	}
+	p.cmd.Process.Kill()
+	killedBy(p.pid) // it has ended, and is still to be waited for
+	if isLost(p.pid) {
+		t.Error("a child that has ended is lost")
+	}
+	p.cmd.Wait()
+	if isLost(p.pid) {
+		t.Error("a child that is gone is lost")
+	}
+}
+
+// childEnded lets a child of this process end. When it returns, every channel that this process has for SIGCHLD was given one after the call.
+func childEnded() error {
+	heard := make(chan os.Signal, 1)
+	signal.Notify(heard, syscall.SIGCHLD)
+	if err := exec.Command("true").Run(); err != nil {
+		signal.Stop(heard)
+		return err
+	}
+	<-heard
+	signal.Stop(heard) // which waits until the others have it too
+	return nil
+}
+
+// apartCommand is the command of runApart: it tells the watcher's number, which is its group's, and its own, makes itself a group, says so, and
+// lives on after a TERM.
+func apartCommand() {
+	signal.Ignore(syscall.SIGTERM)
+	fmt.Println(syscall.Getpgrp(), os.Getpid())
+	fmt.Println(syscall.Setpgid(0, 0))
+	select {} // until TestMain's endWithParent
+}
+
+// apart is a command that runs through a World's Run, without a terminal, in a group it made itself.
+type apart struct {
+	pid, watcher int
+	runs         routine.ID // where Run is
+	ended        chan struct{}
+}
+
+func runApart(dir string) (*apart, error) {
+	from, to, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	defer from.Close()
+	a, runs := &apart{ended: make(chan struct{})}, make(chan routine.ID, 1)
+	var out Out
+	go func() {
+		defer close(a.ended)
+		defer to.Close() // so that the read below ends
+		runs <- routine.Self()
+		out = OSRunEnv(dir, os.Environ)(Cmd{Argv: []string{os.Args[0]}, Env: []string{"AI_DLC_TERMINAL_CHILD=" + dir, "AI_DLC_TERMINAL_PART=apart"},
+			Group: GroupShared, Stdout: to})
+	}()
+	a.runs = <-runs
+	var made string
+	if _, err := fmt.Fscan(from, &a.watcher, &a.pid, &made); err != nil || made != "<nil>" {
+		if a.pid != 0 {
+			a.end()
+		}
+		<-a.ended
+		return nil, fmt.Errorf("the command: %v, its group: %s, Run: %v", err, made, out.Err)
+	}
+	return a, nil
+}
+
+func (a *apart) end() {
+	syscall.Kill(a.pid, syscall.SIGKILL)
+	<-a.ended
+}
+
+// A command with no terminal that has left the watcher's group is continued by passOn when the watcher dies. That continue too is sent again.
+func TestLostContinueNoTerminal(t *testing.T) {
+	defer func(d time.Duration) { watcherLimit = d }(watcherLimit)
+	watcherLimit = time.Hour
+	a, err := runApart(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.end()
+	over := func() bool {
+		select {
+		case <-a.ended:
+			return true
+		default:
+			return false
+		}
+	}
+	syscall.Kill(a.watcher, syscall.SIGTERM)
+	routine.Until(over, func() bool { return wentOn(a.pid, true) })
+	if !wentOn(a.pid, false) {
+		t.Fatal("the command ended")
+	}
+	if err := childEnded(); err != nil {
+		t.Fatal(err)
+	}
+	if !a.runs.WaitsBefore(routine.Select, a.ended) {
+		t.Fatal("the command ended")
+	}
+	if !wentOn(a.pid, true) {
+		t.Error("the command still reads as lost")
+	}
+}
+
+// stoppedCommand is the program of TestStoppedNoTerminal.
+func stoppedCommand(dir string) {
+	watcherLimit = time.Hour
+	a, err := runApart(dir)
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+	syscall.Kill(a.pid, syscall.SIGSTOP)
+	before := isStopped(a.pid)
+	err = childEnded()
+	a.runs.WaitsBefore(routine.Select, a.ended)
+	fmt.Println(before, err, isStopped(a.pid))
+	a.end()
+	os.Exit(0)
+}
+
+// A command with no terminal that is stopped stays so, and the program that runs it is not stopped with it.
+func TestStoppedNoTerminal(t *testing.T) {
+	dir := t.TempDir()
+	cmd := exec.Command(os.Args[0])
+	cmd.Dir, cmd.Env = dir, append(os.Environ(), "AI_DLC_TERMINAL_CHILD="+dir, "AI_DLC_TERMINAL_PART=its command stopped")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // a stop of its group is not this test's
+	var said strings.Builder
+	cmd.Stdout, cmd.Stderr = &said, &said
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() { cmd.Wait(); close(ended) }()
+	stopped := false
+	routine.Until(func() bool {
+		select {
+		case <-ended:
+			return true
+		default:
+			return false
+		}
+	}, func() bool { stopped = isStopped(cmd.Process.Pid); return stopped })
+	if stopped {
+		t.Error("the program was stopped")
+		cmd.Process.Kill()
+	}
+	<-ended
+	if got := said.String(); !stopped && got != "true <nil> true\n" {
+		t.Errorf("the command stopped, another child's end, still stopped: %q", got)
+	}
+}
+
+type heldOpen struct{}
+
+func (heldOpen) Close() error { return nil }
+
+// While unwatch waits for the watcher's end, a stop does not keep the watcher, nor does a continue that was lost.
+func TestUnwatchSendsAgain(t *testing.T) {
+	defer func(d time.Duration) { watcherLimit = d }(watcherLimit)
+	watcherLimit = time.Hour
+	l := &lentTerminal{}
+	if err := l.watch(); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.ready(); err != nil {
+		t.Fatal(err)
+	}
+	pid, input := l.watcher.Process.Pid, l.hold
+	l.hold = heldOpen{} // it would end at once, and nothing could be seen
+	l.collect()
+	at, returned := make(chan routine.ID, 1), make(chan struct{})
+	go func() {
+		defer close(returned)
+		at <- routine.Self()
+		l.unwatch()
+	}()
+	waits := <-at
+	continued := func(what string) {
+		t.Helper()
+		if !waits.WaitsBefore(routine.Select, returned) {
+			t.Errorf("%s: unwatch returned", what)
+		} else if !wentOn(pid, true) {
+			t.Errorf("%s: the watcher was not continued", what)
+		}
+	}
+	continued("at first")
+	for _, c := range []struct {
+		what string
+		do   func()
+	}{
+		{"stopped", func() { syscall.Kill(pid, syscall.SIGSTOP) }},
+		{"its continue lost", func() { wentOn(pid, false) }},
+	} {
+		c.do()
+		if err := childEnded(); err != nil {
+			t.Error(err)
+		}
+		continued(c.what)
+	}
+	if t.Failed() {
+		l.watcher.Process.Kill() // a stopped one would not see its input end
+	}
+	input.Close()
+	<-returned
+	if l.got != 0 && !t.Failed() {
+		t.Errorf("it told %v", l.got)
 	}
 }
 

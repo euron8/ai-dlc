@@ -70,7 +70,7 @@ func (x *selfupPushWorld) whole(note selfupNote) error {
 func TestSelfupPushMendsAHalfWrittenProject(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready()
+	x.passed()
 	again := x.save()
 	goAt := x.place(incomingGo)
 	half := func() {
@@ -134,7 +134,7 @@ func TestSelfupPushMendsAHalfWrittenProject(t *testing.T) {
 func TestSelfupPushWholeWithGitAlone(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready()
+	x.passed()
 	goAt := x.place(incomingGo)
 	x.stopped(func() {
 		x.put(goAt+"/a/f.go", "package a // n")
@@ -175,7 +175,7 @@ func TestSelfupPushWholeWithGitAlone(t *testing.T) {
 func TestSelfupPushCheckoutThatFellShort(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready()
+	x.passed()
 	dir := filepath.Join(x.w.Root, x.place(incomingGo), "a")
 	t.Cleanup(func() { os.Chmod(dir, 0o755) })
 	whole := x.w
@@ -200,7 +200,7 @@ func TestSelfupPushCheckoutThatFellShort(t *testing.T) {
 func TestSelfupPushStoppedBeforeHead(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready()
+	x.passed()
 	x.put(".git/HEAD.lock", "")
 	if r, out := x.push(); r.Exit != 2 || !strings.HasPrefix(out, selfupRowUndecided+"\t") {
 		t.Errorf("HEAD cannot be moved: %+v\n%s", r, out)
@@ -232,7 +232,7 @@ func TestSelfupPushStoppedBeforeHead(t *testing.T) {
 func TestSelfupPushStoppedBeforeHeadOnTheWayBack(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready()
+	x.passed()
 	x.hook("#!/bin/sh\n: >.git/HEAD.lock\nexit 4\n")
 	r, out := x.push()
 	if on := x.read(".git/HEAD"); r.Exit != 1 || !strings.HasPrefix(out, "HOOK-REFUSED 4 ") || !strings.HasPrefix(on, "ref: refs/heads/"+selfupBranchHead) || x.git("diff", "--cached", "--name-only") == "" {
@@ -251,7 +251,7 @@ func TestSelfupPushStoppedBeforeHeadOnTheWayBack(t *testing.T) {
 func TestSelfupPushKilledOnTheWayBack(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready()
+	x.passed()
 	goAt := x.place(incomingGo)
 	x.hook("#!/bin/sh\nexit 4\n")
 	x.stoppedOnTheWayTo(x.old, func() {})

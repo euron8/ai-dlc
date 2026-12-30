@@ -291,3 +291,69 @@ func TestSpawnFoldNames(t *testing.T) {
 		}
 	}
 }
+
+// What follows the refusal of two records that differ: commands only where both were read with no flag naming them,
+// and each only where the value it writes is a row of the variant table. Each line of stderr is held whole.
+func TestSpawnFoldVariantWayOut(t *testing.T) {
+	const (
+		set      = "  scripts/ai-dlc/go/ai-dlc sprint set --variant "
+		update   = "  scripts/ai-dlc/go/ai-dlc snapshot update --set pipeline_variant "
+		section  = " 'Pipeline Position'"
+		rerouted = "If "
+		asked    = " is the sprint's variant, bring the views into line with:"
+		wrong    = "If the snapshot is wrong, give it the variant the sprint status holds:"
+		give     = "To give the snapshot the variant the sprint status holds:"
+		none     = "The snapshot's variant is still none. To give it the one the sprint status holds:"
+	)
+	table := "| Variant | Pipeline Sequence |\n|---|---|\n| full | architecture |\n| bug | dev |\n| a b | dev |\n"
+	for _, c := range []struct {
+		label, snapshot, status, flag string // flag names, with its own path, what the call reads by itself
+		noRoute                       bool
+		more                          []string // the lines after the refusal
+	}{
+		{"two rows of the table", "full", "bug", "", false, []string{rerouted + "full" + asked, set + "full", wrong, update + "bug" + section}},
+		{"the other way round", "bug", "full", "", false, []string{rerouted + "bug" + asked, set + "bug", wrong, update + "full" + section}},
+		{"a snapshot at none", "none", "bug", "", false, []string{none, update + "bug" + section}},
+		{"only the status is a row", "Bug", "bug", "", false, []string{give, update + "bug" + section}},
+		{"only the snapshot is a row", "full", "Bug", "", false, []string{rerouted + "full" + asked, set + "full"}},
+		{"a status that is a row and no word", "full", `"a b"`, "", false, []string{rerouted + "full" + asked, set + "full"}},
+		{"neither is a row", "Bug", "Full", "", false, nil},
+		{"none, and a status that is no row", "none", "Bug", "", false, nil},
+		{"none, and a row that is no word", "none", `"a b"`, "", false, nil},
+		{"--variant", "full", "bug", "--variant", false, nil},
+		{"--snapshot", "full", "bug", "--snapshot", false, nil},
+		{"--sprint-status", "full", "bug", "--sprint-status", false, nil},
+		{"no route step", "full", "bug", "", true, []string{SpawnFoldVerb + ": no command is given: the route step: route.md is not there"}},
+	} {
+		w, ctl := basetest.World(t)
+		spawnSchemas(t, w)
+		f := spawnFoldGood()
+		f["route.md"] = table
+		if c.noRoute {
+			delete(f, "route.md")
+		}
+		snapshot, view := record.SnapshotPath(w), record.SprintViewPath(w.Root, record.SprintImplementation)
+		f[strings.TrimPrefix(snapshot, w.Root+"/")] = "pipeline_variant: " + c.snapshot + "\n"
+		f[spawnFoldStatus()] = "sprint: 7\nvariant: " + c.status + "\nstatus: in_progress\n"
+		for p, text := range f {
+			spawnPut(t, w, p, text)
+		}
+		from := snapshot
+		var args []string
+		switch c.flag {
+		case "--variant":
+			from, args = "--variant", []string{c.flag, c.snapshot}
+		case "--snapshot":
+			args = []string{c.flag, snapshot}
+		case "--sprint-status":
+			args = []string{c.flag, view}
+		}
+		want := SpawnFoldVerb + ": " + from + " says variant " + c.snapshot + " and " + view + " says " + strings.Trim(c.status, `"`) + ": make the two records agree\n"
+		for _, ln := range c.more {
+			want += ln + "\n"
+		}
+		if got := SpawnFold(w, spawnFoldArgs(args...)); got.Exit != 2 || ctl.Stderr() != want {
+			t.Errorf("%s: exit %d\n%q\nwant\n%q", c.label, got.Exit, ctl.Stderr(), want)
+		}
+	}
+}

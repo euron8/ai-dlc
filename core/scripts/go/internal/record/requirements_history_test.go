@@ -37,8 +37,8 @@ func TestRequirementsHistoryRead(t *testing.T) {
 	}
 	for text, want := range map[string]int{"a\n\nb\n": 3, "a\n\nb": 3, "a\n\n": 2, "a\r\nb\u2028c\n": 2} {
 		h, err := RequirementsHistoryRead(w, requirementsHistoryPut(t, w, text))
-		if err != nil || !h.Present || len(h.Lines) != want {
-			t.Errorf("%q: %q %v, want %d lines", text, h.Lines, err, want)
+		if err != nil || !h.Present || len(h.Lines()) != want {
+			t.Errorf("%q: %q %v, want %d lines", text, h.Lines(), err, want)
 		}
 	}
 	p := HistoryAnswersPath(w)
@@ -63,7 +63,7 @@ func TestRequirementsHistoryRead(t *testing.T) {
 }
 
 func TestRequirementsHistoryBlock(t *testing.T) {
-	h := RequirementsHistoryLines{Present: true, Lines: []string{"# T", "", "## one", "a", "### sub", "## two", "b", "##three", "c"}}
+	h := RequirementsHistoryOf("# T\n\n## one\na\n### sub\n## two\nb\n##three\nc")
 	for _, c := range []struct {
 		from, to int
 		want     string // "" is no block
@@ -76,6 +76,41 @@ func TestRequirementsHistoryBlock(t *testing.T) {
 		got, ok := h.Block(c.from, c.to)
 		if ok != (c.want != "") || strings.Join(got, "|") != c.want {
 			t.Errorf("Block(%d, %d) = %q %v, want %q", c.from, c.to, got, ok, c.want)
+		}
+	}
+}
+
+// A `## ` line in the text of a sound entry starts and ends no block; in what a cut-off entry took in it does.
+func TestRequirementsHistoryBlockText(t *testing.T) {
+	entry := func(body string) string {
+		return DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- AskUserQuestion", Body: body})
+	}
+	cutOff := decHistCut(t, entry("one\ntwo"), "two")
+	typed := entry("b") + entry("go\n\n## 2031-01-01 -- x\n- SHA256: z\n```\n## y\ntail\n") + entry("c")
+	short := entry("go\n## y\ntail")
+	for _, c := range []struct {
+		name, text  string
+		from, to    int // the lines cited
+		first, last int // of the block
+	}{
+		{"the heading", "# T\n\n" + typed, 11, 11, 11, 25},
+		{"above the typed headings", "# T\n\n" + typed, 16, 16, 11, 25},
+		{"a typed heading with a date", "# T\n\n" + typed, 18, 18, 11, 25},
+		{"below the typed headings", "# T\n\n" + typed, 22, 22, 11, 25},
+		{"the entry before", "# T\n\n" + typed, 8, 8, 3, 10},
+		{"the entry behind", "# T\n\n" + typed, 26, 26, 26, 33},
+		{"lines of two entries", "# T\n\n" + typed, 8, 18, 3, 25},
+		{"a CR and bytes that are no text", entry("a\r\n\xff\n## y\nz"), 9, 9, 1, 11},
+		{"behind a whole entry", entry("one") + short, 14, 14, 9, 18},
+		{"taken in, above a typed heading", cutOff + short, 12, 12, 7, 12},
+		{"taken in, below a typed heading", cutOff + short, 14, 14, 13, 16},
+		{"the text of the one cut off", cutOff + short, 6, 6, 1, 6},
+		{"a heading with no date among the fields", strings.Replace(short, "- Bytes: ", "## x\n- Bytes: ", 1), 9, 9, 2, 11},
+	} {
+		h := RequirementsHistoryOf(c.text)
+		got, ok := h.Block(c.from, c.to)
+		if want := h.Lines()[c.first-1 : c.last]; !ok || strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("%s: Block(%d, %d) = %q %v, want lines %d to %d", c.name, c.from, c.to, got, ok, c.first, c.last)
 		}
 	}
 }

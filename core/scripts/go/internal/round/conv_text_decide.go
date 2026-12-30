@@ -70,18 +70,19 @@ func convFirstToken(v string, wide bool) string {
 	return lower(t)
 }
 
-// convShaPair says whether a word is a `<stem>=<sha>` pair: it does not open with the separator, and a
-// separator (`=` or `@`) after its first byte is followed by a hex digit.
-func convShaPair(t string) bool {
+// ConvShaPair cuts a `<stem>=<sha>` pair behind its separator (`=` or `@`), which stays with the stem. ok says whether
+// the word is one: it does not open with a separator, and one after its first byte is followed by a hex digit. The
+// first such separator is where it is cut.
+func ConvShaPair(t string) (stem, sha string, ok bool) {
 	if t == "" || t[0] == '=' || t[0] == '@' {
-		return false
+		return "", "", false
 	}
 	for j := 1; j+1 < len(t); j++ {
 		if (t[j] == '=' || t[j] == '@') && base.IsXDigitC(t[j+1]) {
-			return true
+			return t[:j+1], t[j+1:], true
 		}
 	}
-	return false
+	return "", "", false
 }
 
 // convShaKey is the key an artifact sha value is compared by. A list of `<stem>=<sha>` pairs (the separator
@@ -94,7 +95,7 @@ func convShaKey(v string) string {
 	}
 	words := base.FieldsAwk(v)
 	for _, t := range words {
-		if !convShaPair(t) {
+		if _, _, pair := ConvShaPair(t); !pair {
 			return hexOnly()
 		}
 	}

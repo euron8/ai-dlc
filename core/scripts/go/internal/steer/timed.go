@@ -105,32 +105,15 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 	}
 	notes := []string{fmt.Sprintf("timed: scanned %d transcript(s) from %s", len(o.files), o.id)}
 	shown := func(file string) string { return base.ShownName(absolute(w, file)) }
-	// The histories are read once, and only for a message that names a decision id and has a heading line, as a quoted entry
-	// does. unread is one that cannot be read.
-	var histories [2][]byte
-	asked, unread := false, ""
-	scan.split = func(message string) ([]record.DecHistLine, bool) {
-		if !asked {
-			asked = true
-			logs := []string{q.Requests, q.Answers}
-			for i, own := range []string{record.HistoryRequestsPath(w), record.HistoryAnswersPath(w)} {
-				log := logs[i]
-				if log == "" {
-					log = own
-				}
-				raw, err := w.FS.ReadFile(log)
-				switch {
-				case err == nil:
-					histories[i] = raw
-				case !errors.Is(err, fs.ErrNotExist) && unread == "":
-					unread = log
-				}
-			}
+	// unread is a history that a message's reading depends on and that cannot be read: of two, the first one.
+	own, unread := OwnLines(w, q.Requests, q.Answers), ""
+	scan.split = func(message string) ([]record.DecHistLine, error) {
+		lines, err := own(message)
+		var log *historyUnread
+		if errors.As(err, &log) {
+			unread = log.path
 		}
-		if unread != "" {
-			return nil, false
-		}
-		return record.DecOwnWords([]byte(message), histories[0], histories[1]), true
+		return lines, err
 	}
 	// A refusal says how many damaged lines it was taken without.
 	no := func(token string) TimedAnswer {
@@ -148,7 +131,7 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 			gone := map[string]bool{}
 			var list []string
 			for _, log := range []string{record.HistoryAnswersPath(w), record.HistoryRequestsPath(w)} {
-				raw, err := w.FS.ReadFile(log)
+				raw, err := base.ReadPlain(w.FS, log)
 				if err != nil {
 					if !errors.Is(err, fs.ErrNotExist) {
 						notes = append(notes, fmt.Sprintf("timed: the check for a pruned transcript did not read a history: %v", err))

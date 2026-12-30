@@ -135,6 +135,9 @@ For each OPEN item in the operator-confirmed scope, evaluate:
      features, STOP and put the re-route on the timed route (Rule 11): the
      pipeline MUST run the `bug` variant, not carry-over. Do not
      plan a fix on an unverified hypothesis.
+   - **Record the re-route.** Once the re-route to `bug` is decided, run both
+     `scripts/ai-dlc/go/ai-dlc snapshot update --set pipeline_variant bug 'Pipeline Position'`
+     and `scripts/ai-dlc/go/ai-dlc sprint set --variant bug`.
    - **Sprint boundary on bug-variant completion.** When the bug variant
      reaches an operator-approved Production Validation Checkpoint, the
      interrupted sprint closes at that point — run `retro.md` before resuming

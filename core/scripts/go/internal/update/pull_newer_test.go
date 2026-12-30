@@ -764,6 +764,12 @@ var owedKept = settled(func(k *newerKit) (remote, said string) {
 	return "", k.asked([]string{k.th, k.drops}, pullScripts+"one.sh", applyDropFamily, nil)
 })
 
+// laidKept is a project laid out as the release th, stamped at it and committed.
+var laidKept = settled(func(k *newerKit) (remote, said string) {
+	k.at(k.now, k.th)
+	return "", ""
+})
+
 // unpushedKept is an update that was applied, finished and committed, and whose push the project's hook refused. The hook is gone.
 var unpushedKept = settled(func(k *newerKit) (remote, said string) {
 	put(k.t, k.w.Root, "own.md", "own\n")
@@ -819,9 +825,51 @@ func refusalRows(t *testing.T, mine func() bool) {
 		var remote, said string
 		start(name, func(t *testing.T) (k *newerKit) { k, remote, said = s.kit(t); return k }, func(t *testing.T) { run(t, remote, said) })
 	}
+	laid := func(name string, run func(t *testing.T)) {
+		kept(name, laidKept, func(t *testing.T, _, _ string) { run(t) })
+	}
+	// refused types a command that is refused, and holds that it left the project as it was: the bytes and the mode of every
+	// file, those of the git directory among them, so of the index, the refs, HEAD and the pull's records. may are the only
+	// differences that pass: a file that was not there, by its pattern; and ".git/index", which git writes anew when it lists
+	// the changes, so that with it the index is compared by its rows. The pull's lock is gone when the step ends.
+	refused := func(name string, command []string, may ...string) string {
+		k.t.Helper()
+		byRows := slices.Contains(may, ".git/index")
+		held := func() map[string]string {
+			at := map[string]string{}
+			if byRows {
+				at["the rows of the index"] = git(k.t, k.w, k.w.Root, "ls-files", "-s", "-v")
+			}
+			for _, f := range kitFiles(k.t, k.w.Root) {
+				at[f.path] = f.mode.String() + " " + string(f.text)
+			}
+			return at
+		}
+		was := held()
+		out := k.types(name, command, 1)
+		for _, file := range []string{StampRel, ".git/HEAD", ".git/index"} {
+			if was[file] == "" {
+				k.t.Fatalf("%s: %s is not in what is compared", name, file)
+			}
+		}
+		for _, changed := range typedChanged(was, held()) {
+			_, stood := was[changed]
+			if !slices.ContainsFunc(may, func(pattern string) bool {
+				matches, err := filepath.Match(pattern, changed)
+				must(k.t, err)
+				return matches && (!stood || changed == ".git/index")
+			}) {
+				k.t.Errorf("%s: the refusal changed %s", name, changed)
+			}
+		}
+		return out
+	}
+	// A step that takes the pull's lock makes the records' directory where it is missing, and a directory for its run. A
+	// finish keeps its rows there, and lists the changes.
+	const runDir = ".git/ai-dlc-pull/run-*"
+	finishMay := []string{".git/index", ".git/ai-dlc-pull", runDir, runDir + "/finish.out"}
 
-	row("no apply, another base", func(t *testing.T) {
-		at(k.now, k.th)
+	laid("no apply, another base", func(t *testing.T) {
 		c := on("held", k.types("held", []string{PullFinishVerb, pullCarriedFlag, k.b, k.drops}, 1), cmd("pull apply", "--carried-machinery-slice", k.th, k.drops), cmd("pull finish", "--carried-machinery-slice", k.th, k.drops))
 		k.types("the apply", c[0], 0)
 		k.types("the finish", c[1], 0)
@@ -835,21 +883,23 @@ func refusalRows(t *testing.T, mine func() bool) {
 		k.types("its apply", c[0], 0)
 		k.types("its finish", c[1], 0)
 	})
-	for _, v := range []string{PullFinishVerb, PullApplyVerb, PullDryRunVerb} {
-		row("an older release, "+v, func(t *testing.T) {
-			at(k.now, k.th)
-			out := k.types("refused", []string{v, k.th, k.b}, 1)
-			c := on("refused", out, cmd("pull resolve"))
-			out = k.types("resolve", c[0], 0)
-			if !strings.Contains(out, "RESOLVE base="+k.th+" theirs="+k.drops) {
-				t.Fatal(out)
+	laid("an older release", func(t *testing.T) {
+		var c [][]string
+		for _, v := range []string{PullFinishVerb, PullApplyVerb, PullDryRunVerb} {
+			var may []string
+			if v == PullFinishVerb {
+				may = finishMay
 			}
-			k.types("its apply", []string{PullApplyVerb, k.th, k.drops}, 0)
-			k.types("its finish", []string{PullFinishVerb, k.th, k.drops}, 0)
-		})
-	}
-	row("a stale base", func(t *testing.T) {
-		at(k.now, k.th)
+			c = on(v, refused(v, []string{v, k.th, k.b}, may...), cmd("pull resolve"))
+		}
+		out := k.types("resolve", c[0], 0)
+		if !strings.Contains(out, "RESOLVE base="+k.th+" theirs="+k.drops) {
+			t.Fatal(out)
+		}
+		k.types("its apply", []string{PullApplyVerb, k.th, k.drops}, 0)
+		k.types("its finish", []string{PullFinishVerb, k.th, k.drops}, 0)
+	})
+	laid("a stale base", func(t *testing.T) {
 		c := on("refused", last(k.types("refused", []string{PullApplyVerb, k.b, k.drops}, 1), "is the stamp's commit"), cmd("pull apply", k.th, k.drops))
 		k.types("the apply", c[0], 0)
 		k.types("the finish", []string{PullFinishVerb, k.th, k.drops}, 0)
@@ -873,8 +923,7 @@ func refusalRows(t *testing.T, mine func() bool) {
 		c = on("again", last(k.types("again", []string{PullApplyVerb, k.b, k.drops}, 1), "is the stamp's commit"), cmd("pull apply", k.th, k.drops))
 		k.types("the one it names", c[0], 0)
 	})
-	row("deliver and record before the finish", func(t *testing.T) {
-		at(k.now, k.th)
+	laid("deliver and record before the finish", func(t *testing.T) {
 		k.types("the apply", []string{PullApplyVerb, k.th, k.drops}, 0)
 		c := on("deliver", k.types("deliver", []string{PullDeliverVerb, k.th, k.drops}, 1), cmd("pull finish", k.th, k.drops))
 		d := on("record", k.types("record", []string{PullRecordVerb, k.th, k.drops}, 1), cmd("pull finish", k.th, k.drops))
@@ -976,16 +1025,17 @@ func refusalRows(t *testing.T, mine func() bool) {
 			t.Errorf("the staged version: %q", got)
 		}
 	})
-	for _, verb := range []string{PullApplyVerb, PullDryRunVerb} {
-		kept("committed and not pushed, "+verb, unpushedKept, func(t *testing.T, remote, _ string) {
-			pair := []string{k.th, k.drops}
-			c := on("told", k.types("again", append([]string{verb}, pair...), 1), cmd("pull deliver", k.th, k.drops))
-			k.types("the delivery", c[0], 0)
-			if got := git(t, k.w, remote, "for-each-ref", "--format=%(refname)"); !strings.HasPrefix(got, "refs/heads/"+pullBranchPrefix) {
-				t.Errorf("not pushed: %q", got)
-			}
-		})
-	}
+	kept("committed and not pushed, apply and dry run", unpushedKept, func(t *testing.T, remote, _ string) {
+		pair := []string{k.th, k.drops}
+		var c [][]string
+		for _, verb := range []string{PullApplyVerb, PullDryRunVerb} {
+			c = on(verb, refused(verb, append([]string{verb}, pair...)), cmd("pull deliver", k.th, k.drops))
+		}
+		k.types("the delivery", c[0], 0)
+		if got := git(t, k.w, remote, "for-each-ref", "--format=%(refname)"); !strings.HasPrefix(got, "refs/heads/"+pullBranchPrefix) {
+			t.Errorf("not pushed: %q", got)
+		}
+	})
 	for _, world := range []string{"", ", own edits", ", own edits, .claude ignored"} {
 		again := func(t *testing.T, remote, _ string) {
 			pair := []string{k.th, k.drops}

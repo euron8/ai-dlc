@@ -56,6 +56,11 @@ func decRulingReadLines(w base.World, rel string) (decRulingFile, error) {
 	return decRulingFile{Present: present, Lines: decRulingLines(data)}, err
 }
 
+func decRulingReadHistory(w base.World, rel string) (decRulingHistory, error) {
+	data, present, err := decRulingRead(w, rel)
+	return decRulingHistory{Present: present, DecHistPlaces: DecHistPlacesOf(data)}, err
+}
+
 // decRulingLoad reads the record and what its rows cite, and judges it.
 func decRulingLoad(w base.World) (g *decRulingGrammar, rec decRulingRecord, findings []base.Finding, err error) {
 	if g, err = decRulingLoadGrammar(w); err != nil {
@@ -69,12 +74,12 @@ func decRulingLoad(w base.World) (g *decRulingGrammar, rec decRulingRecord, find
 	var src decRulingSources
 	requests, answers := decRulingNeeds(g, rec)
 	if answers {
-		if src.Answers, err = decRulingReadLines(w, g.Answers); err != nil {
+		if src.Answers, err = decRulingReadHistory(w, g.Answers); err != nil {
 			return nil, rec, nil, err
 		}
 	}
 	if requests {
-		if src.Requests, err = decRulingReadLines(w, g.Requests); err != nil {
+		if src.Requests, err = decRulingReadHistory(w, g.Requests); err != nil {
 			return nil, rec, nil, err
 		}
 		for _, rel := range g.Decisions {

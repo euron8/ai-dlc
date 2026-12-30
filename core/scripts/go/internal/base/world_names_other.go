@@ -11,6 +11,7 @@ func storedAs(dir, name string) bool { return false }
 func terminalGroup(fd uintptr) (pgid int, ok bool) { return 0, false }
 func setTerminalGroup(fd uintptr, pgid int)        {}
 func isStopped(pid int) bool                       { return false }
+func isLost(pid int) bool                          { return false }
 func killedBy(pid int) int                         { return 0 }
 func isChild(pid int) bool                         { return false }
 

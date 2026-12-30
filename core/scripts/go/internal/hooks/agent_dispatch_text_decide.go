@@ -152,7 +152,7 @@ func agentRewriteText(b agentBinding, requested string) (reason, say string) {
 	}
 	if e.Type != "" {
 		add("Set `subagent_type` to \""+b.Role+"\" and removed `name` and `model`, so "+def+" is selected: a definition binds the role's effort, which no tool parameter can, and a `name` routes the spawn to the teammate runner that drops it.",
-			"subagent_type="+b.Role+" (definition "+def+": model="+b.DefModel+", effort="+or(b.DefEffort, "<none>")+"); name and model params removed")
+			"subagent_type="+b.Role+" (definition "+def+": model="+or(b.DefModel, "<none>")+", effort="+or(b.DefEffort, "<none>")+"); name and model params removed")
 	}
 	if e.Cite != "" {
 		add("Added the Rule 19(b) role-contract line for `.claude/team-roles/"+b.Role+".md` to the head of the prompt, because the selected "+def+" is not a current carrier for this session (no snapshot of it taken at this session's start, or its embedded contract differs from the role file).",
@@ -168,11 +168,24 @@ func agentRewriteText(b agentBinding, requested string) (reason, say string) {
 	}
 	reason += " Config is authoritative for both; a call site does not override it. To change either value, edit that config entry."
 	render := "`" + round.WaitCommand(state.SyncAgentsVerb) + "`"
+	unrendered := !b.Bound && b.Pins.DefModel != "" && b.Pins.DefEffort != ""
 	switch {
+	case b.Pins.Refused != nil && (b.Stale || unrendered):
+		what := "no rendered " + def
+		if b.Stale {
+			against := " against the settings' " + or(b.Pins.DefModel, "<none>") + "/" + or(b.Pins.DefEffort, "<none>")
+			if b.Pins.DefModel+b.Pins.DefEffort == "" {
+				against = ", and what the settings pin is not known"
+			}
+			what = def + " is STALE (it declares model=" + or(b.DefModel, "<none>") + "/effort=" + or(b.DefEffort, "<none>") + against + "), so it was NOT selected"
+		}
+		add("", "NOTE: "+what+", and nothing binds this role's effort. No definition can be rendered from .claude/settings.json as it stands ("+writeWhy(b.Pins.Refused.Error())+"): mend that file first, then render: "+render)
+	case b.Stale && b.Pins.DefModel == "":
+		add("", "NOTE: "+def+" is STALE (it declares model="+or(b.DefModel, "<none>")+"/effort="+or(b.DefEffort, "<none>")+", and a render writes no definition for this role from the settings as they stand), so it was NOT selected and nothing binds this role's effort. Mend "+pin+" if the role is to have one, then render: "+render)
 	case b.Stale:
-		add("", "NOTE: "+def+" is STALE (it declares model="+or(b.DefModel, "<none>")+"/effort="+or(b.DefEffort, "<none>")+" against "+pin+"'s "+or(b.Pin, "<none>")+"/"+or(b.Pins.Effort, "<none>")+"), so it was NOT selected and nothing binds this role's effort. Re-render: "+render)
-	case !b.Bound && b.Pins.Effort != "":
-		add("", "NOTE: no rendered "+def+", so the configured effort ("+b.Pins.Effort+") binds nothing and this teammate runs at whatever effort its session resolved. Render it: "+render)
+		add("", "NOTE: "+def+" is STALE (it declares model="+or(b.DefModel, "<none>")+"/effort="+or(b.DefEffort, "<none>")+" against the "+or(b.Pins.DefModel, "<none>")+"/"+or(b.Pins.DefEffort, "<none>")+" that a render writes from "+pin+"), so it was NOT selected and nothing binds this role's effort. Re-render: "+render)
+	case unrendered:
+		add("", "NOTE: no rendered "+def+", so the configured effort ("+b.Pins.DefEffort+") binds nothing and this teammate runs at whatever effort its session resolved. Render it: "+render)
 	}
 	return reason, say
 }

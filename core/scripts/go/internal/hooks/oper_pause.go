@@ -100,7 +100,7 @@ func operPauseRecord(w base.World, origin steer.Origin, at, session, raw string)
 }
 
 // operPauseReply is the pending decisions a message is recorded for. The
-// histories are read only when the message names one: they say which of its lines are quoted. With a history that cannot be read every line is its own.
+// histories are read only when the message names one and may quote: they say which of its lines are quoted. With a history that cannot be read every line is its own.
 func operPauseReply(w base.World, command, body string) (to operPauseReplyTo, notes []string) {
 	entries, err := record.DecEntriesRead(w, record.DecPendingPaths(w)[:1])
 	if err != nil {
@@ -108,24 +108,28 @@ func operPauseReply(w base.World, command, body string) (to operPauseReplyTo, no
 	}
 	own := body
 	if len(operPauseIDs(body, entries)) > 0 {
-		requests, err1 := operPauseHistory(w, record.HistoryRequestsPath(w))
-		answers, err2 := operPauseHistory(w, record.HistoryAnswersPath(w))
-		if err := errors.Join(err1, err2); err != nil {
+		if lines, err := steer.OwnLines(w, "", "")(body); err != nil {
 			notes = append(notes, "a quoted entry in this message is read as the operator's own words: "+err.Error())
 		} else {
-			own = operPauseOwn(record.DecOwnWords([]byte(body), requests, answers))
+			own = operPauseOwn(lines)
 		}
 	}
 	return operPauseAnswered(command, body, own, entries), notes
 }
 
-// operPauseHistory is a history's bytes, nil for one that is not there.
-func operPauseHistory(w base.World, path string) ([]byte, error) {
-	b, err := w.FS.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+// operPauseAsks is the first of a text's runs that asks for a handoff, on one line. known is false when the pause-routing
+// declaration cannot be read.
+func operPauseAsks(w base.World, runs []string) (run string, asks, known bool) {
+	known = true
+	for _, r := range runs {
+		// The bare word counts only as the whole run or its last sentence, so the run is judged on one line.
+		r = record.OperOneLine(r)
+		request, ok := record.HandoffRequest(w, r)
+		if known = known && ok; known && request {
+			return r, true, true
+		}
 	}
-	return b, err
+	return "", false, known
 }
 
 // operPauseSession is the word the pause is skipped with because of the session the message was typed in,

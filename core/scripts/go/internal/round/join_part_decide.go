@@ -1,6 +1,11 @@
 package round
 
-import "ai-dlc/internal/base"
+import (
+	"strconv"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
+)
 
 // What the join decides about ONE part from its bytes and the path it is filed at. The join's own loop over
 // the parts and the part check both ask here, so a part is held to one reading.
@@ -27,9 +32,10 @@ func joinPartLaneFiled(filed string) bool {
 	return joinDigits(n) && n[0] != '0'
 }
 
-// joinPartFields is the refusals of one part's fields: the three labels the convergence rule reads, then the
-// check fields. name is the part's file name, filed the path it is filed at, has the label test. A lane part
-// that carries none of the three labels and holds no entry in any spelling is not refused for them.
+// joinPartFields is the refusals of one part's fields: a code fence that nothing closes, then the three labels
+// the convergence rule reads, then the check fields. name is the part's file name, filed the path it is filed
+// at, has the label test. A lane part that carries none of the three labels and holds no entry in any spelling
+// is not refused for them; it is refused for an open fence like any other part.
 func joinPartFields(name, filed string, data []byte, deferOK bool, has func(label string, text []byte) bool) []string {
 	var missing []string
 	for _, l := range joinPartLabels {
@@ -41,6 +47,9 @@ func joinPartFields(name, filed string, data []byte, deferOK bool, has func(labe
 		missing = nil
 	}
 	var out []string
+	if _, open := record.FenceLines(data); open > 0 {
+		out = append(out, name+": line "+strconv.Itoa(open)+" opens a code fence that nothing closes, so every line below it is read as quoted text; close the fence")
+	}
 	for _, l := range missing {
 		out = append(out, name+" has no '"+l+":' field as arm H reads it; the joined record would read structured on another part's labels")
 	}

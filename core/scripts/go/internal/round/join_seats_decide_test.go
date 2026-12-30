@@ -130,6 +130,16 @@ func TestJoinSeatCited(t *testing.T) {
 	if want := "a-tea-2.md b-tea-1.md c-tea-1.md d-tea-1.md e-tea-1.md"; got != want {
 		t.Errorf("%q", got)
 	}
+	for _, c := range []struct{ name, closer, want string }{
+		{"one carriage return closes", "```\r", "f-tea-1.md"},
+		{"two carriage returns close nothing", "```\r\r", ""},
+		{"a blank after the carriage return closes nothing", "```\r ", ""},
+	} {
+		rec := joinFile{Name: "c", Data: []byte("```\nx\n" + c.closer + "\n- source: f-tea-1.md#1\n")}
+		if got := strings.Join(joinSeatCited([]joinFile{rec}), " "); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
 }
 
 func TestJoinSeatEpoch(t *testing.T) {

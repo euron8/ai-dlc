@@ -6,11 +6,11 @@ import (
 )
 
 func TestLifeHandoffAsk(t *testing.T) {
-	words := func(r lifeRec) string { // any user text, or a message a person typed meanwhile
-		if r.Line.Type != "assistant" {
-			return r.Text + r.Queued
+	words := func(r lifeRec) []string { // any user text, or a message a person typed meanwhile
+		if t := r.Text + r.Queued; r.Line.Type != "assistant" && t != "" {
+			return []string{t}
 		}
-		return ""
+		return nil
 	}
 	for _, c := range []struct {
 		name, text, want string
@@ -20,11 +20,10 @@ func TestLifeHandoffAsk(t *testing.T) {
 		{"another session's message", lifeLines(t, lifeUser(-9, "one"), lifeQueuedWords(-5, "peer", "two")), "one"},
 		{"last line half written", lifeLines(t, lifeUser(-9, "one")) + `{"type":"user","mes`, "one"},
 		{"damaged line between", lifeLines(t, lifeUser(-9, "one")) + "\xff\x00\n" + lifeLines(t, lifeSay(-1, "x")), "one"},
-		{"lines joined", lifeLines(t, lifeUser(-9, "a\nb")), "a b"},
 		{"nobody spoke", lifeLines(t, lifeSay(-1, "x")), ""},
 	} {
 		recs := lifeRecs([]byte(c.text))
-		if got, _ := lifeHandoffAsk(recs, words); got != c.want {
+		if got, _ := lifeHandoffAsk(recs, words); strings.Join(got, "|") != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}

@@ -16,20 +16,14 @@ var pullTestDigest = regexp.MustCompile(`[0-9a-f]{64}`)
 
 func TestPullApplyStep(t *testing.T) {
 	basetest.Beside(t)
-	k := newPullKit(t)
+	k := newNewerKit(t) // changed with git between two runs of the apply: degree 4
 	const (
 		fresh = ".claude/skills/ai-dlc/steps/new.md"
 		one   = pullScripts + "one.sh"
 		both  = ".claude/skills/ai-dlc/steps/both.md"
 		mine  = "a mine\nb\nc\nd\ne\nf\ng\n"
 	)
-	// A second release drops a file.
-	git(t, k.w, k.r.Dist.dir, "rm", "-q", "core/scripts/one.sh")
-	git(t, k.w, k.r.Dist.dir, "commit", "-qm", "drops")
-	drops := git(t, k.w, k.r.Dist.dir, "rev-parse", "HEAD")
-	if _, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: k.r.Dist.dir}); err != nil {
-		t.Fatal(err)
-	}
+	drops := k.drops // a second release, which drops a file
 	at := func(rel string) string { return filepath.Join(k.w.Root, rel) }
 	state := func(name string) string { return filepath.Join(k.gitDir, "ai-dlc-pull", name) }
 	k.lay(t, k.from)
@@ -168,10 +162,11 @@ func TestPullApplyStep(t *testing.T) {
 		exit               int
 		last               string
 		says               []string
-		tree               bool // written
+		owed               []string // every file handed to the session to merge, and every one that is missing
+		tree               bool     // written
 	}{
-		{name: "both changed a file", change: func() { commit(one, "one mine\n") }, last: next, says: []string{"WORK classify core/scripts/one.sh\n"}, tree: true},
-		{name: "a core file is gone", change: func() { must(t, os.Remove(at(".claude/hooks/ai-dlc-h.sh"))); commit("notes.md", "op\n") }, last: next, says: []string{"DECIDE declared-missing .claude/hooks/ai-dlc-h.sh pending\n"}, tree: true},
+		{name: "both changed a file, and a core file is gone", change: func() { must(t, os.Remove(at(".claude/hooks/ai-dlc-h.sh"))); commit(one, "one mine\n") }, last: next,
+			owed: []string{"WORK classify core/scripts/one.sh", "DECIDE declared-missing .claude/hooks/ai-dlc-h.sh pending"}, tree: true},
 		{name: "a base that is not the stamp's", base: th, theirs: drops, exit: 1, last: "REFUSED apply-base-stale rc=1\n"},
 		{name: "the stamp is at theirs", change: func() {
 			commit(StampRel, strings.ReplaceAll(k.read(at(StampRel)), "\ncommit: "+b, "\ncommit: "+th))
@@ -192,6 +187,15 @@ func TestPullApplyStep(t *testing.T) {
 		}
 		r, out, errOut := apply(c.base, c.theirs)
 		check(c.name, r, out, errOut, c.exit, c.last, c.says...)
+		var owed []string
+		for _, l := range strings.Split(out, "\n") {
+			if strings.HasPrefix(l, "WORK ") || strings.HasPrefix(l, "DECIDE declared-missing ") {
+				owed = append(owed, l)
+			}
+		}
+		if !slices.Equal(owed, c.owed) {
+			t.Errorf("%s: owed %q, not %q", c.name, owed, c.owed)
+		}
 		if wrote := k.read(at(fresh)) != ""; wrote != c.tree {
 			t.Errorf("%s: written %v\n%s", c.name, wrote, errOut)
 		}
@@ -283,7 +287,7 @@ func TestPullApplyStep(t *testing.T) {
 
 func TestPullDryRunStep(t *testing.T) {
 	basetest.Beside(t)
-	k := newPullKit(t)
+	k := newNewerKit(t) // no copy has the project's own edit committed, and no other test begins from it: degree 4
 	k.lay(t, k.from)
 	put(t, k.w.Root, ".claude/skills/ai-dlc/steps/both.md", "a mine\nb\nc\nd\ne\nf\ng\n")
 	git(t, k.w, k.w.Root, "add", "-A")

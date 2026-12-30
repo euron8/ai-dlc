@@ -962,8 +962,8 @@ func TestSyncPathsSourceStillThere(t *testing.T) {
 func TestSyncPathsMoveLooksAgain(t *testing.T) {
 	x := syncPathsCopy(t, syncPathsThreeMade)
 	a := &syncPathsApply{}
-	taken := syncPathsMoved{syncPathsMove: syncPathsMove{Src: "docs/reviews/s1-a.md", Dest: "docs/reviews/s1/a.md"}}
-	free := syncPathsMoved{syncPathsMove: syncPathsMove{Src: "docs/reviews/s2-b.md", Dest: "docs/reviews/s2/b.md"}}
+	taken := syncPathsMoved{SyncPathsMove: SyncPathsMove{Src: "docs/reviews/s1-a.md", Dest: "docs/reviews/s1/a.md"}}
+	free := syncPathsMoved{SyncPathsMove: SyncPathsMove{Src: "docs/reviews/s2-b.md", Dest: "docs/reviews/s2/b.md"}}
 	x.put(taken.Dest, "late\n")
 	if _, err := a.move(x.w, taken); err == nil || len(a.moved) != 0 {
 		t.Errorf("moved onto a file: %v, %d noted", err, len(a.moved))
@@ -1073,7 +1073,7 @@ func TestSyncPathsPutBackRestoresEntry(t *testing.T) {
 				return x.w.Run(cmd)
 			}
 			a := &syncPathsApply{made: []string{"docs/reviews/s1"}, moved: []syncPathsMoved{
-				{syncPathsMove: syncPathsMove{Src: src, Dest: dest}, Entry: syncPathsEntry{Mode: f[0], Blob: f[1]}}}}
+				{SyncPathsMove: SyncPathsMove{Src: src, Dest: dest}, Entry: syncPathsEntry{Mode: f[0], Blob: f[1]}}}}
 			if kept := a.undo(w, false); kept != 0 {
 				t.Errorf("%d kept", kept)
 			}

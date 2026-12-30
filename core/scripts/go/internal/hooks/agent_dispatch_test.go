@@ -3,6 +3,7 @@ package hooks
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,6 +96,9 @@ type agentTestCase struct {
 	row   string // a part of its ledger row; "-" for no row at all
 	edit  string // a part of the corrected input; "" for a call that is not corrected
 	say   string // a part of the context
+	quiet string // what the context must not say
+	// render: the definitions are the ones the real render writes from the settings, and the session loaded them.
+	render bool
 	// shell is "" when the old script answers the same, else the reason why it does not.
 	shell string
 }
@@ -210,7 +214,57 @@ func agentTestCases() []agentTestCase {
 		return agentTestCase{name: "a brief named with " + end + " behind it", in: agentTestCall("adversary", agentTestDL+"\nBrief: "+agentTestState+"planning-artifacts/b.md"+end),
 			files: map[string]string{agentTestState + "planning-artifacts/b.md": "shard: none (because)\n"}, deny: `"shard: none (because)"`}
 	}
+	const ownReading = "it reads the settings otherwise than the render does"
+	devIs := func(models, entry string) map[string]string {
+		return map[string]string{".claude/settings.json": `{"aiDlcModels":{` + models + `},"aiDlcRoles":{"dev":` + entry + `}}`}
+	}
+	and := func(a, b map[string]string) map[string]string {
+		out := map[string]string{}
+		for _, m := range []map[string]string{a, b} {
+			for k, v := range m {
+				out[k] = v
+			}
+		}
+		return out
+	}
+	rendered := func(name, models, entry, row, say string) agentTestCase {
+		return agentTestCase{name: "rendered: " + name, in: dev, files: devIs(models, entry), render: true, row: row, edit: `"subagent_type":"dev"`, say: say, quiet: "NOTE", shell: ownReading}
+	}
+	effortLF := devIs(`"sonnet":"m"`, `{"model":"sonnet","effort":"high\n"}`)
+	devDef := func(model, effort string) map[string]string {
+		return map[string]string{".claude/agents/dev.md": agentTestDef(model, effort, "dev"), agentTestSnapDir + "dev.md": agentTestDef(model, effort, "dev")}
+	}
+	refusedWhole := func(name, settings, effort string, bound bool) agentTestCase {
+		c := agentTestCase{name: "settings no render takes: " + name, in: dev, files: and(devDef("sonnet", effort), map[string]string{".claude/settings.json": settings}),
+			row: `"definition_bound":true,"definition_stale":false`, edit: `"subagent_type":"dev"`, say: "name and model params removed"}
+		if !bound {
+			c.row, c.edit, c.say = `"definition_bound":false,"definition_stale":true`, `"model":"sonnet"`, "against the settings' sonnet/high), so it was NOT selected, and nothing binds this role's effort. No definition can be rendered from .claude/settings.json as it stands (not parseable JSON: more than one JSON value): mend that file first, then render: "
+			c.quiet = "a render writes"
+		}
+		return c
+	}
 	return []agentTestCase{
+		// The definition is judged by what a render writes.
+		rendered("a plain entry", `"sonnet":"m"`, `{"model":"sonnet","effort":"high"}`, `"tier_pinned":"sonnet","model_requested":"opus","model_bound":"sonnet"`, "model=sonnet, effort=high"),
+		rendered("an effort with a line end behind it", `"sonnet":"m"`, `{"model":"sonnet","effort":"high\n"}`, `"definition_bound":true`, "model=sonnet, effort=<none>"),
+		rendered("a model key that is a number", `"7":"m"`, `{"model":7,"effort":"high"}`, `"model_pinned":null,"tier_pinned":null,"model_requested":"opus","model_bound":"7"`, "model=7, effort=high"),
+		rendered("a model key that is true", `"true":"m"`, `{"model":true}`, `"model_bound":"true"`, "model=true, effort=<none>"),
+		rendered("a model key with a backslash", `"a\\b":"m"`, `{"model":"a\\b"}`, `"definition_bound":true`, `model=a\b`),
+		rendered("a model that is no text", `"sonnet":5`, `{"model":"sonnet"}`, `"tier_pinned":null,"model_requested":"opus","model_bound":"sonnet"`, "model=sonnet"),
+		rendered("a model key that opens with a blank", `" sonnet":"m"`, `{"model":" sonnet"}`, `"definition_bound":true`, "model=sonnet"),
+		{name: "an effort no render writes, in a definition", in: dev, files: and(effortLF, devDef("sonnet", "high")), row: `"definition_bound":false,"definition_stale":true`, edit: `"model":"sonnet"`, say: "against the sonnet/<none> that a render writes", shell: ownReading},
+		{name: "a stale definition and a plain key", in: dev, files: devDef("sonnet", "low"), row: `"definition_stale":true`, edit: `"model":"sonnet"`, say: "against the sonnet/high that a render writes"},
+		{name: "a stale definition and a key that ends a line", in: dev, files: and(devIs(`"son\u2028net":"m"`, `{"model":"son\u2028net","effort":"high"}`), devDef("sonnet", "low")), row: `"definition_stale":true`, edit: `net"`, say: `against the "son\u2028net"/high that a render writes`, quiet: "against the son\u2028net", shell: ownReading},
+		rendered("a model key that ends a line", `"son\u2028net":"m"`, `{"model":"son\u2028net","effort":"high"}`, `"definition_bound":true`, `model="son\u2028net", effort=high`),
+		{name: "an effort no render writes, and no definition", in: dev, files: and(effortLF, map[string]string{".claude/agents/dev.md": "-"}), row: `"definition_stale":false`, edit: `"model":"sonnet"`, say: "model=sonnet", quiet: "NOTE", shell: ownReading},
+		{name: "an effort a render writes, and no definition", in: dev, files: map[string]string{".claude/agents/dev.md": "-"}, row: `"definition_stale":false`, edit: `"model":"sonnet"`, say: "the configured effort (high) binds nothing"},
+		{name: "a definition where a render writes none", in: based, files: map[string]string{".claude/settings.json": strings.Replace(agentTestSettings, `"model":"opus","effort":"max"`, `"effort":"max"`, 1)}, row: `"definition_stale":true`, edit: `"prompt":"Read`, say: "a render writes no definition for this role", shell: ownReading},
+		refusedWhole("two values", agentTestSettings+"{}", "high", true),
+		refusedWhole("two values, another effort", agentTestSettings+"{}", "low", false),
+		{name: "settings no render takes: no definition", in: dev, files: map[string]string{".claude/settings.json": agentTestSettings + "{}", ".claude/agents/dev.md": "-"}, row: `"definition_stale":false`, edit: `"model":"sonnet"`, say: "mend that file first, then render: ", quiet: "Render it"},
+		refusedWhole("a byte that is no text", strings.Replace(agentTestSettings, `{`, "{\"x\":\"\xff\",", 1), "high", true),
+		refusedWhole("half a pair", strings.Replace(agentTestSettings, `{`, `{"x":"\ud800",`, 1), "high", true),
+
 		// What the check does not judge.
 		{name: "no stamp", in: agentTestCall("adversary", "\nshard: none (x)"), files: map[string]string{".claude/.ai-dlc-version": "-"}, row: "-"},
 		{name: "a lead's helper", in: map[string]any{"prompt": "look", "subagent_type": "Explore"}, row: "-"},
@@ -496,6 +550,18 @@ func agentTestNewRow(root string) string {
 	return ""
 }
 
+// agentTestRender has the real render write the definitions, and copies them as this session's own.
+func agentTestRender(t *testing.T, w base.World) {
+	t.Helper()
+	w.Stdout, w.Stderr = io.Discard, io.Discard
+	state.SyncAgents(w, nil)
+	def, err := os.ReadFile(filepath.Join(w.Root, ".claude/agents/dev.md"))
+	if err != nil || !agentIsGenerated(def) {
+		t.Fatalf("the render wrote no definition: %v", err)
+	}
+	agentTestPlant(t, w.Root, map[string]string{agentTestSnapDir + "dev.md": string(def)})
+}
+
 func TestAgentDispatch(t *testing.T) {
 	shared, _ := basetest.World(t, basetest.Installed())
 	for _, c := range agentTestCases() {
@@ -503,6 +569,9 @@ func TestAgentDispatch(t *testing.T) {
 			t.Parallel()
 			w := agentTestOwn(t, shared)
 			agentTestPlant(t, w.Root, agentTestTree(), c.files)
+			if c.render {
+				agentTestRender(t, w)
+			}
 			first, second := agentTestRun(w, c.payload(t, w.Root))
 			row := agentTestNewRow(w.Root)
 			if c.deny != "" {
@@ -522,6 +591,9 @@ func TestAgentDispatch(t *testing.T) {
 			}
 			if !strings.Contains(second.Context, c.say) || c.say == "" && c.edit == "" && second.Context != "" {
 				t.Errorf("said %q, want %q", second.Context, c.say)
+			}
+			if c.quiet != "" && strings.Contains(second.Context, c.quiet) {
+				t.Errorf("said %q, which holds %q", second.Context, c.quiet)
 			}
 			if strings.Contains(string(second.Rewrite), "\\u003c") {
 				t.Errorf("a mark of a web page is escaped: %s", second.Rewrite)

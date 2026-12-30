@@ -2,9 +2,11 @@ package state
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
+	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/round"
 )
@@ -44,17 +46,43 @@ func archPassField(text, key string) string {
 	return strings.TrimSuffix(round.ConvBlockField([]byte(text), key), "\r")
 }
 
+// archShaCut is a value cut to the length a sha is shown at.
+func archShaCut(v string) string {
+	if r := []rune(v); len(r) > 12 {
+		return string(r[:12])
+	}
+	return v
+}
+
+// archShownSha is an artifact sha as the inventory shows it. Of a list of `<stem>@<sha>` pairs each sha is cut and each
+// stem stays whole, for a cut of the whole list would show little but the first stem. A comment behind the pairs, from
+// a word that opens with `#`, is left out. Any other value is cut as one, a single pair too.
+func archShownSha(v string) string {
+	words := base.FieldsAwk(v)
+	if i := slices.IndexFunc(words, func(w string) bool { return strings.HasPrefix(w, "#") }); i >= 0 {
+		words = words[:i]
+	}
+	if len(words) < 2 {
+		return archShaCut(v)
+	}
+	for i, w := range words {
+		stem, sha, ok := round.ConvShaPair(w)
+		if !ok {
+			return archShaCut(v)
+		}
+		words[i] = stem + archShaCut(sha)
+	}
+	return strings.Join(words, " ")
+}
+
 // archInventoryLine is one record's line of the inventory.
 func archInventoryLine(name, text string, kind archRecordKind) string {
 	if kind == archPassRecord {
-		verdict, sha := archPassField(text, "verdict"), []rune(archPassField(text, "artifact_sha"))
+		verdict := archPassField(text, "verdict")
 		if verdict == "" {
 			verdict = "none recorded"
 		}
-		if len(sha) > 12 {
-			sha = sha[:12]
-		}
-		return fmt.Sprintf("- `%s` -- verdict: %s; artifact_sha: %s\n", name, verdict, string(sha))
+		return fmt.Sprintf("- `%s` -- verdict: %s; artifact_sha: %s\n", name, verdict, archShownSha(archPassField(text, "artifact_sha")))
 	}
 	sources, count := 0, map[string]int{}
 	for _, l := range retroLines(text) {

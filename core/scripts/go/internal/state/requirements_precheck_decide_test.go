@@ -200,7 +200,7 @@ func TestRequirementsPrecheckLocators(t *testing.T) {
 }
 
 func requirementsPrecheckHistory(lines ...string) record.RequirementsHistoryLines {
-	return record.RequirementsHistoryLines{Present: true, Lines: lines}
+	return record.RequirementsHistoryOf(strings.Join(lines, "\n"))
 }
 
 // Must-not 28, 29. QUOTE and ATTRIB. In a row, A stands for the answers file's name.
@@ -287,6 +287,25 @@ func TestRequirementsPrecheckQuotes(t *testing.T) {
 	}
 	if got = requirementsPrecheckText(requirementsPrecheckWords(slot, "slot.md", none, none)); strings.Count(got, "ATTRIB") != 2 || strings.Contains(got, "QUOTE") {
 		t.Errorf("no history: %q", got)
+	}
+}
+
+// The entry that a cite leads to goes on past a heading typed in its text, and ends where the next entry begins.
+func TestRequirementsPrecheckQuotesText(t *testing.T) {
+	entry := func(body string) string {
+		return record.DecHistFormat(record.DecHistEntry{Heading: "2030-01-01 -- AskUserQuestion", Body: body})
+	}
+	answers := record.RequirementsHistoryOf(entry("b") + entry("go\n## 2031-01-01 -- x\nship it") + entry("keep it"))
+	for line, want := range map[string]string{
+		":9 - \"ship it\"":  "",
+		":14 - \"ship it\"": "",
+		":16 - \"go\"":      "",
+		":14 - \"keep it\"": "PRECHECK QUOTE slot.md:1 \"keep it\" is not in the " + record.HistoryAnswersName + " entry holding :14\n",
+	} {
+		slot := requirementsPrecheckDocOf("slot.md", record.HistoryAnswersName+line+"\n")
+		if got := requirementsPrecheckText(requirementsPrecheckWords([]requirementsPrecheckDoc{slot}, "slot.md", answers, record.RequirementsHistoryLines{})); got != want {
+			t.Errorf("%s: got %q, want %q", line, got, want)
+		}
 	}
 }
 

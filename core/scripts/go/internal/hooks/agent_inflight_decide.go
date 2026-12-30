@@ -37,7 +37,7 @@ type agentFlight struct {
 	Agent       string // the agent's id, "" when the harness gave none that fits a cell
 	Role        string
 	Deliverable string // "" when the brief names none
-	Time        string // the time the ledger gives the dispatch
+	Time        string // the time the ledger gives the dispatch; "" when it gives none, and the row then prints `-`
 	Status      string
 }
 
@@ -64,7 +64,7 @@ func (f agentFlight) row() string {
 		return base.ShownName(s)
 	}
 	return f.cell() + " | " + f.Role + " | " + or(f.Deliverable, "<deliverable path>") + " | " +
-		or(f.Time, "<"+round.WaitDispatchTsVerb+" "+f.Use+">") + " | " + f.Status
+		or(f.Time, "-") + " | " + f.Status
 }
 
 func agentAllOf(s, more string) bool {
@@ -152,6 +152,9 @@ func agentFlightAdvice(f agentFlight, why string, replace bool) string {
 	runs := "The dispatch ran and the agent is running"
 	if f.Status == record.SnapshotStatusDelivered {
 		runs = "The dispatch ran and the agent has ended"
+	}
+	if f.Time == "" {
+		why += "\nThe `-` in the row stands for a dispatch time that could not be told."
 	}
 	op := "--row-add "
 	if replace {

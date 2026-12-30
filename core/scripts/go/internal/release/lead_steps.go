@@ -47,7 +47,9 @@ func leadRestackFix(r *leadRelease) string {
 	return LeadRestackVerb + " --release " + r.Branch + " --branch <new name>"
 }
 
-// LeadPush prints the one line that pushes the stamp, and runs nothing.
+// LeadPush prints the one line that pushes the stamp, and runs nothing. The hook is compared with the stamp's here and
+// once more by the line itself, directly before it pushes: the window can be closed between the two. What changes after the
+// line's own look and before the hook has written its gate marker is not seen.
 //
 // Exit 0: Values "line". Exit 1, Values "outcome": U1 the worktree is not the stamp or is not clean; U2 the
 // branch is on origin already; U3 origin's main is not the stamp's base; U4 the push would not run the
@@ -77,8 +79,12 @@ func LeadPush(w base.World, args []string) base.Result {
 		if why != "" {
 			return nil, leadRefuse("U4", "the hook this push would run is not the stamp's own", path+" "+why, LeadWindowOpenVerb+" --release "+r.Branch+" --confirmed <session>...")
 		}
-		line := leadPushLine(r.Tree.Dir, r.Stamp, r.Branch, r.Dir+"/"+leadPushLog, r.Dir+"/"+leadPushRC)
-		d.say("run this line after the advisor call:")
+		own, err := d.Main.all(r.Stamp, leadHook) // held since hookOf read it, and there
+		if err != nil {
+			return nil, err
+		}
+		line := leadPushLine(r.Tree.Dir, r.Stamp, own[0].blob, r.Branch, r.Dir+"/"+leadPushLog, r.Dir+"/"+leadPushRC)
+		d.say("run this line after the advisor call, as a script of its own (it ends its shell when the hook is not the stamp's):")
 		fmt.Fprintln(d.W.Stdout, line)
 		return map[string]string{"line": line}, nil
 	})
@@ -122,7 +128,21 @@ func (d *leadDesk) pushed(r *leadRelease) (leadRemote, *leadRefusal, error) {
 	if err != nil {
 		return leadRemote{}, nil, err
 	}
-	if exit := leadExit(f); exit != "0" {
+	switch exit := leadExit(f); exit {
+	case "0":
+	case leadPushHeld:
+		win, err := d.window()
+		if err != nil {
+			return leadRemote{}, nil, err
+		}
+		first := LeadWindowOpenVerb + " --release " + r.Branch + " --confirmed <session>..."
+		if win != nil && win.Stamp == r.Stamp { // the record says so; what the main checkout looks like it does not say
+			first = "this release holds the window already: see what changed in the main checkout with git -C " + leadQuote(d.Main.Dir) + " status, put that right (keep what is somebody's work), then " +
+				LeadWindowCloseVerb + " --release " + r.Branch + ", then " + first
+		}
+		return leadRemote{}, leadRefuse("V1", "the push did not start, for the hook it would have run was not the stamp's own", "exit "+exit+" in "+r.Dir+"/"+leadPushRC,
+			first+", then "+LeadPushVerb+" --release "+r.Branch), nil
+	default:
 		return leadRemote{}, leadRefuse("V1", "the push's exit file is "+exit, "read from "+r.Dir+"/"+leadPushRC, "a red push: send each failing unit in "+leadPushLog+" to its owner"), nil
 	}
 	origin, err := d.remote(r.Branch)
@@ -141,8 +161,9 @@ func (d *leadDesk) pushed(r *leadRelease) (leadRemote, *leadRefusal, error) {
 
 // LeadVerifyPush says whether the push went out: its exit file is 0 and origin holds the stamp.
 //
-// Exit 0: it did. Exit 1, Values "outcome": V1 the exit file is not 0; V2 origin does not hold the stamp.
-// Exit 2: it could not run.
+// Exit 0: it did. Exit 1, Values "outcome": V1 the exit file is not 0, with words of its own when the push line did not
+// start the push because its hook was not the stamp's; V2 origin does not hold the stamp. Exit 2: it could not run. A hook
+// that was changed after the line's look and before its gate marker is not seen here either.
 func LeadVerifyPush(w base.World, args []string) base.Result {
 	return leadChosen(w, LeadVerifyPushVerb, args, func(d *leadDesk, r *leadRelease) (map[string]string, error) {
 		_, bad, err := d.pushed(r)

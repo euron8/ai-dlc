@@ -306,6 +306,33 @@ func spawnStatusVariant(raw []byte, read string) error {
 	return nil
 }
 
+// spawnVariantWay is what follows the refusal of a snapshot and a sprint status that name two variants: each way of
+// making them agree, its condition first and its command on a line of its own. Which record is right is not known here,
+// so both ways are given: the snapshot's variant into the views, if it is the sprint's variant, and the sprint
+// status's variant into the snapshot, if the snapshot is wrong. A command is given only where the variant it writes is a row of the route step's
+// table and a word `sprint set` takes, so it can be typed as it stands; `none` is no such word.
+func spawnVariantWay(table, snapshot, status string) (way []string) {
+	row := func(v string) bool {
+		_, known, err := spawnRouteArchitecture(table, v)
+		return err == nil && known && record.SprintVariantOK(v)
+	}
+	if row(snapshot) {
+		way = []string{"If " + snapshot + " is the sprint's variant, bring the views into line with:",
+			"  scripts/ai-dlc/go/ai-dlc sprint set --variant " + snapshot}
+	}
+	if !row(status) {
+		return way
+	}
+	when := "To give the snapshot the variant the sprint status holds:"
+	switch {
+	case snapshot == "none":
+		when = "The snapshot's variant is still none. To give it the one the sprint status holds:"
+	case way != nil:
+		when = "If the snapshot is wrong, give it the variant the sprint status holds:"
+	}
+	return append(way, when, "  scripts/ai-dlc/go/ai-dlc snapshot update --set pipeline_variant "+status+" '"+record.SnapshotSectionPosition+"'")
+}
+
 // spawnRouteArchitecture reads the variant table of the route step: whether a variant's sequence runs an
 // architecture step. known is false when the table has no such row. An error is a variant that holds a
 // backslash, a row before the one looked for that cannot be told from it (one number written two ways, or a

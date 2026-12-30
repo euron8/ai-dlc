@@ -27,7 +27,7 @@ var startsUnmarked = []struct {
 		"internal/base/reader_gone_test.go":       1,
 		"internal/base/root_lock_test.go":         1,
 		"internal/base/starts_test.go":            1,
-		"internal/base/terminal_darwin_test.go":   4,
+		"internal/base/terminal_darwin_test.go":   5,
 		"internal/basetest/ending_test.go":        1,
 		"internal/basetest/share_ro_test.go":      1,
 		"internal/basetest/world_test.go":         2,
@@ -59,7 +59,7 @@ var startsUnmarked = []struct {
 	{"true, sleep, ps, mkfifo or touch, which read no file of the repository", map[string]int{
 		"internal/base/ends_own_test.go":         1,
 		"internal/base/root_lock_test.go":        2,
-		"internal/base/terminal_darwin_test.go":  5,
+		"internal/base/terminal_darwin_test.go":  7,
 		"internal/basetest/ending_test.go":       1,
 		"internal/checks/close_retro_test.go":    1,
 		"internal/checks/conserve_test.go":       1,
@@ -70,7 +70,7 @@ var startsUnmarked = []struct {
 	{"a shell, or a command that the test makes up, on temporary files or on none", map[string]int{
 		"internal/base/exits_test.go":           1,
 		"internal/base/fs_system_test.go":       1,
-		"internal/base/terminal_darwin_test.go": 3,
+		"internal/base/terminal_darwin_test.go": 4,
 		"internal/record/merge_lead_test.go":    1,
 		"internal/release/lead_lab_test.go":     1,
 		"internal/release/main_test.go":         1,

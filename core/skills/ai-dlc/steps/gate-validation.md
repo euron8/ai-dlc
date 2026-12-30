@@ -3285,7 +3285,7 @@ step is a variant's OPENING planning step, and the requests file holds an operat
 entry, it prints `NOT-YET-AUTHORED` first and exits 0 with `SKIP not-yet-authored`, which the
 gate records as SKIP `reason=not-yet-authored`. The opening steps are the ones the program derives from
 `route-fresh-start.md`'s Step 6 route table: every step of a route's Pipeline Sequence that comes before its first
-`discovery` or `requirements` step, not only its First Step (brownfield-c runs `doc-reconciliation` and then `doc-repair-backfill` before `discovery`, `route-fresh-start.md:253`). `discovery.md` §4a authors
+`discovery` or `requirements` step, not only its First Step (brownfield-c runs `doc-reconciliation` and then `doc-repair-backfill` before `discovery`, `route-fresh-start.md` Step 6). `discovery.md` §4a authors
 the file, and the `requirements` step (§3, same grammar) writes it for the `feature`
 and `carry-over` variants. Any other step with the file absent, an absent requests
 file, or a requests file with no operator entry exits 2 and FAILS.

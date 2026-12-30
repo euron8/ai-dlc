@@ -24,29 +24,29 @@ const (
 	artifactBudgetLateLine = " carries an in-flight dispatched-at that is not its dispatch's ledger ts -- replace each LATE row's dispatched-at cell below with the ts its line names, then re-run; never stamp dispatched-at from a clock"
 )
 
-// artifactBudgetUnsettledLine closes the list of the rows whose dispatch time is not known. Only a row in flight is judged
-// by its time, so a row whose teammate has ended is settled by its status, or by its removal.
+// artifactBudgetUnsettledLine closes the list of the rows whose dispatch time is not known. Only a row in flight that holds
+// a full stamp is judged by its time: `-` in the cell settles a row whose teammate still works, and a status or a removal
+// one whose teammate has ended.
 const artifactBudgetUnsettledLine = "an in-flight row whose dispatch time is not known cannot be judged, and is no pass: " +
 	"where its line prints a command, that command settles it, and the row stays in flight. Otherwise mend what its line names, or write the tool-use id of its dispatch, the tool_use_id of its spawn-ledger row, into its agent cell. " +
-	"Where neither can be done for a row that is in the snapshot already, one of three commands settles it once its teammate has ended. " +
+	"Only where its line names no time and neither of these can be done, settle the row without one. " +
+	"While its teammate is still working, the row stays in flight with `-` as its dispatched-at, and the teammate is not stopped or re-dispatched. " +
+	artifactBudgetWorking + "`" + artifactBudgetRowOp + "--row-set <agent> dispatched-at -`. " +
+	"A row that a write adds is written with `-` as its dispatched-at and, while its teammate is still working, the status `" + record.SnapshotStatusInFlight + "`; once it has ended, `" + record.SnapshotStatusStopped + "` or `" + record.SnapshotStatusDelivered + "`. " +
+	"Once the teammate of a row that is in the snapshot already has ended, one of three commands settles it. " +
 	artifactBudgetStopped + "`" + artifactBudgetRowOp + "--row-status <agent> " + record.SnapshotStatusStopped + "`. " +
 	artifactBudgetReachable + "`" + artifactBudgetRowOp + "--row-status <agent> " + record.SnapshotStatusDelivered + "`. " +
 	artifactBudgetGone + "`" + artifactBudgetRowOp + "--row-delete <agent>`. " +
-	"<agent> is the first word of the row's agent cell. " +
-	"If none of this can be done for a row that is in the snapshot already and its teammate is still working, leave the row as it is and do not stop the teammate for this check: " +
-	"in this session it answers exit 2 until the teammate has ended and one of these commands is run. " +
-	"If none of this can be done for a row that this write adds, leave the row out, make the write's other changes without it, and do not stop or re-dispatch the teammate. Commit nothing into the lead tree until it has ended, for the commit guard may not see it. " +
-	"Name its agent id and its deliverable with `" + artifactBudgetOpenItem + "`, for a compacted session finds a teammate by its row or not at all, " +
-	"and add the row once the teammate has ended, with `-` as its dispatched-at and the status `" + record.SnapshotStatusStopped + "` or `" + record.SnapshotStatusDelivered + "`: such a row is not compared with its dispatch."
+	"<agent> is the first word of the row's agent cell."
 
-// When each of the three commands is the one, as the gate procedures set a row's status.
+// When each of the printed commands is the one; the last three set a row's status as the gate procedures do.
 const (
 	artifactBudgetByLine    = "For a row that is in the snapshot already: "
 	artifactBudgetRowOp     = mutateProgram + " " + record.SnapshotUpdateVerb + " "
+	artifactBudgetWorking   = "If the row is in the snapshot already and its teammate is still working: "
 	artifactBudgetStopped   = "If it was stopped before it delivered: "
 	artifactBudgetReachable = "If it delivered and you may message it again: "
 	artifactBudgetGone      = "Otherwise, when you will not message it again: "
-	artifactBudgetOpenItem  = "--open-item <text>"
 )
 
 const artifactBudgetStampsRemedy = `
@@ -104,14 +104,30 @@ const artifactBudgetBreachRemedy = `
                        consolidation cannot retire one and relocating them needs
                        operator sign-off. Raising the pool is NOT a remedy.
         rotate      -> a rotation was MISSED. Move the epoch to
-                       implementation-artifacts/s<N>/<basename>-archive.md
+                       implementation-artifacts/s<N>/<basename>-archive-<k>.md
                        (Rule 25(c)); never rewrite a log. <N> is the sprint that
-                       CLOSED. If that slot is already filled, append an ordinal
-                       (-archive-2.md, then -3) and state the epoch's span in the
-                       archive's FIRST LINE. Overwriting the existing archive is a
-                       Rule 25(a) no-loss breach and is irreversible outside git
-                       recovery. Do NOT create the next sprint's directory here, and
-                       do NOT put a date or status token in the basename.
+                       CLOSED. <k> is the first of 2, 3, 4 and so on whose file is not
+                       there yet, whether or not <basename>-archive.md is there. State
+                       the epoch's span in the archive's FIRST LINE. Overwriting an
+                       existing archive is a Rule 25(a) no-loss breach and is
+                       irreversible outside git recovery. Do NOT create the next
+                       sprint's directory here, and do NOT put a date or status token
+                       in the basename.
+        prune       -> audit-anchors.md. Never move this file. When neither it nor
+                       ` + record.OutputName + `/audit-anchors-archive.md has an entry for the
+                       sprint that CLOSED, write that sprint's close record first
+                       with the reason reset, abandoned or phased (retro.md section 5b):
+                       ` + mutateProgram + ` ` + CloseAuditCloseVerb + ` ` + record.OutputName + `/audit-anchors.md <N> <reset|abandoned|phased> <sha>
+                       Then run, <N> being the sprint that closed:
+                       ` + mutateProgram + ` retro anchor <N>
+                       It keeps the 3 most recent entries and moves the older ones to
+                       ` + record.OutputName + `/audit-anchors-archive.md. If the file is
+                       still over budget, move its other text verbatim to
+                       ` + record.OutputName + `/audit-anchors-archive.md, directly below that
+                       file's first line, # Audit Anchors — Archive; create the file with
+                       that line when it is absent. Other text is all but the generated
+                       header, ## Entries, the code fences, and each - sprint: line with the
+                       field lines under it. Commit the two files in one commit.
         trim        -> MOVE superseded content verbatim to ` + record.SnapshotHistoryName + `
                        (write-only, Rule 25(a)), THEN delete it from the snapshot.
                        Never delete it outright. The live file keeps all seven
@@ -211,7 +227,7 @@ const artifactBudgetUngovernedRemedy = `
       are unmeasured, not necessarily too big.
 
       Decide per artifact, and record the decision in the table or the exemption:
-        appended every sprint  -> give it a budget and a rotation (audit-anchors.md
+        appended every sprint  -> give it a budget and a remedy (audit-anchors.md
                                   is the worked example).
         rewritten per run      -> a budget still bounds a runaway; pick one.
         write-only sink        -> rename it *-history.md / *-archive.md, which

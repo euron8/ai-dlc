@@ -6,8 +6,27 @@ import (
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 )
+
+// applyCommitted is applyReleased with the project laid at base and committed, for the report and the apply compare it with its last commit.
+var applyCommitted = basetest.Prepare(func(m *basetest.Making) error {
+	t := preparing{}
+	applyCommittedIDs = applyReleaseBeside(m)
+	from, _ := applyKitFiles(t)
+	(&applyKit{w: m.World, r: ClassifyRefs{Base: applyCommittedIDs[0]}}).lay(t, from)
+	gitMade(m.World, m.World.Root, "add", "-A", "-f")
+	gitMade(m.World, m.World.Root, "commit", "-q", "--allow-empty", "-m", "as it stands")
+	return nil
+}, basetest.Installed())
+
+var applyCommittedIDs []string
+
+func applyCommittedKit(t *testing.T, w base.World, places basetest.Places) applyOpenKit {
+	t.Helper()
+	return applyOpenKitOver(t, applyKitCopied(t, w, places, applyCommittedIDs), applyCommittedIDs[2])
+}
 
 // report renders the report of a pull; with verified it is then the one the operator approved first.
 func (k applyOpenKit) report(r ApplyRequest, verified bool) {
@@ -17,7 +36,7 @@ func (k applyOpenKit) report(r ApplyRequest, verified bool) {
 	must(k.t, err)
 	put(k.t, k.w.Root, ReportRel, "# Report\n\n"+region.Text)
 	if verified {
-		_, err := ReportVerify(k.w, refs, ReportVerifyOptions{Report: k.at(ReportRel)})
+		_, err := ReportVerify(k.w, refs, ReportVerifyOptions{Report: k.at(ReportRel), Fresh: &region})
 		must(k.t, err)
 	}
 }
@@ -41,8 +60,8 @@ func (k applyOpenKit) commit() {
 // A question that an earlier engine put into the pull's ledger, and that nobody answered, holds neither the apply nor the finish.
 func TestApplyTakesAnOpenLedgerRow(t *testing.T) {
 	basetest.Beside(t)
-	k := newApplyOpenKit(t)
-	k.commit()
+	w, _, places := applyCommitted.Copy(t)
+	k := applyCommittedKit(t, w, places)
 	k.report(k.first, true)
 	_, err := KeyLedgerAdd(k.r.Proj, KeyLedgerRow{Family: "conflict-hunk", Path: "x.md", Digest: answersDigest, State: "markers", Theirs: k.first.Theirs})
 	must(t, err)
@@ -55,7 +74,7 @@ func TestApplyTakesAnOpenLedgerRow(t *testing.T) {
 // A file of the project's own that the release gives up stays, with a row that says so; one that is gone has none.
 func TestApplyKeepsAFileOfItsOwn(t *testing.T) {
 	basetest.Beside(t)
-	k := newApplyOpenKit(t)
+	k := newApplyOpenKitToChange(t, basetest.OnlyThisTest)
 	const mine = "plain 1\nmine\n"
 	put(t, k.w.Root, applyOpenGone, mine)
 	k.commit()
@@ -95,8 +114,8 @@ func TestApplyKeepsAFileOfItsOwn(t *testing.T) {
 // A finding that the approval did not show stops nothing. It is a row of the decisions.
 func TestApplyTakesANewFinding(t *testing.T) {
 	basetest.Beside(t)
-	k := newApplyOpenKit(t)
-	k.commit()
+	w, _, places := applyCommitted.CopyToChange(t, basetest.BetweenRuns)
+	k := applyCommittedKit(t, w, places)
 	k.report(k.next, true)
 	const odd = ".claude/fixtures/odd/run.sh" // at a place of an older layout
 	put(t, k.w.Root, odd, "no release had it\n")

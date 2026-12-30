@@ -33,6 +33,11 @@ func TestApplyAnswerVerb(t *testing.T) {
 		{"the word on the second line", answersEntry(ask, q, "No\nKeep"), "No", true},
 		{"another entry after it", good + answersEntry(ask, "- Question 1: other", "No"), "Keep", true},
 		{"the newer of two", good + answersEntry(ask, q, "Delete"), "Delete", true},
+		{"the ask's own words, with their badge", answersEntry(ask, q, "PULL Keep "+d+" (Recommended)"), "Keep", true},
+		{"a word that only begins so", answersEntry(ask, q, "Keeping it is wrong"), "Keeping", true},
+		{"the newer of a damaged one and a whole one", strings.Replace(answersEntry(ask, q, "Delete it"), "Delete it", "Delete it now", 1) + good, "Keep", true},
+		{"a damaged one to another ask after it", good + answersEntry(ask, "- Question 1: "+strings.Repeat("b2", 32)+"\n## x", "Delete it"), "Keep", true},
+		{"a typed message that quotes the ask after it", good + answersEntry(answersWhen+" -- USER_PAUSE", q, "Delete it"), "Keep", true},
 		{"a no-break space after the word", answersEntry(ask, q, "Keep\u00a0it"), "Keep\u00a0it", true},
 
 		{"a newer one that is blank", good + answersEntry(ask, q, " \t"), "", true},
@@ -44,6 +49,7 @@ func TestApplyAnswerVerb(t *testing.T) {
 		{"a newer one with a second heading in it", good + answersEntry(ask, q+"\n## x", "Delete"), "", true},
 		{"a newer one with no count", good + strings.Replace(answersEntry(ask, q, "Delete"), "- Bytes: 6\n", "", 1), "", true},
 		{"a newer one with a count that is too long", good + strings.Replace(answersEntry(ask, q, "Delete"), "- Bytes: 6\n", "- Bytes: 99\n", 1), "", true},
+		{"a newer one with a count that is too short", good + strings.Replace(answersEntry(ask, q, "Delete it"), "Delete it", "Delete it now", 1), "", true},
 
 		{"an empty history", "", "", false},
 		{"another digest", answersEntry(ask, "- Question 1: "+strings.Repeat("b2", 32), "Keep"), "", false},

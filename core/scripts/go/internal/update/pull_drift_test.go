@@ -13,7 +13,7 @@ import (
 
 func TestPullRegisterDrift(t *testing.T) {
 	basetest.Beside(t)
-	w, c := basetest.World(t, basetest.Installed())
+	w, c := basetest.WorldToChange(t, basetest.BetweenRuns, basetest.Installed())
 	u := newPullUp(t, w)
 	if _, err := CloneFetch(w, CloneSpec{Project: w.Root, Upstream: u.dir}); err != nil {
 		t.Fatal(err)
@@ -38,7 +38,7 @@ func TestPullRegisterDrift(t *testing.T) {
 	snapshot := func(run string) {
 		put(t, w.Root, ".git/ai-dlc-pull/dirty-snapshot", string(pullSnapshotFormat(pullSnapshot{Version: "2", Theirs: u.ships, Run: run})))
 	}
-	done := ClassifyRegistered{Outcome: "registered", Override: "o.md", Reverted: "core.md", Lines: []string{"REGISTERED  o.md"}}
+	done := ClassifyRegistered{Outcome: "registered", Override: "o.md", Extension: "e.md", Reverted: "core.md", Lines: []string{"REGISTERED  o.md"}}
 	var fails error
 	calls := 0
 	register := func(_ base.World, r ClassifyRefs, core string) (ClassifyRegistered, error) {
@@ -64,6 +64,19 @@ func TestPullRegisterDrift(t *testing.T) {
 		}
 		return errOut
 	}
+	// add joins paths to the record by the function that the step calls, over the records as the step reads them.
+	p, gitDir, err := pullProject(w)
+	must(t, err)
+	add := func(name string, paths ...string) {
+		t.Helper()
+		kept, err := pullKeptRead(w, gitDir)
+		if err == nil {
+			err = pullHardAdd(w, p, gitDir, kept, u.ships, pullAlwaysOf(listed), paths)
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
 	want := func(name, text string) {
 		t.Helper()
 		if got := read(record); got != text {
@@ -81,68 +94,66 @@ func TestPullRegisterDrift(t *testing.T) {
 
 	snapshot("run-2-1")
 	succeeds("a new record")
-	want("a new record", head("run-2-1", first)+"o.md\ncore.md\n")
+	want("a new record", head("run-2-1", first)+"o.md\ne.md\ncore.md\n")
 	if got := read(record + ".dropped"); got != "" {
 		t.Errorf("nothing was dropped: %q", got)
 	}
 
-	done.Extension = "e.md"
-	succeeds("added to")
-	want("added to", head("run-2-1", first)+"o.md\ncore.md\ne.md\n")
+	add("added to", "o.md", "x.md")
+	want("added to", head("run-2-1", first)+"o.md\ne.md\ncore.md\nx.md\n")
 
 	// Only a file the pull stages was committed since: the record stands, its head kept.
 	commit(KeyDecisionsRel)
-	done = ClassifyRegistered{Outcome: "registered", Override: "o.md", Reverted: "z.md", Lines: done.Lines}
-	succeeds("after the pull's own commit")
-	want("after the pull's own commit", head("run-2-1", first)+"o.md\ncore.md\ne.md\nz.md\n")
+	add("after the pull's own commit", "o.md", "z.md")
+	want("after the pull's own commit", head("run-2-1", first)+"o.md\ne.md\ncore.md\nx.md\nz.md\n")
 
-	// So does one the pull's artifacts list names.
+	// So does one the pull's artifacts list names. The step hands on that list and the record it read.
 	commit("made/by-the-gate")
 	listed = []string{"made/by-the-gate"}
+	done = ClassifyRegistered{Outcome: "registered", Override: "o.md", Reverted: "y.md", Lines: done.Lines}
 	succeeds("a listed artifact")
-	want("a listed artifact", head("run-2-1", first)+"o.md\ncore.md\ne.md\nz.md\n")
+	stands := head("run-2-1", first) + "o.md\ne.md\ncore.md\nx.md\nz.md\ny.md\n"
+	want("a listed artifact", stands)
 
 	// A list that cannot be read stops the step before anything is written.
-	unlisted = errors.New("the list cannot be read")
+	unlisted, done.Reverted = errors.New("the list cannot be read"), "w.md"
 	before := calls
 	if r, out, _ := step(); r.Exit != 2 || out != "REFUSED register-drift records rc=2\n" || calls != before {
 		t.Errorf("an unreadable list: %+v %q", r, out)
 	}
-	done.Reverted = "w.md"
-	want("an unreadable list", head("run-2-1", first)+"o.md\ncore.md\ne.md\nz.md\n")
+	want("an unreadable list", stands)
 	unlisted, listed = nil, nil
 
 	// A file of the project's own, with nothing to say what is core, drops the record.
 	put(t, w.Root, "o.md", "o")
-	succeeds("a commit of the project's own")
+	add("a commit of the project's own", "o.md", "w.md")
 	own := git(t, w, w.Root, "rev-parse", "HEAD")
 	want("a commit of the project's own", head("run-2-1", own)+"o.md\nw.md\n")
 	if got := read(record + ".dropped"); !strings.HasSuffix(got, "\no.md classifier-unavailable\n") {
 		t.Errorf("dropped, no classifier: %q", got)
 	}
 	must(t, os.Remove(record+".dropped"))
-	done.Reverted = "z.md"
 
 	// Another run's record is dropped without a word; an apply since the run drops it too.
 	snapshot("run-3-1")
 	now := git(t, w, w.Root, "rev-parse", "HEAD")
-	succeeds("another run")
+	add("another run", "o.md", "z.md")
 	want("another run", head("run-3-1", now)+"o.md\nz.md\n")
 	put(t, w.Root, ".git/ai-dlc-pull/run-2-9/apply.out", "")
-	done.Reverted = "y.md"
-	succeeds("an earlier run's apply")
+	add("an earlier run's apply", "o.md", "y.md")
 	want("an earlier run's apply", head("run-3-1", now)+"o.md\nz.md\ny.md\n")
 	put(t, w.Root, ".git/ai-dlc-pull/run-3-2/apply.out", "")
-	succeeds("an apply since")
+	add("an apply since", "o.md", "y.md")
 	want("an apply since", head("run-3-1", now)+"o.md\ny.md\n")
 	if got := read(record + ".dropped"); got != "" {
 		t.Errorf("dropped without a reason: %q", got)
 	}
 	must(t, os.RemoveAll(filepath.Join(dir, "run-3-2")))
 
-	// A record of another version is dropped and disclosed: each path that is still there.
+	// A record of another version is dropped and disclosed: each path that is still there, with the release that the step was given.
 	put(t, w.Root, "kept.md", "k")
 	put(t, w.Root, ".git/ai-dlc-pull/hard-remedies", "ai-dlc-hard-remedies 1 run-3-1\nkept.md\ngone.md\n")
+	done.Reverted = "y.md"
 	succeeds("another version")
 	want("another version", head("run-3-1", now)+"o.md\ny.md\n")
 	if got := read(record + ".dropped"); got != "ai-dlc-hard-remedies-dropped 1 "+u.ships+"\nkept.md unknown-header\n" {
@@ -151,7 +162,7 @@ func TestPullRegisterDrift(t *testing.T) {
 
 	// A head that is no ancestor.
 	put(t, w.Root, ".git/ai-dlc-pull/hard-remedies", head("run-3-1", strings.Repeat("1", 40))+"kept.md\n")
-	succeeds("not a descendant")
+	add("not a descendant", "o.md", "y.md")
 	if got := read(record + ".dropped"); !strings.HasSuffix(got, "kept.md unknown-header\nkept.md not-descendant\n") {
 		t.Errorf("not a descendant: %q", got)
 	}

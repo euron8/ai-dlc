@@ -21,6 +21,7 @@ const SyncArtifactPathsVerb = "sync artifact-paths"
 const (
 	syncPathsEvery = 1000 // progress is said once in this many files
 	syncPathsBatch = 256  // moves staged by one index update
+	syncPathsAgain = ". Settle that, then run again"
 )
 
 // SyncArtifactPaths is the verb. Without --apply it changes nothing. Every file it will not move is a
@@ -40,7 +41,7 @@ func SyncArtifactPaths(w base.World, args []string) base.Result {
 	if in.Err != nil || in.Exit != 0 || !ok {
 		return base.Refuse(w, "%s: %s is not a git work tree; without git a bad run could not be undone", SyncArtifactPathsVerb, base.ShownName(w.Root))
 	}
-	r, grammar, err := syncPathsDeclared(w, a.Grammar)
+	r, grammar, err := SyncPathsDeclared(w, a.Grammar)
 	if err != nil {
 		return base.Refuse(w, "%s: %v", SyncArtifactPathsVerb, err)
 	}
@@ -112,8 +113,10 @@ func SyncArtifactPaths(w base.World, args []string) base.Result {
 		moved, len(p.moves), len(p.refused))
 }
 
-// syncPathsDeclared asks package base what the grammar and the project declare.
-func syncPathsDeclared(w base.World, given string) (r syncPathsRules, grammar string, err error) {
+// SyncPathsDeclared asks package base what the grammar and the project declare. given is a grammar file, "" for the
+// tree's own. With an error, no Roots means that they are not known; Roots beside an error are right, and it is the
+// areas or the ids that could not be read. What of them could be read is set.
+func SyncPathsDeclared(w base.World, given string) (r SyncPathsRules, grammar string, err error) {
 	if grammar, err = base.ArtifactGrammarFile(w, w.Root, given); err != nil {
 		return r, "", err
 	}
@@ -125,23 +128,24 @@ func syncPathsDeclared(w base.World, given string) (r syncPathsRules, grammar st
 		return r, "", fmt.Errorf("%s declares only blank scan roots", grammar)
 	}
 	r.Asked = append(append(r.Asked, lines...), r.Roots...)
-	if r.Areas, err = base.ArtifactAreas(w, w.Root, given); err != nil {
-		return r, "", err
+	var unread error
+	r.Areas, err = base.ArtifactAreas(w, w.Root, given)
+	if r.NotSprint, unread = base.ArtifactNotSprintIDs(w, w.Root); err == nil {
+		err = unread
 	}
-	r.NotSprint, err = base.ArtifactNotSprintIDs(w, w.Root)
 	return r, grammar, err
 }
 
 // syncPathsPlan is what a run would do, and what it says about it.
 type syncPathsPlan struct {
 	scanned, stories int
-	moves            []syncPathsMove
+	moves            []SyncPathsMove
 	refused          []base.Finding // one a file
 	recovered        []string       // printed rows
 	inferred         map[string]int // area -> files
 }
 
-func syncPathsMakePlan(w base.World, r syncPathsRules, files []string) (p syncPathsPlan, err error) {
+func syncPathsMakePlan(w base.World, r SyncPathsRules, files []string) (p syncPathsPlan, err error) {
 	p.inferred = map[string]int{}
 	if len(files) >= syncPathsEvery {
 		fmt.Fprintf(w.Stderr, "%s: %d tracked file(s) to read\n", SyncArtifactPathsVerb, len(files))
@@ -150,20 +154,20 @@ func syncPathsMakePlan(w base.World, r syncPathsRules, files []string) (p syncPa
 		if p.scanned++; p.scanned%syncPathsEvery == 0 {
 			fmt.Fprintf(w.Stderr, "%s: read %d of %d\n", SyncArtifactPathsVerb, p.scanned, len(files))
 		}
-		var h syncPathsHeader
+		var h SyncPathsHeader
 		if checks.ArtpathLegacyStory(src) {
 			p.stories++
-			h = syncPathsHeaderOf(w, src)
+			h = SyncPathsHeaderOf(w, src)
 		}
-		a := syncPathsDecide(r, src, h)
+		a := SyncPathsDecide(r, src, h)
 		if a.Rule != "" {
-			p.refused = append(p.refused, base.Finding{Rule: a.Rule, Path: base.ShownName(src), Text: a.Text})
+			p.refused = append(p.refused, base.Finding{Rule: a.Rule, Path: base.ShownName(src), Text: a.Text + syncPathsAgain})
 			continue
 		}
 		if a.Dest == "" {
 			continue
 		}
-		p.moves = append(p.moves, syncPathsMove{Src: src, Dest: a.Dest})
+		p.moves = append(p.moves, SyncPathsMove{Src: src, Dest: a.Dest})
 		if a.Channel != "" {
 			p.recovered = append(p.recovered, fmt.Sprintf("s%-6s %-11s %s", a.Sprint, a.Channel, base.ShownName(src)))
 		}
@@ -172,7 +176,10 @@ func syncPathsMakePlan(w base.World, r syncPathsRules, files []string) (p syncPa
 		}
 	}
 	moves, refused := syncPathsCollide(p.moves, syncPathsFolds(w, p.moves))
-	p.refused = append(p.refused, refused...)
+	for _, f := range refused {
+		f.Text += syncPathsAgain
+		p.refused = append(p.refused, f)
+	}
 	p.moves = nil
 	tracked, listed, err := syncPathsListed(w, len(moves) > 0)
 	if err != nil {
@@ -188,8 +195,7 @@ func syncPathsMakePlan(w base.World, r syncPathsRules, files []string) (p syncPa
 			continue
 		}
 		if st, err := w.FS.Lstat(w.Root + "/" + m.Src); err != nil || !st.IsRegular {
-			p.refused = append(p.refused, base.Finding{Rule: syncPathsNoFile, Path: base.ShownName(m.Src),
-				Text: "no regular file is there (a link, a submodule or nothing), and only a file is moved; move it by hand to " + base.ShownName(m.Dest) + ", a link with its target put right"})
+			p.refused = append(p.refused, base.Finding{Rule: syncPathsNoFile, Path: base.ShownName(m.Src), Text: syncPathsNotAFile(m.Dest)})
 			continue
 		}
 		p.moves = append(p.moves, m)
@@ -227,22 +233,45 @@ func syncPathsListed(w base.World, asked bool) (tracked map[string]bool, listed 
 	return tracked, listed, nil
 }
 
-// syncPathsHeaderOf reads a story's own header. Anything but a regular file, a link to one included, is not opened.
-func syncPathsHeaderOf(w base.World, src string) syncPathsHeader {
+// SyncPathsHeaderOf reads the header of a story that is on the disk. Anything but a regular file, a link to one included, is not opened.
+func SyncPathsHeaderOf(w base.World, src string) SyncPathsHeader {
 	at := w.Root + "/" + src
 	if st, err := w.FS.Lstat(at); err != nil || !st.IsRegular {
-		return syncPathsHeader{Unread: true}
+		return SyncPathsHeader{Unread: true}
 	}
 	data, err := w.FS.ReadFile(at)
 	if err != nil {
-		return syncPathsHeader{Unread: true}
+		return SyncPathsHeader{Unread: true}
 	}
-	return syncPathsReadHeader(data)
+	return SyncPathsReadHeader(data)
+}
+
+// SyncPathsBlocked is why each move that no command may be printed for cannot be made, by its source: another of them
+// needs its destination; something is there; or the source is no regular file. It asks the disk, not the index: a tracked
+// path that is gone from the disk is free. Letter case is compared from A to Z alone, as in the migration, which looks at
+// the disk again before each move; a command that is printed has to do the same.
+func SyncPathsBlocked(w base.World, moves []SyncPathsMove) map[string]string {
+	kept, refused := syncPathsCollide(moves, syncPathsFolds(w, moves))
+	blocked := map[string]string{}
+	for _, m := range moves {
+		// Both lists hold the moves in their order.
+		if len(kept) == 0 || kept[0] != m {
+			blocked[m.Src], refused = refused[0].Text, refused[1:]
+			continue
+		}
+		kept = kept[1:]
+		if _, err := syncPathsFree(w, m, nil); err != nil {
+			blocked[m.Src] = err.Error()
+		} else if st, err := w.FS.Lstat(w.Root + "/" + m.Src); err != nil || !st.IsRegular {
+			blocked[m.Src] = syncPathsNotAFile(m.Dest)
+		}
+	}
+	return blocked
 }
 
 // syncPathsFolds: the volume takes two names that differ in letter case as one, asked of the first planned
 // source that is there.
-func syncPathsFolds(w base.World, moves []syncPathsMove) bool {
+func syncPathsFolds(w base.World, moves []SyncPathsMove) bool {
 	for _, m := range moves {
 		if _, err := w.FS.Stat(w.Root + "/" + m.Src); err != nil {
 			continue
@@ -267,7 +296,7 @@ func syncPathsListedAbove(listed map[string]string, dest string) string {
 
 // syncPathsFree says whether a destination can be made: nothing is there, and what is above it is a real
 // directory or nothing. caseOnly: what is there is the source itself, listed under the source's spelling.
-func syncPathsFree(w base.World, m syncPathsMove, tracked map[string]bool) (caseOnly bool, err error) {
+func syncPathsFree(w base.World, m SyncPathsMove, tracked map[string]bool) (caseOnly bool, err error) {
 	if tracked[m.Dest] {
 		return false, fmt.Errorf("its destination %s is a tracked path already and is never overwritten", m.Dest)
 	}
@@ -316,7 +345,7 @@ func syncPathsOnDisk(w base.World, p string) string {
 	return strings.TrimPrefix(at, "/")
 }
 
-func syncPathsPrintPlan(w base.World, r syncPathsRules, grammar string, a syncPathsArgs, p syncPathsPlan) {
+func syncPathsPrintPlan(w base.World, r SyncPathsRules, grammar string, a syncPathsArgs, p syncPathsPlan) {
 	say := func(format string, v ...any) { fmt.Fprintf(w.Stdout, format+"\n", v...) }
 	say("%s: root %s", SyncArtifactPathsVerb, base.ShownName(w.Root))
 	say("  grammar:               %s", base.ShownName(grammar))
@@ -393,7 +422,7 @@ type syncPathsStays struct{ error }
 
 // apply performs every move, a batch at a time, and returns how many are staged and which files stay. On an
 // error the moves that are not staged were put back, or are named on Stderr.
-func (a *syncPathsApply) apply(w base.World, moves []syncPathsMove) (staged int, stay []base.Finding, err error) {
+func (a *syncPathsApply) apply(w base.World, moves []SyncPathsMove) (staged int, stay []base.Finding, err error) {
 	if len(moves) >= syncPathsEvery {
 		fmt.Fprintf(w.Stderr, "%s: %d move(s) to apply\n", SyncArtifactPathsVerb, len(moves))
 	}
@@ -421,7 +450,7 @@ func (a *syncPathsApply) apply(w base.World, moves []syncPathsMove) (staged int,
 	return staged, stay, nil
 }
 
-func (a *syncPathsApply) batch(w base.World, moves []syncPathsMove) (stay []base.Finding, err error) {
+func (a *syncPathsApply) batch(w base.World, moves []SyncPathsMove) (stay []base.Finding, err error) {
 	index, err := syncPathsIndex(w, moves)
 	if err != nil {
 		return nil, err
@@ -442,7 +471,7 @@ func (a *syncPathsApply) batch(w base.World, moves []syncPathsMove) (stay []base
 				Text: "it was not moved: its destination " + base.ShownName(m.Dest) + ", or a file where a directory above it has to be, has come to be in the index, and is never overwritten; put that right and run again"})
 			continue
 		}
-		one, err := a.move(w, syncPathsMoved{syncPathsMove: m, Entry: entry})
+		one, err := a.move(w, syncPathsMoved{SyncPathsMove: m, Entry: entry})
 		var stays syncPathsStays
 		if errors.As(err, &stays) {
 			stay = append(stay, base.Finding{Rule: syncPathsNotMoved, Path: base.ShownName(m.Src), Text: base.ShownName(err.Error()) + "; put that right and run again"})
@@ -493,7 +522,7 @@ func (a *syncPathsApply) move(w base.World, m syncPathsMoved) (syncPathsMoved, e
 		}
 		// The batch has looked at the index; what is on disk is asked again.
 		var err error
-		if m.CaseOnly, err = syncPathsFree(w, m.syncPathsMove, nil); err != nil {
+		if m.CaseOnly, err = syncPathsFree(w, m.SyncPathsMove, nil); err != nil {
 			return stays(err)
 		}
 		if err := a.mkdir(w, syncPathsParent(m.Dest)); err != nil {
@@ -569,13 +598,13 @@ func (a *syncPathsApply) unmake(w base.World) {
 // function, and from here on the verb moves nothing; otherwise the verb calls it, and it leaves the rest to
 // the exit function as soon as that has begun.
 func (a *syncPathsApply) undo(w base.World, exiting bool) (kept int) {
-	var moves []syncPathsMove
+	var moves []SyncPathsMove
 	a.mu.Lock()
 	if exiting {
 		a.stop = true
 	}
 	for _, m := range a.moved {
-		moves = append(moves, m.syncPathsMove)
+		moves = append(moves, m.SyncPathsMove)
 	}
 	dirs := len(a.made)
 	owed := len(a.owed)
@@ -648,10 +677,10 @@ func (a *syncPathsApply) restore(w base.World, exiting bool) {
 		return
 	}
 	var b strings.Builder
-	var moves []syncPathsMove
+	var moves []SyncPathsMove
 	for _, m := range owed {
 		fmt.Fprintf(&b, "%s %s 0\t%s%s\x00", m.Entry.Mode, m.Entry.Blob, a.prefix, m.Src)
-		moves = append(moves, m.syncPathsMove)
+		moves = append(moves, m.SyncPathsMove)
 	}
 	// Asked again: git wrote and other processes ran since. The entries carry the root's place in its work tree, and in a
 	// root whose repository is gone git would write the index of the one above it.
@@ -696,7 +725,7 @@ func syncPathsPutBack(w base.World, m syncPathsMoved) error {
 }
 
 // syncPathsIndex is what the index holds for the sources and destinations of some moves.
-func syncPathsIndex(w base.World, moves []syncPathsMove) (map[string]syncPathsEntry, error) {
+func syncPathsIndex(w base.World, moves []SyncPathsMove) (map[string]syncPathsEntry, error) {
 	argv := []string{"--literal-pathspecs", "ls-files", "-s", "-z", "--"}
 	for _, m := range moves {
 		argv = append(argv, m.Src, m.Dest)

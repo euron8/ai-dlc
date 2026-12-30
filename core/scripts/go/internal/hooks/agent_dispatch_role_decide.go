@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -165,14 +166,20 @@ type agentPins struct {
 	Declared bool
 	Key      string // the key of the model the role is pinned to
 	Model    string // the model that key names
-	Effort   string // one of the effort levels, or ""
 	Fault    error  // why the model could not be told
+
+	// What a render writes into the role's definition, each "" where it writes none. A definition is judged by these
+	// alone; Key and Model are what the call and the ledger carry.
+	DefModel, DefEffort string
+	Refused             error // why a render refuses the settings whole, or why they cannot be read; the two above are then what was read here, if anything
 }
 
 // agentPinsOf reads one role's settings. The role is judged on its own entry: another role's entry that is damaged
 // neither hides that this one is declared nor what it is pinned to. A file of several JSON values is read as all of
-// them, and one that goes on as something else declares no role.
+// them, and one that goes on as something else declares no role. What a definition carries is the render's to say; of
+// settings that a render refuses whole it is the key and the effort read here.
 func agentPinsOf(settings []byte, role string) (p agentPins) {
+	effort := ""
 	dec := json.NewDecoder(bytes.NewReader(bytes.ReplaceAll(settings, []byte{0}, []byte(" "))))
 	declared := false
 	for {
@@ -190,14 +197,18 @@ func agentPinsOf(settings []byte, role string) (p agentPins) {
 			continue
 		}
 		declared = checks.SpawnRowInScope([]string{role}, role, false)
-		p.pin(role, entry, top["aiDlcModels"])
+		effort = p.pin(role, entry, top["aiDlcModels"])
 	}
 	p.Declared = declared && p.Read
+	if p.DefModel, p.DefEffort, p.Refused = state.SyncAgentsPin(settings, role); p.Refused != nil {
+		p.DefModel, p.DefEffort = p.Key, effort
+	}
+	p.DefModel = agentDefValue([]string{"---", "model: " + p.DefModel}, "model") // as it is read from a definition
 	return p
 }
 
-// pin reads one role's entry.
-func (p *agentPins) pin(role string, entry, models json.RawMessage) {
+// pin reads one role's entry, and gives its effort: one of the effort levels, or "".
+func (p *agentPins) pin(role string, entry, models json.RawMessage) (effort string) {
 	one := agentInput{}.withRaw("aiDlcRoles", agentInput{}.withRaw(role, entry).raw())
 	if models != nil {
 		one = one.withRaw("aiDlcModels", models)
@@ -212,12 +223,10 @@ func (p *agentPins) pin(role string, entry, models json.RawMessage) {
 	if err != nil {
 		p.Key, p.Model, p.Fault = "", "", err
 	}
-	effort := agentScalar(agentObject(entry)["effort"])
-	for _, l := range record.EffortLevels() {
-		if effort == l {
-			p.Effort = l
-		}
+	if effort = agentScalar(agentObject(entry)["effort"]); !slices.Contains(record.EffortLevels(), effort) {
+		return ""
 	}
+	return effort
 }
 
 func (in agentInput) withRaw(key string, raw json.RawMessage) agentInput {
@@ -265,10 +274,10 @@ type agentBinding struct {
 	Role         string
 	RoleReadable bool
 	Pins         agentPins
-	Pin          string // the model key the role is pinned to
+	Pin          string // the model key the role is pinned to; "" also beside a bound definition, when it could not be told
 	PinModel     string
-	Bound        bool // a generated definition that agrees with the settings is selected
-	Stale        bool // a generated definition does not agree with them
+	Bound        bool // a generated definition that carries what a render writes is selected
+	Stale        bool // a generated definition carries something else
 	DefModel     string
 	DefEffort    string
 	Mention      bool   // the prompt names the role's file and orders no read of it
@@ -291,14 +300,14 @@ func (b agentBinding) modelBound(requested string) string {
 }
 
 // agentDefinition reads the definition on disk: bound when it is a generated one whose model and effort are exactly
-// the settings', stale when it is a generated one and they are not. One that names no model binds nothing.
+// those a render writes, stale when it is a generated one and they are not. One that names no model binds nothing.
 func (b *agentBinding) definition(def []byte) {
 	if b.Role == "" || !agentIsGenerated(def) {
 		return
 	}
 	lines := agentFileLines(def)
 	b.DefModel, b.DefEffort = agentDefValue(lines, "model"), agentDefValue(lines, "effort")
-	agree := b.DefModel == b.Pins.Key && b.DefEffort == b.Pins.Effort
+	agree := b.DefModel == b.Pins.DefModel && b.DefEffort == b.Pins.DefEffort
 	b.Bound, b.Stale = agree && b.DefModel != "", !agree
 }
 

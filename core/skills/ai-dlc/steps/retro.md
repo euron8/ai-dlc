@@ -232,13 +232,25 @@ directory runs them locally only.
 `sprint-status.yaml`, the context-mode protection log `_bmad-output/context-mode-protection-log.md`
 (if it exists), the Step 4a gather tables, and the facts sheet from Step 2.
 
-Read also
-`_bmad-output/implementation-artifacts/s<N-1>/context-mode-protection-log-archive-*.md`, where
-`s<N-1>` is the sprint that closed before this one. It holds what route-fresh-start.md Step 1a
-rotated out of the live log since that sprint's retro; no such file means nothing was rotated.
+Read also what route-fresh-start.md Step 1a rotated out of a live log since the sprint `s<N-1>`,
+the one that closed before this one:
+- `_bmad-output/implementation-artifacts/s<N-1>/context-mode-protection-log-archive-*.md`, whole.
+- `_bmad-output/implementation-artifacts/s<N-1>/compaction-log-archive-*.md`: the number of entries,
+  and each entry that says `recovery_injected: no`.
+- `_bmad-output/implementation-artifacts/s<N-1>/gate-log-archive-*.md`: each section headed
+  `## Gate Log: Sprint <N>`, this sprint's own.
+
 Read each archive's span from its first line; Step 4b's rule for a first line that is no span line
-holds here too. When that sprint had no retro, read the same slots as Step 4b names for the flow
-log.
+holds here too.
+
+When that sprint had no retro, read in the slots Step 4b names for the flow log, and take
+`<log>-archive.md` beside the numbered files in each slot of a sprint with no retro. In the gate logs
+there read also, for every sprint since the last one that had a retro, the `## Gate Log:` headings and
+each section that holds a FAIL or FAIL_WAIVED row.
+
+Read this sprint's own gate entries that were archived before its close:
+`_bmad-output/implementation-artifacts/s<N>/gate-log-archive.md` and
+`_bmad-output/implementation-artifacts/s<N>/gate-log-archive-*.md`.
 
 **One analyst shard stays: the party-mode transcript.** Dispatch one `analyst` (Rule 24) to read the
 committed party-mode transcript from Step 2 and draft the Agent-findings summary with a finding-class
@@ -946,9 +958,10 @@ other first line, the `# Pipeline Flow Log` header or a log entry, means the spa
 written and the rotating session owes it; a first line that names the span in other words is
 rewritten in this form.
 
-When the sprint that closed before this one had no retro of its own, read the same siblings in the slot of every sprint
-back to the last one that had a retro, that slot included. A sprint whose record in `_bmad-output/audit-anchors.md` carries
-a `close_reason` had none.
+When the sprint that closed before this one had no retro of its own, read the same siblings in the slot of every
+sprint back to the last one that had a retro, that slot included. In the slot of a sprint with no retro read
+`pipeline-continuation-log-archive.md` too. A sprint whose record in `_bmad-output/audit-anchors.md` or in
+`_bmad-output/audit-anchors-archive.md` carries a `close_reason` had none.
 
 **Rotation.** The flow log is append-only and is a Rule 25(c) log: a live log must
 hold only the current epoch, or the audit above reads all of history instead of
@@ -1042,6 +1055,11 @@ took an operator override. Write the close record instead:
 
 A sprint that shipped as one phase of a multi-sprint plan has no retro either. Its record carries the reason `phased` and
 is written by `scripts/ai-dlc/go/ai-dlc deploy route next` (`deploy-validate.md` section 7), not here.
+
+When a `phased` record is missing after that step, and the route was not taken back with
+`scripts/ai-dlc/go/ai-dlc deploy unroute <N>`, write it with the `check audit-close` command above, the
+reason `phased`, and as `<sha>` the squash commit, the third value in
+`_bmad-output/implementation-artifacts/s<N>/sprint-pr-merge.txt`.
 
 `<sha>` is the commit the sprint actually STOPPED at, and it must resolve — the
 next sprint's audit window opens there. It refuses a reason outside the
@@ -1342,9 +1360,10 @@ missing and the merge is denied. Rotating later is safe for every consumer;
 rotating earlier is safe only for some.
 
 The other two `rotate` artifacts — `pipeline-continuation-log.md` and
-`context-mode-protection-log.md` — rotate in §4b instead, immediately after the
-audit that reads them. Two sites, because the two constraints differ: those must
-follow their audit, these must follow the merge.
+`context-mode-protection-log.md` — rotate in §4b instead, after the last step
+that reads them: the §4b audit reads the flow log, and section 3 reads the
+protection log. Two sites, because the two constraints differ: those must follow
+their last reader, these must follow the merge.
 
 1. Land on the merged state:
 

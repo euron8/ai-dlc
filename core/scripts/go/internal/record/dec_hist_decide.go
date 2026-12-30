@@ -87,6 +87,16 @@ type decHistScan struct {
 	he    int
 	body  bool
 	fit   bool
+
+	spans []decHistSpan // every entry read, in order
+}
+
+// decHistSpan is where one entry stands, in line numbers of the scan.
+type decHistSpan struct {
+	head   int      // its heading
+	open   int      // the fence that opens its first body; 0 for none
+	bodies [][2]int // the first and the last line of each body; the last is before the first in one with no line
+	bad    bool     // found malformed
 }
 
 // decHistReading is how the lines of a history are read: what is seen of a line when the entries' shape is read, and
@@ -221,11 +231,17 @@ func (s *decHistScan) roughEnd(i, lim int) int {
 	return i
 }
 
+// spoil marks the open entry malformed.
+func (s *decHistScan) spoil() {
+	s.emit('X', s.hs, 3)
+	s.spans[len(s.spans)-1].bad = true
+}
+
 func (s *decHistScan) shut() {
 	if s.fit {
 		s.store(s.hs, s.he)
 	} else if s.hs != 0 && !s.body {
-		s.emit('X', s.hs, 3)
+		s.spoil()
 		s.body = true
 	}
 	s.fit = false
@@ -246,6 +262,7 @@ func (s *decHistScan) scan(i, lim int) {
 			}
 			s.hs, need, s.body = i, 0, false
 			s.emit('H', i, 3)
+			s.spans = append(s.spans, decHistSpan{head: i})
 			continue
 		}
 		// A fence line that opens no body: before any entry, or with the entry's count still to come.
@@ -269,9 +286,14 @@ func (s *decHistScan) scan(i, lim int) {
 		s.fit = !s.body && need != 0 && got == need && e <= lim && s.a[e] == decHistFenceClose
 		s.he = e
 		if !s.fit {
-			s.emit('X', s.hs, 3)
+			s.spoil()
 			e = s.roughEnd(i+1, lim)
 		}
+		at := &s.spans[len(s.spans)-1]
+		if at.open == 0 {
+			at.open = i
+		}
+		at.bodies = append(at.bodies, [2]int{i + 1, e - 1})
 		s.text(i+1, e-1)
 		if e <= lim && s.a[e] != decHistFenceClose {
 			i = e - 1
@@ -291,6 +313,11 @@ func decHistRecords(requests, answers, listed, message []byte) []decHistRec {
 
 // decHistRecordsBy is decHistRecords by another reading. The lines handed on are whole in each.
 func decHistRecordsBy(by decHistReading, requests, answers, listed, message []byte) []decHistRec {
+	return decHistScanBy(by, requests, answers, listed, message).out
+}
+
+// decHistScanBy is the scan behind decHistRecordsBy, once it has read everything.
+func decHistScanBy(by decHistReading, requests, answers, listed, message []byte) *decHistScan {
 	s := &decHistScan{by: by, a: []string{""}, raw: []string{""}, known: map[string][]int{}, last: map[int]int{}}
 	type span struct{ lo, hi int }
 	add := func(b []byte) span {
@@ -315,7 +342,7 @@ func decHistRecordsBy(by decHistReading, requests, answers, listed, message []by
 	if o.hi >= o.lo {
 		s.text(o.lo, o.hi)
 	}
-	return s.out
+	return s
 }
 
 // decHistEntries turns the reader's lines into entries. A quoted run that stands where an entry would is

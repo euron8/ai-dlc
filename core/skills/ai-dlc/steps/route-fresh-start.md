@@ -39,39 +39,45 @@ names per artifact — they are not interchangeable:
   decision releases `DECLARE consolidate <artifact>` (a
   fidelity-critical rewrite; it is never run unannounced).
 - `rotate` → a rotation was **missed**. Move the epoch to
-  `_bmad-output/implementation-artifacts/s<N>/<basename>-archive.md`, the one
-  destination `artifact-path-grammar.md` gives every rotation archive
+  `_bmad-output/implementation-artifacts/s<N>/<basename>-archive-<k>.md`, `<k>` the first of
+  2, 3, 4 and so on whose file is not there yet, whether or not `<basename>-archive.md` is there
   (Rule 25(c)). Never rewrite a log.
 
   **`<N>` IS THE SPRINT THAT CLOSED, NOT THE ONE ABOUT TO START.** Never file the epoch under
   `s<N+1>/`.
 
-  So the destination is the CLOSED sprint's slot, whose
-  `<basename>-archive.md` is already filled by that retro's own rotation.
-  **Writing this epoch there destroys that archive**: a Rule 25(a) no-loss
-  breach, irreversible outside git recovery. Append the ordinal instead, per the
-  grammar's rule for a second rotation into one sprint slot:
+  **Never overwrite an archive**: a Rule 25(a) no-loss breach, irreversible outside git
+  recovery. For the flow log:
 
       mv _bmad-output/pipeline-continuation-log.md \
          _bmad-output/implementation-artifacts/s<N>/pipeline-continuation-log-archive-<k>.md
 
-  where `<k>` is the first of 2, 3, 4 and so on whose file is not there yet. Then **edit that file to put the epoch's span in a new first line**,
+  Then **edit that file to put the epoch's span in a new first line**,
   `<!-- covers s<N>..s<N+1> -->` — `mv`
   preserves bytes, so the moved file opens with the log's own re-seeded
   `# Pipeline Flow Log` header and states no span until you write one. Naming
   the span is not optional here: the next retro reads it from that line.
 
   **RECORD THE WINDOW WHERE THE NEXT RETRO WILL LOOK.** Rotating at Step 1a moves
-  events out of the live log after sprint `<N>`'s §4b audit has run, and sprint `<N+1>`'s §4b reads them
-  from this archive. Add an `Open Items` entry to `_bmad-output/pipeline-snapshot.md` naming the archive
-  and its span.
+  entries out of the live log. Add an `Open Items` entry to `_bmad-output/pipeline-snapshot.md`
+  naming the archive and its span.
 
-  For `context-mode-protection-log.md`, the next retro reads the archive in section 3 of
-  `retro.md`, not in §4b.
+  The next retro reads each archive where `retro.md` says: the flow log in section 4b, and the
+  context-mode protection log, the compaction log and the gate log in section 3.
 
   Do **not** invent a status token in the basename (`-pending` and the like): the
   directory is the only sprint slot and no basename may carry a sprint token
   (Rule 25).
+- `prune` → `audit-anchors.md`. Never move this file. When neither it nor
+  `_bmad-output/audit-anchors-archive.md` has an entry for the sprint that closed, write that
+  sprint's close record first, with the reason `reset`, `abandoned` or `phased` (`retro.md` section
+  5b). Then run `scripts/ai-dlc/go/ai-dlc retro anchor <N>`, `<N>` being the sprint that closed: it
+  keeps the 3 most recent entries and moves the older ones to
+  `_bmad-output/audit-anchors-archive.md`. If the file is still over budget, move its other text
+  verbatim to `_bmad-output/audit-anchors-archive.md`, directly below that file's first line,
+  `# Audit Anchors — Archive`; create the file with that line when it is absent. Other text is all
+  but the generated header, `## Entries`, the code fences, and each `- sprint:` line with the field
+  lines under it. Commit the two files in one commit.
 - `trim` → **move** the superseded content verbatim to
   `pipeline-snapshot-history.md` (write-only, Rule 25(a)), **then** delete it from
   `pipeline-snapshot.md`, with `scripts/ai-dlc/go/ai-dlc snapshot update --move-to-history <section> <match>`
@@ -481,6 +487,10 @@ One item per deferred part; never fold two into one heading.
 Fold what the operator corrected into the scope you carry forward; only
 re-run Step 3 if the correction changes the pipeline VARIANT, which is rare
 and which you must say out loud if you conclude it.
+
+**Carry a changed variant into the sprint status.** When the sprint's variant is
+changed after `sprint roll` ran for it, by a correction here or by a re-plan, run
+`scripts/ai-dlc/go/ai-dlc sprint set --variant <variant>`.
 
 **Initialize the pipeline snapshot.** Before the READ AND FOLLOW, handle
 the pipeline snapshot at `_bmad-output/pipeline-snapshot.md`:

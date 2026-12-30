@@ -175,25 +175,47 @@ type convJ2Entry struct {
 // set, only the entries that carry a disposition, an edit and a derivation themselves count, and lines inside a
 // code fence are not read.
 func convJ2Entries(text []byte, own bool) []convJ2Entry {
+	var fence mergeReviewFence
+	return convJ2Read(text, own, func(_ int, line string) bool { return own && fence.Skip(line) })
+}
+
+// convJ2OpenEntries is, for a record with a code fence still open at its end, the entries of the whole record that
+// count on their own, every line below the one that opened that fence read as unfenced; nil when every fence closes.
+func convJ2OpenEntries(text []byte) []convJ2Entry {
+	_, open := record.FenceLines(text)
+	if open == 0 {
+		return nil
+	}
+	var fence mergeReviewFence
+	return convJ2Read(text, true, func(nr int, line string) bool { return nr <= open && fence.Skip(line) })
+}
+
+// convJ2OddFence is the number of the first line, from 1, that holds a fence mark behind a blank that is neither
+// space nor tab; 0 for none.
+func convJ2OddFence(text []byte) int {
+	mark := func(s string) bool { return strings.HasPrefix(s, "```") || strings.HasPrefix(s, "~~~") }
+	for i, line := range record.ConvRepairLines(text) {
+		if mark(base.TrimLeftSpaceC(line)) && !mark(strings.TrimLeft(line, base.Blanks)) {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// convJ2Read reads the entries over the lines quoted does not take; nr is the line's number, from 1.
+func convJ2Read(text []byte, own bool, quoted func(nr int, line string) bool) []convJ2Entry {
 	var out []convJ2Entry
 	var cur convJ2Entry
 	var has [3]bool
-	fence := false
 	flush := func() {
 		if cur.Artifact != "" && (!own || has == [3]bool{true, true, true}) {
 			out = append(out, cur)
 		}
 		cur, has = convJ2Entry{}, [3]bool{}
 	}
-	for _, line := range record.ConvRepairLines(text) {
-		if own {
-			if t := base.TrimLeftSpaceC(line); strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-				fence = !fence
-				continue
-			}
-			if fence {
-				continue
-			}
+	for i, line := range record.ConvRepairLines(text) {
+		if quoted(i+1, line) {
+			continue
 		}
 		if rest, ok := record.ConvRepairLabel(line, "artifact"); ok {
 			flush()

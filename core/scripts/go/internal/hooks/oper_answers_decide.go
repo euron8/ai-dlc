@@ -97,10 +97,6 @@ func operAnswersPairOf(question string, v json.RawMessage) operAnswersPair {
 // so that an answer of any other character is recorded.
 func operAnswersSays(p operAnswersPair) bool { return !p.Null && base.TrimSpaceC(p.Text) != "" }
 
-// operAnswersFlat is the answer on one line, as the handoff patterns are asked of it: they anchor on the
-// whole answer, so a line in the middle of a longer one is no request.
-func operAnswersFlat(p operAnswersPair) string { return record.OperOneLine(p.Text) }
-
 // operAnswersEntry is one answer's entry in the history of answers. The question stands on a field line that
 // no hash covers: it is the lead's text, not the operator's.
 func operAnswersEntry(at, session, toolUse string, p operAnswersPair) record.DecHistEntry {
@@ -115,7 +111,8 @@ func operAnswersEntry(at, session, toolUse string, p operAnswersPair) record.Dec
 	}
 }
 
-// operAnswersPauseRow is the flow log's row for a handoff asked for as an answer.
+// operAnswersPauseRow is the flow log's row for a handoff asked for as an answer. The Stop hook reads the request back from
+// the row's last line, so p holds only the run of words that asked.
 func operAnswersPauseRow(at, session, toolUse string, p operAnswersPair) string {
 	return operPauseRow(at, record.OperKindPause, session,
 		"- Channel: AskUserQuestion answer (handoff intent)",

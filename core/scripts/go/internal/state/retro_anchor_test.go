@@ -3,6 +3,8 @@ package state
 import (
 	"errors"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -331,4 +333,59 @@ func TestPhasedAnchor(t *testing.T) {
 	if got := k.get(rel); !strings.HasPrefix(got, header) || strings.Count(got, "BEGIN GENERATED") != 1 {
 		t.Errorf("the header was not rendered again: %s", got)
 	}
+}
+
+// What the size check prints for an audit anchors file over budget is typed as printed: the closed sprint's close
+// record, then its anchor. The file is within budget after them, the next sprint's prior anchor resolves and the
+// older records stand in the archive as they were.
+func TestPrunedAnchorsRemedy(t *testing.T) {
+	basetest.Beside(t)
+	// Degree 3: the test writes the anchors, and a close record needs a commit that resolves.
+	kit := retroFrom(t, retroOne, nil)
+	sha := kit.git("rev-parse", "HEAD")
+	const closed = 251
+	var records []string
+	for n := 1; n <= closed; n++ {
+		records = append(records, record.CloseAnchorsCloseRecord(strconv.Itoa(n), sha, "phased"))
+	}
+	k, rel, archive, _ := anchorOn(t, kit, records[:closed-1]...)
+	k.w.Cwd = k.w.Root
+	r, out := k.run(checks.ArtifactBudget)
+	if r.Exit != 1 || !strings.Contains(out, "-> prune") {
+		t.Fatalf("exit %d\n%s", r.Exit, out)
+	}
+	var printed []string
+	for _, line := range strings.Split(out, "\n") {
+		if at := strings.TrimSpace(line); strings.HasPrefix(at, "scripts/ai-dlc/go/ai-dlc"+" ") {
+			printed = append(printed, at)
+		}
+	}
+	steps := []struct{ verb, outcome string }{{checks.CloseAuditCloseVerb, ""}, {RetroAnchorVerb, "done"}}
+	if len(printed) != len(steps) {
+		t.Fatalf("%d commands printed, want %d\n%s", len(printed), len(steps), out)
+	}
+	filled := strings.NewReplacer("<N>", strconv.Itoa(closed), "<reset|abandoned|phased>", "phased", "<sha>", sha)
+	for i, line := range printed {
+		words := strings.Fields(filled.Replace(line))
+		at := slices.IndexFunc(base.Verbs(), func(v base.Verb) bool { return v.Name == steps[i].verb })
+		if at < 0 || len(words) < 3 || words[1]+" "+words[2] != steps[i].verb {
+			t.Fatalf("%q is not %q", line, steps[i].verb)
+		}
+		k.want(line, 0, steps[i].outcome, base.Verbs()[at].Run, words[3:])
+	}
+	k.want("the size check after them", 0, "", checks.ArtifactBudget, nil)
+	live := k.get(rel)
+	if n := strings.Count(live, "\n  close_reason: phased\n"); n != 3 {
+		t.Errorf("the live file keeps %d records, want 3:\n%s", n, live)
+	}
+	// The close record stands below the fence, so the three are asked for one by one.
+	for _, kept := range records[closed-3:] {
+		if !strings.Contains(live, kept) {
+			t.Errorf("the live file does not keep %q:\n%s", kept, live)
+		}
+	}
+	if got := k.get(archive); got != "# Audit Anchors — Archive\n"+strings.Join(records[:closed-3], "") {
+		t.Errorf("the archive:\n%s", got)
+	}
+	k.want("the next sprint's prior anchor", 0, "", checks.ClosePriorAnchor, []string{rel, strconv.Itoa(closed + 1)}, sha)
 }

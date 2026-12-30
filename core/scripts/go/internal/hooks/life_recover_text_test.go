@@ -51,7 +51,7 @@ func TestLifeRecoverKinds(t *testing.T) {
 		"postcompact-digest.md` in full", "Before acting on a rule you meet there, `Read ", "Do not reconstruct a rule", "do not ask the operator to re-invoke",
 		"emit a verification turn naming: the current step file, the last gate passed with its timestamp, any in-flight sub-step", "`held:`",
 		"current git branch and last commit", "in the same response", "Do not pause for user confirmation", "route.md Step 0 path 2",
-		"do NOT re-dispatch on that basis", "`TaskOutput(<agent name>)`", "**Status `stopped`** -> SKIP", "Take this arm FIRST", "NEWER than the row's `dispatched-at`",
+		"do NOT re-dispatch on that basis", "`TaskOutput(<agent name>)`", "**Status `stopped`** -> SKIP", "Take this arm FIRST", "**`dispatched-at` is `-`** -> DELIVERED if finished by this dispatch; else absent, no `--since`.", "NEWER than the row's `dispatched-at`",
 		"strike the row", "PREDATES `dispatched-at`", "Treat it as absent and re-arm, as below.", "ARMING A FRESH beat", round.WaitVerb, "`run_in_background: true`", "BEFORE you end your turn", "`--since <dispatched-at>`",
 		"no live beat armed", "ONLY on Rule 20 non-delivery", "`max_wait_beats`", "`LIVE DISPATCH`", "`STOPPED DISPATCH`", "`TEAMMATE STALLED`",
 		"retro finding", "treat it as empty", "snapshot update --section-add \"In-Flight Teammates\"", "snapshot update --set <key> none \"Context Reminders\"",
@@ -76,6 +76,11 @@ func TestLifeRecoverKinds(t *testing.T) {
 			}
 			tRecWant(t, name, text, append(append([]string{}, always...), own[name]...)...)
 			tRecNot(t, name, text, shcmdExt)
+			// The first arm that fits is taken: a stopped row before the one with no time, and that one before the arms by time.
+			stopped, untimed, newer := strings.Index(text, "**Status `stopped`**"), strings.Index(text, "**`dispatched-at` is `-`**"), strings.Index(text, "NEWER than the row's")
+			if stopped >= untimed || untimed >= newer {
+				t.Errorf("%s: the arms stand at %d, %d and %d", name, stopped, untimed, newer)
+			}
 			bare := f
 			bare.Gate, bare.Timed, bare.Sidecar, bare.Position = lifeRecoverGate{}, nil, "", ""
 			if n := lifeRecoverLen(lifeRecoverText(bare, lifeRecoverParts{})); n > 6000 {

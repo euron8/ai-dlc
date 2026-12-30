@@ -362,6 +362,26 @@ func operPauseOwn(lines []record.DecHistLine) string {
 	return b.String()
 }
 
+// operPauseQuoteCounts is what is told when no history says whether a text quotes an entry; the read's error follows it.
+const operPauseQuoteCounts = "a quoted entry counts as the operator's own words when a request for a handoff is looked for"
+
+// operPauseOwnRuns is the unbroken runs of a text's own lines, less the entries it quotes, none when it says nothing else: each
+// is judged by itself, for the words on two sides of a quote are no one text. split is steer.OwnLines's. With its error, a
+// history that cannot be read, the whole text is the one run.
+func operPauseOwnRuns(split func(string) ([]record.DecHistLine, error), text string) (runs []string, err error) {
+	whole := []string{text}
+	lines, err := split(text)
+	if err == nil {
+		whole = steer.OwnRuns(lines)
+	}
+	for _, r := range whole {
+		if r = base.TrimSpaceC(r); r != "" {
+			runs = append(runs, r)
+		}
+	}
+	return runs, err
+}
+
 // operPauseEntry is one message's entry in the history of requests.
 func operPauseEntry(at, session, command, body string, to operPauseReplyTo) record.DecHistEntry {
 	return record.DecHistEntry{

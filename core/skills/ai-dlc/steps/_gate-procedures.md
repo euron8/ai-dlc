@@ -215,6 +215,10 @@ moves the threshold earlier; a stamp later than now is clamped, a stamp after th
 **Rule 29 Check A violations**; gate Check 25 counts them. Do not poll a subagent's raw output file under
 `/private/tmp/.../tasks/<agent-id>` — the deliverable path in the snapshot's In-Flight Teammates row is the handle.
 
+**Where an `in-flight` row's `dispatched-at` cell is `-`**, read the deliverable first. If it is there, finished and the
+work of this dispatch, not an earlier file at the same path, consume it. Otherwise arm the wait for it without `--since`
+and without `--dispatch`.
+
 **A progress check between beats is `scripts/ai-dlc/go/ai-dlc round wait-status --complete <the wave's paths>`** (drop `--complete` only where the join itself is bare): it prints DELIVERED,
 UNFINISHED, UNSETTLED or WAITING per path and returns at once, writing nothing. It is never a grep for `seat-complete:`, nor a listing or count of the shard directory, which cannot name a path that
 was never created and answers a different question than the join does.

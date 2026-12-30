@@ -63,8 +63,11 @@ func TestLeadPulls(t *testing.T) {
 }
 
 func TestLeadPushLine(t *testing.T) {
-	got := leadPushLine("/a b/it's", "s", "r", "/l $x", "/r")
-	want := `rm -f '/r' '/l $x'; : > '/l $x'; ln '/l $x' '/l $x'."$(date -u +%Y%m%dT%H%M%SZ).$$"; git -C '/a b/it'\''s' push origin 's:refs/heads/r' >> '/l $x' 2>&1; printf '%s\n' "$?" > '/r'`
+	got := leadPushLine("/a b/it's", "s", "i", "r", "/l $x", "/r")
+	want := `rm -f '/r' '/l $x'; : > '/l $x'; ln '/l $x' '/l $x'."$(date -u +%Y%m%dT%H%M%SZ).$$"; ` +
+		`[ "$(h=$(git -C '/a b/it'\''s' rev-parse --path-format=absolute --git-path hooks/pre-push 2>> '/l $x') && [ -x "$h" ] && git -C '/a b/it'\''s' hash-object --no-filters -- "$h" 2>> '/l $x')" = 'i' ] ` +
+		`|| { printf '%s\n' 'The push did not start: the hook it would have run is not the hook of the stamp, as an executable file.' >> '/l $x'; printf '%s\n' 3 > '/r'; exit 3; }; ` +
+		`git -C '/a b/it'\''s' push origin 's:refs/heads/r' >> '/l $x' 2>&1; printf '%s\n' "$?" > '/r'`
 	if got != want {
 		t.Errorf("%s", got)
 	}

@@ -10,6 +10,7 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
+// The stamp writes into the project, and git commits there before the first run: degree 4.
 func TestApplyReadoptVerbs(t *testing.T) {
 	basetest.Beside(t)
 	const (
@@ -25,55 +26,35 @@ func TestApplyReadoptVerbs(t *testing.T) {
 	short := strings.TrimSpace(git(t, w, r.Dist.Dir(), "rev-parse", "--short", r.Theirs))
 	git(t, w, w.Root, "commit", "-q", "--allow-empty", "-m", "project")
 	at := filepath.Join(w.Root, file)
+	lay := func(shadows, body string) string {
+		return fmt.Sprintf("---\nshadows: %s\nbase_sha: %s\nreason: r\n---\n\n## One\n%s\n", shadows, r.Base, body)
+	}
+	// Each outcome of the two verbs, whole: what is said, the exit and the write.
 	for _, c := range []struct {
 		name, shadows, body, how, note string
 		exit                           int
 		says                           string // on either stream
 	}{
-		{"check, old text kept", "steps/a.md#One", old, "", "", 1, "STALE-CORE-TEXT"},
 		{"check, new text taken", "steps/a.md#One", new, "", "", 0, "OK  o.md"},
 		{"check, new text not taken", "steps/a.md#One", "ours", "", "", 0, "UNADOPTED-CORE-TEXT"},
-		{"check, two files", "steps/a.md#One, steps/b.md#Two", new, "", "", 1, "several core files (steps/a.md, steps/b.md)"},
 		{"check, no heading named", "steps/a.md", new, "", "", 1, "names no heading"},
-		{"check, heading not in core", "steps/a.md#Three", new, "", "", 1, "#Three is no heading in core/skills/ai-dlc/steps/a.md at " + short},
 		{"check, a step that can be run", "steps/a.md#One", old, "", "", 1, ApplyReadoptStampVerb + " --dist " + r.Dist.Dir() + " --theirs " + short + " " + file + " reaffirm"},
-		{"check, a lost base", "steps/a.md#One", new, "", "", 1, "Set `base_sha:` to the release commit"},
 		{"check, a pointer", "s.md#Rule", new, "", "", 1, "BLOCKED"},
 		{"readopt", "steps/a.md#One", new, "readopt", "", 0, "STAMPED"},
 		{"readopt, not all taken", "steps/a.md#One", "ours", "readopt", "", 0, "UNADOPTED-CORE-TEXT"},
 		{"readopt, old text kept", "steps/a.md#One", old, "readopt", "", 1, "REFUSED"},
-		{"readopt, conflict marks", "steps/a.md#One", "<<<<<<< a\n" + new, "readopt", "", 1, "line(s) 8"},
-		{"reaffirm, conflict marks", "steps/a.md#One", "<<<<<<< a\n" + new, "reaffirm", "it stands", 1, "line(s) 8"},
-		{"readopt, two files", "steps/a.md#One, steps/b.md#Two", new, "readopt", "", 1, "one override for each core file"},
-		{"readopt, no heading named", "steps/a.md", new, "readopt", "", 1, "REFUSED"},
-		{"readopt, a pointer", "s.md#Rule", new, "readopt", "", 1, "POINTER-STUB"},
 		{"readopt with a note", "steps/a.md#One", new, "readopt", "x", 2, "goes with reaffirm"},
 		{"reaffirm", "steps/a.md#One", old, "reaffirm", "ours stays", 0, "STAMPED"},
-		{"reaffirm, two files", "steps/a.md#One, steps/b.md#Two", old, "reaffirm", "ours stays", 0, "STAMPED"},
 		{"reaffirm, no reason given", "steps/a.md#One", old, "reaffirm", "", 1, "needs --note"},
-		{"reaffirm, a blank reason", "steps/a.md#One", old, "reaffirm", " ", 1, "needs --note"},
-		{"reaffirm, the printed command as it stands", "steps/a.md#One", old, "reaffirm", applyReadoptWhy, 1, "needs --note"},
 		{"reaffirm, a reason of two lines", "steps/a.md#One", old, "reaffirm", "a\nb", 2, "one line"},
-		{"reaffirm, a pointer", "s.md#Rule", old, "reaffirm", "ours stays", 1, "POINTER-STUB"},
 		{"reaffirm, a pointer named with a backslash", `s\.md#Rule`, old, "reaffirm", "ours stays", 2, "holds a backslash"},
 		{"check, a heading named with a backslash", `s.md#Ru\le`, old, "", "", 2, "holds a backslash"},
-		{"readopt, a tab before the #", "steps/c.md\t#One rule", new, "readopt", "", 1, "REFUSED"},
-		{"readopt, a second #", "steps/c.md#One rule#zebra", new, "readopt", "", 1, "REFUSED"},
-		{"readopt, a comma first", ",steps/c.md#One rule", new, "readopt", "", 1, "REFUSED"},
-		{"readopt, a last heading that is a tab", "steps/c.md#One rule, #\t", new, "readopt", "", 1, "has no heading after it"},
-		{"readopt, a last heading that is a CR", "steps/c.md#One rule, #\r", new, "readopt", "", 1, "REFUSED"},
-		{"readopt, one of two headings left out", "steps/c.md#One rule, #One rule#", new, "readopt", "", 1, "has no heading after it"},
 		{"readopt, the heading after a second #", "steps/c.md#zebra#One rule", new, "readopt", "", 0, "STAMPED"},
 		{"readopt, a space in the file", "steps/c .md #One rule", new, "readopt", "", 0, "STAMPED"},
-		{"reaffirm, a tab before the #", "steps/c.md\t#One rule", old, "reaffirm", "ours stays", 0, "STAMPED"},
 		{"retire, a second #", "steps/c.md#One rule#zebra", old, "retire", "", 0, "RETIRED"},
-		{"retire", "s.md#Rule", old, "retire", "", 0, "RETIRED"},
 		{"no such word", "steps/a.md#One", new, "adopt", "", 2, "not one of"},
 	} {
-		text := fmt.Sprintf("---\nshadows: %s\nbase_sha: %s\nreason: r\n---\n\n## One\n%s\n", c.shadows, r.Base, c.body)
-		if strings.HasSuffix(c.name, "a lost base") {
-			text = strings.Replace(text, r.Base, strings.Repeat("1", 40), 1)
-		}
+		text := lay(c.shadows, c.body)
 		put(t, w.Root, file, text)
 		must(t, os.Chmod(at, 0o640))
 		args := []string{"--dist", r.Dist.Dir(), "--theirs", "HEAD", file}
@@ -110,6 +91,52 @@ func TestApplyReadoptVerbs(t *testing.T) {
 		}
 		if info, err := os.Stat(at); err != nil || info.Mode().Perm() != 0o640 {
 			t.Errorf("%s: mode %v, %v", c.name, info.Mode(), err)
+		}
+	}
+
+	// What the text of an override makes of those outcomes, asked of the functions that the verbs ask before they write.
+	for _, c := range []struct {
+		name, shadows, body, how, note string
+		outcome                        string // of the check; of a stamp "refused", or "" where it may be made
+		says                           string
+	}{
+		{"check, old text kept", "steps/a.md#One", old, "", "", applyReadoptStale, "STALE-CORE-TEXT"},
+		{"check, two files", "steps/a.md#One, steps/b.md#Two", new, "", "", applyReadoptUndecidable, "several core files (steps/a.md, steps/b.md)"},
+		{"check, heading not in core", "steps/a.md#Three", new, "", "", applyReadoptUndecidable, "#Three is no heading in core/skills/ai-dlc/steps/a.md at " + short},
+		{"check, a lost base", "steps/a.md#One", new, "", "", applyReadoptUndecidable, "Set `base_sha:` to the release commit"},
+		{"readopt, conflict marks", "steps/a.md#One", "<<<<<<< a\n" + new, "readopt", "", "refused", "line(s) 8"},
+		{"reaffirm, conflict marks", "steps/a.md#One", "<<<<<<< a\n" + new, "reaffirm", "it stands", "refused", "line(s) 8"},
+		{"readopt, two files", "steps/a.md#One, steps/b.md#Two", new, "readopt", "", "refused", "one override for each core file"},
+		{"readopt, no heading named", "steps/a.md", new, "readopt", "", "refused", "names no heading"},
+		{"readopt, a pointer", "s.md#Rule", new, "readopt", "", "refused", "POINTER-STUB"},
+		{"reaffirm, two files", "steps/a.md#One, steps/b.md#Two", old, "reaffirm", "ours stays", "", ""},
+		{"reaffirm, a blank reason", "steps/a.md#One", old, "reaffirm", " ", "refused", "needs --note"},
+		{"reaffirm, the printed command as it stands", "steps/a.md#One", old, "reaffirm", applyReadoptWhy, "refused", "needs --note"},
+		{"reaffirm, a pointer", "s.md#Rule", old, "reaffirm", "ours stays", "refused", "POINTER-STUB"},
+		{"readopt, a tab before the #", "steps/c.md\t#One rule", new, "readopt", "", "refused", "#One rule is no heading in "},
+		{"readopt, a second #", "steps/c.md#One rule#zebra", new, "readopt", "", "refused", "#zebra is no heading in "},
+		{"readopt, a comma first", ",steps/c.md#One rule", new, "readopt", "", "refused", "several core files"},
+		{"readopt, a last heading that is a tab", "steps/c.md#One rule, #\t", new, "readopt", "", "refused", "has no heading after it"},
+		{"readopt, a last heading that is a CR", "steps/c.md#One rule, #\r", new, "readopt", "", "refused", "has no heading after it"},
+		{"readopt, one of two headings left out", "steps/c.md#One rule, #One rule#", new, "readopt", "", "refused", "has no heading after it"},
+		{"reaffirm, a tab before the #", "steps/c.md\t#One rule", old, "reaffirm", "ours stays", "", ""},
+		{"retire", "s.md#Rule", old, "retire", "", "", ""},
+	} {
+		text := lay(c.shadows, c.body)
+		if c.name == "check, a lost base" {
+			text = strings.Replace(text, r.Base, strings.Repeat("1", 40), 1)
+		}
+		put(t, w.Root, file, text)
+		got, err := applyReadoptLoad(r.Dist, r.Proj, r.Theirs, file)
+		must(t, err)
+		outcome, lines := "", []string(nil)
+		if c.how == "" {
+			outcome, lines = applyReadoptVerdict(got)
+		} else if lines = applyStampRefusal(got, c.how, c.note); len(lines) > 0 {
+			outcome = "refused"
+		}
+		if said := strings.Join(lines, "\n"); outcome != c.outcome || !strings.Contains(said, c.says) || strings.Count(said, "no heading after it") > 1 {
+			t.Errorf("%s: %q, said:\n%s", c.name, outcome, said)
 		}
 	}
 

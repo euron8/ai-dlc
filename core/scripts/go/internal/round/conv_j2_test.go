@@ -117,6 +117,51 @@ func TestConvJ2Entries(t *testing.T) {
 	if got := convJ2Entries([]byte(text), true); !reflect.DeepEqual(got, want) {
 		t.Errorf("own: %q", got)
 	}
+	entry := func(artifact string) string {
+		return "artifact: " + artifact + "\ndisposition: x\nedit: y\nderivation: z\n"
+	}
+	a, b := convJ2Entry{Artifact: "a.md"}, convJ2Entry{Artifact: "b.md"}
+	for _, c := range []struct {
+		name, text string
+		want       []convJ2Entry
+	}{
+		{"a line of inline backticks opens no fence", entry("a.md") + "```sh x``` ran\n" + entry("b.md"), []convJ2Entry{a, b}},
+		{"an entry quoted three backticks in four", entry("a.md") + "````\n```\n" + entry("q.md") + "```\n````\n" + entry("b.md"), []convJ2Entry{a, b}},
+		{"an entry below a fence that never closes", entry("a.md") + "```\n" + entry("b.md"), []convJ2Entry{a}},
+	} {
+		if got := convJ2Entries([]byte(c.text), true); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: %q", c.name, got)
+		}
+	}
+}
+
+func TestConvJ2FenceReaders(t *testing.T) {
+	for text, want := range map[string]int{
+		"a\n\v```\n": 2, "\f~~~\n": 1, "\r```\n": 1, "  \v```\n": 1, "```\n~~~\n\v```\n": 3,
+		"\t```\n": 0, "  ~~~\n": 0, "```\r\n": 0, "x\v```\n": 0, "\v``\n": 0, "": 0,
+	} {
+		if got := convJ2OddFence([]byte(text)); got != want {
+			t.Errorf("%q: line %d, want %d", text, got, want)
+		}
+	}
+	entry := func(artifact string) string {
+		return "artifact: " + artifact + "\ndisposition: x\nedit: y\nderivation: z\n"
+	}
+	a, b := convJ2Entry{Artifact: "a.md"}, convJ2Entry{Artifact: "b.md"}
+	for _, c := range []struct {
+		name, text string
+		want       []convJ2Entry
+	}{
+		{"no fence", entry("a.md"), nil},
+		{"every fence closed", entry("a.md") + "```\n" + entry("q.md") + "```\n", nil},
+		{"an entry below the open fence", entry("a.md") + "```\n" + entry("b.md"), []convJ2Entry{a, b}},
+		{"a closed quotation above the open fence stays quoted", "```\n" + entry("q.md") + "```\n" + entry("a.md") + "````\n" + entry("b.md") + "```\n", []convJ2Entry{a, b}},
+		{"an entry below the open fence without its labels", entry("a.md") + "```\nartifact: q.md\n", []convJ2Entry{a}},
+	} {
+		if got := convJ2OpenEntries([]byte(c.text)); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: %q", c.name, got)
+		}
+	}
 }
 
 func TestConvJ2Listed(t *testing.T) {
@@ -244,7 +289,15 @@ func TestConvArmJ2One(t *testing.T) {
 	const spec = convHTestDir + convJ2Spec
 	was, mid := convSha([]byte("one\n")), convJ2TestSha("c")
 	disk := convSha([]byte("two\n"))
+	other := convJ2TestSha("d")
 	type files map[string]string
+	one := func(text string) files { return files{"a-repair-p1.md": text} }
+	first, later := convJ2TestTriple(spec, was, mid), convJ2TestTriple(spec, mid, disk)
+	forked := convJ2TestTriple(spec, mid, other)
+	fork := []string{"FAIL converge-j2", "a-repair-p1.md a-repair-p1.md", "history forks"}
+	odd := func(line string) []string {
+		return []string{"FAIL converge-j2", "cannot all be read", "a-repair-p1.md: line " + line + " holds a code fence behind a blank that is no plain space"}
+	}
 	for _, c := range []struct {
 		name          string
 		artifact, sha string
@@ -272,6 +325,19 @@ func TestConvArmJ2One(t *testing.T) {
 		{"a later entry over another file", spec, was, files{"a-repair-p1.md": convJ2TestTriple(spec, was, mid) + convJ2TestTriple("x.md", mid, disk)}, []string{"no chain"}},
 		{"a later entry not structured itself", spec, was, files{"a-repair-p1.md": convJ2TestTriple(spec, was, mid) + "artifact: " + spec + "\nartifact_sha_before: " + mid + "\nartifact_sha_after: " + disk + "\n"}, []string{"no chain"}},
 		{"a later entry does not undo a whole chain", spec, was, files{"a-repair-p1.md": convJ2TestTriple(spec, was, disk) + convJ2TestTriple(spec, was, mid)}, nil},
+		{"a later entry below a line of inline backticks", spec, was, files{"a-repair-p1.md": convJ2TestTriple(spec, was, mid) + "```x``` text\n" + convJ2TestTriple(spec, mid, disk)}, nil},
+		{"a later entry only quoted, three backticks in four", spec, was, files{"a-repair-p1.md": convJ2TestTriple(spec, was, mid) + "````\n```\n" + convJ2TestTriple(spec, mid, disk) + "```\n````\n"}, []string{"FAIL converge-j2", "no chain of repair records"}},
+		{"refused now: a needed later entry below a fence that a marker with words after it does not close", spec, was, one(first + "```\nx\n``` done\n" + later), []string{"FAIL converge-j2", "no chain of repair records"}},
+		{"refused now: a needed later entry in a record with a fence mark behind a vertical tab", spec, was, one(first + "\v```\nx\n\v```\n" + later), odd("7")},
+		{"a fence mark behind a vertical tab closes nothing and is named", spec, was, one(first + "```\n~~~\n\v```\n" + later + "```\n"), odd("9")},
+		{"a fence mark behind a tab closes", spec, was, one(first + "```\n~~~\n\t```\n" + later + "```\n"), nil},
+		{"a fence mark behind a vertical tab where the first entry reaches the disk", spec, was, one(convJ2TestTriple(spec, was, disk) + "```\n\v```\n"), nil},
+		{"a fork below a fence left open", spec, was, one(first + later + "````\nx\n```\n" + forked), fork},
+		{"refused now: a fork below a bare fence that never closes", spec, was, one(first + later + "```\n" + forked), fork},
+		{"a fork below a marker with words after it", spec, was, one(first + later + "```\nx\n``` done\n" + forked), fork},
+		{"a second start only quoted in a closed fence", spec, was, one(first + later + "````\n" + forked + "````\n"), nil},
+		{"a fence left open whose lower entry would complete the chain", spec, was, one(first + "```\n" + later), []string{"FAIL converge-j2", "no chain of repair records"}},
+		{"an entry between fence marks behind vertical tabs", spec, was, one(first + later + "\v````\nx\n\v```\n" + forked + "````\n"), odd("13")},
 		{"two shas", spec, was + " " + was, nil, []string{"UNJUDGED J2\tunreadable"}},
 		{"two shas and a tab", spec, was + "\t" + was, nil, []string{"UNJUDGED J2\tunreadable"}},
 		{"a letter more, in ASCII", spec, was + "a", nil, []string{"UNJUDGED J2\tunreadable"}},

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"ai-dlc/internal/base"
@@ -20,11 +21,11 @@ const (
 	rereadNew  = "Run `scripts/ai-dlc/go/ai-dlc part map f` before the first pass is sent.\n"
 )
 
-// rereadWorld is a release in which three core files change: names in names.md, its meaning too in both.md, and in
-// parts.md names in the first section and the meaning of a child of the second. The program stands outside the project.
-func rereadWorld(t *testing.T, more classifyFiles) (w base.World, c *basetest.Control, dist string, r ClassifyRefs) {
+// rereadFiles is a release in which three core files change: names in names.md, its meaning too in both.md, and in
+// parts.md names in the first section and the meaning of a child of the second.
+func rereadFiles(t *testing.T) (from, theirs classifyFiles) {
 	t.Helper()
-	from, theirs := classifyLayerRelease(t)
+	from, theirs = classifyLayerRelease(t)
 	steps := "core/skills/ai-dlc/steps/"
 	parts := "# P\n\n## 1. Only names\nRUN\n## 2. A parent\nIt stands.\n\n### 2a. Its child\nRUN\nLimit: NUM.\n\n## 3. Alike\nsame\n"
 	from["VERSION"], theirs["VERSION"] = "1.0.0\n", "2.0.0\n"
@@ -32,6 +33,42 @@ func rereadWorld(t *testing.T, more classifyFiles) (w base.World, c *basetest.Co
 		from[steps+name] = rereadOldNames.Replace(strings.NewReplacer("RUN", rereadBoth, "NUM", "3").Replace(text))
 		theirs[steps+name] = strings.NewReplacer("RUN", rereadNew, "NUM", "4").Replace(text)
 	}
+	return from, theirs
+}
+
+// rereadShared is that release for every test here. The first that asks brings the files, for only a test can read them.
+var rereadShared struct {
+	sync.Mutex
+	*sharedRelease
+}
+
+func rereadReleased(t *testing.T) *sharedRelease {
+	t.Helper()
+	from, theirs := rereadFiles(t)
+	rereadShared.Lock()
+	defer rereadShared.Unlock()
+	if rereadShared.sharedRelease == nil {
+		rereadShared.sharedRelease = shareRelease(func() []classifyFiles { return []classifyFiles{from, theirs} })
+	}
+	return rereadShared.sharedRelease
+}
+
+// rereadWorld is a project over that release, which its test changes in its files alone. The program stands outside the project.
+func rereadWorld(t *testing.T, more classifyFiles) (w base.World, c *basetest.Control, dist string, r ClassifyRefs) {
+	t.Helper()
+	w, c = basetest.World(t, basetest.Installed())
+	return rereadOver(t, w, c, more)
+}
+
+// rereadWorldToChange is rereadWorld for a test that commits in the project.
+func rereadWorldToChange(t *testing.T, why basetest.WhyChange) (w base.World, c *basetest.Control, dist string, r ClassifyRefs) {
+	t.Helper()
+	w, c = basetest.WorldToChange(t, why, basetest.Installed())
+	return rereadOver(t, w, c, nil)
+}
+
+func rereadOver(t *testing.T, w base.World, c *basetest.Control, more classifyFiles) (base.World, *basetest.Control, string, ClassifyRefs) {
+	t.Helper()
 	files := classifyFiles{}
 	for name, front := range map[string]string{"names": "steps/names.md", "both": "steps/both.md",
 		"first": "steps/parts.md\nextends: '#1. Only names'", "parent": "steps/parts.md\nextends: '#2. A parent'",
@@ -41,7 +78,7 @@ func rereadWorld(t *testing.T, more classifyFiles) (w base.World, c *basetest.Co
 	for name, text := range more {
 		files[name] = text
 	}
-	w, c, r = classifyPair(t, from, theirs, files)
+	r := rereadReleased(t).over(t, w, files)
 	put(t, w.Root, StampRel, "version: 1.0.0\ncommit: "+r.Base+"\n")
 	w.Cwd, w.Root = w.Root, t.TempDir()
 	return w, c, r.Dist.Dir(), r
@@ -110,9 +147,17 @@ func TestReread(t *testing.T) {
 		t.Errorf("shown though nothing of it is asked:\n%s", out)
 	}
 
-	// The release as a project has it: a bare clone.
-	bare := filepath.Join(t.TempDir(), "clone")
-	git(t, w, w.Cwd, "clone", "-q", "--bare", dist, bare)
+	// The release as a project has it, in a bare repository. The shared one is locked: a copy can be removed again.
+	bare := basetest.EmptyBareAt(t, w, filepath.Join(t.TempDir(), "clone"))
+	for _, held := range []string{"objects", "refs"} {
+		kept := keptTree(t, filepath.Join(dist, ".git", held))
+		for _, f := range kept {
+			if f.Mode.IsDir() {
+				f.Mode |= 0o700
+			}
+		}
+		layTree(t, filepath.Join(bare, held), kept)
+	}
 	res, out, told = rereadCall(w, c, "--record", "--dist", bare, "--theirs", r.Theirs)
 	if res.Exit != 0 || told != "" || res.Values["recorded"] != "2" || res.Values["asked"] != "3" || !strings.Contains(out, "\nrecorded without a reading, no earlier decision: 2\n") {
 		t.Fatalf("exit %d, %v, told %q, printed\n%s", res.Exit, res.Values, told, out)
@@ -167,12 +212,15 @@ func TestRereadHeld(t *testing.T) {
 		must(t, err)
 		register.WriteString(string(b) + "\n")
 	}
-	core := func(ref string) string { return git(t, w, dist, "rev-parse", ref+":core/skills/ai-dlc/steps/names.md") }
+	core := func(ref, name string) string {
+		return git(t, w, dist, "rev-parse", ref+":core/skills/ai-dlc/steps/"+name)
+	}
+	namesWas, namesNow, bothWas := core(r.Base, "names.md"), core(r.Theirs, "names.md"), core(r.Base, "both.md")
 	for _, name := range names {
 		text := rereadText(name, "steps/names.md", "")
 		put(t, w.Cwd, rereadEntry(name), text)
 		blob := projBlobID([]byte(text))
-		was, now := classifyLayerDigest(blob, core(r.Base)), classifyLayerDigest(blob, core(r.Theirs))
+		was, now := classifyLayerDigest(blob, namesWas), classifyLayerDigest(blob, namesNow)
 		switch name {
 		case "last-other":
 			line(name, "1", ClassifyKeepVerdict)
@@ -186,9 +234,9 @@ func TestRereadHeld(t *testing.T) {
 		case "other-key":
 			line(name, "3", "retire")
 		case "edited":
-			line(name, classifyLayerDigest(projBlobID([]byte(text+"before")), core(r.Base)), ClassifyKeepVerdict)
+			line(name, classifyLayerDigest(projBlobID([]byte(text+"before")), namesWas), ClassifyKeepVerdict)
 		case "other-core":
-			line(name, classifyLayerDigest(blob, git(t, w, dist, "rev-parse", r.Base+":core/skills/ai-dlc/steps/both.md")), ClassifyKeepVerdict)
+			line(name, classifyLayerDigest(blob, bothWas), ClassifyKeepVerdict)
 		case "older-core":
 			line(name, classifyLayerDigest(blob, projBlobID([]byte("older"))), ClassifyKeepVerdict)
 		case "unread":
@@ -243,7 +291,9 @@ func TestRereadSigns(t *testing.T) {
 	}
 	for i, text := range oldSignsQuiet {
 		name := fmt.Sprintf("quiet-%02d", i)
-		more[rereadEntry(name)] = rereadText(name, "steps/names.md", oldSignsPut.Replace(text)+"\n")
+		if i%12 == 0 { // a sentence, a list and a path; TestRereadQuiet asks of every one
+			more[rereadEntry(name)] = rereadText(name, "steps/names.md", oldSignsPut.Replace(text)+"\n")
+		}
 	}
 	more[rereadEntry("twin-1")] = rereadText("twin", "steps/names.md", "")
 	more[rereadEntry("twin-2")] = more[rereadEntry("twin-1")]
@@ -262,6 +312,39 @@ func TestRereadSigns(t *testing.T) {
 	}
 }
 
+// Nothing holds an entry back for a text that is no sign, asked of the function that decides it for each entry of a pull.
+func TestRereadQuiet(t *testing.T) {
+	const target = "steps/names.md"
+	at := classifyLayerCorePath(target)
+	from, theirs := rereadFiles(t)
+	in := &classifyLayerInput{Base: "b", Theirs: "t", Core: map[classifyLayerAt]classifyLayerCore{
+		{"b", at}: {There: true, Text: from[at], Blob: projBlobID([]byte(from[at]))}, {"t", at}: {There: true, Text: theirs[at], Blob: projBlobID([]byte(theirs[at]))}}}
+	names := rereadTestNames()
+	held := func(text string) string {
+		e := classifyLayerEntry{Path: rereadEntry("one"), Text: rereadText("one", target, oldSignsPut.Replace(text)+"\n")}
+		e.Blob = projBlobID([]byte(e.Text))
+		r := classifyLayerReading{Entry: e.Path, Target: target, Status: classifyLayerHookDrift, Digest: classifyLayerDigest(e.Blob, in.at("t", target).Blob)}
+		why, _ := rereadHeld(in, e, r, names, []classifyLayerReading{r}, nil)
+		return why
+	}
+	if from[at] == "" || theirs[at] == "" || from[at] == theirs[at] {
+		t.Fatalf("%s holds %q, then %q", at, from[at], theirs[at])
+	}
+	// The control names no old file, which would be told before any sign is asked for.
+	control := [2]string{"folder", "Read `reconcile/` first."}
+	if !slices.Contains(oldSignsAsked, control) {
+		t.Fatalf("%q is no sign of the table", control)
+	}
+	if why := held(control[1]); !strings.HasPrefix(why, "it holds `reconcile/") || !strings.HasSuffix(why, ", which may mean a deleted file or how one was called, at line 8") {
+		t.Errorf("%s: %q is not that it holds a sign", control[1], why)
+	}
+	for _, text := range oldSignsQuiet {
+		if why := held(text); why != "" {
+			t.Errorf("%s: %s", text, why)
+		}
+	}
+}
+
 // One digest stands for every decision on an entry and its core file. An open one that is not proven holds the entry back.
 func TestRereadOneDigest(t *testing.T) {
 	basetest.Beside(t)
@@ -276,7 +359,7 @@ func TestRereadOneDigest(t *testing.T) {
 
 func TestRereadOverride(t *testing.T) {
 	basetest.Beside(t)
-	w, c, dist, r := rereadWorld(t, nil)
+	w, c, dist, r := rereadWorldToChange(t, basetest.BetweenRuns)
 	put(t, w.Cwd, classifyLayerOverrides+"/ours.md", "---\nshadows: steps/parts.md#1. Only names\nbase_sha: "+r.Base+"\n---\n## 1. Only names\n"+rereadOwn+"\n")
 	res, out, _ := rereadCall(w, c, "--record", "--dist", dist, "--theirs", r.Theirs)
 	if res.Exit != 0 || res.Values["recorded"] != "2" || res.Values["asked"] != "4" || !strings.Contains(out, "overrides/ours.md, '1. Only names': no passage") ||
@@ -321,11 +404,28 @@ func TestRereadRefuses(t *testing.T) {
 	refused("no stamp", "names a commit", w, good...)
 	put(t, w.Cwd, StampRel, string(stamp))
 	deaf := w
-	deaf.FS = rereadDeaf{w.FS}
+	deaf.FS = rereadDeaf{releaseListed{w.FS, dist}}
 	refused("an append that did not happen", "does not read back", deaf, good...)
 	if res, _, told := rereadCall(w, c, good...); res.Exit != 0 || res.Values["recorded"] != "2" {
 		t.Errorf("the same call with nothing wrong: exit %d, told %q", res.Exit, told)
 	}
+}
+
+// releaseListed is the file system of a World that lists the way to the release at dist too: above the test's own directory a World lists
+// only what leads there, and one that is wrapped resolves every path by those lists.
+type releaseListed struct {
+	base.FS
+	dist string
+}
+
+func (f releaseListed) ReadDir(p string) ([]string, error) {
+	names, err := f.FS.ReadDir(p)
+	if down, above := strings.CutPrefix(f.dist, strings.TrimSuffix(p, "/")+"/"); err == nil && above {
+		if name, _, _ := strings.Cut(down, "/"); !slices.Contains(names, name) {
+			names = append(slices.Clone(names), name)
+		}
+	}
+	return names, err
 }
 
 type rereadDeaf struct{ base.FS }

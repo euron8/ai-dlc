@@ -111,7 +111,7 @@ func TestWriteArtpathWrite(t *testing.T) {
 		{"absolute", r + "area/reviews/s312-x.md", std},
 		{"relative to the root", "area/reviews/s312-x.md", std},
 		{"the second scan root", r + "area/log/x-s312.md", "area/log/s312/x.md"},
-		{"a directory that is not there", r + "area/reviews/new/deep/s312-x.md", "area/reviews/new/deep/s312/x.md"},
+		{"a directory that is not there", r + "area/reviews/new/deep/s312-x.md", "area/reviews/s312/new/deep/x.md"},
 		{"in the slot", r + "area/reviews/s312/s312-x.md", std},
 		{"a leading dot", "./area/reviews/s312-x.md", std},
 		{"doubled slashes", r + "/area//reviews//s312-x.md", std},
@@ -121,8 +121,8 @@ func TestWriteArtpathWrite(t *testing.T) {
 		{"out of the root and back", r + "../" + filepath.Base(w.Root) + "/area/reviews/s312-x.md", std},
 		{"the root by another name", other + "/area/reviews/s312-x.md", std},
 		{"through a link into a scan root", r + "short/s312-x.md", std},
-		{"through a link out of the project", r + "area/reviews/away/s312-x.md", "area/reviews/away/s312/x.md"},
-		{"the root by another name and a link out", other + "/area/reviews/away/s312-x.md", "area/reviews/away/s312/x.md"},
+		{"through a link out of the project", r + "area/reviews/away/s312-x.md", "area/reviews/s312/away/x.md"},
+		{"the root by another name and a link out", other + "/area/reviews/away/s312-x.md", "area/reviews/s312/away/x.md"},
 		{"up from a link that leads out", r + "area/reviews/away/../s312-x.md", std},
 		{"a trailing newline", r + "area/reviews/s312-x.md\n", std},
 		{"trailing newlines", r + "area/reviews/s312-x.md\n\n", std},
@@ -241,7 +241,7 @@ func TestWriteArtpathBashOnce(t *testing.T) {
 	const bad = "area/reviews/s312-x.md"
 	writeArtpathPut(t, w, bad, "x")
 	got := writeArtpathRun(t, w, "touch "+bad, nil)
-	line := "- " + bad + " -> area/reviews/s312/x.md    remedy: mkdir -p 'area/reviews/s312' && mv '" + bad + "' 'area/reviews/s312/x.md'\n"
+	line := "- " + bad + " -> area/reviews/s312/x.md    remedy: mkdir -p 'area/reviews/s312' && [ ! -e 'area/reviews/s312/x.md' ] && [ ! -L 'area/reviews/s312/x.md' ] && mv -n '" + bad + "' 'area/reviews/s312/x.md'\n"
 	if strings.Count(got, line) != 1 || strings.Count(got, "\n- ") != 1 {
 		t.Fatalf("got %q", got)
 	}

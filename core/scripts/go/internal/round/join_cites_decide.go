@@ -58,8 +58,8 @@ type joinCitePart struct {
 	Tokens []string
 }
 
-// joinCiteParts reads the tokens each part's `edit:` lines cite. An escalated entry cites nothing, and neither
-// does a value that names no write.
+// joinCiteParts reads the tokens each part's `edit:` lines cite, outside code fences. An escalated entry cites
+// nothing, and neither does a value that names no write.
 func joinCiteParts(parts []joinFile, at joinCitePlace) []joinCitePart {
 	var out []joinCitePart
 	for _, p := range parts {
@@ -71,8 +71,10 @@ func joinCiteParts(parts []joinFile, at joinCitePlace) []joinCitePart {
 			}
 			held, escalated = nil, false
 		}
+		var fence mergeReviewFence
 		for _, l := range joinFieldLines(p.Data) {
 			switch {
+			case fence.Skip(l):
 			case joinFieldHeadingRE.MatchString(l):
 				flush()
 			case JoinDispositionKey(l):
@@ -99,10 +101,11 @@ type joinCiteEsc struct{ Key, Token string }
 // joinCiteEscalated reads the files one part's escalated entries name, outside code fences.
 func joinCiteEscalated(name string, data []byte) []joinCiteEsc {
 	var (
-		out              []joinCiteEsc
-		held             []string
-		heading          string
-		escalated, fence bool
+		out       []joinCiteEsc
+		held      []string
+		heading   string
+		escalated bool
+		fence     mergeReviewFence
 	)
 	flush := func() {
 		if escalated {
@@ -116,12 +119,8 @@ func joinCiteEscalated(name string, data []byte) []joinCiteEsc {
 		held, escalated = nil, false
 	}
 	for _, l := range joinFieldLines(data) {
-		if t := strings.TrimLeft(l, base.Blanks); strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			fence = !fence
-			continue
-		}
 		switch {
-		case fence:
+		case fence.Skip(l):
 		case joinFieldHeadingRE.MatchString(l):
 			flush()
 			heading = strings.NewReplacer("\t", " ", "\r", " ").Replace(joinFieldHashesRE.ReplaceAllString(l, ""))

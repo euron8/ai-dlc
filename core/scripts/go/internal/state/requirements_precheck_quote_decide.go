@@ -97,8 +97,8 @@ func requirementsPrecheckSpan(from, to string) (first, last int) {
 // order of their lines. A cite of a line that is in no block (no such file, past its end, above its first
 // heading) is not judged and covers no quote.
 func requirementsPrecheckWords(docs []requirementsPrecheckDoc, slot string, answers, requests record.RequirementsHistoryLines) (out []requirementsPrecheckFinding) {
-	allAnswers := requirementsPrecheckFlat(strings.Join(answers.Lines, " "))
-	allRequests := requirementsPrecheckFlat(strings.Join(requests.Lines, " "))
+	allAnswers := requirementsPrecheckFlat(strings.Join(answers.Lines(), " "))
+	allRequests := requirementsPrecheckFlat(strings.Join(requests.Lines(), " "))
 	for _, doc := range docs {
 		for i, l := range doc.Lines {
 			quotes := requirementsPrecheckQuotes(l)

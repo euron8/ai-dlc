@@ -12,7 +12,7 @@ import (
 // A release after an unfinished one is refused with nothing written, and both ways out that the refusal names work.
 func TestApplyFlight(t *testing.T) {
 	basetest.Beside(t)
-	k := newApplyOpenKit(t)
+	k := newApplyOpenKitToChange(t, basetest.BetweenRuns)
 	refused := func(when string) {
 		t.Helper()
 		before := k.held(t)
@@ -67,7 +67,7 @@ func TestApplyFlight(t *testing.T) {
 // Which marker is of this pull: the core files of both its ends decide.
 func TestApplyFlightSame(t *testing.T) {
 	basetest.Beside(t)
-	k := newApplyOpenKit(t)
+	k := newApplyOpenKitToChange(t, basetest.OnlyThisTest) // a release with another template
 	a, err := applyOpen(k.w, k.first)
 	must(t, err)
 	// A release with the core files of the first and another template.
@@ -110,7 +110,8 @@ func TestApplyFlightSame(t *testing.T) {
 	}
 }
 
-// A merge made between two runs of one pull counts: the second run keeps what the first recorded before it.
+// A merge made between two runs of one pull counts: the second run keeps what the first recorded before it. Where the stamp then moved and the
+// finish was stopped, that merge is not asked for again, and the finish that the apply names ends the pull.
 func TestApplyFlightAgain(t *testing.T) {
 	basetest.Beside(t)
 	k := newApplyOpenKit(t)
@@ -121,7 +122,29 @@ func TestApplyFlightAgain(t *testing.T) {
 	put(t, k.w.Root, applyOpenBoth, "a mine\nb\nc\nd\ne\nf\ng 2\n")
 	_, err = k.bring(k.w, k.first)
 	must(t, err)
+	marker, err := os.ReadFile(k.at(applyMarkerRel))
+	must(t, err)
 	k.finish("merged, and applied again", k.first)
+	arrived := func(when, says string, not string) {
+		t.Helper()
+		before := k.held(t)
+		rep, err := ApplyRun(k.w, k.first)
+		if err != nil || rep.Outcome != ApplyAlreadyApplied || rep.Wrote || !strings.Contains(rep.Cause, says) || not != "" && strings.Contains(rep.Cause, not) {
+			t.Errorf("%s: %+v %v", when, rep, err)
+		}
+		if !maps.Equal(before, k.held(t)) {
+			t.Errorf("%s: something was written", when)
+		}
+	}
+	arrived("finished", "nothing to apply", "still stands")
+	put(t, k.w.Root, applyMarkerRel, string(marker))
+	arrived("the marker still stands", NextStep(applyNextFinish, k.first.Base, k.first.Theirs), "")
+	k.finish("as it was told", k.first)
+	stamp, _, err := StampRead(k.r.Proj)
+	must(t, err)
+	// The marker of a later pull: its own finish is named.
+	k.mark(t, func(m *applyMarker) { m.Base, m.Theirs = k.first.Theirs, k.next.Theirs })
+	arrived("a later pull is unfinished", NextStep(applyNextFinish, stamp.Commit.Value, k.next.Theirs), "")
 }
 
 // A pull that starts at another release than the stamp names is refused, and one from the stamp's goes on over the
@@ -152,40 +175,6 @@ func TestApplyFlightBase(t *testing.T) {
 	must(t, err)
 	k.finish("the merge the other base did not ask for", k.first, "finish-classify-unmerged")
 
-}
-
-// The stamp moved and the finish was stopped: a merge that was made is not asked for again, and the finish that the
-// apply names ends the pull.
-func TestApplyFlightArrived(t *testing.T) {
-	basetest.Beside(t)
-	k := newApplyOpenKit(t)
-	put(t, k.w.Root, applyOpenBoth, "a mine\nb\nc\nd\ne\nf\ng\n")
-	_, err := k.bring(k.w, k.first)
-	must(t, err)
-	put(t, k.w.Root, applyOpenBoth, "a mine\nb\nc\nd\ne\nf\ng 2\n")
-	marker, err := os.ReadFile(k.at(applyMarkerRel))
-	must(t, err)
-	k.finish("merged", k.first)
-	arrived := func(when, says string, not string) {
-		t.Helper()
-		before := k.held(t)
-		rep, err := ApplyRun(k.w, k.first)
-		if err != nil || rep.Outcome != ApplyAlreadyApplied || rep.Wrote || !strings.Contains(rep.Cause, says) || not != "" && strings.Contains(rep.Cause, not) {
-			t.Errorf("%s: %+v %v", when, rep, err)
-		}
-		if !maps.Equal(before, k.held(t)) {
-			t.Errorf("%s: something was written", when)
-		}
-	}
-	arrived("finished", "nothing to apply", "still stands")
-	put(t, k.w.Root, applyMarkerRel, string(marker))
-	arrived("the marker still stands", NextStep(applyNextFinish, k.first.Base, k.first.Theirs), "")
-	k.finish("as it was told", k.first)
-	stamp, _, err := StampRead(k.r.Proj)
-	must(t, err)
-	// The marker of a later pull: its own finish is named.
-	k.mark(t, func(m *applyMarker) { m.Base, m.Theirs = k.first.Theirs, k.next.Theirs })
-	arrived("a later pull is unfinished", NextStep(applyNextFinish, stamp.Commit.Value, k.next.Theirs), "")
 }
 
 func applyRowSays(rows []ApplyRow, code, says string) bool {

@@ -93,6 +93,11 @@ previous session.
      `scripts/ai-dlc/go/ai-dlc snapshot update --row-delete <agent>` per row, having carried anything they tell you
      into Recent Activity or Open Items with `--activity` or `--open-item`. They are a handoff RECORD with a
      reader, not permanent history, and nothing else ever removes them.)
+
+     Where an `in-flight` row's `dispatched-at` cell is `-`, read its deliverable first.
+     If it is there, finished and the work of this dispatch, not an earlier file at
+     the same path, consume it. Otherwise arm the beat for it without `--since`.
+
    - Holds come only from the committed `held:` Open Items, never from story
      prose; run `scripts/ai-dlc/go/ai-dlc check held-stories`, dispatch each
      UNBLOCKED story it prints and run each `run:` line it prints. Exit 2

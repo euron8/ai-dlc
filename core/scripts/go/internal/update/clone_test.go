@@ -22,9 +22,7 @@ type upstream struct{ dir, url, first, main, tag, branch, loose string }
 var upstreamHeld upstream
 
 var upstreamMade = basetest.Prepare(func(m *basetest.Making) error {
-	t, w, dir := preparing{}, m.World, m.Place("up stream")
-	must(t, os.Mkdir(dir, 0o755))
-	gitMade(w, dir, "init", "-q", "-b", "main")
+	t, w, dir := preparing{}, m.World, m.World.Root
 	gitMade(w, dir, "config", "uploadpack.allowAnySHA1InWant", "true")
 	commit := func(text string) string {
 		put(t, dir, "VERSION", text)
@@ -43,7 +41,7 @@ var upstreamMade = basetest.Prepare(func(m *basetest.Making) error {
 	u.main = commit("2")
 	upstreamHeld = u
 	return nil
-})
+}, basetest.Named("up stream"))
 
 // gitMade is git for a preparation, which has no test: what would fail one ends the preparation.
 func gitMade(w base.World, dir string, args ...string) string {
@@ -54,8 +52,8 @@ func gitMade(w base.World, dir string, args ...string) string {
 	return strings.TrimSuffix(string(out.Stdout), "\n")
 }
 
-// newUpstream is an upstream of the test's own, which it only fetches from. It stands beside no project: the World given asks nothing of
-// it here.
+// newUpstream is an upstream of the test's own, which it only fetches from. It is the copy's own project, and no other stands
+// beside it: the World given is not asked here.
 func newUpstream(t *testing.T, _ base.World) upstream {
 	t.Helper()
 	_, _, places := upstreamMade.Copy(t)
@@ -71,7 +69,7 @@ func newUpstreamToChange(t *testing.T, why basetest.WhyChange) upstream {
 
 func upstreamAt(places basetest.Places) upstream {
 	u := upstreamHeld
-	u.dir = places["up stream"]
+	u.dir = places[basetest.Project]
 	u.url = "file://" + u.dir
 	return u
 }

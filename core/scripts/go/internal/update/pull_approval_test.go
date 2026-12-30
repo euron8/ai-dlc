@@ -12,7 +12,7 @@ import (
 
 func TestPullMergeApproval(t *testing.T) {
 	basetest.Beside(t)
-	w, c := basetest.World(t)
+	w, c := basetest.WorldToChange(t, basetest.BetweenRuns)
 	c.SetEnv("CLAUDE_CODE_SESSION_ID", "s1")
 	req, ans := w.Root+"/"+pullRequestsRel, w.Root+"/"+pullAnswersRel
 	run := w.Root + "/.git/ai-dlc-pull"
@@ -27,6 +27,15 @@ func TestPullMergeApproval(t *testing.T) {
 		outcome := []string{"preapproved", "not-preapproved", "undecided"}[exit]
 		if r.Exit != exit || r.Values["outcome"] != outcome || !strings.HasPrefix(got, line) || strings.Count(got, "\n") != 1 {
 			t.Errorf("%s: %+v %q", name, r, got)
+		}
+	}
+	// asks is the same with no release named, asked of the function that the verb and the delivery call.
+	p, dir, err := pullProject(w)
+	must(t, err)
+	asks := func(name string, exit int, line string) {
+		t.Helper()
+		if a := pullApproval(w, p, dir, ""); a.Exit != exit || !strings.HasPrefix(a.line(), line) || strings.Contains(a.line(), "\n") {
+			t.Errorf("%s: %+v %q", name, a, a.line())
 		}
 	}
 	put := func(path, text string) {
@@ -59,40 +68,40 @@ func TestPullMergeApproval(t *testing.T) {
 	want("standing", 0, yes)
 
 	put(req, on+"\x00")
-	want("a NUL in the requests", 2, no+pullRequestsRel+" holds a NUL")
+	asks("a NUL in the requests", 2, no+pullRequestsRel+" holds a NUL")
 	put(req, on)
 	put(ans, "\x00\n")
-	want("a NUL in the answers", 2, no+pullAnswersRel+" holds a NUL")
+	asks("a NUL in the answers", 2, no+pullAnswersRel+" holds a NUL")
 	put(ans, "")
-	want("an empty answers history", 0, yes)
+	asks("an empty answers history", 0, yes)
 	gone(ans)
 	if err := os.Mkdir(ans, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	want("answers a directory", 2, no+ans+" cannot be read")
+	asks("answers a directory", 2, no+ans+" cannot be read")
 	gone(ans)
 
 	gone(req)
 	if err := os.Mkdir(req, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	want("requests a directory", 2, no+req+" cannot be read")
+	asks("requests a directory", 2, no+req+" cannot be read")
 	gone(req)
 	if err := os.Symlink("nowhere", req); err != nil {
 		t.Fatal(err)
 	}
-	want("a link to nothing", 2, no+req+" cannot be read")
+	asks("a link to nothing", 2, no+req+" cannot be read")
 	gone(req)
 	if err := syscall.Mkfifo(req, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	want("a fifo", 2, no+req+" cannot be read")
+	asks("a fifo", 2, no+req+" cannot be read")
 	put(req, on)
 	if err := os.Chmod(req, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.ReadFile(req); err != nil {
-		want("no read permission", 2, no+req+" cannot be read")
+		asks("no read permission", 2, no+req+" cannot be read")
 	}
 	put(req, on)
 
@@ -115,27 +124,27 @@ func TestPullMergeApproval(t *testing.T) {
 	put(snap, "ai-dlc-dirty-snapshot 2 "+strings.Repeat("f", 40)+" run-1\n")
 	want("bound to another", 1, no+"the entry approved another pull")
 	put(bound, "junk\n")
-	want("a damaged approval row", 2, no+bound+" does not parse")
+	asks("a damaged approval row", 2, no+bound+" does not parse")
 	gone(bound)
 	if err := os.Mkdir(bound, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	want("approvals a directory", 2, no+bound+" cannot be read")
+	asks("approvals a directory", 2, no+bound+" cannot be read")
 	gone(bound)
 	gone(snap)
 	c.SetEnv("CLAUDE_CODE_SESSION_ID", "s2")
-	want("another session", 1, no+"no standing approval")
+	asks("another session", 1, no+"no standing approval")
 
 	put(req, on)
 	pullTestGit(t, w, "commit", "-q", "--allow-empty", "-m", "one")
 	pullTestGit(t, w, "checkout", "-q", "-b", "ai-dlc-update/untangle-1")
-	want("an untangle branch", 1, no+"an untangle branch")
+	asks("an untangle branch", 1, no+"an untangle branch")
 	pullTestGit(t, w, "tag", "ai-dlc-update/untangle-1")
-	want("an untangle branch with a tag of its name", 1, no+"an untangle branch")
+	asks("an untangle branch with a tag of its name", 1, no+"an untangle branch")
 	pullTestGit(t, w, "checkout", "-q", "-b", "ai-dlc-update/1.2.3-reconcile-1")
-	want("an update branch", 0, yes)
+	asks("an update branch", 0, yes)
 	pullTestGit(t, w, "checkout", "-q", "--detach")
-	want("on no branch", 1, no+"the checkout is on no branch")
+	asks("on no branch", 1, no+"the checkout is on no branch")
 	gone(w.Root + "/.git")
 	want("no repository", 2, no+"git finds no repository at "+w.Root)
 

@@ -44,9 +44,34 @@ func TestStampNeedsAConvergedPass(t *testing.T) {
 	refused(t, "no block", s, DefaultProfile, "# Pass\n", "", 1, "no parseable provenance block")
 	refused(t, "a marker, no envelope", s, DefaultProfile, "# Pass\n"+tMarker+"\n", "", 1, "malformed envelope")
 	refused(t, "a bad line", s, DefaultProfile, passOf(tOpen+"\nnot a field\n"+tClose), "", 1, "malformed")
-	// The last block is the one read.
-	refused(t, "the last block has not converged", s, DefaultProfile, passOf(native().block(), native().with("verdict", "CONTINUE").block()), "", 1, "not EXIT_CONDITION_MET")
-	plan(t, s, DefaultProfile, passOf(native().with("verdict", "CONTINUE").block(), native().block()), "")
+}
+
+// A pass whose whole blocks differ is not stamped from, whichever stands last. Blocks that are alike are judged as one,
+// and an opening that is only quoted is no whole block.
+func TestStampBlocksThatDiffer(t *testing.T) {
+	s := tSchema(t, nil)
+	good, not := native().block(), native().with("verdict", "CONTINUE").block()
+	const say, next = "differ in `verdict`", "Write the next pass, with one provenance block, then stamp again"
+	refused(t, "met, then not", s, DefaultProfile, passOf(good, not), "", 1, say)
+	refused(t, "not, then met", s, DefaultProfile, passOf(not, good), "", 1, say)
+	refused(t, "what to do", s, DefaultProfile, passOf(not, good), "", 1, next)
+	refused(t, "the middle one of three", s, DefaultProfile, passOf(good, not, good), "", 1, say)
+	// An earlier release wrote the id it was given into the last of two equal blocks alone.
+	refused(t, "alike in all but the id", s, DefaultProfile, passOf(native().with("tool_use_id", "toolu_placeholder").block(), good), "", 1, "differ in `tool_use_id`")
+	refused(t, "before the skill is judged", s, DefaultProfile, passOf(good, skillBlock("bmad-prd").block()), "", 1, "differ in `skill`, `verdict`")
+	refused(t, "alike, and not converged", s, DefaultProfile, passOf(not, not), "", 1, "not EXIT_CONDITION_MET")
+	if p := plan(t, s, DefaultProfile, passOf(good, good), ""); p.Verdict != verdictMet || len(p.Blocks) != 2 {
+		t.Errorf("two blocks alike: %+v", p)
+	}
+	// The convergence verbs do read this one as a second block.
+	quoted := passOf(good) + "It said " + tOpen + " (cut)\nverdict: CONTINUE\n"
+	if p := plan(t, s, DefaultProfile, quoted, ""); p.Verdict != verdictMet || len(p.Blocks) != 1 {
+		t.Errorf("an opening that is quoted: %+v", p)
+	}
+	// A one-shot review has no next pass.
+	one := oneShot()
+	refused(t, "a one-shot", s, "bug-story-provenance", passOf(one.with("findings_major", "7").block(), one.block()), "", 1, "Have the reviewer leave one provenance block in the file, then stamp again")
+	plan(t, s, "bug-story-provenance", passOf(one.block(), one.block()), "")
 }
 
 // Q10: only a profile a story is stamped under is taken.
@@ -210,24 +235,24 @@ func TestSeriesChoice(t *testing.T) {
 	}
 }
 
-// Must-not 36: the backfill changes the id line of the block that was read, and no other byte.
+// Must-not 36: the backfill changes the id line of every whole block of the pass, and no other byte.
 func TestBackfill(t *testing.T) {
 	s := tSchema(t, nil)
-	first := native().with("tool_use_id", "toolu_first_block_1")
 	last := native().with("tool_use_id", "toolu_placeholder")
 	for name, nl := range map[string]string{"newlines": "\n", "carriage return and newline": "\r\n", "lone carriage returns": "\r"} {
-		raw := []byte(strings.ReplaceAll("\u00e9t\u00e9\n"+passOf(first.block(), last.block())+"tool_use_id: outside\n", "\n", nl))
+		raw := []byte(strings.ReplaceAll("\u00e9t\u00e9\n"+passOf(last.block()+"\ntool_use_id: between", last.block())+"tool_use_id: outside\n", "\n", nl))
 		text, _ := Text(raw)
 		p := plan(t, s, DefaultProfile, text, "toolu_real_id_42")
-		out, changed := backfill(raw, text, p.Block, p.ToolUseID)
-		want := strings.Replace(string(raw), "tool_use_id: toolu_placeholder", "tool_use_id: toolu_real_id_42", 1)
+		out, changed := backfill(raw, p.Blocks, p.ToolUseID)
+		want := strings.ReplaceAll(string(raw), "tool_use_id: toolu_placeholder", "tool_use_id: toolu_real_id_42")
 		if !changed || string(out) != want {
 			t.Errorf("%s: backfilled pass:\n%q\nwant:\n%q", name, out, want)
 		}
-		if !strings.Contains(string(out), "toolu_first_block_1") || !strings.Contains(string(out), "tool_use_id: outside") {
-			t.Errorf("%s: a line outside the block read was changed", name)
+		if strings.Count(string(out), "tool_use_id: toolu_real_id_42") != 2 || !strings.Contains(string(out), "tool_use_id: between") || !strings.Contains(string(out), "tool_use_id: outside") {
+			t.Errorf("%s: not both blocks were written, or a line outside them was", name)
 		}
-		again, changed := backfill(out, strings.Replace(text, "toolu_placeholder", "toolu_real_id_42", 1), p.Block, p.ToolUseID)
+		after, _ := Text(out)
+		again, changed := backfill(out, plan(t, s, DefaultProfile, after, "").Blocks, p.ToolUseID)
 		if changed || string(again) != string(out) {
 			t.Errorf("%s: a second backfill changed the pass", name)
 		}
@@ -236,14 +261,14 @@ func TestBackfill(t *testing.T) {
 	twice := []byte(passOf(twiceEdit(t, last.block(), "mode: ", "tool_use_id: toolu_placeholder # again\nmode: ")))
 	both, _ := Text(twice)
 	p := plan(t, s, DefaultProfile, both, "toolu_real_id_42")
-	out, changed := backfill(twice, both, p.Block, p.ToolUseID)
+	out, changed := backfill(twice, p.Blocks, p.ToolUseID)
 	if after := plan(t, s, DefaultProfile, string(out), ""); !changed || after.ToolUseID != "toolu_real_id_42" || strings.Count(string(out), "tool_use_id: toolu_real_id_42\n") != 2 {
 		t.Errorf("an id given twice: %q", out)
 	}
 	// A block with no id line at the start of a line is left alone.
 	raw := []byte(passOf(tOpen + "\nskill: x\n  tool_use_id: indented\n" + tClose))
 	text, _ := Text(raw)
-	if out, changed := backfill(raw, text, Blocks(s, text)[0], "toolu_real_id_42"); changed || string(out) != string(raw) {
+	if out, changed := backfill(raw, Blocks(s, text), "toolu_real_id_42"); changed || string(out) != string(raw) {
 		t.Error("an indented id line was rewritten")
 	}
 }

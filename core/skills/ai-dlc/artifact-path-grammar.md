@@ -465,8 +465,9 @@ reader can act on it, instead of in a filename nothing parses).
 **AN INTER-SPRINT EPOCH TAKES THE CLOSED SPRINT'S SLOT PLUS AN ORDINAL, AND THAT IS WHAT THE
 ORDINAL IS FOR.** A hook-written log re-fills after its retro rotation, so route-fresh-start.md Step 1a can
 find it over budget at the START of the next sprint. The closed
-sprint's `<basename>-archive.md` is already that retro's output, so the epoch goes to
-`<basename>-archive-2.md` beside it, or to the next ordinal whose file is not there yet. **Never overwrite the existing archive** (Rule 25(a)
+sprint's `<basename>-archive.md` is that retro's output, so the epoch always takes a number:
+`<basename>-archive-2.md`, or the next ordinal whose file is not there yet, whether or not
+`<basename>-archive.md` is there. **Never overwrite an existing archive** (Rule 25(a)
 no-loss, irreversible), and never mint a status token like `-pending`: the ordinal already
 covers this and a second spelling would be the fourth destination this file exists to prevent.
 
@@ -476,9 +477,9 @@ already gives that number.
 **AN ORDINAL ARCHIVE MUST STATE ITS SPAN IN ITS FIRST LINE, AND `mv` CANNOT DO THAT.** The move
 preserves bytes, so the archive opens with the live log's re-seeded header and claims a span it
 does not have. Write the line explicitly after the move, in the form
-`<!-- covers s<first>..s<last> -->`. The next sprint's retro opens the inter-sprint archives of
-the flow log and of the context-mode protection log in the closed sprint's slot and reads their
-span from that line (`retro.md`: the flow log in the steerability audit, the protection log in
+`<!-- covers s<first>..s<last> -->`. The next sprint's retro opens the inter-sprint archives in
+the closed sprint's slot and reads their span from that line (`retro.md`: the flow log in the
+steerability audit, and the context-mode protection log, the compaction log and the gate log in
 section 3).
 
 **A BASENAME ALREADY ON DISK MAY VIOLATE ALL OF THIS, AND NOTHING MIGRATES IT.** Measured on the

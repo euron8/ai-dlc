@@ -71,19 +71,13 @@ func TestAnUpdateIsNotCarriedAlong(t *testing.T) {
 		k.delivers("the delivery", pair(k, "")[1:])
 		k.leaves("committed")
 		// The record of the update stands beside an edit of the project's own, in a file of the update.
-		put(t, k.w.Root, ".claude/skills/ai-dlc/steps/plain.md", "mine\n")
+		plain := filepath.Join(k.w.Root, ".claude/skills/ai-dlc/steps/plain.md")
+		wrote := k.read(plain)
+		must(t, os.WriteFile(plain, []byte("mine\n"), 0o644))
 		if out := k.leaving(0); out != "DIRTY .claude/skills/ai-dlc/steps/plain.md\n" {
 			t.Errorf("an edit after the commit: %q", out)
 		}
-	})
-	t.Run("delivered", func(t *testing.T) {
-		basetest.Beside(t)
-		k := newAppliedKit(t)
-		k.types("the finish", pair(k, PullFinishVerb), 0)
-		k.delivers("the delivery", pair(k, "")[1:])
 		// A file is as the update wrote it and uncommitted, for the project took it back and made it again.
-		plain := filepath.Join(k.w.Root, ".claude/skills/ai-dlc/steps/plain.md")
-		wrote := k.read(plain)
 		git(t, k.w, k.w.Root, "checkout", "-q", "main", "--", plain)
 		k.commit()
 		must(t, os.WriteFile(plain, []byte(wrote), 0o644))

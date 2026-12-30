@@ -109,6 +109,19 @@ func isStopped(pid int) bool {
 	return e == 0 && info.code == codeStopped
 }
 
+// isLost says that a child of this process is neither stopped, nor continued since it last stopped, nor ended. The system marks a command
+// as stopped a moment before it suspends it, and a SIGCONT that comes in between is lost: the command stays suspended and reads so. One that
+// never stopped or was continued by nobody reads so too, so it is asked only once a continue was sent. It takes nothing from any wait.
+func isLost(pid int) bool {
+	const byPid, noHang, exited, stopped, continued, noWait = 1, 1, 4, 8, 0x10, 0x20 // P_PID, WNOHANG, WEXITED, WSTOPPED, WCONTINUED, WNOWAIT
+	var info struct {                                                                // siginfo_t, which the system leaves as it is when there is nothing to tell
+		signo, errno, code, pid int32
+		_                       [88]byte
+	}
+	_, _, e := syscall.Syscall6(syscall.SYS_WAITID, byPid, uintptr(pid), uintptr(unsafe.Pointer(&info)), noHang|exited|stopped|continued|noWait, 0, 0)
+	return e == 0 && info.code == 0 // an error: it was waited for, and the number may be another's
+}
+
 // killedBy waits for the end of a child of this process and gives the signal it died of, else 0. The child is still to be waited for.
 func killedBy(pid int) int {
 	const byPid, exited, noWait, codeKilled, codeDumped = 1, 4, 0x20, 2, 3 // P_PID, WEXITED, WNOWAIT, CLD_KILLED, CLD_DUMPED

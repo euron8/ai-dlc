@@ -14,19 +14,19 @@ import (
 
 // The handoff guard's decisions over plain facts.
 
-// lifeHandoffAsk is the operator's newest words on one line, and when they were given. words reads one line of
-// the transcript as the operator's; a line that is no record at all takes nothing away.
-func lifeHandoffAsk(recs []lifeRec, words func(lifeRec) string) (text, stamp string) {
+// lifeHandoffAsk is the operator's newest words, in the runs that words gives for a line of the transcript, and when they were
+// given. A line that is no record at all takes nothing away.
+func lifeHandoffAsk(recs []lifeRec, words func(lifeRec) []string) (runs []string, stamp string) {
 	for i := len(recs) - 1; i >= 0; i-- {
-		if t := words(recs[i]); t != "" {
-			return strings.ReplaceAll(t, "\n", " "), recs[i].Stamp
+		if runs := words(recs[i]); len(runs) > 0 {
+			return runs, recs[i].Stamp
 		}
 	}
-	return "", ""
+	return nil, ""
 }
 
-// lifeBesideResult is the text of a user line that carries a tool's result too, on one line; "" for any other
-// line, a teammate's included.
+// lifeBesideResult is the text of a user line that carries a tool's result too, each block on lines of its
+// own; "" for any other line, a teammate's included.
 func lifeBesideResult(r lifeRec) string {
 	if r.Role != "user" || r.Line.Sidechain {
 		return ""
@@ -42,7 +42,7 @@ func lifeBesideResult(r lifeRec) string {
 	if !result {
 		return ""
 	}
-	return strings.ReplaceAll(strings.Join(texts, " "), "\n", " ")
+	return strings.Join(texts, "\n")
 }
 
 // lifeVerbSaid is what the lead's calls of one verb printed, from the second since on. A call says something when it

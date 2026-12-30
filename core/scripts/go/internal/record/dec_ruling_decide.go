@@ -275,9 +275,15 @@ type decRulingFile struct {
 	Lines   []string
 }
 
+// decRulingHistory is one operator history as it was read; one that is not there has Present false.
+type decRulingHistory struct {
+	Present bool
+	DecHistPlaces
+}
+
 // decRulingSources is what a row's source is judged against.
 type decRulingSources struct {
-	Requests, Answers decRulingFile
+	Requests, Answers decRulingHistory
 	Decisions         []decRulingFile // in the schema's order
 }
 
@@ -355,15 +361,25 @@ var (
 	decRulingClassToken    = regexp.MustCompile(`^[a-z0-9-]*`)
 )
 
-// decRulingBody is the lines of the entry whose heading is lines[at], up to the next entry.
-func decRulingBody(lines []string, at int) []string {
-	body := lines[at+1:]
-	for i, l := range body {
+// decRulingFieldLines is the lines of an entry that say what it is: those before its body, up to the first that a
+// reader by headings would stop at.
+func decRulingFieldLines(e decHistPlaced) []string {
+	for i, l := range e.before {
 		if strings.HasPrefix(l, "## ") {
-			return body[:i]
+			return e.before[:i]
 		}
 	}
-	return body
+	return e.before
+}
+
+// decRulingDamaged is why a damaged entry sources nothing.
+const decRulingDamaged = "is damaged (no '- Bytes:' count, no text, or a count that does not end where its text does)"
+
+// decRulingTaken is the refusal of a source that leads into the body of a damaged entry: what stands there can be an
+// entry of its own that the damaged one took in, or words typed in a message.
+func decRulingTaken(what string, h decRulingHistory, line int, file string) []string {
+	at := h.holder(line).head
+	return []string{fmt.Sprintf("unsourced: %s stands in the text of the damaged entry '%s' at line %d of %s", what, h.Lines()[at-1], at, file)}
 }
 
 // decRulingLast is what follows prefix on the last line that starts with it.
@@ -404,29 +420,40 @@ func (g *decRulingGrammar) judgeClass(class string) []string {
 }
 
 // decRulingJudgeRequest judges a row whose ruling is a message the operator typed: the source names the
-// entry by its heading line, and the entry names the decision the message answered.
+// entry by its heading line, and the entry names the decision the message answered. The first entry with that heading
+// decides, unless the heading stands above it in what a damaged entry took in. A heading typed in the text of a sound
+// entry opens no entry and is passed over.
 func decRulingJudgeRequest(g *decRulingGrammar, r *decRulingRow, src decRulingSources) []string {
 	head := strings.TrimPrefix(r.Value[decRulingSource], g.Requests+":")
 	if !src.Requests.Present {
 		return []string{fmt.Sprintf("unsourced: %s is absent", g.Requests)}
 	}
-	at := -1
-	for i, l := range src.Requests.Lines {
-		if l == head {
-			at = i
+	var entry decHistPlaced
+	found := false
+	for i, l := range src.Requests.Lines() {
+		if l != head {
+			continue
+		}
+		if src.Requests.Place(i+1) == DecHistInDamaged {
+			return decRulingTaken("'"+head+"'", src.Requests, i+1, g.Requests)
+		}
+		if entry, found = src.Requests.entryAt(i + 1); found {
 			break
 		}
 	}
-	if at < 0 {
+	if !found {
 		return []string{fmt.Sprintf("unsourced: no entry headed '%s' in %s", head, g.Requests)}
 	}
-	body := decRulingBody(src.Requests.Lines, at)
-	sha, ok := decRulingLast(body, decRulingSHALine)
+	if entry.damaged {
+		return []string{fmt.Sprintf("unsourced: the entry '%s' %s", head, decRulingDamaged)}
+	}
+	fields := decRulingFieldLines(entry)
+	sha, ok := decRulingLast(fields, decRulingSHALine)
 	if !ok {
 		return []string{fmt.Sprintf("unsourced: the entry '%s' carries no SHA256 line", head)}
 	}
 	decision := ""
-	for _, l := range body {
+	for _, l := range fields {
 		if m := decRulingPendingLine.FindStringSubmatch(l); m != nil {
 			decision = m[1]
 		}
@@ -481,7 +508,7 @@ func decRulingDecisionAsks(files []decRulingFile, decision, needle string) (clas
 
 // decRulingJudgeAnswer judges a row whose ruling is an answer the operator selected: the source ends in the
 // line number of the entry's heading, and the entry's question is the proposal.
-func decRulingJudgeAnswer(g *decRulingGrammar, r *decRulingRow, hist decRulingFile) []string {
+func decRulingJudgeAnswer(g *decRulingGrammar, r *decRulingRow, hist decRulingHistory) []string {
 	source := r.Value[decRulingSource]
 	ln := source[strings.LastIndex(source, ":")+1:]
 	if !hist.Present {
@@ -491,11 +518,19 @@ func decRulingJudgeAnswer(g *decRulingGrammar, r *decRulingRow, hist decRulingFi
 		return []string{"unsourced: source line is not a number"}
 	}
 	n, err := strconv.Atoi(ln)
-	if err != nil || n < 1 || n > len(hist.Lines) || !decRulingAnswerHeading.MatchString(hist.Lines[n-1]) {
+	inFile := err == nil && n >= 1 && n <= len(hist.Lines())
+	if inFile && hist.Place(n) == DecHistInDamaged {
+		return decRulingTaken("line "+ln, hist, n, g.Answers)
+	}
+	entry, found := hist.entryAt(n)
+	if !found || !decRulingAnswerHeading.MatchString(hist.Lines()[n-1]) {
 		return []string{fmt.Sprintf("unsourced: line %s of %s is not an AskUserQuestion entry heading", ln, g.Answers)}
 	}
-	body := decRulingBody(hist.Lines, n-1)
-	sha, ok := decRulingLast(body, decRulingSHALine)
+	if entry.damaged {
+		return []string{fmt.Sprintf("unsourced: the entry at line %s %s", ln, decRulingDamaged)}
+	}
+	fields := decRulingFieldLines(entry)
+	sha, ok := decRulingLast(fields, decRulingSHALine)
 	if !ok {
 		return []string{fmt.Sprintf("unsourced: the entry at line %s carries no SHA256 line", ln)}
 	}
@@ -503,7 +538,7 @@ func decRulingJudgeAnswer(g *decRulingGrammar, r *decRulingRow, hist decRulingFi
 	if decRulingSHA(r.Value[decRulingRuling]) != sha {
 		out = append(out, fmt.Sprintf("unsourced: sha256(ruling) does not equal the entry's SHA256 (line %s)", ln))
 	}
-	question, _ := decRulingLast(body, decRulingQuestionLine)
+	question, _ := decRulingLast(fields, decRulingQuestionLine)
 	class, ok := decRulingClassAfter(question, g.needle(r.Value[decRulingMatch]))
 	if !ok {
 		return append(out, fmt.Sprintf("unsourced: the question at line %s does not carry '%s<match>%s<class>' for the row's match (the answer is not to a standing-ruling proposal)", ln, g.Marker.Prefix, g.Marker.ClassPrefix))

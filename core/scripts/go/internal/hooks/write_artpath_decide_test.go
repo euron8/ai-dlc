@@ -2,10 +2,12 @@ package hooks
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/state"
 )
 
 // A name is ours to judge when it is ASCII letters, digits, `.`, `_`, `-` and bytes outside ASCII, carries a
@@ -25,35 +27,38 @@ func TestWriteArtpathNamed(t *testing.T) {
 }
 
 func TestWriteArtpathJudge(t *testing.T) {
-	ids := []string{"s93-2", "adr-s162"}
-	rows := []struct{ rel, want string }{ // want "": not blamed
+	r := state.SyncPathsRules{Roots: []string{"a"}, Areas: []string{"a/b"}, NotSprint: []string{"s93-2", "adr-s162"}}
+	const two, reads = "!names 2 different sprints", "!where `check artifact-paths` answers AMBIGUOUS"
+	rows := []struct{ rel, want string }{ // want "": not blamed; "!" and a reason: blamed, and no place
 		{"a/b/s312-x.md", "a/b/s312/x.md"},
 		{"a/b/x-s312-y.md", "a/b/s312/x-y.md"},
 		{"a/b/x-S312.md", "a/b/s312/x.md"},
 		{"a/b/sprint-312-x.md", "a/b/s312/x.md"},
 		{"a/b/x-sprint-312.md", "a/b/s312/x.md"},
-		{"a/b/s312.md", "a/b/s312/artifact.md"},
-		{"a/b/s312.tar.gz", "a/b/s312/artifact.tar.gz"},
+		{"a/b/s312.md", "a/b/s312/b.md"},
+		{"a/b/s312.tar.gz", "a/b/s312/b.tar.gz"},
 		{"a/b/x-s312.tar.gz", "a/b/s312/x.tar.gz"},
-		{"a/b/S312", "a/b/s312/artifact"},
+		{"a/b/S312", "a/b/s312/b"},
 		{"a/b/.x-s312.md", "a/b/s312/.x.md"},
 		{"a/b/x--s312--y.md", "a/b/s312/x-y.md"},
 		{"a/b/x-sprint-312-s312.md", "a/b/s312/x.md"},
 		{"a/b/sprint-sprint-12.md", "a/b/s12/sprint.md"},
-		{"a/b/sprint-s312-5.md", "a/b/s312/artifact.md"}, // taking one token out must not leave another
-		{"a/b/s007-x-s7.md", "a/b/s007/x.md"},            // one sprint, two spellings
+		{"a/b/sprint-s312-5.md", reads}, // taking one token out must not leave another
+		{"a/b/s007-x-s7.md", two},       // one sprint, two spellings
+		{"a/b/s007-x.md", "a/b/s7/x.md"},
 		{"a/b/s0-x.md", "a/b/s0/x.md"},
 
-		// numbers of more than fifteen digits are one number: they are not told apart
-		{"a/b/s1234567890123456/x-s1234567890123457.md", "a/b/s1234567890123456/s1234567890123457/x.md"},
+		// numbers of more than fifteen digits are one number to the judge of the name; the place tells them apart
+		{"a/b/s1234567890123456/x-s1234567890123457.md", two},
 		{"a/b/s123456789012345/x-s123456789012346.md", ""},
 
 		// the slot is there already
 		{"a/b/s312/s312-x.md", "a/b/s312/x.md"},
 		{"a/b/s312/sub/s312-x.md", "a/b/s312/sub/x.md"},
-		{"a/b/s7/s007-x.md", "a/b/s7/x.md"},
-		{"a/b/S312/s312-x.md", "a/b/S312/s312/x.md"}, // not a slot
-		{"a/b/xs312/s312-x.md", "a/b/xs312/s312/x.md"},
+		{"a/b/s7/s007-x.md", two},
+		{"a/b/s007/s007-x.md", "a/b/s007/x.md"},
+		{"a/b/S312/s312-x.md", "a/b/s312/x.md"}, // not a slot
+		{"a/b/xs312/s312-x.md", "a/b/s312/xs312/x.md"},
 
 		// quiet
 		{"a/b/s312", ""}, {"a/b/x.md", ""}, {"a/b/s312/x.md", ""}, {"a/s312-dir/x.md", ""}, {"s312-x.md", ""},
@@ -72,26 +77,40 @@ func TestWriteArtpathJudge(t *testing.T) {
 		{"a/b/s93-3.md", "a/b/s93/3.md"}, // near a declared id, not it
 		{"a/b/xs93-2-s93.md", "a/b/s93/xs93-2.md"},
 	}
-	for _, r := range rows {
-		got, blamed := writeArtpathJudge(r.rel, ids)
-		if blamed != (r.want != "") || got != r.want {
-			t.Errorf("%q: %q %v, want %q", r.rel, got, blamed, r.want)
+	for _, c := range rows {
+		blamed := writeArtpathBlamed(c.rel, r.NotSprint)
+		if blamed != (c.want != "") {
+			t.Errorf("%q: blamed %v, want %q", c.rel, blamed, c.want)
 		}
 		if !blamed {
 			continue
 		}
-		// What is suggested must itself pass, and stay where it is put.
-		if again, bad := writeArtpathJudge(got, ids); bad {
-			t.Errorf("%q: the suggestion %q is blamed again, for %q", r.rel, got, again)
+		at := writeArtpathPlaceOf(r, nil, c.rel, state.SyncPathsHeader{})
+		if why, none := strings.CutPrefix(c.want, "!"); none {
+			if at.Dest != "" || !strings.Contains(at.Why, why) {
+				t.Errorf("%q: %+v, want no place and %q", c.rel, at, why)
+			}
+			continue
 		}
-		name, _ := base.ArtifactMask(ids, got[strings.LastIndexByte(got, '/')+1:])
+		if at.Dest != c.want || at.Why != "" {
+			t.Errorf("%q: %+v, want %q", c.rel, at, c.want)
+		}
+		// What is suggested must itself pass, and stay where it is put.
+		if writeArtpathBlamed(at.Dest, r.NotSprint) {
+			t.Errorf("%q: the suggestion %q is blamed again", c.rel, at.Dest)
+		}
+		name, _ := base.ArtifactMask(r.NotSprint, at.Dest[strings.LastIndexByte(at.Dest, '/')+1:])
 		if base.SprintToken(name) {
-			t.Errorf("%q: the suggestion %q carries a token", r.rel, got)
+			t.Errorf("%q: the suggestion %q carries a token", c.rel, at.Dest)
 		}
 	}
 	// Without the declarations the same names are blamed.
-	if _, blamed := writeArtpathJudge("a/b/s93-2.md", nil); !blamed {
+	if !writeArtpathBlamed("a/b/s93-2.md", nil) {
 		t.Error("an id nobody declared is not blamed")
+	}
+	// Where the declarations could not be read there is a reason and no place.
+	if at := writeArtpathPlaceOf(r, errors.New("trouble"), "a/b/s312-x.md", state.SyncPathsHeader{}); at.Dest != "" || !strings.Contains(at.Why, "trouble") {
+		t.Errorf("unread: %+v", at)
 	}
 }
 
@@ -174,8 +193,8 @@ func TestWriteArtpathKey(t *testing.T) {
 }
 
 func TestWriteArtpathLine(t *testing.T) {
-	got := writeArtpathLine("a/it's b/s3-x.md", "a/it's b/s3/x.md")
-	want := `- a/it's b/s3-x.md -> a/it's b/s3/x.md    remedy: mkdir -p 'a/it'\''s b/s3' && mv 'a/it'\''s b/s3-x.md' 'a/it'\''s b/s3/x.md'` + "\n"
+	got := writeArtpathLine("a/it's b/s3-x.md", writeArtpathPlace{Dest: "a/it's b/s3/x.md"})
+	want := `- a/it's b/s3-x.md -> a/it's b/s3/x.md    remedy: mkdir -p 'a/it'\''s b/s3' && [ ! -e 'a/it'\''s b/s3/x.md' ] && [ ! -L 'a/it'\''s b/s3/x.md' ] && mv -n 'a/it'\''s b/s3-x.md' 'a/it'\''s b/s3/x.md'` + "\n"
 	if got != want {
 		t.Errorf("%s\nwant %s", got, want)
 	}

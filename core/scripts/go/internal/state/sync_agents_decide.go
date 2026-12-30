@@ -274,6 +274,21 @@ func syncAgentsPlanOf(settings []byte) (syncAgentsPlan, error) {
 	return p, nil
 }
 
+// SyncAgentsPin is the model key and the effort that a render writes into one role's definition, each "" where it writes
+// none; with no model it writes no definition. An error means that a render refuses the settings whole.
+func SyncAgentsPin(settings []byte, role string) (model, effort string, err error) {
+	p, err := syncAgentsPlanOf(settings)
+	if err != nil && !errors.Is(err, errSyncAgentsNone) {
+		return "", "", err
+	}
+	for _, r := range p.Roles {
+		if r.Name == role {
+			model, effort = r.Model, r.Effort
+		}
+	}
+	return model, effort, nil
+}
+
 // syncAgentsLines is a file as the lines a definition embeds and is compared by: cut at each line feed, a
 // last line with no line feed kept when it holds anything, and a line ending at its first NUL byte.
 func syncAgentsLines(data []byte) []string {
