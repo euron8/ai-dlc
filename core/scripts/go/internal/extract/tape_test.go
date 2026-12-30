@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -19,7 +20,9 @@ var always = window{0, t0 + 1000*3600*1000}
 const originSchema = "core/schemas/harness-origin.json"
 
 // spoken is how the real declaration says that text the operator did not type begins.
-var spoken = func() heads {
+var spoken = readSpoken()
+
+func readSpoken() heads {
 	data, err := os.ReadFile("../../../../../" + originSchema)
 	if err != nil {
 		panic(err)
@@ -33,7 +36,14 @@ var spoken = func() heads {
 		panic(err)
 	}
 	return h
-}()
+}
+
+// Package testing logs what a test reads, and not what is read before the tests begin, as spoken is.
+func TestSpokenIsReadInATestToo(t *testing.T) {
+	if again := readSpoken(); !reflect.DeepEqual(again, spoken) {
+		t.Errorf("%+v, and at the start %+v", again, spoken)
+	}
+}
 
 // tape writes a transcript by hand. Times are seconds after t0.
 type tape struct {

@@ -34,8 +34,8 @@ consolidate them here.
 ## A push is its own gate
 
 - `.githooks/pre-push` runs `core/scripts/go/ai-dlc-push`, `core/scripts/go/ai-dlc-release check`, `go vet ./...` and,
-  through `core/scripts/go/ai-dlc-release release go-gate`, the tests of every package, a fixed number of packages at
-  once, in that order, then `core/scripts/go/ai-dlc-release check pushed-tree` once more. Each runs whatever the ones
+  through `core/scripts/go/ai-dlc-release release go-gate`, the tests of every package that has no recorded pass for the
+  same inputs, a fixed number of packages at once, in that order, then `core/scripts/go/ai-dlc-release check pushed-tree` once more. Each runs whatever the ones
   before it answered, and the push is refused when any failed.
 - A green push delivers that exact sha, merged as pushed. Never push to a throwaway ref.
 - `core.hooksPath` is the main checkout's `.githooks`, which runs on the PUSHING worktree's working tree. Push from a
@@ -118,8 +118,8 @@ Builder:
    tip-adv BLOCKERs and every DEFECT inside the release's own files.
 5. The session, not a hand: on the exact tree, in `core/scripts/go`, run `go vet -trimpath ./...`, the tests of the packages
    you changed and of the packages that import what you changed (`core/scripts/go/ai-dlc-release release go-test <package>...`, which runs
-   `go test -count=1` on two packages at a time), and
-   `core/scripts/go/ai-dlc-release check enforcement-map`. The push gate is the one whole-module run. The push hook is
+   two packages at a time and passes over one that has a recorded pass for the same inputs), and
+   `core/scripts/go/ai-dlc-release check enforcement-map`. The push gate is the one check of the whole module. The push hook is
    the lead's to run.
 6. Send the lead the sha; remove worktree and scratch copies.
 

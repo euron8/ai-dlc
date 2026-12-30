@@ -192,7 +192,7 @@ func TestReadMakers(t *testing.T) {
 // World gives every test the check: this one's start of git is written down under its name.
 func TestTheCheckIsOn(t *testing.T) {
 	list := filepath.Join(t.TempDir(), "list")
-	t.Setenv(listMakers, list)
+	t.Setenv(base.ListMakersEnv, list)
 	t.Run("sub", func(t *testing.T) {
 		w, _ := World(t)
 		w.Run(base.Cmd{Argv: []string{"git", "init", "-q", filepath.Join(t.TempDir(), "x")}})

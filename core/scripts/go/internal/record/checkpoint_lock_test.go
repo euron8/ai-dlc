@@ -46,6 +46,7 @@ func checkpointContend(t *testing.T, test, root string, watch func()) {
 	ended := make(chan error, checkpointContenders)
 	for i := 0; i < checkpointContenders; i++ {
 		cmd := exec.Command(os.Args[0], "-test.run=^"+test+"$")
+		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "AI_DLC_CHECKPOINT_CONTENDER="+strconv.Itoa(i), "AI_DLC_PROJECT_ROOT="+root)
 		cmd.Stdin, cmd.Stderr, cmd.ExtraFiles = goR, os.Stderr, []*os.File{readyW}
 		if err := cmd.Start(); err != nil {

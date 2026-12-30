@@ -83,7 +83,7 @@ func TestOwnGitAnswersAsBaseDoes(t *testing.T) {
 func TestTheWorldSaysWhatItsCommandsGet(t *testing.T) {
 	k, _ := basetest.World(t, basetest.Installed())
 	gets := func(w base.World) (value string, has bool) {
-		out := w.Run(base.Cmd{Argv: []string{"/usr/bin/env"}})
+		out := w.Run(base.Cmd{Dir: k.Root, Argv: []string{"/usr/bin/env"}})
 		if !strings.Contains("\n"+string(out.Stdout), "\nHOME=") {
 			t.Fatalf("the control: a command starts with %q %v", out.Stdout, out.Err)
 		}

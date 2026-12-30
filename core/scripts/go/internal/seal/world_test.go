@@ -1042,6 +1042,7 @@ func TestTwentyAppends(t *testing.T) {
 	var cmds []*exec.Cmd
 	for i := 0; i < 20; i++ {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestTwentyAppends$")
+		cmd.Dir = w.Root
 		cmd.Env = append(basetest.CleanEnv(), stateVar+"="+tState(w), fileVar+"="+file, nVar+"="+strconv.Itoa(i))
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)

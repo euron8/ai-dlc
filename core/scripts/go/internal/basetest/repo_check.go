@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"ai-dlc/internal/base"
@@ -24,22 +25,27 @@ import (
 
 // makersFile holds what still offends in a package: a line for each top-level test, and "kit <function>" for a function
 // that has git make a repository in the first test that asks, whichever that is.
-const makersFile = "testdata/makes_repositories.txt"
-
-// listMakers, set to a file's path, has every offender written down there and none refused, those the list excuses too: package
+//
+// The file that base.ListMakersEnv names gets a line for every offender, those this list excuses too: package
 // directory, test, command, "kit" when a listed kit started it, and the functions of this module on the stack, the innermost first. A function that keeps what it
 // made for the next test must be listed as a kit: the test named here is only the first that asked.
-const listMakers = "AI_DLC_LIST_REPOSITORY_MAKERS"
+const makersFile = "testdata/makes_repositories.txt"
 
 type makerList struct {
 	tests, kits []string
 	err         error
 }
 
-// The list is read where the test program starts, before a test can change the directory.
+// The directory is asked where the test program starts, before a test can change it. The list is read by the first test that has a World:
+// package testing logs what is read then, and `release go-test` knows by that log that a changed list makes the package run again.
 var (
-	makersDir, _ = os.Getwd()
-	makers       = readMakers(makersFile)
+	makersDir, makersLost = os.Getwd()
+	makers                = sync.OnceValue(func() makerList {
+		if makersLost != nil {
+			return makerList{err: makersLost}
+		}
+		return readMakers(filepath.Join(makersDir, makersFile))
+	})
 )
 
 func readMakers(path string) (l makerList) {
@@ -68,7 +74,7 @@ type guard struct {
 
 func guardOf(t *testing.T) guard {
 	test, _, _ := strings.Cut(t.Name(), "/")
-	return guard{list: makers, makers: programMakers, test: test, listTo: os.Getenv(listMakers), errorf: t.Errorf}
+	return guard{list: makers(), makers: programMakers, test: test, listTo: os.Getenv(base.ListMakersEnv), errorf: t.Errorf}
 }
 
 // leave marks a start of MadeByGit. It is taken out before the command starts, and no test can spell it.

@@ -138,6 +138,7 @@ func TestHistoryFirstCreation(t *testing.T) {
 		cmds := make([]*exec.Cmd, n)
 		for i := range cmds {
 			c := exec.Command(os.Args[0], "-test.run=^TestHistoryFirstCreation$")
+			c.Dir = w.Root
 			c.Env = append(basetest.CleanEnv(), "AI_DLC_HISTORY_CONTENDER="+w.Root, fmt.Sprintf("AI_DLC_HISTORY_CONTENDER_N=%d", i))
 			c.Stderr = os.Stderr
 			cmds[i] = c

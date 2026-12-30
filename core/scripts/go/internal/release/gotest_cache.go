@@ -193,7 +193,7 @@ func (r *goTestRun) noGate() error {
 
 // goCache is the path of Go's shared build cache with no link in it, or why what `go env GOCACHE` names is not taken for that.
 func (r *goTestRun) goCache() (string, error) {
-	out := r.W.Run(base.Cmd{Dir: r.W.Root + "/core/scripts/go", Argv: []string{"go", "env", "GOCACHE"}, Timeout: goCacheLimit})
+	out := goTestWith(r.W, goTestWhole(r.W), "go", "env", "GOCACHE") // as the tests got it
 	if out.Err != nil || out.Exit != 0 {
 		return "", fmt.Errorf("go env GOCACHE: exit %d %v: %s", out.Exit, out.Err, base.TrimSpaceC(string(out.Stderr)))
 	}

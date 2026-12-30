@@ -120,7 +120,7 @@ func TestSignalledTestProgramEndsItsCommands(t *testing.T) {
 				argv = append([]string{"sh", "-c", `trap '' HUP; exec "$@"`, "sh"}, argv...)
 			}
 			c := exec.Command(argv[0], argv[1:]...)
-			c.Env = append(os.Environ(), "AI_DLC_ENDING_DIR="+dir, "AI_DLC_ENDING_TEST="+strconv.Itoa(os.Getpid()), "AI_DLC_GO_CACHE=x", "TMPDIR="+dir+"/tmp")
+			c.Dir, c.Env = dir, append(os.Environ(), "AI_DLC_ENDING_DIR="+dir, "AI_DLC_ENDING_TEST="+strconv.Itoa(os.Getpid()), "AI_DLC_GO_CACHE=x", "TMPDIR="+dir+"/tmp")
 			read, write, err := os.Pipe()
 			if err != nil {
 				t.Fatal(err)

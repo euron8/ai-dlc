@@ -473,6 +473,7 @@ func TestTerminal(t *testing.T) {
 				part = "program"
 			}
 			cmd := exec.Command(os.Args[0], "-test.run=^$")
+			cmd.Dir = dir
 			cmd.Env = append(os.Environ(), "AI_DLC_TERMINAL_CHILD="+dir, "AI_DLC_TERMINAL_PART="+part, "AI_DLC_TERMINAL_STREAMS="+c.streams,
 				"AI_DLC_TERMINAL_SCRIPT="+strings.ReplaceAll(strings.Replace(pid+c.script, pid+"@", "", 1), "@test", strconv.Itoa(os.Getpid())), "AI_DLC_TERMINAL_ON="+c.on, "AI_DLC_TERMINAL_FIRST="+strings.ReplaceAll(first, "@test", strconv.Itoa(os.Getpid())),
 				"AI_DLC_TERMINAL_GROUP="+strconv.Itoa(int(c.group)))
@@ -1003,7 +1004,7 @@ func TestTerminalLeavesNoLoop(t *testing.T) {
 	tmp := t.TempDir()
 	at := filepath.Join(tmp, "held")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestTerminal$/^"+strings.ReplaceAll(row, " ", "_")+"$")
-	cmd.Env = append(os.Environ(), "AI_DLC_TERMINAL_HOLD="+at, "AI_DLC_TERMINAL_TESTER="+strconv.Itoa(os.Getpid()), "TMPDIR="+tmp)
+	cmd.Dir, cmd.Env = tmp, append(os.Environ(), "AI_DLC_TERMINAL_HOLD="+at, "AI_DLC_TERMINAL_TESTER="+strconv.Itoa(os.Getpid()), "TMPDIR="+tmp)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

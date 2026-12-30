@@ -2,6 +2,7 @@ package release
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"strconv"
@@ -14,7 +15,7 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
-// TestGoTestedPackage is the one test of the package that the stand-in for go runs below: commands of a World, one of them deaf to TERM,
+// TestGoTestedPackage is what the package below runs in the place of its own test program: commands of a World, one of them deaf to TERM,
 // and more that are started until the end.
 func TestGoTestedPackage(t *testing.T) {
 	dir := os.Getenv("AI_DLC_TESTED_DIR")
@@ -40,22 +41,40 @@ func TestGoTestedPackage(t *testing.T) {
 	}
 }
 
-// The program `release go-test` gets a signal while a package runs: when it has ended, no command of that package's tests is left. The
-// stand-in for go is as go is: it dies of TERM at once, and its test program is in its group.
+// The program `release go-test` gets a signal while a package runs: when it has ended, no command of that package's tests is left. Go is
+// the real one, which dies of TERM at once and has its test program in its group; that program turns into a copy of this one.
 func TestGoTestStoppedLeavesNoCommand(t *testing.T) {
 	t.Parallel()
 	w, _ := basetest.World(t)
 	dir := t.TempDir()
-	for _, sub := range []string{w.Root + "/core/scripts/go", dir + "/tmp"} {
+	for _, sub := range []string{w.Root + "/core/scripts/go/tested", dir + "/tmp", dir + "/cache"} {
 		if err := os.MkdirAll(sub, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	script := testSh + `case "$1" in list) echo ./tested ;; test) "` + os.Args[0] + `" -test.run='^TestGoTestedPackage$' -test.paniconexit0 & echo $$ > "` + dir + `/go"; wait ;; esac` + "\n"
-	if err := os.WriteFile(dir+"/tmp/go", []byte(script), 0o755); err != nil {
-		t.Fatal(err)
+	for at, text := range map[string]string{
+		dir + "/stay":                      "",
+		w.Root + "/core/scripts/go/go.mod": "module x\n\ngo 1.27\n",
+		w.Root + "/core/scripts/go/tested/a_test.go": fmt.Sprintf(`package tested
+
+import (
+	"os"
+	"strconv"
+	"syscall"
+	"testing"
+)
+
+func TestMain(*testing.M) {
+	os.WriteFile(%[2]q, []byte(strconv.Itoa(os.Getpid())), 0o644)
+	panic(syscall.Exec(%[1]q, []string{%[1]q, "-test.run=^TestGoTestedPackage$", "-test.paniconexit0"},
+		append(os.Environ(), %[3]q, %[4]q)))
+}
+`, os.Args[0], dir+"/tested", "AI_DLC_TESTED_DIR="+dir, "AI_DLC_TESTED_BY="+strconv.Itoa(os.Getpid())),
+	} {
+		if err := os.WriteFile(at, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	os.WriteFile(dir+"/stay", nil, 0o644)
 	left := func() (n int) {
 		out, err := exec.Command("ps", "-axww", "-o", "command=").Output()
 		if err != nil {
@@ -76,8 +95,8 @@ func TestGoTestStoppedLeavesNoCommand(t *testing.T) {
 	})
 	c := exec.Command(os.Args[0], append([]string{"-test.run=^TestLeadProgram$", "--"}, append(strings.Split(GoTestVerb, " "), "./tested")...)...)
 	c.Dir = w.Root
-	c.Env = append(basetest.CleanEnv(), "AI_DLC_LEAD_PROGRAM=yes", "PATH="+dir+"/tmp:"+os.Getenv("PATH"), leadHomeEnv+"="+dir+"/tmp", "AI_DLC_PROJECT_ROOT="+w.Root,
-		"AI_DLC_TESTED_DIR="+dir, "AI_DLC_TESTED_BY="+strconv.Itoa(os.Getpid()), "AI_DLC_GO_CACHE=x", "TMPDIR="+dir+"/tmp", "HOME="+dir+"/tmp")
+	c.Env = append(basetest.CleanEnv(), "AI_DLC_LEAD_PROGRAM=yes", leadHomeEnv+"="+dir+"/tmp", "AI_DLC_PROJECT_ROOT="+w.Root,
+		goTestCacheEnv+"="+dir+"/cache", "GOCACHE="+untrimmedGoCache(t), "TMPDIR="+dir+"/tmp")
 	var said bytes.Buffer
 	c.Stdout, c.Stderr = &said, &said
 	if err := c.Start(); err != nil {
@@ -89,8 +108,8 @@ func TestGoTestStoppedLeavesNoCommand(t *testing.T) {
 		os.Remove(dir + "/stay")
 		c.Process.Kill()
 		<-ended
-		b, _ := os.ReadFile(dir + "/go")
-		if pid, _ := strconv.Atoi(strings.TrimSpace(string(b))); pid > 0 { // it waits for its test program
+		b, _ := os.ReadFile(dir + "/tested")
+		if pid, _ := strconv.Atoi(strings.TrimSpace(string(b))); pid > 0 {
 			for syscall.Kill(pid, 0) == nil {
 				time.Sleep(20 * time.Millisecond)
 			}

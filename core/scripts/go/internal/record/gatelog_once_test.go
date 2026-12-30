@@ -67,6 +67,7 @@ func TestGatelogManyClosers(t *testing.T) {
 			nonces = append(nonces, nonce)
 		}
 		c := exec.Command(os.Args[0], "-test.run=^TestGatelogManyClosers$")
+		c.Dir = w.Root
 		c.Env = append(basetest.CleanEnv(), "AI_DLC_GATELOG_CONTENDER="+w.Root, "AI_DLC_GATELOG_CONTENDER_NONCE="+nonce)
 		c.Stderr = os.Stderr
 		cmds = append(cmds, c)

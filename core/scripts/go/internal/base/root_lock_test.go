@@ -296,6 +296,7 @@ func TestLockManyProcesses(t *testing.T) {
 	cmds := make([]*exec.Cmd, n)
 	for i := range cmds {
 		cmds[i] = exec.Command(os.Args[0], "-test.run=^TestLockManyProcesses$")
+		cmds[i].Dir = dir
 		cmds[i].Env = append(os.Environ(), "AI_DLC_LOCK_CONTENDER="+dir)
 		if err := cmds[i].Start(); err != nil {
 			t.Fatal(err)

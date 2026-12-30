@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -23,49 +22,42 @@ func init() {
 	base.Register(base.Verb{Name: GoGateVerb, Usage: "", Run: LeadGoGate})
 }
 
-// LeadGoGate runs each package of the module as a go test of its own, a fixed number at a time, the longest first. When a
+// LeadGoGate runs each package of the module as a go test of its own, a fixed number at a time, the longest first. A package
+// with a pass that still holds does not run (goTester), unless AI_DLC_GO_TEST_ALL is 1. When a
 // package ends, what go printed goes out and what it took is added to the record; the verb's own lines go to standard error, the last
 // ones saying what the gate took.
 //
-// Exit 0: every package passed. Exit 1, Values "outcome": T1 a package failed. Exit 2: it could not run. What it cannot measure, read or write down is told in a line and changes no answer.
+// Exit 0: every package passed, now or before. Exit 1, Values "outcome": T1 a package failed. Exit 2: it could not run. What it cannot measure, read or write down is told in a line and changes no answer.
 func LeadGoGate(w base.World, args []string) base.Result {
 	return leadStep(w, GoGateVerb, func(d *leadDesk) (map[string]string, error) {
 		if len(args) > 0 {
 			return nil, fmt.Errorf("it takes no argument")
 		}
-		env := goTestEnv(w)
-		if env == nil {
-			return nil, errGoTestCache
+		wide, from := goGateWide(w.Env(goGateWidthEnv))
+		t, err := newGoTester(d, wide, nil, false)
+		if err != nil {
+			return nil, err
 		}
 		gate := fmt.Sprintf("%s %d", w.Now().UTC().Format(time.RFC3339), w.Pid)
-		packages, err := goTestPackages(w, env, []string{"./..."})
+		packages, err := goTestPackages(w, t.env, []string{"./..."})
 		if err != nil {
 			return nil, err
 		}
 
-		g := &goGate{gate: gate}
-		wide, from := goGateWide(w.Env(goGateWidthEnv))
-		g.goTestRun = newGoTestRun(d, nil, wide, func(pkg string) base.Out {
-			own, at := env, g.starts(pkg)
-			if w.FS.WriteFile(at, nil, 0o644) == nil {
-				own = append(slices.Clone(env), base.StartsFileEnv+"="+at)
-			}
-			c := goTestCmd(w, goTestWords, own, pkg)
-			c.Unset = []string{goGateWidthEnv}
-			return w.Run(c)
-		})
+		g := &goGate{goTester: t, gate: gate}
 		g.tell("%d package(s) at a time: %s", wide, from)
-		g.commit, err = leadRepo{w, w.Root}.line("rev-parse", "HEAD")
-		if err != nil {
-			g.tell("the commit is not known: %v", err)
-		}
 		g.box = goGateBox{runtime.NumCPU(), g.ask("sw_vers", "-productVersion"), g.ask("go", "version")}
 		before := g.record()
-		g.queue = goGateOrder(packages, before)
+		g.plan(packages)
+		g.queue = goGateOrder(g.queue, before)
 
 		over, read := make(chan struct{}), make(chan goGateBoxRead, 1)
-		go func() { read <- goGateWatch(over, g.look) }()
-		g.ended = g.keep
+		if len(g.queue) > 0 {
+			go func() { read <- goGateWatch(over, g.look) }()
+		} else {
+			read <- goGateBoxRead{}
+		}
+		g.told = g.keep
 		begun := w.Now()
 		err = g.all()
 		wall := w.Now().Sub(begun)
@@ -74,23 +66,25 @@ func LeadGoGate(w base.World, args []string) base.Result {
 		if err != nil {
 			return nil, err
 		}
-		whole := goGateWholeOf(g.now, wall, box)
+		whole := goGateWholeOf(goGateWhole{Gate: g.gate, Commit: g.commit, Width: g.width, Box: g.box, Skipped: g.left}, g.now, wall, box)
 		g.write(whole)
-		g.tell("%d package(s) passed, %d failed", g.passed, len(g.failed))
-		for _, l := range goGateSays(g.now, before, whole, box) {
-			g.tell("%s", l)
+		g.sayEnd()
+		if len(g.now) > 0 {
+			for _, l := range goGateSays(g.now, before, whole, box) {
+				g.tell("%s", l)
+			}
 		}
 		return g.verdict()
 	})
 }
 
 type goGate struct {
-	*goTestRun
-	gate, commit string
-	box          goGateBox
-	now          []goGateReading // of the packages that ended
-	cut          bool            // the record ends inside a line, as a full disk leaves it
-	unwritten    bool            // it has been told that the record cannot be written
+	*goTester
+	gate      string
+	box       goGateBox
+	now       []goGateReading // of the packages that ended
+	cut       bool            // the record ends inside a line, as a full disk leaves it
+	unwritten bool            // it has been told that the record cannot be written
 }
 
 func (g *goGate) file() string { return g.Common + "/" + goGateFile }
@@ -106,7 +100,7 @@ func (g *goGate) look() (goGateShare, error) {
 
 // ask is the one line that a command prints about the box, or "" with a line that says why not.
 func (g *goGate) ask(argv ...string) string {
-	out := g.W.Run(base.Cmd{Dir: goTestModule(g.W), Argv: argv})
+	out := goTestWith(g.W, g.env, argv...)
 	said := base.TrimSpaceC(string(out.Stdout))
 	if out.Err != nil || out.Exit != 0 {
 		g.tell("%s: exit %d, %v: the record will not say it", strings.Join(argv, " "), out.Exit, out.Err)
@@ -130,22 +124,15 @@ func (g *goGate) record() []goGateReading {
 	return all
 }
 
-// starts is the file in which the Worlds of a package's tests count the commands they start. It is made before they run; one that is not there is no count.
-func (g *goGate) starts(pkg string) string {
-	return fmt.Sprintf("%s/starts-%d-%s", goTestCacheDir(g.W), g.W.Pid, strings.ReplaceAll(pkg, "/", "-"))
-}
-
-// keep adds a package that ended to the record. Its starts file is a passage only, and goes.
-func (g *goGate) keep(e goTestEnd) {
+// keep adds a package that ended to the record.
+func (g *goGate) keep(e goTestEnd, starts *base.Starts) {
 	if e.out.Err != nil {
 		return // it did not run
 	}
 	r := goGateOf(e, g.gate, g.commit, g.width, g.box)
-	at := g.starts(e.pkg)
-	if text, err := g.W.FS.ReadFile(at); err == nil {
-		r.Starts, r.GitStarts = goGateStarts(text)
+	if starts != nil {
+		r.Starts, r.GitStarts = &starts.All, &starts.Git
 	}
-	g.W.FS.Remove(at)
 	g.now = append(g.now, r)
 	g.write(r)
 }

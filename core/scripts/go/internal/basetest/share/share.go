@@ -6,8 +6,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -29,6 +29,9 @@ var Table = map[string]string{
 	"half":   `^Test(Deliver|Pull[A-C])`,
 	"pull":   `^TestPull[D-Z]`,
 }
+
+// Log is what the name of the inner run's log has after that of the calling run's.
+const Log = ".share"
 
 // Skip is the pattern of every test that package update leaves out.
 func Skip() string {
@@ -141,13 +144,9 @@ func Out(dir string) (int, error) {
 
 // Run runs the share of the package whose test calls it, found by the name of its directory: every test of the share passes, or skips
 // itself. The run is the push hook's, with its environment; its limit is under Go's, so that it ends, and what it said is shown,
-// before the calling binary's own. A flag of the calling run, -race say, does not reach it.
+// before the calling binary's own. A flag of the calling run, -race say, does not reach it, and go's own cache does not know what it read:
+// a caller sets -count=1.
 func Run(t *testing.T) {
-	// go test keeps a result until a file that the test has looked at changes. The inner run reads all of the module, so all of it is
-	// looked at here; without this a change in a package below update is answered with the old result.
-	if err := filepath.WalkDir("../../..", func(_ string, _ fs.DirEntry, err error) error { return err }); err != nil {
-		t.Fatal(err)
-	}
 	here, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +167,7 @@ func Run(t *testing.T) {
 		ctx, cancel = context.WithDeadline(ctx, end.Add(-15*time.Second))
 		defer cancel()
 	}
-	c := exec.CommandContext(ctx, "go", "test", "-count=1", "-timeout=9m", "-json", "-run", pattern, "ai-dlc/internal/update")
+	c := exec.CommandContext(ctx, "go", inner(pattern, flag.Lookup("test.testlogfile").Value.String())...)
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // its own group, which nothing outlives
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGTERM) }
 	c.WaitDelay = 5 * time.Second
@@ -195,6 +194,16 @@ func Run(t *testing.T) {
 		t.Logf("%s", said)
 	}
 	t.Logf("%d tests of package update passed or were skipped here; skipped, subtests too: %q", len(ended), skipped)
+}
+
+// inner is the words of the go test that runs a share. Where the calling run logs what its tests read, in the file log, the inner one does
+// too, beside it: `release go-test` rests a pass on both.
+func inner(pattern, log string) []string {
+	args := []string{"test", "-count=1", "-timeout=9m", "-json", "-run", pattern, "ai-dlc/internal/update"}
+	if log != "" {
+		args = append(args, "-args", "-test.testlogfile="+log+Log)
+	}
+	return args
 }
 
 // results reads what go test -json printed: the text, the tests that passed or skipped themselves, and each skip, a subtest's too.
