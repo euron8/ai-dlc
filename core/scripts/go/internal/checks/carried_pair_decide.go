@@ -2,6 +2,7 @@ package checks
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -13,16 +14,17 @@ type carriedAnswer struct {
 	Key   string // the finding it names, as it is compared
 	Line  int
 	Text  string // the whole line
+	Below bool   // it stands below a fence that nothing closes: it answers nothing, and an open one still counts
 }
 
 // carriedAnswers reads a review's column-0 `carried: <finding> — resolved|open` lines.
 func carriedAnswers(review []byte) (out []carriedAnswer) {
-	for _, l := range carriedOutside(review) {
+	for _, l := range carriedAll(review) {
 		rest, ok := strings.CutPrefix(l.Text, "carried:")
 		if !ok {
 			continue
 		}
-		a := carriedAnswer{Line: l.N, Text: l.Text}
+		a := carriedAnswer{Line: l.N, Text: l.Text, Below: l.Below}
 		s := carriedNorm(rest)
 		for _, state := range []string{"resolved", "open"} {
 			if name, ok := strings.CutSuffix(s, " \u2014 "+state); ok {
@@ -38,8 +40,16 @@ func carriedAnswers(review []byte) (out []carriedAnswer) {
 }
 
 // carriedVerdicts is every distinct verdict value of a review, in the file's order: the line after `## Verdict`,
-// `## Verdict: <VALUE>`, or `Verdict: <VALUE>` at column 0.
-func carriedVerdicts(review []byte) (out []string) {
+// `## Verdict: <VALUE>`, or `Verdict: <VALUE>` at column 0. One below a fence that nothing closes can contradict the
+// others and is never the only one.
+func carriedVerdicts(review []byte) []string {
+	if out := carriedVerdictsIn(carriedOutside(review)); len(out) == 0 {
+		return nil
+	}
+	return carriedVerdictsIn(carriedAll(review))
+}
+
+func carriedVerdictsIn(lines []carriedLine) (out []string) {
 	add := func(s string) {
 		v := carriedVerdict(s)
 		if v == "" {
@@ -53,9 +63,9 @@ func carriedVerdicts(review []byte) (out []string) {
 		out = append(out, v)
 	}
 	want := false
-	for _, l := range carriedOutside(review) {
-		if want && carriedTrimLeft(l.Text) != "" {
-			want = false
+	for _, l := range lines {
+		if t := carriedTrimLeft(l.Text); want && t != "" && !(l.Below && (strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~"))) {
+			want = l.Below // the lines after it may be the value as well: this one may be an example
 			add(l.Text)
 		}
 		if rest, ok := strings.CutPrefix(l.Text, "## Verdict"); ok && carriedTrimLeft(rest) == "" {
@@ -86,13 +96,14 @@ func carriedVerdict(s string) string {
 	return s
 }
 
-// carriedSha is a review's reviewed sha; why says that it has none that can be used.
+// carriedSha is a review's reviewed sha; why says that it has none that can be used. One below a fence that
+// nothing closes is none: carriedShasBelow reads those.
 func carriedSha(review []byte) (sha, why string) {
 	var all []string
 	seen := map[string]bool{}
 	for _, l := range carriedOutside(review) {
 		if v, ok := strings.CutPrefix(l.Text, carriedShaField); ok {
-			v = strings.NewReplacer("`", "", "\r", "", " ", "", "\t", "").Replace(v)
+			v = carriedShaTrim.Replace(v)
 			if !seen[v] {
 				seen[v] = true
 				all = append(all, v)
@@ -111,6 +122,20 @@ func carriedSha(review []byte) (sha, why string) {
 		return "", fmt.Sprintf("its %s value '%s' is not a hex object name", carriedShaField, all[0])
 	}
 	return all[0], ""
+}
+
+var carriedShaTrim = strings.NewReplacer("`", "", "\r", "", " ", "", "\t", "")
+
+// carriedShasBelow is every distinct hex value of a `reviewed-sha:` line below a fence that nothing closes.
+func carriedShasBelow(review []byte) (out []string) {
+	for _, l := range carriedAll(review) {
+		if v, ok := strings.CutPrefix(l.Text, carriedShaField); ok && l.Below {
+			if v = carriedShaTrim.Replace(v); v != "" && strings.Trim(v, "0123456789abcdef") == "" && !slices.Contains(out, v) {
+				out = append(out, v)
+			}
+		}
+	}
+	return out
 }
 
 // carriedIsGate2 says whether a file is named as a second or later gate-2 pass: `*-qa-validation-p<digit>*.md`.
@@ -185,14 +210,18 @@ func carriedDecidePair(priorName, curName string, priors []carriedPrior, cur []b
 	for _, c := range carriedAnswers(cur) {
 		switch c.State {
 		case "resolved":
-			resolved++
+			if !c.Below {
+				resolved++
+			}
 		case "open":
 			open++
 		default:
 			fail("%s:%d is a carried: line that does not end in \" \u2014 resolved\" or \" \u2014 open\": %s", curName, c.Line, c.Text)
 			continue
 		}
-		answered[c.Key] = true
+		if !c.Below {
+			answered[c.Key] = true
+		}
 	}
 	ids := carriedOneID(priors)
 	for _, p := range priors {

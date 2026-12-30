@@ -166,6 +166,40 @@ func TestConvCiteTimed(t *testing.T) {
 	s.says(posted("CHANGE_APPROACH"), convSceneTyped("2026-05-01T02:20:00Z", "wait, not that one"), wrote("2026-05-01T02:41:00Z"))
 	s.want("the operator spoke first", "DIVERGENT")
 
+	// A damaged line in the window: the gate refuses and says which line. The transcripts were given, so it asks for no
+	// directory, as it does when they cannot be read. Another verb takes the record as it stands and says it was not checked.
+	s.says(posted("CHANGE_APPROACH"), wrote("2026-05-01T02:41:00Z"))
+	talk := s.talk + "/one.jsonl"
+	sound, err := os.ReadFile(talk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.put(talk, strings.Replace(string(sound), "\n", "\n{\"type\":\"user\",\"message\":{\"content\":\"no, ta\n", 1))
+	gate := func() (bool, string) {
+		said := len(s.c.Stdout())
+		took := s.gate().core.Resolved
+		return took, s.c.Stdout()[said:]
+	}
+	const cannot = "its timed_decision " + id + " cannot be verified: "
+	if took, e := gate(); took || !strings.Contains(e, cannot+"line 2 of "+talk+" is damaged") || strings.Contains(e, "--transcript-dir") {
+		t.Errorf("a damaged line in the window: the gate took it %v\n%s", took, e)
+	}
+	said := len(s.c.Stderr())
+	if r := s.want("a damaged line in the window, for the work", "RESOLVED"); !strings.Contains(r.Values[ConvValueUnverifiable], "line 2 of "+talk) || !strings.Contains(s.c.Stderr()[said:], "NOT VERIFIED: "+s.recAt(2)) {
+		t.Errorf("unverifiable %q\n%s", r.Values[ConvValueUnverifiable], s.c.Stderr()[said:])
+	}
+	s.put(talk, string(sound))
+	if err := os.Symlink(s.talk+"/gone", s.talk+"/two.jsonl"); err != nil {
+		t.Fatal(err)
+	}
+	if took, e := gate(); took || !strings.Contains(e, cannot+"the transcripts could not be asked: ") || !strings.Contains(e, "--transcript-dir") {
+		t.Errorf("a transcript that cannot be read: the gate took it %v\n%s", took, e)
+	}
+	os.Remove(s.talk + "/two.jsonl")
+	if took, e := gate(); !took {
+		t.Errorf("the damaged line is gone and the gate refuses\n%s", e)
+	}
+
 	// The operator writes after the work proceeded.
 	s.says(posted("CHANGE_APPROACH"), wrote("2026-05-01T02:41:00Z"), convSceneTyped("2026-05-01T02:50:00Z", "take B instead, please"))
 	r := s.want("late", "RESOLVED")

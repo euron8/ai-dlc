@@ -2,6 +2,7 @@ package steer
 
 import (
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -52,20 +53,42 @@ type timedCase struct {
 	now     int // seconds after t0 the clock stands at; 0 leaves the test clock
 	want    string
 	late    string
+	others  map[string][]any     // more transcripts beside the first, s.jsonl; the directory is read when there are any
+	cut     string               // written after the last line of s.jsonl, with no line end
+	last    map[string]time.Time // when a transcript was last written, for one not written at the test clock's start
+	lost    string               // with want unchecked: "<line> <file>", the damaged line the note names
+	left    string               // of a refusal: "<count> <line>", what the notes say was left out; "" for nothing
 }
+
+// unchecked is the want of a match that a damaged line stands against: no answer, exit 2.
+const unchecked = "could not be checked"
 
 func runTimed(t *testing.T, c timedCase, opts ...basetest.Option) TimedAnswer {
 	t.Helper()
 	w, ctl := world(t, opts...)
+	return timedIn(t, w, ctl, c)
+}
+
+// timedIn runs one case in a World, which it does not write.
+func timedIn(t *testing.T, w base.World, ctl *basetest.Control, c timedCase) TimedAnswer {
+	t.Helper()
+	ctl.SetNow(basetest.Start)
 	if c.now != 0 {
 		ctl.SetNow(t0.Add(time.Duration(c.now) * time.Second))
 	}
 	dir := t.TempDir()
 	file := filepath.Join(dir, "s.jsonl")
-	put(t, file, jsonl(t, c.lines...))
+	put(t, file, append(jsonl(t, c.lines...), c.cut...))
 	pend := filepath.Join(dir, "pending.txt")
 	put(t, pend, []byte(c.pending))
 	q := TimedQuery{Corpus: Corpus{Transcript: file}, ID: dp, ActedPath: []string{actedLit}, Pending: []string{pend}}
+	for name, lines := range c.others {
+		put(t, filepath.Join(dir, name), jsonl(t, lines...))
+		q.Corpus = Corpus{Dir: dir}
+	}
+	for name, when := range c.last {
+		written(t, filepath.Join(dir, name), when)
+	}
 	if c.mod != nil {
 		c.mod(&q)
 	}
@@ -74,11 +97,29 @@ func runTimed(t *testing.T, c timedCase, opts ...basetest.Option) TimedAnswer {
 
 func checkTimed(t *testing.T, cases []timedCase) {
 	t.Helper()
+	w, ctl := world(t)
 	for _, c := range cases {
 		if c.pending == "" {
 			c.pending = thePend
 		}
-		a := runTimed(t, c)
+		a := timedIn(t, w, ctl, c)
+		notes := strings.Join(a.Notes, "\n")
+		if c.want == unchecked {
+			line, name, _ := strings.Cut(c.lost, " ")
+			if a.Exit != 2 || !a.Damaged || a.Answer+a.Late+a.Heading+a.Stated+a.Act != "" || len(a.Blocks) == 0 {
+				t.Errorf("%s: want no answer and exit 2, got %+v", c.name, a)
+			} else if len(a.Notes) != 1 || !strings.Contains(notes, "line "+line+" of /") || !strings.Contains(notes, "/"+name+" ") {
+				t.Errorf("%s: the note does not name line %s of %s: %q", c.name, line, name, a.Notes)
+			}
+			continue
+		}
+		if a.Damaged {
+			t.Errorf("%s: an answer of a damaged line: %+v", c.name, a)
+		}
+		count, line, _ := strings.Cut(c.left, " ")
+		if says := strings.Contains(notes, count+" damaged line(s) left out, the first is line "+line+" of /"); says != (c.left != "") || c.left == "" && strings.Contains(notes, "damaged") {
+			t.Errorf("%s: the notes, want %q left out: %q", c.name, c.left, notes)
+		}
 		wantExit := 1
 		if strings.HasPrefix(c.want, TimedMatch+" ") {
 			wantExit = 0
@@ -235,6 +276,194 @@ func TestTimedFactsID(t *testing.T) {
 			if got := len(a.Failed); got != map[string]int{"-": 1}[want] {
 				t.Errorf("%s, the act's id %q: failed %q", name, id, a.Failed)
 			}
+		}
+	}
+}
+
+// A block put up before second 600, a second one there that states 01:40, and the act at 01:41.
+var (
+	blockAgain    = said(600, "m2", posted(dp, "01:40", optA, optB))
+	actAgain      = write(2460, "w2", actedLit)
+	pendAgain     = pendingEntry(dp, "2030-01-02T01:40Z")
+	releasedAgain = TimedMatch + " 2030-01-02T01:10:00Z 2030-01-02T01:40:00Z 2030-01-02T01:41:00Z"
+)
+
+// passing is a sound record that answers nothing.
+func passing(s int) obj { return attachment(s, obj{"type": "hook_success"}) }
+
+// cutLine is a record's line cut short after the first place it holds upTo.
+func cutLine(t *testing.T, o obj, upTo string) string {
+	t.Helper()
+	line := string(jsonl(t, o))
+	i := strings.Index(line, upTo)
+	if i < 0 {
+		t.Fatalf("the line does not hold %q", upTo)
+	}
+	return line[:i+len(upTo)]
+}
+
+const (
+	cutReply  = `{"type":"user","message":{"role":"user","content":"no, take B`
+	cutAsk    = `{"type":"assistant","message":{"id":"m8","content":[{"type":"tool_use","id":"q1","name":"AskUserQuestion","inp`
+	cutResult = `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"w1","is_err`
+)
+
+// A match does not stand when a damaged line can have held what refuses it. Each row is a match when the line is not
+// looked at, and TestTimedDamagedElsewhere holds its nearest neighbours.
+func TestTimedDamagedInTheWindow(t *testing.T) {
+	lostBlock := cutLine(t, said(100, "m1", posted(dp, "01:30", optA, optB)), "unless you answer")
+	reply, answer := userText(300, "no, take B"), answered(900, "q1", `"Which one?"="the second"`)
+	since := func(s int) func(q *TimedQuery) { return func(q *TimedQuery) { q.Since = at(s) } }
+	checkTimed(t, []timedCase{
+		// The line can stand in the window.
+		{name: "the reply", lines: []any{theBlock, cutReply, theAct}, want: unchecked, lost: "2 s.jsonl"},
+		{name: "a question, with its answer whole", lines: []any{theBlock, cutAsk, answer, theAct}, want: unchecked, lost: "2 s.jsonl"},
+		{name: "an early write", lines: []any{theBlock, cutLine(t, write(600, "w0", actedLit), actedLit), theAct}, want: unchecked, lost: "2 s.jsonl"},
+		{name: "an early write, and no act seen", lines: []any{theBlock, cutLine(t, write(600, "w0", actedLit), actedLit)}, want: unchecked, lost: "2 s.jsonl"},
+		{name: "the reply, and the act's time given", lines: []any{theBlock, cutReply, passing(2400)}, mod: func(q *TimedQuery) { q.ActedAt = at(2400) }, want: unchecked, lost: "2 s.jsonl"},
+		{name: "the last line, and no act seen", lines: []any{theBlock, passing(60), cutReply}, want: unchecked, lost: "3 s.jsonl"},
+		{name: "the first line of another file", lines: []any{theBlock, theAct}, others: map[string][]any{"b.jsonl": {cutReply, passing(900)}}, want: unchecked, lost: "1 b.jsonl"},
+		{name: "the only line of another file", lines: []any{theBlock, theAct}, others: map[string][]any{"b.jsonl": {cutReply}}, want: unchecked, lost: "1 b.jsonl"},
+		{name: "a reply at the act's own second", lines: []any{theBlock, theAct, cutReply, userBlocks(1861, toolResult("w1", "ok"))}, want: unchecked, lost: "3 s.jsonl"},
+		{name: "between two records out of order", lines: []any{theBlock, passing(2000), cutReply, passing(1010), theAct}, want: unchecked, lost: "3 s.jsonl"},
+		{name: "a last line with no line end, and no act seen", lines: []any{theBlock}, cut: cutReply, want: unchecked, lost: "2 s.jsonl"},
+
+		// The question of an answer in the window.
+		{name: "a question before the block, its answer in the window", lines: []any{theBlock, theAct},
+			others: map[string][]any{"b.jsonl": {cutAsk, passing(-4), answer}}, want: unchecked, lost: "1 b.jsonl"},
+
+		// The first block, with a reply before the next one.
+		{name: "the first block, and a reply", lines: []any{passing(-50), lostBlock, reply, blockAgain, actAgain}, pending: pendAgain, want: unchecked, lost: "2 s.jsonl"},
+		{name: "the first block cut before its opening words, and a reply", lines: []any{passing(-50), `{"text":"` + dp + " " + dash + " proceeding on (Recommended) at 01:30Z", reply, blockAgain, actAgain}, pending: pendAgain, want: unchecked, lost: "2 s.jsonl"},
+		{name: "the same, after an escaped line end", lines: []any{passing(-50), `{"text":"x\n` + dp + " " + dash + " proceeding on (Recommended) at 01:30Z", reply, blockAgain, actAgain}, pending: pendAgain, want: unchecked, lost: "2 s.jsonl"},
+		{name: "the first block with its dashes escaped, and a reply", lines: []any{passing(-50), strings.ReplaceAll(lostBlock, dash, `\u2014`), reply, blockAgain, actAgain}, pending: pendAgain, want: unchecked, lost: "2 s.jsonl"},
+		{name: "the first block below one of a longer id, and a reply", lines: []any{passing(-50), cutLine(t, said(100, "m1", posted(dp+"1", "01:30", optA, optB)+"\n"+posted(dp, "01:30", optA, optB)), "unless you answer\\n- A: ship it (Recommended)\\n- B: hold it back\\nDECISION PENDING "+dash+" "+dp+" "),
+			reply, blockAgain, actAgain}, pending: pendAgain, want: unchecked, lost: "2 s.jsonl"},
+		{name: "the first block with the reply written onto its line", lines: []any{passing(-50), lostBlock + strings.TrimSpace(string(jsonl(t, reply))), blockAgain, actAgain}, pending: pendAgain, want: unchecked, lost: "2 s.jsonl"},
+		{name: "the first block with a queued message written onto its line",
+			lines:   []any{passing(-50), lostBlock + strings.TrimSpace(string(jsonl(t, attachment(300, obj{"type": "queued_command", "prompt": "take B", "origin": obj{"kind": "human"}})))), blockAgain, actAgain},
+			pending: pendAgain, want: unchecked, lost: "2 s.jsonl"},
+		{name: "the first block with a reply on its line that quotes the heading", lines: []any{passing(-50), lostBlock + `{"type":"user","message":{"content":"for DECISION PENDING ` + dash + " " + dp + `: take B"}}`, blockAgain, actAgain},
+			pending: pendAgain, want: unchecked, lost: "2 s.jsonl"},
+		{name: "the first block, and a second damaged line", lines: []any{passing(-50), lostBlock, cutReply, blockAgain, actAgain}, pending: pendAgain, want: unchecked, lost: "2 s.jsonl"},
+		{name: "the first block, and a damaged line in another file", lines: []any{passing(-50), lostBlock, blockAgain, actAgain},
+			others: map[string][]any{"t.jsonl": {passing(100), cutReply, passing(200)}}, pending: pendAgain, want: unchecked, lost: "2 s.jsonl"},
+		{name: "the first block, and an answer to no question held", lines: []any{passing(-50), lostBlock, answered(300, "q1", `"Which one?"="the second"`), blockAgain, actAgain}, pending: pendAgain, want: unchecked, lost: "2 s.jsonl"},
+		{name: "the first block at the lower bound, and a reply after it", lines: []any{passing(-50), lostBlock, passing(300), userText(400, "no, take B"), blockAgain, actAgain}, mod: since(300), pending: pendAgain, want: unchecked, lost: "2 s.jsonl"},
+
+		// The error result of the act that ended the window.
+		{name: "the act's result, then a reply and a second act", lines: []any{theBlock, theAct, passing(1870), cutResult, userText(1880, "no, take B"), write(1900, "w2", actedLit)}, want: unchecked, lost: "4 s.jsonl"},
+		{name: "the act's result after a record of the act's own message", lines: []any{theBlock, theAct, assistant(1870, "m-w1", bash("b9", "ls")), cutResult, write(1900, "w2", actedLit)}, want: unchecked, lost: "4 s.jsonl"},
+		{name: "the act's result, and a later message in another file", lines: []any{theBlock, theAct, passing(1870), passing(1871), cutResult, write(1900, "w2", actedLit)},
+			others: map[string][]any{"b.jsonl": {passing(1880), passing(1881), assistant(1882, "m9", bash("b9", "ls"))}}, want: unchecked, lost: "5 s.jsonl"},
+		{name: "the act's result after a subagent's record", lines: []any{theBlock, theAct, assistant(1870, "m9", bash("b9", "ls")).with("isSidechain", true), cutResult, write(1900, "w2", actedLit)}, want: unchecked, lost: "4 s.jsonl"},
+		{name: "the act's result after a record that names no message", lines: []any{theBlock, theAct, assistant(1870, "", bash("b9", "ls")), cutResult, write(1900, "w2", actedLit)}, want: unchecked, lost: "4 s.jsonl"},
+	})
+}
+
+// A damaged line that can have held nothing of the decision leaves the match as it is.
+func TestTimedDamagedElsewhere(t *testing.T) {
+	lostBlock := cutLine(t, said(100, "m1", posted(dp, "01:30", optA, optB)), "unless you answer")
+	otherBlock := func(id string) string {
+		return cutLine(t, said(100, "m1", posted(id, "01:30", optA, optB)), "unless you answer")
+	}
+	reply, answer := userText(300, "no, take B"), answered(900, "q1", `"Which one?"="the second"`)
+	ok := func(id string) obj { return userBlocks(1870, toolResult(id, "ok")) }
+	since := func(s int) func(q *TimedQuery) { return func(q *TimedQuery) { q.Since = at(s) } }
+	untimed := passing(0).with("timestamp", nil)
+	shell := []any{assistant(100, "m7", bash("b1", "set")), userBlocks(101, toolResult("b1", `"$x" = "y"`))}
+	sdk := []any{cutReply, passing(-4)}
+	for _, l := range shell {
+		sdk = append(sdk, l.(obj).with("entrypoint", "sdk-cli"))
+	}
+	beside := func(lines ...any) map[string][]any { return map[string][]any{"b.jsonl": lines} }
+	checkTimed(t, []timedCase{
+		{name: "the first line, a record before the block after it", lines: []any{cutReply, passing(-5), theBlock, theAct}, want: released},
+		{name: "directly above the block", lines: []any{passing(-5), cutReply, theBlock, theAct}, want: released},
+		{name: "between records with no time, above the block", lines: []any{passing(-20), untimed, cutReply, untimed, passing(-10), theBlock, theAct}, want: released},
+		{name: "in another file, before the block", lines: []any{theBlock, theAct}, others: beside(passing(-20), cutReply, passing(-10)), want: released},
+		{name: "the last line of a file last written before the block", lines: []any{theBlock, theAct}, others: beside(passing(-10), cutReply), last: map[string]time.Time{"b.jsonl": t0.Add(-5 * time.Second)}, want: released},
+		{name: "after the act, its result and a later record", lines: []any{theBlock, theAct, ok("w1"), passing(1900), cutReply}, want: released},
+		{name: "a last line with no line end, after the act's result", lines: []any{theBlock, theAct, ok("w1")}, cut: cutReply, want: released},
+		{name: "no damaged line, a subagent's record in the window", lines: []any{theBlock, passing(900).with("isSidechain", true), theAct}, want: released},
+		{name: "in a file of a subagent's records alone", lines: []any{theBlock, theAct},
+			others: beside(passing(100).with("isSidechain", true), cutReply, passing(200).with("isSidechain", true)), want: released},
+
+		{name: "a block of a longer id, and a reply", lines: []any{passing(-50), otherBlock(dp + "1"), reply, blockAgain, actAgain}, pending: pendAgain, want: releasedAgain},
+		{name: "a block of another decision, and a reply", lines: []any{passing(-50), otherBlock("DP-7-3"), reply, blockAgain, actAgain}, pending: pendAgain, want: releasedAgain},
+		{name: "the write of the escalation entry, and a reply", lines: []any{passing(-50), cutLine(t, assistant(100, "m0", toolUse("e1", "Write", obj{"content": thePend, "file_path": "/w/x"})), "**Proceeds at:**"), reply, blockAgain, actAgain}, pending: pendAgain, want: releasedAgain},
+		{name: "the first block, and no reply", lines: []any{passing(-50), lostBlock, blockAgain, actAgain}, pending: pendAgain, want: releasedAgain},
+		{name: "the first block, and a damaged line above it", lines: []any{passing(-50), cutReply, lostBlock, blockAgain, actAgain}, pending: pendAgain, want: releasedAgain},
+		{name: "the first block, and a damaged line after the act", lines: []any{passing(-50), lostBlock, blockAgain, actAgain, userBlocks(2461, toolResult("w2", "ok")), passing(2470), cutReply}, pending: pendAgain, want: releasedAgain},
+		{name: "the first block, and a damaged line of another file before it", lines: []any{passing(-50), lostBlock, blockAgain, actAgain}, others: beside(passing(-100), cutReply, passing(-60)), pending: pendAgain, want: releasedAgain},
+		{name: "the first block directly after a message", lines: []any{userText(-50, "go on, please"), lostBlock, blockAgain, actAgain}, pending: pendAgain, want: releasedAgain},
+		{name: "the first block, and a message after the act", lines: []any{passing(-50), lostBlock, blockAgain, actAgain, userText(2500, "fine by me")}, pending: pendAgain, want: releasedAgain, late: at(2500)},
+		{name: "a block put up again after the act, with a reply on its line", lines: []any{theBlock, theAct, ok("w1"), passing(1900), lostBlock + strings.TrimSpace(string(jsonl(t, reply)))}, want: released},
+		{name: "the first block before the lower bound, and a reply after it", lines: []any{passing(-50), lostBlock, passing(300), userText(400, "no, take B"), blockAgain, actAgain}, mod: since(350), pending: pendAgain, want: releasedAgain},
+		{name: "the first block, and a message before the lower bound", lines: []any{lostBlock, blockAgain, actAgain}, others: beside(userText(100, "go on, please")), mod: since(200), pending: pendAgain, want: releasedAgain},
+
+		{name: "no damaged line, an answer to no question held", lines: []any{theBlock, theAct}, others: beside(passing(-4), answer), want: released},
+		{name: "a shell call's result in the shape of an answer", lines: append(append([]any{passing(-10), cutReply, passing(-5), theBlock}, shell...), theAct), want: released},
+		{name: "such a result in an SDK session", lines: []any{theBlock, theAct}, others: beside(sdk...), want: released},
+		{name: "such a result of a call in a record with no time", lines: []any{theBlock, theAct},
+			others: beside(cutReply, passing(-4), shell[0].(obj).with("timestamp", nil), shell[1]), want: released},
+		{name: "an answer that names only another decision", lines: []any{theBlock, theAct}, others: beside(cutAsk, passing(-4), answered(900, "q1", `"Which one?"="for DP-7-9: take B"`)), want: released},
+		{name: "an answer with no words", lines: []any{theBlock, theAct}, others: beside(cutAsk, passing(-4), answered(900, "q1", `"Which one?"=""`)), want: released},
+		{name: "a damaged line below the answer", lines: []any{theBlock, theAct}, others: beside(passing(-4), answer, passing(1900), cutAsk), want: released},
+		{name: "a damaged line in a third file", lines: []any{theBlock, theAct}, others: map[string][]any{"b.jsonl": {passing(-4), answer}, "a.jsonl": {cutAsk, passing(-4)}}, want: released},
+		{name: "an answer after the act", lines: []any{theBlock, theAct}, others: beside(cutAsk, passing(-4), answered(2000, "q1", `"Which one?"="the second"`)), want: released},
+		{name: "an answer before the block", lines: []any{theBlock, theAct}, others: beside(cutAsk, passing(-4), answered(-2, "q1", `"Which one?"="the second"`)), want: released},
+
+		{name: "a failed act with its result, the next act with its own", lines: []any{theBlock, theAct, userBlocks(1861, toolError("w1", "refused")), write(1865, "w2", actedLit), ok("w2"), passing(1900), cutReply},
+			want: strings.Replace(released, "01:31:00Z", "01:31:05Z", 1)},
+		{name: "an act with no result, a later line of another file", lines: []any{theBlock, theAct}, others: beside(passing(1900), passing(1901), cutReply), want: released},
+		{name: "an act with no result, a line after the next message", lines: []any{theBlock, theAct, assistant(1870, "m9", bash("b9", "ls")), cutReply}, want: released},
+	})
+}
+
+// A refusal stays the refusal it is, and its notes say how many damaged lines it was taken without.
+func TestTimedDamagedBesideARefusal(t *testing.T) {
+	lostBlock := cutLine(t, theBlock, "unless you answer")
+	checkTimed(t, []timedCase{
+		{name: "the only block", lines: []any{passing(-5), lostBlock, theAct}, want: TimedNoHeading, left: "1 2"},
+		{name: "every line", lines: []any{lostBlock, cutReply}, want: TimedNoRecords, left: "2 1"},
+		{name: "a block with no options", lines: []any{said(0, "m1", posted(dp, "01:30")), cutReply, theAct}, want: TimedNoRecommendation, left: "1 2"},
+		{name: "the error result of an early act", lines: []any{theBlock, write(600, "w1", actedLit), cutResult, theAct}, want: TimedActedEarly + " 2030-01-02T01:10:00Z", left: "1 3"},
+		{name: "a reply that is whole", lines: []any{theBlock, cutReply, userText(900, "no, take B"), theAct}, want: TimedOperatorSpoke + " " + at(900), left: "1 2"},
+		{name: "no escalation entry", lines: []any{theBlock, cutReply, theAct}, pending: "\n", want: TimedEntry, left: "1 2"},
+	})
+}
+
+// The note of a match that could not be checked says what to do, and the verb gives no answer; the facts beside it are
+// what they are with no damaged line.
+func TestTimedDamagedNote(t *testing.T) {
+	lines := []any{theBlock, write(300, "w0", actedLit), userBlocks(310, toolError("w0", "refused"))}
+	sound := runTimed(t, timedCase{lines: append(append([]any{}, lines...), theAct), pending: thePend})
+	lost := runTimed(t, timedCase{lines: append(append([]any{}, lines...), cutReply, theAct), pending: thePend})
+	if sound.Exit != 0 || lost.Exit != 2 || len(lost.Failed) != 1 || !reflect.DeepEqual(sound.Blocks, lost.Blocks) || !reflect.DeepEqual(sound.Failed, lost.Failed) {
+		t.Errorf("the facts: %+v, with no damaged line %+v", lost, sound)
+	}
+	const fix = "quote the operator; or, where the decision is still open, its act is not done and no later pass has run, put it up again under a new id."
+	if n := lost.Notes[0]; !strings.HasPrefix(n, "line 4 of ") || !strings.HasSuffix(n, "/s.jsonl is damaged, and it can have held what refuses "+dp+". Fix: "+fix) {
+		t.Errorf("the note: %q", n)
+	}
+	writing := runTimed(t, timedCase{lines: []any{theBlock}, cut: cutReply, pending: thePend})
+	if n := writing.Notes[0]; !strings.HasPrefix(n, "run the command again: line 2 of ") || !strings.HasSuffix(n, fix) {
+		t.Errorf("the note for a line still being written: %q", n)
+	}
+	// A caller of the verb gets both facts beside the exit.
+	w, _ := world(t)
+	dir := oneFile(t, append(append([]any{}, lines...), cutReply, theAct)...)
+	pend := filepath.Join(dir, "pending.txt")
+	put(t, pend, []byte(thePend))
+	res := base.Call(w, VerbTimed, "--dir", dir, dp, "--acted-path", actedLit, "--pending", pend)
+	if res.Exit != 2 || len(res.Printed) != 0 || !strings.HasPrefix(string(res.PrintedErr), "line 4 of "+dir+"/s.jsonl is damaged") || strings.Count(string(res.PrintedErr), "\n") != 1 {
+		t.Errorf("the verb: exit %d printed %q, %q", res.Exit, res.Printed, res.PrintedErr)
+	}
+	for k, want := range map[string]string{"answer": "", "late": "", "heading": "", "stated": "", "act": "",
+		"blocks": "2030-01-02T01:00:00Z 2030-01-02T01:31:00Z", "failed": "2030-01-02T01:05:00Z 2030-01-02T01:05:10Z"} {
+		if res.Values[k] != want {
+			t.Errorf("the verb: Values[%q] = %q, want %q", k, res.Values[k], want)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package checks
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,29 +42,45 @@ func escUpSteering(t *testing.T, literals ...string) {
 	})
 }
 
-// escUpProject is a layered project whose last commit edits core in place: one step file, or two files.
+// escUpLay commits a layered project, tags it base, and commits an in-place edit of each core file named.
+func escUpLay(m *making, edits ...string) {
+	m.commit(".claude/.ai-dlc-version", "version: 1.0.0\n",
+		".claude/skills/ai-dlc/overrides/README.md", "mine\n",
+		".claude/skills/ai-dlc/extensions/README.md", "mine\n",
+		".claude/skills/ai-dlc/core-manifest.md", escUpList,
+		escUpStep, "one\n", escUpSkill, "one\n")
+	m.git(m.w.Root, "tag", "base")
+	var files []string
+	for _, p := range edits {
+		files = append(files, p, "edited in place\n")
+	}
+	m.commit(files...)
+}
+
+// escUpStepEdited is the project whose last commit edits the step file alone.
+var escUpStepEdited = basetest.Prepare(func(k *basetest.Making) error {
+	m := making{w: k.World}
+	escUpLay(&m, escUpStep)
+	return m.err
+}, basetest.Installed())
+
+// escUpProject is a layered project whose last commit edits core in place: one step file, or two files. The step file alone is
+// prepared; one test begins from any other edit.
 func escUpProject(t *testing.T, edits ...string) base.World {
 	t.Helper()
-	w, c, _ := escTestWorld(t, basetest.Installed())
+	var w base.World
+	var c *basetest.Control
+	if slices.Equal(edits, []string{escUpStep}) {
+		w, c, _ = escUpStepEdited.Copy(t)
+	} else {
+		w, c = basetest.WorldToChange(t, basetest.OnlyThisTest, basetest.Installed())
+		m := making{w: w}
+		if escUpLay(&m, edits...); m.err != nil {
+			t.Fatal(m.err)
+		}
+	}
+	escTestLay(t, w, c)
 	escUpSession(t, w, c)
-	for path, text := range map[string]string{
-		".claude/.ai-dlc-version":                    "version: 1.0.0\n",
-		".claude/skills/ai-dlc/overrides/README.md":  "mine\n",
-		".claude/skills/ai-dlc/extensions/README.md": "mine\n",
-		".claude/skills/ai-dlc/core-manifest.md":     escUpList,
-		escUpStep:                                    "one\n",
-		escUpSkill:                                   "one\n",
-	} {
-		stubPut(t, w, path, text)
-	}
-	stubCommit(t, w)
-	if out := w.Run(base.Cmd{Dir: w.Root, Argv: []string{"git", "tag", "base"}}); out.Err != nil || out.Exit != 0 {
-		t.Fatalf("git tag: %v %s", out.Err, out.Stderr)
-	}
-	for _, p := range edits {
-		stubPut(t, w, p, "edited in place\n")
-	}
-	stubCommit(t, w)
 	return w
 }
 
@@ -161,6 +178,13 @@ func TestEscRelabelTimedAndShallow(t *testing.T) {
 	decision := strings.Replace(escUpDecision("DP-7-1"), escTestEntry("## S50 the edit", "RESOLVED", escTimedLabel+" DP-7-1"), "", 1)
 	hard := decision + escTestEntry(head, "HARD_BLOCK", "why")
 	own := decision + escTestEntry(head, "DECIDED_AUTONOMOUSLY", "why", escTimedLabel+" DP-7-1")
+	// The rows begin from one state, and only the operator's answer differs: neither the check nor a row writes there.
+	w, ctl, _ := escTestWorldToChange(t, basetest.OnlyThisTest)
+	escUpSession(t, w, ctl)
+	p := escTestPending(w.Root)
+	escTestPut(t, p, hard)
+	stubCommit(t, w)
+	escTestPut(t, p, own)
 	for _, c := range []struct {
 		name    string
 		literal string
@@ -170,12 +194,6 @@ func TestEscRelabelTimedAndShallow(t *testing.T) {
 		{"released for this entry", "RESOLVE S50 the block", 0, ""},
 		{"released for another entry", "RESOLVE S50 another", 1, escRuleRelabel},
 	} {
-		w, ctl, _ := escTestWorld(t)
-		escUpSession(t, w, ctl)
-		p := escTestPending(w.Root)
-		escTestPut(t, p, hard)
-		stubCommit(t, w)
-		escTestPut(t, p, own)
 		escUpSteering(t, c.literal)
 		res := EscResolution(w, []string{"sprint", "50"})
 		if res.Exit != c.exit || escTestRuleNames(res) != c.rules {
@@ -183,10 +201,9 @@ func TestEscRelabelTimedAndShallow(t *testing.T) {
 		}
 	}
 
-	w, ctl, _ := escTestWorld(t)
-	p := escTestPending(w.Root)
-	escTestPut(t, p, escTestEntry(head, "HARD_BLOCK", "why"))
-	sha := stubCommit(t, w)
+	w, ctl, _ = escTestCopy(t, escTestHard)
+	p = escTestPending(w.Root)
+	sha := testTip(t, w.Root, "")
 	escTestPut(t, p, escTestEntry(head, "DECIDED_AUTONOMOUSLY", "why"))
 	if res := EscResolution(w, []string{"sprint", "50"}); res.Exit != 1 || res.Values["relabelled"] != "1" {
 		t.Fatalf("the control, a full history: exit %d values %v", res.Exit, res.Values)

@@ -173,9 +173,11 @@ type member struct {
 	count        int
 	asked        []string
 	tuples       []tuple
-	recs         []rec // kept only for the audit
-	damaged      int   // lines left out because they hold no whole JSON object
-	firstDamaged int   // the number of the first of them
+	recs         []rec         // kept only for the audit
+	damaged      int           // lines left out because they hold no whole JSON object, less one still being written
+	firstDamaged int           // the number of the first of them
+	lost         []damagedLine // every such line, one still being written too
+	foreign      bool          // the file has records, and every one is a subagent's
 }
 
 // reader reads each member whole, once, one at a time.
@@ -183,8 +185,10 @@ type reader struct {
 	w      base.World
 	origin Origin
 	zone   *time.Location
-	keep   bool        // keep the records, for the audit
-	see    func(r rec) // every record of the lead, in corpus order, as it is read
+	keep   bool // keep the records, for the audit
+	// see gets every record of the lead, in corpus order, as it is read: the record's file, and the answers it carries.
+	see    func(file string, r rec, answers []answerBlock)
+	mtimes map[string]int64 // when each member was last written, for the span of a damaged line; nil for none known
 	cache  map[string]*member
 	failed map[string]error
 }
@@ -220,8 +224,17 @@ func (rd *reader) read(path string) (*member, error) {
 		})
 	}
 	lines, _ := record.TranscriptParse(data, record.TranscriptOptions{})
-	m := &member{}
-	m.damaged, m.firstDamaged = damagedLines(data, lines)
+	var written bound
+	written.ms, written.set = rd.mtimes[path]
+	m := &member{lost: damagedLines(data, lines, written, rd.zone)}
+	for _, d := range m.lost {
+		if d.cut {
+			continue
+		}
+		if m.damaged++; m.damaged == 1 {
+			m.firstDamaged = d.n
+		}
+	}
 	for _, l := range lines {
 		if sidechain(l) {
 			continue
@@ -229,21 +242,23 @@ func (rd *reader) read(path string) (*member, error) {
 		r := newRec(l, rd.zone)
 		r.before = before[l.N]
 		m.count++
+		t, citable := tupleOf(r, rd.origin)
 		if rd.see != nil {
-			rd.see(r)
+			rd.see(path, r, t.blocks)
 		}
 		for _, b := range r.blocks {
 			if b.kind == "tool_use" && b.name == "AskUserQuestion" {
 				m.asked = append(m.asked, b.id)
 			}
 		}
-		if t, ok := tupleOf(r, rd.origin); ok {
+		if citable {
 			m.tuples = append(m.tuples, t)
 		}
 		if rd.keep {
 			m.recs = append(m.recs, r)
 		}
 	}
+	m.foreign = m.count == 0 && len(lines) > 0
 	rd.cache[path] = m
 	return m, nil
 }

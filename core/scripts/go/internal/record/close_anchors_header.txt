@@ -14,7 +14,7 @@ entry. Do NOT hand-edit this region: re-render it. Each entry:
 - `closed_at: <time>` — when the retro PR merged (documentary; free-form).
 - `audit_window: <prior-sprint-sha>..<sprint-N-sha>` — git rev range for the next
   sprint's per-class test-debt audit; the lower bound is the prior sprint's `sha`.
-- `close_reason: reset|abandoned` — ONLY on a sprint closed without a retro-PR
+- `close_reason: reset|abandoned|phased` — ONLY on a sprint closed without a retro-PR
   merge. `sha` is then the commit the sprint stopped at, and it must still resolve.
   Written by `scripts/ai-dlc/go/ai-dlc check audit-close`, never by hand.
 

@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -65,18 +66,61 @@ func (r closeTrunkRepo) classes(lines ...string) {
 }
 
 func closeTrunkNewRepo(t *testing.T, opts ...basetest.Option) (closeTrunkRepo, string) {
+	t.Helper()
 	w, c := basetest.World(t, opts...)
-	r := closeTrunkRepo{t, w, c}
+	r, made := closeTrunkLaid(t, w, c)
+	return r, made[0]
+}
+
+// closeTrunkNewRepoToChange is closeTrunkNewRepo for a test that then changes the repository with git itself.
+func closeTrunkNewRepoToChange(t *testing.T, why basetest.WhyChange, opts ...basetest.Option) (closeTrunkRepo, string) {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, why, opts...)
+	r, made := closeTrunkLaid(t, w, c)
+	return r, made[0]
+}
+
+// closeTrunkWith is closeTrunkNewRepo with further commits, each given as commit takes its files. It answers all the
+// commits, the first one of closeTrunkNewRepo before them.
+func closeTrunkWith(t *testing.T, commits ...[]string) (closeTrunkRepo, []string) {
+	t.Helper()
+	w, c := basetest.World(t)
+	return closeTrunkLaid(t, w, c, commits...)
+}
+
+// closeTrunkWithToChange is closeTrunkWith for a test that then changes the repository with git itself.
+func closeTrunkWithToChange(t *testing.T, why basetest.WhyChange, commits ...[]string) (closeTrunkRepo, []string) {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, why)
+	return closeTrunkLaid(t, w, c, commits...)
+}
+
+// Commits that more than one test begins after.
+var (
+	closeTrunkOneMore = []string{"a", "1\n"}
+	closeTrunkBad     = []string{"bad", "x\n"}
+	closeTrunkBadGone = []string{"bad", ""}
+	closeTrunkProgram = []string{"d/v", "#!/bin/sh\nexit 0\n"}
+)
+
+// closeTrunkLaid puts the project into w, made once for each list of commits.
+func closeTrunkLaid(t *testing.T, w base.World, c *basetest.Control, commits ...[]string) (closeTrunkRepo, []string) {
+	t.Helper()
 	c.SetEnv("TMPDIR", t.TempDir())
-	seed := closeSeeded(t, "trunk", []string{w.Root}, func() []string {
+	made := closeSeeded(t, w, fmt.Sprintf("trunk %q", commits), nil, func(w base.World, _ []string) []string {
+		r := closeTrunkRepo{t: t, w: w}
 		r.write(closeTrunkTestContract, closeTrunkContractKey+" classes.md\n")
 		r.write(".git/info/exclude", "classes.md\n"+closeTrunkTestContract+"\n"+record.OutputName+"\n")
-		return []string{r.commit("seed", "s\n")}
+		made := []string{r.commit("seed", "s\n")}
+		for _, files := range commits {
+			made = append(made, r.commit(files...))
+		}
+		return made
 	})
 	if err := os.MkdirAll(record.OutputDir(w), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return r, seed[0]
+	return closeTrunkRepo{t, w, c}, made
 }
 
 func (r closeTrunkRepo) mark() string {
@@ -115,7 +159,7 @@ func (r closeTrunkRepo) want(exit int, outcome, mark string, args ...string) bas
 
 func TestCloseTrunkCommitsWatermark(t *testing.T) {
 	basetest.Beside(t)
-	r, seed := closeTrunkNewRepo(t)
+	r, seed := closeTrunkNewRepoToChange(t, basetest.BetweenRuns)
 	r.classes("class: all", "paths: .", "validator: test ! -f bad")
 	c1 := r.commit("a", "1\n")
 	c2 := r.commit("a", "2\n")
@@ -159,8 +203,8 @@ func TestCloseTrunkCommitsWatermark(t *testing.T) {
 
 func TestCloseTrunkCommitsNothingAudited(t *testing.T) {
 	basetest.Beside(t)
-	r, seed := closeTrunkNewRepo(t)
-	r.commit("a", "1\n")
+	r, made := closeTrunkWith(t, closeTrunkOneMore)
+	seed := made[0]
 	skip := func(label, word string) {
 		t.Helper()
 		res := r.want(0, closeTrunkWorklist, "absent", seed)
@@ -214,7 +258,7 @@ func TestCloseTrunkCommitsNothingAudited(t *testing.T) {
 }
 
 func TestCloseTrunkCommitsLines(t *testing.T) {
-	r, seed := closeTrunkNewRepo(t)
+	r, seed := closeTrunkNewRepoToChange(t, basetest.OnlyThisTest)
 	c1 := r.commit("d/s7/r", "+x\n", "v"+closeShell, "test \"$1\" = 7\n")
 	run, lines := r.w.Run, 0
 	r.w.Run = func(c base.Cmd) base.Out {
@@ -319,7 +363,7 @@ func TestCloseTrunkCommitsLinked(t *testing.T) {
 
 // One history over the four kinds of tree, with a class whose line is this program's own.
 func TestCloseTrunkCommitsMarker(t *testing.T) {
-	r, seed := closeTrunkNewRepo(t)
+	r, seed := closeTrunkNewRepoToChange(t, basetest.BetweenRuns)
 	entry, shell := closeTrunkEntryFiles()[0], closeTrunkShellFiles()[0]
 	verb := "check " + "close-trunk-stand-in"
 	var seen []string
@@ -413,7 +457,7 @@ func TestCloseTrunkTreeAtExit(t *testing.T) {
 // stands above it, and its path has no git directory in it.
 func TestCloseTrunkCommitsTreeStandsOutside(t *testing.T) {
 	basetest.Beside(t)
-	r, seed := closeTrunkNewRepo(t)
+	r, seed := closeTrunkNewRepoToChange(t, basetest.OnlyThisTest)
 	bad := r.commit("a.bad", "x\n")
 	r.write("MARK", "x\n")
 	r.classes("class: a", "paths: .", `validator: test -z "$(find "$PWD" -name "*.bad" -not -path "*/.git/*")"`)
@@ -428,8 +472,8 @@ func TestCloseTrunkCommitsTreeStandsOutside(t *testing.T) {
 
 func TestCloseTrunkCommitsTemporaryDirectory(t *testing.T) {
 	basetest.Beside(t)
-	r, seed := closeTrunkNewRepo(t)
-	r.commit("a", "1\n")
+	r, made := closeTrunkWith(t, closeTrunkOneMore)
+	seed := made[0]
 	r.classes("class: a", "paths: .", "validator: none")
 	elsewhere := r.w.Env("TMPDIR")
 	link := filepath.Join(elsewhere, "link")
@@ -462,7 +506,7 @@ func TestCloseTrunkCommitsTemporaryDirectory(t *testing.T) {
 // A pattern that cannot be asked about a commit's text ends the audit without a verdict on the commit.
 func TestCloseTrunkCommitsTextOutsideASCII(t *testing.T) {
 	basetest.Beside(t)
-	r, seed := closeTrunkNewRepo(t)
+	r, seed := closeTrunkNewRepoToChange(t, basetest.OnlyThisTest)
 	r.commit("a", "\u2014\n")
 	r.classes("class: dash", `added: ^\+[^[:punct:]]$`, "validator: none")
 	if res := r.want(2, "", "absent", seed); !strings.Contains(string(res.PrintedErr), "class 'dash'") || !strings.Contains(string(res.PrintedErr), `"+\u2014"`) {

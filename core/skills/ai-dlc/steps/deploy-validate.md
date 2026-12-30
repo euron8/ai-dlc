@@ -410,25 +410,50 @@ closing writer, a code-reviewer dispatched after gate 3, with the closing writes
 each id, in BOTH views, only by one of:
 
 1. **Discharged GREEN** — its predicate ran against production and returned
-   the stated result, recorded under `deferred_ac_discharge`. Remove the id.
+   the stated result, recorded under `deferred_ac_discharge`. Then run
+   `scripts/ai-dlc/go/ai-dlc sprint set --story <story file> --clear-ac <id>`.
 2. **Re-deferred** — first append it to
    `_bmad-output/planning-artifacts/carry-over-backlog.md` as an OPEN item
    `CO-S<N>-<descriptor>` (ID grammar and `**Status:** OPEN` floor owned by
    `carry-over-evaluation.md`) carrying the AC and its fresh predicate, then
-   record that CO id against the AC under `deferred_ac_discharge`, THEN
-   remove the id.
+   record that CO id against the AC under `deferred_ac_discharge`, THEN run
+   `scripts/ai-dlc/go/ai-dlc sprint set --story <story file> --clear-ac <id>`.
 3. **Waived by operator ruling** — a `WAIVED-BY-RULING` row is recorded
-   under `deferred_ac_discharge`. Remove the id. A `FAIL` left under the
-   waiver owes §5's Red-gate dispositions slot with token `descope`. The
+   under `deferred_ac_discharge`. Then run
+   `scripts/ai-dlc/go/ai-dlc sprint set --story <story file> --clear-ac <id>`.
+   A `FAIL` left under the waiver owes §5's Red-gate dispositions slot with token `descope`. The
    `HARD_BLOCK` id a waived AC owes is the waiver entry's own when that entry
    is a Tier 1 `HARD_BLOCK`; otherwise the lead files a `HARD_BLOCK` that
    cites the waiver's `**Operator authorization:**` or `**Timed decision:**` line, disposition
    `descope`. The Red-gate dispositions line and the Locked-requirement
    coverage line quote the `WAIVED-BY-RULING` entry id beside that
    `HARD_BLOCK` id.
+4. **Listed in error** — the id is no AC of the story, or the story's
+   latest-pass QA verdict records that AC as met, with its evidence. First look
+   at what the call does not judge: an AC with a `scope_ruling` line, or one owed
+   under `stories-test-strategy.md` "Layered AC Verification Accounting", never
+   goes by this item, and neither does one whose `PASS` row in the verdict has no
+   evidence behind it. Then run
+   `scripts/ai-dlc/go/ai-dlc sprint set --story <story file> --clear-ac <id> --listed-in-error`,
+   never the form without `--listed-in-error` on this ground. The call clears the
+   id only when it is no AC of the story, or when every row for it in the
+   latest-pass QA verdict reads `PASS` and no line of that verdict defers it. It prints one
+   `not-deferred: <story> <AC id> <path>` line: copy that line as printed, on a
+   line of its own, under `deferred_ac_discharge`. It is no discharge row.
+   - When the call refuses, the id stays and goes by item 1, 2 or 3.
+   - An id that names a part of one of the story's criteria, as `AC5b`, `AC5.1` or `AC5-live` does where the
+     story has `AC5`, counts as an AC of the story.
+   - A verdict that is silent on the AC is no ground.
+   - When QA's verdict defers an AC that the list lacks, first add it with
+     `scripts/ai-dlc/go/ai-dlc sprint set --story <story file> --deferred-acs <id,id>`,
+     the whole list with the wrong id still in it, and only then clear the wrong id by the call above.
+   - Before the story is merged, only an id that is no AC of the story can go by this item, and
+     each of these calls carries `--root <the story's worktree>`. An AC that the verdict records as
+     met stays in the list until the story is merged; then run the call on the lead's tree.
 
-When a story has no id left, write `deferred_acs: []`. Never delete an id
-on any ground other than item 1, 2 or 3. `scripts/ai-dlc/go/ai-dlc sprint close` (retro Close-Out Sweep) exits
+Each `--clear-ac` call removes the id from both views and writes `deferred_acs: []` when the
+story has no id left. Never edit the list by hand, and never clear an id
+on any ground other than item 1, 2, 3 or 4. `scripts/ai-dlc/go/ai-dlc sprint close` (retro Close-Out Sweep) exits
 1 and writes neither view while any story still carries an id, or carries
 the field in any shape other than one single-line `[..]` list.
 
@@ -471,7 +496,12 @@ Fall back to the QA verdict for its predicate and record the fallback under `def
 
 **A missing entry is a closing-writer defect.** When the section is present
 and an owed id has no entry opening with that exact id, or the body is `None.` beside a non-empty `deferred_acs`,
-report it in the gate log as a closing-writer defect, then run the predicate from the QA verdict.
+report it in the gate log as a closing-writer defect, then run the predicate from the QA verdict,
+or clear the id by item 4 when that item allows it.
+
+**An entry that reads `no discharge predicate` has none to run.** The closing writer kept an id that QA's
+verdict does not defer. Clear it by item 4. When that call refuses, the id goes by item 2 with a fresh
+predicate, or by item 3.
 
 **Check every literal against the deployed sha before running the predicate.**
 The deployed sha is the commit the production deploy was built from. Record it as `deployed_sha: <sha>` under `deferred_ac_discharge` before checking any literal.
@@ -666,10 +696,12 @@ LOCKED_REQUIREMENTS block, verbatim or in any form
 `steps/stories-test-strategy.md` §2a permits (`requires_context:`
 included), and its status in `sprint-status.yaml` is not a closed one (section 1).
 A bullet split across phases cites every story that carries a part of it.
+Each phase of a Rule 14 plan is a sprint with its own number, its own `s<N>` slots and its own sprint in
+`sprint-status.yaml`.
 A `phased` bullet owes no disposition until the plan's final checkpoint
-— the one after which every story of the plan is closed in
-`sprint-status.yaml` — where any bullet not delivered counts as deferred
-and owes its `HARD_BLOCK`.
+— the one of the plan's last sprint, after which every story of the plan
+is closed, each in the `sprint-status.yaml` of its own sprint — where any
+bullet not delivered counts as deferred and owes its `HARD_BLOCK`.
 At a later checkpoint of a Rule 14 plan the block also carries every
 bullet an earlier checkpoint of that plan marked `phased`, read from that
 earlier sprint's `locked-requirements.md`.
@@ -807,8 +839,21 @@ validation. On any non-zero exit the route was not written; act on the `ROUTE: H
   checkpoint again. Only the code edit is delegated — the redeploy and the
   checkpoint re-presentation stay on the lead.
 
-- If **multi-sprint and more sprints remain:** Update sprint-status.yaml,
-  then run the `route next` form above, and then **READ AND FOLLOW:** `{project-root}/.claude/skills/ai-dlc/steps/implementation.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)
+- If **multi-sprint and more sprints remain:** `<N>` is the sprint just validated and `<N+1>` the next one.
+  Run these in order. On a non-zero exit, mend what the line names and run the same item again before the next.
+
+  1. The `route next` form above.
+  2. `scripts/ai-dlc/go/ai-dlc sprint close --sprint <N> --evidence "<what proves the sprint closed: PR/merge, deploy, smoke, validation>"`.
+     When it says that a view holds sprint `<N+1>`, the roll of item 4 has run: go on with item 4, which completes a half-done roll.
+  3. `scripts/ai-dlc/go/ai-dlc check audit-close _bmad-output/audit-anchors.md <N> phased <squash>`, `<squash>`
+     being the squash commit that section 2's `deploy record-merge` call names. Where the file is absent, write it first:
+     `scripts/ai-dlc/go/ai-dlc check audit-render > _bmad-output/audit-anchors.md`. When the call says the sprint already has
+     an entry, go on.
+  4. `scripts/ai-dlc/go/ai-dlc sprint roll --sprint <N+1>`
+  5. `scripts/ai-dlc/go/ai-dlc snapshot update --set sprint_id <N+1> 'Sprint Context'`
+  6. With the story files of sprint `<N+1>` standing in `_bmad-output/planning-artifacts/s<N+1>/stories/`, write the
+     sprint's planned close and its story entries as `steps/stories-test-strategy.md`, "3. Sprint Planning", says.
+  7. **READ AND FOLLOW:** `{project-root}/.claude/skills/ai-dlc/steps/implementation.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)
 
 - If **single sprint or final sprint:** Proceed to retro, once every
   locked requirement that needs a disposition under §5's

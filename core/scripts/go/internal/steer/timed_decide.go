@@ -1,6 +1,8 @@
 package steer
 
 import (
+	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,13 +31,16 @@ const (
 // The block a lead puts up for a timed decision: the heading line of one decision, any decision's heading,
 // and the shape of an option line under it.
 var (
-	DecisionHeadingRe    = pattern(`^\s*DECISION PENDING \x{2014} (DP-[0-9]+-[0-9]+) \x{2014} proceeding on \(Recommended\) at ([0-9]{2}):([0-9]{2})Z unless you answer\s*$`)
+	DecisionHeadingRe    = pattern(`^\s*` + decisionOpens + ` \x{2014} (DP-[0-9]+-[0-9]+) \x{2014} proceeding on \(Recommended\) at ([0-9]{2}):([0-9]{2})Z unless you answer\s*$`)
 	DecisionAnyHeadingRe = pattern(`^\s*DECISION PENDING \x{2014} DP-[0-9]+-[0-9]+ `)
 	DecisionOptionRe     = pattern(`^\s*([-*\x{2022}]|[0-9]+[.)]|[A-Za-z][.)])\s+\S`)
 	decisionIDWholeRe    = regexp.MustCompile(`^DP-[0-9]+-[0-9]+$`)
 	blockFenceRe         = pattern("^\\s*(```|~~~)")
 	nonBlankRe           = pattern(`\S`)
 )
+
+// decisionOpens is how a decision's heading opens.
+const decisionOpens = "DECISION PENDING"
 
 // DecisionRecommended is the badge exactly one option line of a block carries.
 const DecisionRecommended = "(Recommended)"
@@ -58,13 +63,17 @@ func bounded(text, lit string) bool {
 		at := from + i
 		end := at + len(lit)
 		before := at == 0 || !(nameByte(text[at-1]) || text[at-1] == '.')
-		after := end == len(text) || !nameByte(text[end]) &&
-			!(text[end] == '.' && end+1 < len(text) && (nameByte(text[end+1]) && text[end+1] != '_' && text[end+1] != '-'))
-		if before && after {
+		if before && tokenEnds(text, end) {
 			return true
 		}
 		from = at + 1
 	}
+}
+
+// tokenEnds: a whole token may end at end, as bounded has it.
+func tokenEnds(text string, end int) bool {
+	return end == len(text) || !nameByte(text[end]) &&
+		!(text[end] == '.' && end+1 < len(text) && (nameByte(text[end+1]) && text[end+1] != '_' && text[end+1] != '-'))
 }
 
 // names: text holds lit where no letter, digit, `_` or `-` follows it.
@@ -234,6 +243,29 @@ type heading struct {
 type act struct {
 	id string
 	ms int64
+	turn
+}
+
+// turn is where a record of the lead stands, and the message it is a part of.
+type turn struct {
+	file  string
+	line  int
+	msgID string
+}
+
+// timedReply is the answers one result block carries, whether or not the question they reply to is known.
+type timedReply struct {
+	file  string
+	line  int
+	useID string
+	at    bound
+	text  string
+}
+
+// lostLine is a damaged line and the file it stands in.
+type lostLine struct {
+	file string
+	damagedLine
 }
 
 // timedScan gathers, from the lead's records in corpus order, what the judgment of one decision reads.
@@ -247,15 +279,37 @@ type timedScan struct {
 	unbadged bool // a block that failed only the option-line test
 	acts     []act
 	failed   map[string]bound // calls whose result is an error, by the result's time: a refused or failed call wrote nothing
+
+	// What doubt reads, from every record of the lead: of an SDK session, and with no time, too.
+	calls   map[string]bool // the ids of the tool calls, of any tool
+	results map[string]bool // the calls that have a result
+	replies []timedReply
+	turns   []turn     // the lead's records that name their message
+	lost    []lostLine // the damaged lines, in corpus order
 }
 
-func (s *timedScan) see(r rec) {
-	if len(s.acted) > 0 && r.kind == "user" {
-		for _, b := range r.blocks {
-			if b.kind == "tool_result" && b.isErr {
+func newTimedScan(id string, acted []string, since bound) *timedScan {
+	return &timedScan{id: id, acted: acted, since: since, failed: map[string]bound{}, calls: map[string]bool{}, results: map[string]bool{}}
+}
+
+func (s *timedScan) see(file string, r rec, answers []answerBlock) {
+	here := turn{file: file, line: r.n, msgID: r.msgID}
+	if r.kind == "assistant" && r.msgID != "" {
+		s.turns = append(s.turns, here)
+	}
+	for _, b := range r.blocks {
+		switch {
+		case b.kind == "tool_use":
+			s.calls[b.id] = true
+		case b.kind == "tool_result" && r.kind == "user":
+			s.results[b.useID] = true
+			if len(s.acted) > 0 && b.isErr {
 				s.failed[b.useID] = bound{ms: r.ms, set: r.timed}
 			}
 		}
+	}
+	for _, a := range answers {
+		s.replies = append(s.replies, timedReply{file: file, line: r.n, useID: a.useID, at: bound{ms: r.ms, set: r.timed}, text: strings.Join(a.answers, " ")})
 	}
 	// The lead's own turn in an interactive session: a record with no entrypoint, or the SDK's, is neither.
 	if r.kind != "assistant" || r.entrypoint == "" || r.entrypoint == "sdk-cli" || !r.isList || !r.timed {
@@ -264,7 +318,7 @@ func (s *timedScan) see(r rec) {
 	if len(s.acted) > 0 {
 		for _, b := range r.blocks {
 			if b.kind == "tool_use" && b.wrote(s.acted) {
-				s.acts = append(s.acts, act{id: b.id, ms: r.ms})
+				s.acts = append(s.acts, act{id: b.id, ms: r.ms, turn: here})
 			}
 		}
 	}
@@ -467,6 +521,8 @@ type timedVerdict struct {
 	answer               string
 	late                 string
 	heading, stated, act string
+	end                  int64 // on a match: the end of the quiet window
+	ended                *act  // on a match: the act that ended it, nil when none was seen
 }
 
 // judge decides one decision from what the corpus holds. Each heading is judged alone, earliest first, and
@@ -523,13 +579,14 @@ func judge(s *timedScan, spoke []candidate, binds, badged []string, actedRaw str
 			continue
 		}
 		var first int64
-		seen := false
-		for _, a := range acts {
+		var ended *act
+		for i, a := range acts {
 			if _, bad := s.failed[a.id]; a.ms > h.ms && !bad {
-				first, seen = a.ms, true
+				first, ended = a.ms, &acts[i]
 				break
 			}
 		}
+		seen := ended != nil
 		// A given act time that cannot be read shows no wait, so it denies like an act before the time.
 		if actedRaw != "" && !actedAt.set {
 			fail(TimedActedEarly, actedRaw)
@@ -572,7 +629,7 @@ func judge(s *timedScan, spoke []candidate, binds, badged []string, actedRaw str
 			fail(TimedEntry, "")
 			continue
 		}
-		v := timedVerdict{heading: formatTime(h.ms), stated: formatTime(stated), act: formatTime(acted)}
+		v := timedVerdict{heading: formatTime(h.ms), stated: formatTime(stated), act: formatTime(acted), end: end, ended: ended}
 		v.answer = TimedMatch + " " + v.heading + " " + v.stated + " " + v.act
 		for _, c := range spoke {
 			if c.ms > end {
@@ -586,4 +643,156 @@ func judge(s *timedScan, spoke []candidate, binds, badged []string, actedRaw str
 		return timedVerdict{answer: worst + " " + worstVal}
 	}
 	return timedVerdict{answer: worst}
+}
+
+// doubt finds the damaged line for which a match does not stand: one that can have held what would have refused it. ok is
+// false when there is none. spoke are the operator records judge was given, and v is its match.
+func (s *timedScan) doubt(spoke []candidate, v timedVerdict) (d lostLine, ok bool) {
+	// The window: the operator's reply, or an act.
+	for _, d := range s.lost {
+		if d.from <= v.end && d.to > s.first {
+			return d, true
+		}
+	}
+	// The question an answer in the window replies to: without it the answer is not read as the operator's.
+	for _, a := range s.replies {
+		if !a.at.set || a.at.ms <= s.first || a.at.ms > v.end {
+			continue
+		}
+		if d, ok := s.lostQuestion(a); ok {
+			return d, true
+		}
+	}
+	// An earlier block of this decision, with a reply after it.
+	for i, d := range s.lost {
+		if s.lostBlock(spoke, i) {
+			return d, true
+		}
+	}
+	// The error result of the act that ended the window: a failed act ends none.
+	if v.ended == nil || s.results[v.ended.id] {
+		return d, false
+	}
+	next := math.MaxInt
+	for _, t := range s.turns {
+		if t.file == v.ended.file && t.line > v.ended.line && t.msgID != v.ended.msgID {
+			next = min(next, t.line)
+		}
+	}
+	for _, d := range s.lost {
+		if d.file == v.ended.file && d.n > v.ended.line && d.n < next {
+			return d, true
+		}
+	}
+	return d, false
+}
+
+// lostQuestion: the reply could answer this decision, the corpus holds no call it is the result of, and a damaged line
+// stands above it in its file, which can have been that call.
+func (s *timedScan) lostQuestion(a timedReply) (lostLine, bool) {
+	if s.calls[a.useID] {
+		return lostLine{}, false
+	}
+	if text := QuoteNormal(trimSpace(a.text)); text == "" || !OperatorAnswers(text, false, s.id) {
+		return lostLine{}, false
+	}
+	for _, d := range s.lost {
+		if d.file == a.file && d.n < a.line {
+			return d, true
+		}
+	}
+	return lostLine{}, false
+}
+
+// The start of a record that can be the operator's, as the harness writes it. Inside a text its quotes are escaped.
+var operatorRecordOpens = []string{`"type":"user"`, `"type":"queued_command"`}
+
+// lostBlock: damaged line i holds the decision's heading from before the first sound block, it can stand at or after the
+// lower bound, and a reply can stand between it and that block.
+func (s *timedScan) lostBlock(spoke []candidate, i int) bool {
+	d := s.lost[i]
+	after := headingEnd(string(d.raw), s.id)
+	if after < 0 || s.since.set && d.to < s.since.ms {
+		return false
+	}
+	start := d.from
+	if s.since.set {
+		start = max(start, s.since.ms)
+	}
+	between := func(ms int64) bool { return ms > start && ms <= s.first }
+	for _, c := range spoke {
+		if between(c.ms) {
+			return true
+		}
+	}
+	for _, a := range s.replies {
+		if a.at.set && between(a.at.ms) {
+			if _, ok := s.lostQuestion(a); ok {
+				return true
+			}
+		}
+	}
+	if start >= s.first {
+		return false
+	}
+	for k, o := range s.lost {
+		if k != i && o.from <= s.first && o.to > start && (o.file != d.file || o.n > d.n) {
+			return true
+		}
+	}
+	// The next record can have been written onto the cut line.
+	for _, open := range operatorRecordOpens {
+		if strings.Contains(string(d.raw[after:]), open) {
+			return true
+		}
+	}
+	return false
+}
+
+// headingEnd is where the first heading of the decision ends in a damaged line's bytes, -1 for none: the words before the
+// id and the id, or the id and the words after it. The dash is written as itself or escaped.
+func headingEnd(raw, id string) int {
+	at := -1
+	take := func(end int) {
+		if at < 0 || end < at {
+			at = end
+		}
+	}
+	for _, dash := range []string{"\u2014", `\u2014`} {
+		opens := decisionOpens + " " + dash + " " + id
+		eachIndex(raw, opens, func(i int) {
+			if end := i + len(opens); tokenEnds(raw, end) {
+				take(end)
+			}
+		})
+		closes := " " + dash + " proceeding on " + DecisionRecommended + " at"
+		eachIndex(raw, id+closes, func(i int) {
+			// A line end before the id stands as an escape, whose letter is no part of the id.
+			escape := i > 1 && raw[i-2] == '\\' && strings.IndexByte("nrt", raw[i-1]) >= 0
+			if escape || bounded(raw[max(0, i-1):i+len(id)], id) {
+				take(i + len(id) + len(closes))
+			}
+		})
+	}
+	return at
+}
+
+func eachIndex(text, lit string, f func(at int)) {
+	for from := 0; ; {
+		i := strings.Index(text[from:], lit)
+		if i < 0 {
+			return
+		}
+		f(from + i)
+		from += i + 1
+	}
+}
+
+// timedDoubtNote says which line an answer could not be given for, and what to do. file is its file, as it is shown.
+func timedDoubtNote(id, file string, d damagedLine) string {
+	const fix = "Fix: quote the operator; or, where the decision is still open, its act is not done and no later pass has run, put it up again under a new id."
+	if d.cut {
+		return fmt.Sprintf("run the command again: line %d of %s has no line end and may still be being written. When it stays so, it can have held what refuses %s. %s", d.n, file, id, fix)
+	}
+	return fmt.Sprintf("line %d of %s is damaged, and it can have held what refuses %s. %s", d.n, file, id, fix)
 }

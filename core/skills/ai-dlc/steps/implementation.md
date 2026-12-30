@@ -190,6 +190,8 @@ boundaries (e.g., dev-frontend + dev-backend).
    the `close` plan that `gate transition <story> close <flags>` writes after verifying
    the story's last gate-3 ledger holds a `26 PASS` row.
 
+   The closing writer's brief also carries `<lead engine>`, the lead checkout's `scripts/ai-dlc` path, and the root of the story's worktree, or, when that worktree is removed, of the tree the closing commit is made in.
+
 Once before the first gate, run the rule Check 22 applies:
 
 ```

@@ -30,7 +30,7 @@ gain a vocabulary this table does not show.
 
 | Schema | Field | Members |
 |---|---|---|
-| `audit-anchors.json` | `close_reason` | `reset` `abandoned` |
+| `audit-anchors.json` | `close_reason` | `reset` `abandoned` `phased` |
 | `gate-adjudication-verdict.json` | `verdict` | `PASS` `FAIL` `FAIL_WAIVED` |
 | `layer-adjudication-register.json` | `verdict` | `still-additive` `contradicts-core` `retire` |
 | `provenance-block.json` | `mode` | `solo` `subagent` |

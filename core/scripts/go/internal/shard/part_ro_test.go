@@ -74,6 +74,11 @@ var partRoState = prepare(func(s *seeder) {
 	s.git("merge", "-q", "--no-ff", "-m", "merged", "deleted")
 	s.git("tag", "merged")
 	step("mergedadded", "", partRoStoryPath, partRoReady)
+	for _, side := range []string{"reset", "docs"} { // the story is the same in both parents, so the default walk leaves the merged side out
+		s.git("checkout", "-q", "--detach", "ready")
+		s.git("merge", "-q", "--no-ff", "-m", "merged"+side, side)
+		s.git("tag", "merged"+side)
+	}
 
 	step("nowaiver", "ready", partRoStoryPath, "---\nstatus: ready\n---\n### Canonical-run waivers\n- **AC-1** waives the canonical run\n")
 	step("lateentry", "nowaiver", partRoStoryPath, partRoReady)
@@ -133,6 +138,8 @@ var partRoCases = func() []partRoCase {
 	add("plain", "story-base", "stories", partRoStoryPath, "deleted", "readded")
 	add("plain", "story-base", ".", partRoStoryPath, "empty", "nosuch")
 	add("plain", "story-base", ".", partRoStoryPath, "merged", "mergedadded")
+	add("plain", "story-base", ".", partRoStoryPath, "mergedreset", "readded")
+	add("plain", "story-base", ".", partRoStoryPath, "mergeddocs", "readded")
 	add("plain", "story-base", ".", "stories", "ready", "records")
 	add("plain", "story-base", ".", "stories", "empty", "records")
 	add("plain", "story-base", ".", "stories", "ready", "")
@@ -190,7 +197,8 @@ func partRoGitAsk(w base.World, fn string, a []string) PartRo {
 }
 
 // TestPartRoGit compares every answer about a repository with the one record-only-diff gave on the same
-// repository, recorded once by hand: world, function, arguments, exit, output.
+// repository, recorded once by hand: world, function, arguments, exit, output. The two answers at mergedreset and
+// mergeddocs were read from its text (`git log --full-history -G`), not recorded from a run.
 func TestPartRoGit(t *testing.T) {
 	data, err := os.ReadFile("testdata/part_ro/git_answers.tsv")
 	if err != nil {

@@ -1,6 +1,7 @@
 package record
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1397,6 +1398,25 @@ func TestDecEntryStatesAndTokens(t *testing.T) {
 		r, out, _ := x.run(DecVerifyVerb, "DP-7-1", "--dir", dir, "--closed", "--release", "HOLD", "key")
 		if r.Exit != 1 || r.Values["outcome"] != DecUnverifiable {
 			t.Errorf("%s, closed: exit %d %v\n%s", c.label, r.Exit, r.Values, out)
+		}
+	}
+
+	// The steering check could not answer for a damaged line: its note is the reason, and it stands on one line.
+	for _, closed := range []bool{false, true} {
+		x := newDec(t)
+		x.seed([]string{proceeded})
+		const note = "line 2 of /talk/s.jsonl is damaged, and it can have held what refuses DP-7-1."
+		basetest.Stub(t, DecSteeringVerb, func(w base.World, _ []string) base.Result {
+			fmt.Fprintln(w.Stderr, note)
+			return decSays(2, "")
+		})
+		args, exit, more := decHold, 2, ""
+		if closed {
+			args, exit, more = append([]string{"--closed"}, decHold...), 1, " (closed: only the operator's own words release this)"
+		}
+		r, out := x.verify(args...)
+		if want := "TIMED-UNVERIFIABLE the steering check exited 2: " + note + more + "\n"; r.Exit != exit || r.Values["outcome"] != DecUnverifiable || !strings.Contains(out, want) {
+			t.Errorf("a damaged line, closed %v: exit %d %v, want %q\n%s", closed, r.Exit, r.Values, want, out)
 		}
 	}
 

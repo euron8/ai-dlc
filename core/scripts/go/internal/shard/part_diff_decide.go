@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"ai-dlc/internal/record"
 )
 
 // PartDefaultMinFiles is the number of counted files a diff must have to be partitioned when neither the option
@@ -244,6 +246,28 @@ func partDiffThreshold(l partDiffLimits, reviewable, all, cited int, listed bool
 		return fmt.Sprintf("%s, below the threshold of %d (%s)", have, l.MinFiles, l.Source)
 	}
 	return ""
+}
+
+// partDiffFiles is the files of a diff that a map is made of. With stopped true there is no map and stop is the
+// answer: a path git had to quote, or a diff the threshold keeps whole. listed says that a captures list was given.
+func partDiffFiles(numstat []byte, roots []string, l partDiffLimits, captures map[string]bool, listed bool) (files []partDiffFile, stop PartDiffAnswer, stopped bool) {
+	files, all, quoted := partDiffReviewable(numstat, roots)
+	if quoted != "" {
+		return nil, partDiffNo(1, "the diff names a path git had to quote (%s); a quoted path is never parsed", quoted), true
+	}
+	if why := partDiffThreshold(l, len(files), all, partDiffCited(files, captures), listed); why != "" {
+		return nil, PartDiffAnswer{Serial: why}, true
+	}
+	return files, PartDiffAnswer{}, false
+}
+
+// partDiffPartition is the map of the files in at most k parts, or why one reviewer takes them whole: they do not
+// partition, or no shard line can carry a key.
+func partDiffPartition(files []partDiffFile, residue []string, k int) (rows []record.PartDiffRow, serial string) {
+	if rows, serial = partDiffSet(files, residue, k); serial == "" {
+		serial = partDiffKeyFault(rows)
+	}
+	return rows, serial
 }
 
 // partDiffNarrow splits the reviewable files into the named ones and the residue. ok is false when some file

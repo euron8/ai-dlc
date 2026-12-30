@@ -19,6 +19,78 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1552.0] - 2026-12-30
+
+### The tests of the review map ask git less often (BL-1585)
+
+For work on ai-dlc itself; no answer of a program changes.
+
+- `part diff map` decides from values whether a diff is split among reviewers, and how. That is now two functions that take values, and 17 recorded cases ask them in place of running the whole command. The command's other cases still run it whole, and among them are a map, a SERIAL (one reviewer takes the whole diff) and a refusal.
+- The check whether a story's base was already in review now has a test for a merge whose other side went to review and was set back, and one for its passing neighbour.
+- Counted from the code, a run of the package starts git 79 times less for the first, and 14 times more for the second. That is an estimate; the gate of 0.1551.0 counted 4,066 git starts in the package without this change, and the next gate that runs it gives the figure after. No saving of time is claimed.
+
+### The tests of the repository checks share what they begin from (BL-1585)
+
+For work on ai-dlc itself; nothing changes for a project that uses it. Only tests change.
+
+- In package `checks`, states of a repository that two or more tests begin from are now made once and copied, and the first test that asks gets a copy like every other. Two projects with their clones, which are only read, are shared and cannot be written.
+- The tests of the close, escalation and carried-lines checks that change with git a repository the test kit gave them now say why in the call that gives it. The list of tests of the package that have git make a repository of their own is empty and gone. The check behind it does not see a git that a test starts by another way; the places in this package that do so are named in the backlog.
+- The gain is that these tests meet the rule for sharing, not speed: a run of the package starts git 9,126 times, 60 fewer than before. No saving of time is claimed.
+
+### Every reader of a review's sha and findings follows code fences by one rule (BL-1449)
+
+- The gate's check of a finished review, the route of a second pass and `check carried-findings` each had a looser rule of their own for which lines of a review stand in a code fence. They now follow the rule the review merge has: a fence opens on three or more backticks with no backtick after them on the line, or on three or more tildes, and only a line of the same character, at least as long and with nothing after it, closes it.
+- **A review that passed can now be refused by the gate, and its second pass be routed `FULL`**, where the only `reviewed-sha:` line stands
+  - after a fence that was "closed" by fewer marks than opened it, or by the other character. The fence is still open there;
+  - inside a fence that is shown inside a longer fence. It is an example;
+  - beside a different sha below a line of code such as `` ```text``` ``. That line opens no fence, so both shas count.
+- Newly accepted: a sha below a line such as `` ```text``` ``; a sha below a longer fence that shows a fence line; a review whose second sha is only an example inside such a fence.
+- What a project does about a refusal: close the fence with as many of the same marks as opened it, or put the `reviewed-sha:` line outside every fence.
+- In the route, a `handover-run:` line whose result is not `RED` comes into sight or goes out of sight in the same places. One in sight makes the route `FULL`.
+- In `check carried-findings`, findings, `carried:` lines, verdicts and the sha come into sight or go out of sight in the same places, and in one more: a line such as `` ```sh ``, or one that ends in a carriage return, used to close a fence there and no longer does.
+
+### A finding below a fence that is never closed is still owed an answer (BL-1449)
+
+- What stands below such a fence may be a finding or an example, and no program can tell. In the earlier review `check carried-findings` now counts a finding there. The next pass owes it a `carried:` line, and its class and files count as undecided, so the route is `FULL`. A `Class:` or `Files:` line there puts the same column of the finding above it in doubt.
+- **A pass can newly fail for it.** Write the `carried:` line the message names in the pass that is being written. The earlier review is not edited, so no seal breaks. A `#### ` heading there that names nothing is asked for as `finding without a name at line <N>`. A plain list line counts only in a Critical or Important section with no heading before the fence, where a finding is expected. It was an outright failure where the old rule saw it, and the earlier review had to be rewritten with headings; there a `carried:` line now answers it, and the route is `FULL`. List lines after a heading below such a fence are asked for too.
+- In the review that is written, a `carried:` line, a verdict or a sha below such a fence answers nothing. A `carried:` line there that says `open` or cannot be read, and a second, different verdict, still count against the review: close the fence. Below a `## Verdict` heading there, or one directly above the fence, each line of text is taken for a verdict, so text after the value counts as a different one.
+- A second gate-2 pass from before the duty to carry findings is still let off (`LEGACY:`) by the role file at the sha outside its fences, or by the one in the checkout where no single sha outside leads to a role file. A sha below a fence that is never closed never lets a pass off. **Where the role file at such a sha has the duty, the pass is now checked**: answer the findings, or close the fence. Where none of them leads to a role file with the duty, the sha outside decides alone. Before, a second sha below could cancel it, and the checkout decided; so a pass can now be let off that was checked.
+- The route is also `FULL` when the earlier review has a `reviewed-sha:` line, or a `handover-run:` line that is not `RED`, below such a fence.
+
+### A timed decision is not released past a damaged transcript line (BL-1401)
+
+- A timed decision whose window can hold a damaged transcript line is no longer released by the timer. That line can have held the operator's reply, or a write that came too early; until now the check went on as if it had never been there. `steering timed` answers with exit 2, the convergence gate refuses, and the message names the line and the file and says what to do: quote the operator, or, where the decision is still open, put it up again under a new id.
+- The same holds for three things a damaged line can hide from outside the window: the question that an answer in it replies to, the first time the block was put up, and the failed result of the act that ended it.
+- A damaged line that can have held none of this changes nothing, so a transcript with old damage in it stays usable. While the last line of a transcript is still being written the check can answer exit 2 once; run it again.
+- A refusal that `steering timed` or `steering cite` takes after reading the transcripts now says how many damaged lines were left out, and where the first one stands. Two kinds are not in that number: for `steering timed`, damage in a file that holds the records of subagents alone; for `steering cite`, a last line that has no line end, for it may still be being written. The answers of `steering cite` are the same as before.
+
+### The step between two sprints of one plan names its commands (BL-1599, PARTIAL)
+
+- For a multi-sprint plan with sprints left, `deploy-validate.md` section 7 said "Update sprint-status.yaml" and no more. It now lists the commands in order: the route, `sprint close`, the audit anchor, `sprint roll`, `sprint_id` in the snapshot, then the next sprint's planned close and story entries.
+- `check audit-close` takes a third reason, `phased`: a sprint that shipped as one phase of a plan and so has no retro of its own. Without an anchor for it, Check 18 of the next sprint refuses.
+- An `audit-anchors.md` whose header was rendered by an earlier release stays valid. The next `retro anchor` renders the header again; nothing is to be done by hand.
+- When the sprint before had no retro, the next retro reads the flow logs that were rotated between two sprints in the slot of every sprint back to the last one that had a retro (`retro.md`). Before, no step read a log filed ahead of such a sprint.
+- Each phase of a plan is a sprint with its own number; the text on `phased` requirements now says so.
+- **The multi-sprint path is still not usable end to end.** No step says where the stories of a later phase are filed or how they are named when the plan is made. And a session that stops between the route and the snapshot's `sprint_id` resumes with the closed sprint's number. Both are open items of BL-1599.
+
+### A command writes a story's entry, the planned close and the deferred ACs into sprint-status.yaml (BL-1404)
+
+- New command `ai-dlc sprint set`. It writes both copies of `sprint-status.yaml` in one call, where the lead and the closing writer typed the same lines into each copy by hand.
+- `--story <story file> --add` creates a story's entry. The status comes from the story file, and `file:` is always written, as the path from the project's root. An entry that is already there stays, and one with no `status:` gets it.
+- `--planned-close <YYYY-MM-DDTHH:MM:SSZ>` writes the sprint's planned close and refuses a time that `check ac-falsifiability` could not read.
+- `--story <story file> --deferred-acs <id,id|none>` writes the list of ACs a closed story still owes. It refuses a list that would drop an id already there. `--clear-ac <id>` removes one id and leaves `[]` when it was the last.
+- A refusal writes nothing, and names what to fix or the command to run.
+- The steps for planning, bug investigation, the gate and the deploy, and the closing writer's instructions, now give these commands. The implementation step (`implementation.md`) says that the closing writer's brief carries the path of the lead's programs and the root of the tree to write in.
+- **There is a new way to clear a deferred AC**, beside discharged, re-deferred and waived: the id was listed in error. The deploy step gives it as the fourth ground, with the command `sprint set --story <story file> --clear-ac <id> --listed-in-error`.
+  - The command checks that the id is no AC of the story, or that every row for it in the story's latest QA verdict reads PASS and no line of that verdict defers it. The second works on the lead's tree, after the story is merged. Otherwise it refuses, writes nothing, and the AC stays owed. An id that names a part of one of the story's criteria, such as AC5b where the story has AC5, counts as an AC of the story. A verdict that says nothing about the AC is no ground.
+  - The command does not check the evidence behind a PASS row, or whether a scope ruling left part of the AC owed. The lead looks at both before the call.
+  - It prints a `not-deferred:` line that the lead copies into the gate log. `deploy discharge` does not read that line as a discharge row.
+  - Plain `--clear-ac`, for the other three grounds, does not judge the ground.
+- The closing writer adds a story's missing entry before it copies the status, so a story that joined the sprint after its worktree was cut no longer stops there. An id that is already in the list and that QA's verdict does not defer stays in it, with an entry in the story file that says it has no discharge predicate; the lead settles it at the deploy step.
+- The code reviewer and QA look for a story's status where the file carries it: the frontmatter `status:` field, the `**Status:**` header, or both. QA no longer rejects a story that joined the sprint after its worktree was cut: with no entry in either copy of the worktree, and the entry in the lead's checkout, the command answers `SKIP story-absent` and that is no mismatch. An entry missing in one copy only, or in the lead's checkout too, still is one.
+- A QA that validates a story alone is told where its verdict file holds what the new command reads: the per-AC table under `## Acceptance Criteria`, and each deferred AC under `## Deferred ACs`.
+- A project has nothing to change in the files it already has.
+
 ## [0.1551.0] - 2026-12-30
 
 ### An update's delivery loses no renamed file, commits the release's modes and tells what was changed by hand (BL-1508)

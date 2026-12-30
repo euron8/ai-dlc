@@ -928,6 +928,10 @@ other first line, the `# Pipeline Flow Log` header or a log entry, means the spa
 written and the rotating session owes it; a first line that names the span in other words is
 rewritten in this form.
 
+When the sprint that closed before this one had no retro of its own, read the same siblings in the slot of every sprint
+back to the last one that had a retro, that slot included. A sprint whose record in `_bmad-output/audit-anchors.md` carries
+a `close_reason` had none.
+
 **Rotation.** The flow log is append-only and is a Rule 25(c) log: a live log must
 hold only the current epoch, or the audit above reads all of history instead of
 this sprint.
@@ -1017,6 +1021,9 @@ same observation, which is why Check 18 fails closed on both and why clearing on
 took an operator override. Write the close record instead:
 
 `scripts/ai-dlc/go/ai-dlc check audit-close _bmad-output/audit-anchors.md <N> <reset|abandoned> <sha>`
+
+A sprint that shipped as one phase of a multi-sprint plan has no retro either. Its record carries the reason `phased` and
+is written by `deploy-validate.md` section 7, not here.
 
 `<sha>` is the commit the sprint actually STOPPED at, and it must resolve — the
 next sprint's audit window opens there. It refuses a reason outside the

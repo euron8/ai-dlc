@@ -14,21 +14,33 @@ import (
 // logged, and the sprint before anchored at a commit.
 func closeMandRealNew(t *testing.T, opts ...basetest.Option) *closeMandProject {
 	t.Helper()
-	return closeMandMade(t, "a finished retro", func(p *closeMandProject) {
-		schema, err := record.CloseAnchorsSchemaPath(p.w)
-		if err != nil {
-			t.Fatal(err)
-		}
-		p.put(schema, closeAnchorsTestSchema)
-		p.git(p.w.Root, "checkout", "-q", "-b", closeRetroTestBranch)
-		closeMandRealAnchor(p, p.base)
-		p.commit()
-		closeRetroTestCommit(t, p.w, closeRetroTestText(closeRetroMinChars, closeRetroMinPersonas, closeRetroMinPhases))
-		for _, subject := range closeCycleThree("Sprint 7 retro") {
-			p.git(p.w.Root, "commit", "-q", "--allow-empty", "-m", subject)
-		}
-		closeMandRealCycles(p, 3)
-	}, opts...)
+	return closeMandMade(t, closeMandRealName, closeMandRealFinish, opts...)
+}
+
+// closeMandRealNewToChange is closeMandRealNew for a test that then changes the repository with git itself.
+func closeMandRealNewToChange(t *testing.T, why basetest.WhyChange, opts ...basetest.Option) *closeMandProject {
+	t.Helper()
+	return closeMandMadeToChange(t, why, closeMandRealName, closeMandRealFinish, opts...)
+}
+
+const closeMandRealName = "a finished retro"
+
+// closeMandRealFinish adds that retro to the project of closeMandNew.
+func closeMandRealFinish(p *closeMandProject) {
+	p.t.Helper()
+	schema, err := record.CloseAnchorsSchemaPath(p.w)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	p.put(schema, closeAnchorsTestSchema)
+	p.git(p.w.Root, "checkout", "-q", "-b", closeRetroTestBranch)
+	closeMandRealAnchor(p, p.base)
+	p.commit()
+	closeRetroTestCommit(p.t, p.w, closeRetroTestText(closeRetroMinChars, closeRetroMinPersonas, closeRetroMinPhases))
+	for _, subject := range closeCycleThree("Sprint 7 retro") {
+		p.git(p.w.Root, "commit", "-q", "--allow-empty", "-m", subject)
+	}
+	closeMandRealCycles(p, 3)
 }
 
 // closeMandRealAnchor writes the anchor of sprint 6.
@@ -102,7 +114,7 @@ func TestCloseMandatoryRulesRealCallees(t *testing.T) {
 		}
 	}
 	t.Run("the transcript is one character under the floor", func(t *testing.T) {
-		p := closeMandRealNew(t)
+		p := closeMandRealNewToChange(t, basetest.OnlyThisTest)
 		closeRetroTestCommit(t, p.w, closeRetroTestText(closeRetroMinChars-1, closeRetroMinPersonas, closeRetroMinPhases))
 		res := closeMandRealWant(p, 1, "", "FAIL PASS PASS PASS PASS PASS PASS PASS", "  CHECK 1: FAIL\n")
 		one(t, res, "Check1_PARTY_MODE", CloseRetroEvidenceVerb+" exited 1. Findings: FLOOR_CHARS: ")

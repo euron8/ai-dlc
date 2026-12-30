@@ -107,7 +107,7 @@ func LookEntriesOf(files []LookFile, isRecord bool) LookEntries {
 		var fence mergeReviewFence
 		opened := 0
 		for i, line := range joinLines(f.Data) {
-			was := fence.open
+			was := fence.In()
 			if fence.Skip(line) {
 				if !was {
 					opened = i + 1
@@ -116,7 +116,7 @@ func LookEntriesOf(files []LookFile, isRecord bool) LookEntries {
 			}
 			s.line(line, i+1)
 		}
-		if fence.open {
+		if fence.In() {
 			s.out.OpenFences = append(s.out.OpenFences, LookOpenFence{File: f.Name, Line: opened})
 		}
 	}
@@ -168,7 +168,7 @@ func LookMarked(data []byte) (line string, nr int, marked bool) {
 	if _, ok := record.MergeMarkerLast(data); ok {
 		return line, nr, true
 	}
-	return line, nr, !fence.open && strings.HasPrefix(line, WaitRepairToken) && !strings.Contains(line, "\r")
+	return line, nr, !fence.In() && strings.HasPrefix(line, WaitRepairToken) && !strings.Contains(line, "\r")
 }
 
 // LookRepairRound says whether a shard directory's name is a repair round's; any other is a review's.

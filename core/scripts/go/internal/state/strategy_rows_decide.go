@@ -200,6 +200,13 @@ var (
 // above it, at any heading. A deeper heading ends the criterion open at it and not the section. A fenced line
 // is none of these; inside a criterion it is that criterion's text, not read for letters.
 func strategyCriteria(t strategyText) (acs []strategyAC, sections []int) {
+	acs, sections, _ = strategySection(t)
+	return acs, sections
+}
+
+// strategySection is strategyCriteria and, for each line, whether it stands in such a section.
+func strategySection(t strategyText) (acs []strategyAC, sections []int, in []bool) {
+	in = make([]bool, len(t.Lines))
 	var (
 		on           bool
 		level, above int
@@ -213,6 +220,9 @@ func strategyCriteria(t strategyText) (acs []strategyAC, sections []int) {
 		body, live = nil, nil
 	}
 	for i, l := range t.Lines {
+		if i > 0 {
+			in[i-1] = on
+		}
 		if t.live(i) {
 			if strings.HasPrefix(l, "#") {
 				flush()
@@ -244,8 +254,11 @@ func strategyCriteria(t strategyText) (acs []strategyAC, sections []int) {
 			body, live = append(body, l), append(live, t.live(i))
 		}
 	}
+	if n := len(in); n > 0 {
+		in[n-1] = on
+	}
 	flush()
-	return acs, sections
+	return acs, sections, in
 }
 
 var (

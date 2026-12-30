@@ -67,10 +67,15 @@
     "bare `deferred_acs:` with nothing after it is a YAML null, not `[]`, and is refused for the same",
     "reason. Each id matches `keys.deferred_ac_id_re`.",
     "",
-    "WRITERS. The closing writer (a code-reviewer the lead dispatches after gate 3) writes it with the",
-    "story's other closing writes, in BOTH canonical views, from the deferral predicates QA recorded.",
-    "deploy-validate section 4b removes an id only on a ground in its clearing list. `close` refuses (exit 1)",
-    "while any story still carries one, checked across every view before any view is written.",
+    "WRITER. `ai-dlc sprint set` writes it, in BOTH canonical views, and nobody writes it by hand. The",
+    "closing writer (a code-reviewer the lead dispatches after gate 3) runs it with `--deferred-acs` beside",
+    "the story's other closing writes, from the deferral predicates QA recorded. deploy-validate section 4b",
+    "runs it with `--clear-ac`, which removes one id, only on a ground in its clearing list. For an id listed in",
+    "error it adds `--listed-in-error`, and the verb then refuses unless the id is no AC of the story or every",
+    "row for it in the story's latest-pass QA verdict reads PASS and no line of that verdict defers it. The",
+    "second ground needs the lead's tree, after the story is merged. It judges neither the evidence behind a PASS",
+    "row nor a `scope_ruling` line. `close` refuses (exit 1) while any story still carries one, checked across",
+    "every view before any view is written.",
     "",
     "`sprint check` compares it across the two views as it compares `status`, and prints a story of any",
     "status that still carries ids as DEFERRED. On a `done` story it also REPORTS, as no finding,",
@@ -123,9 +128,9 @@
   ],
 
   "story_entry_fields": {
-    "status": { "required": true, "desc": "the story's status; MUST equal the status in the story file this entry names (Check 5)" },
-    "file": { "required": false, "desc": "path to the story file, relative to the canonical's own directory. Absent -> the entry key's sprint-stripped stem is globbed against the resolved stories_dir." },
-    "deferred_acs": { "required": false, "desc": "AC ids of a closed story still owed to deploy-validate section 4b, as ONE single-line inline list (`[AC5, AC6]`); `[]` or absent = none. See $deferred_acs_comment." }
+    "status": { "required": true, "desc": "the story's status; MUST equal the status in the story file this entry names (Check 5). `ai-dlc sprint set --story <story file> --add` creates the entry with it, from the story file." },
+    "file": { "required": false, "desc": "path to the story file. `ai-dlc sprint set --add` writes it, as a path from the root of the tree; a path relative to the canonical's own directory is read too. Absent -> the entry key's sprint-stripped stem is globbed against the resolved stories_dir." },
+    "deferred_acs": { "required": false, "desc": "AC ids of a closed story still owed to deploy-validate section 4b, as ONE single-line inline list (`[AC5, AC6]`); `[]` or absent = none. Written by `ai-dlc sprint set` with `--deferred-acs` and `--clear-ac` (`--clear-ac <id> --listed-in-error` for an id listed in error). See $deferred_acs_comment." }
   },
 
   "$story_file_comment": [
@@ -166,7 +171,7 @@
     "status": { "required": true, "pattern": "^\\S+$", "desc": "sprint envelope status; `done` means closed (route.md Step 6 reads this to derive N+1). Any other value means in-flight." },
     "name": { "required": false, "desc": "sprint title (documentary; free-form)" },
     "variant": { "required": false, "desc": "pipeline variant this sprint was routed as (documentary)" },
-    "planned_close": { "required": false, "desc": "the sprint's planned close, `YYYY-MM-DDTHH:MM:SSZ` (UTC), a col-0 scalar in the sprint block. Written by the lead at sprint planning (stories-test-strategy.md section 3). Read by ai-dlc check ac-falsifiability clause (c): an AC whose `run_not_before:` is later than it and that names no `defers_to:` is REFUSED run-window-after-close; with the spec-adoption floor in force and an AC carrying `run_not_before:`, its absence is REFUSED planned-close-missing. Optional here, and deliberately carries no `pattern`: this schema is not where its format is judged, and a sprint whose stories carry no window never needs it." }
+    "planned_close": { "required": false, "desc": "the sprint's planned close, `YYYY-MM-DDTHH:MM:SSZ` (UTC), a col-0 scalar in the sprint block. Written by `ai-dlc sprint set --planned-close`, which the lead runs at sprint planning (stories-test-strategy.md section 3, bug-investigation.md section 5). Read by ai-dlc check ac-falsifiability clause (c): an AC whose `run_not_before:` is later than it and that names no `defers_to:` is REFUSED run-window-after-close; with the spec-adoption floor in force and an AC carrying `run_not_before:`, its absence is REFUSED planned-close-missing. Optional here, and deliberately carries no `pattern`: this schema is not where its format is judged, and a sprint whose stories carry no window never needs it." }
   },
 
   "$housekeeping_comment": [

@@ -9,6 +9,7 @@ import (
 
 	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/round"
 
 	"ai-dlc/internal/base"
 )
@@ -88,39 +89,33 @@ func transitionScan(index string, names []string) (g transitionGate1, err error)
 	return g, nil
 }
 
-var (
-	transitionFenceOpen  = regexp.MustCompile("^[ \t]*(?:```|~~~)")
-	transitionFenceClose = regexp.MustCompile("^[ \t]*(?:```+|~~~+)[ \t]*$")
-	transitionHex        = regexp.MustCompile(`\A[0-9a-f]{7,64}\z`)
-)
+var transitionHex = regexp.MustCompile(`\A[0-9a-f]{7,64}\z`)
 
 const transitionShaLabel = "reviewed-sha:"
 
 // transitionReviewedSha is the one commit a review says it read: every `reviewed-sha:` line at a line's start and
-// outside a fence names it. A merged review has one such line for each shard. fault says why there is no answer.
+// outside a fence names it. Fences are followed as package round follows them in a review. A merged review has one
+// such line for each shard. fault says why there is no answer.
 func transitionReviewedSha(text []byte) (sha, fault string) {
 	if strings.Contains(string(text), "\x00") {
 		return "", "a NUL byte, so it is no text to read"
 	}
 	seen := map[string]bool{}
-	fenced, hidden := false, false
-	for _, l := range strings.Split(string(text), "\n") {
+	fenced, open := round.MergeReviewFenceLines(text)
+	hidden := false
+	for i, l := range strings.Split(string(text), "\n") {
 		v, labelled := strings.CutPrefix(l, transitionShaLabel)
 		switch {
-		case fenced:
-			hidden = hidden || labelled
-			if transitionFenceClose.MatchString(l) {
-				fenced = false
-			}
-		case transitionFenceOpen.MatchString(l):
-			fenced, hidden = true, false
-		case labelled:
+		case !labelled:
+		case i < len(fenced) && fenced[i]:
+			hidden = hidden || open > 0 && i >= open
+		default:
 			sha = strings.NewReplacer("`", "", "\r", "", " ", "", "\t", "").Replace(v)
 			seen[sha] = true
 		}
 	}
 	switch {
-	case fenced && hidden:
+	case hidden:
 		return "", "a reviewed-sha line inside a fence that is never closed"
 	case len(seen) == 0:
 		return "", "no column-0 reviewed-sha line outside a fence"

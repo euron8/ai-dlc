@@ -16,7 +16,7 @@ type closeAnchorsProblem struct {
 }
 
 // closeAnchorsRegionProblem judges the generated header region: it must be there, and it must be, byte for
-// byte, the region this module renders or the one rendered before it from the schema's header lines. Once
+// byte, a region this module renders or rendered, or the one rendered before it from the schema's header lines. Once
 // the earlier renderer's opening marker stands in the file, only the stretch it opens is judged.
 func closeAnchorsRegionProblem(doc record.CloseAnchorsDoc, schema record.CloseAnchorsSchema) (closeAnchorsProblem, bool) {
 	edited := "the generated header region is not what " + CloseAuditRenderVerb + " prints: it was edited by hand; render it again"
@@ -34,7 +34,7 @@ func closeAnchorsRegionProblem(doc record.CloseAnchorsDoc, schema record.CloseAn
 	if !doc.HasRegion {
 		return closeAnchorsProblem{Text: "no generated header region for " + strconv.Quote(schema.Label) + "; render one with " + CloseAuditRenderVerb}, true
 	}
-	if r := doc.Region(); r != record.CloseAnchorsRender(schema.Label) {
+	if r := doc.Region(); r != record.CloseAnchorsRender(schema.Label) && r != record.CloseAnchorsRenderUnphased(schema.Label) {
 		return closeAnchorsProblem{Line: 1 + strings.Count(doc.Text[:doc.RegionStart], "\n"), Text: edited}, true
 	}
 	return closeAnchorsProblem{}, false

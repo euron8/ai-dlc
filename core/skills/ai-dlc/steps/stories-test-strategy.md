@@ -621,10 +621,13 @@ architecture doc (`dev.md`/`qa.md` Context Loading), per Rule 25.
 
 ### 3. Sprint Planning
 
-The lead, not `/bmad-sprint-planning`, writes the sprint into each canonical copy of the
-sprint-status yaml: `planned_close: <ISO-8601 UTC>` in its sprint block, and one entry per story
-under its `stories:` mapping, the story id as the key, carrying `status:` plus `file:` wherever
-the path is not derivable from the key.
+The lead, not `/bmad-sprint-planning`, writes the sprint into the sprint-status yaml, by these calls
+and never by hand. Each call writes every canonical copy:
+
+1. Once: `scripts/ai-dlc/go/ai-dlc sprint set --planned-close <YYYY-MM-DDTHH:MM:SSZ>`, the time in UTC.
+2. Once for each story file of the sprint: `scripts/ai-dlc/go/ai-dlc sprint set --story <story file> --add`.
+
+When a call is refused, run the command it prints, or fix what it names and run the call again.
 
 **Intensity gate for carry-over-single.** When
 `validation_intensity == carry-over-single`, skip `/bmad-sprint-planning`
@@ -670,6 +673,9 @@ story. Check 17's fold architecture gate owns the residue it writes. This step's
 gate runs both halves of Check 17's bug-fix arm on the story, before any dev
 dispatch; every later implementation gate runs Check 17's implementation gate
 arm for it instead, which omits the cross-check.
+
+After `bug-investigation.md` section 3 has written its fix stories, the lead adds their entries, one
+call for each fix story's file: `scripts/ai-dlc/go/ai-dlc sprint set --story <story file> --add`.
 
 ### 4. Story Validation Cycle (Rule 8)
 

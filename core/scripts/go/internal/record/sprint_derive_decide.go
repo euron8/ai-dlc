@@ -209,7 +209,7 @@ func sprintDeriveDecide(s *SprintSchema, views []sprintStoryView, ask sprintStor
 	case filesMatched == 0:
 		tail := ""
 		if entriesN == 0 && noEntryViews > 0 && otherViews == 0 {
-			tail = " DERIVE NEVER CREATES AN ENTRY: add each story key under `stories:` by hand from its frontmatter (`status:` required), then --check."
+			tail = " DERIVE NEVER CREATES AN ENTRY: write each story's entry from its file with `ai-dlc sprint set --story <file> --add`, then --check."
 		}
 		text := fmt.Sprintf("MATCHED NO STORY FILES: %d entr%s parsed for sprint %d and not one resolved to a story file on disk. This is not a clean run: it compared nothing.%s", entriesN, sprintEntries(entriesN), ask.Sprint, tail)
 		v.say("%s: %s", verb, text)

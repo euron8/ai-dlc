@@ -207,15 +207,13 @@ func TestCloseTrunkAuditRounds(t *testing.T) {
 
 // The verb with the real audit of a real history: a failing commit, then the same one authorized.
 func TestCloseTrunkAuditReal(t *testing.T) {
-	r, seed := closeTrunkNewRepo(t)
+	r, made := closeTrunkWithToChange(t, basetest.BetweenRuns, closeTrunkOneMore, closeTrunkBad, closeTrunkBadGone)
+	seed, c1, bad, c3 := made[0], made[1], made[2], made[3]
 	r.classes("class: all", "paths: .", "validator: test ! -f bad")
 	r.write(strings.TrimPrefix(record.SnapshotPath(r.w), r.w.Root+"/"), closeTrunkSnapshot("carry-over"))
 	if _, err := record.CloseWatermarkWrite(r.w, seed); err != nil {
 		t.Fatal(err)
 	}
-	c1 := r.commit("a", "1\n")
-	bad := r.commit("bad", "x\n")
-	c3 := r.commit("bad", "")
 	if res := closeCallOwn(r.w, CloseTrunkAudit); res.Exit != 1 || res.Values["failed_sha"] != bad || r.mark() != c1 {
 		t.Errorf("%+v %s\n%s", res.Values, r.mark(), res.Printed)
 	}
@@ -236,15 +234,13 @@ func TestCloseTrunkAuditReal(t *testing.T) {
 // entry that names it carries the operator's authorization.
 func TestCloseTrunkAuditThroughTheEscalationRule(t *testing.T) {
 	basetest.Beside(t)
-	r, seed := closeTrunkNewRepo(t)
+	r, made := closeTrunkWithToChange(t, basetest.BetweenRuns, closeTrunkOneMore, closeTrunkBad, closeTrunkBadGone)
+	seed, c1, bad, c3 := made[0], made[1], made[2], made[3]
 	r.classes("class: all", "paths: .", "validator: test ! -f bad")
 	r.write(strings.TrimPrefix(record.SnapshotPath(r.w), r.w.Root+"/"), closeTrunkSnapshot("carry-over"))
 	if _, err := record.CloseWatermarkWrite(r.w, seed); err != nil {
 		t.Fatal(err)
 	}
-	c1 := r.commit("a", "1\n")
-	bad := r.commit("bad", "x\n")
-	c3 := r.commit("bad", "")
 	pend := "docs" + "/escalations/pending" + ".md"
 	head := "## HB-1 audit base " + bad
 	yes := escTestEntry(head, "RESOLVED", "**Operator authorization:** "+escTestQuote)
@@ -285,7 +281,8 @@ func TestCloseTrunkAuditThroughTheEscalationRule(t *testing.T) {
 // the steering check is a stand-in. The decision does not name the commit, so it is found only in the files the
 // audit hands on, and both files are handed on.
 func TestCloseTrunkAuditOnATimedDecision(t *testing.T) {
-	r, seed := closeTrunkNewRepo(t)
+	r, made := closeTrunkWith(t, closeTrunkOneMore, closeTrunkBad, closeTrunkBadGone)
+	seed, c1, bad, c3 := made[0], made[1], made[2], made[3]
 	origin, err := os.ReadFile("../../../../schemas/harness-origin.json")
 	if err != nil {
 		t.Fatal(err)
@@ -296,9 +293,6 @@ func TestCloseTrunkAuditOnATimedDecision(t *testing.T) {
 	r.classes("class: all", "paths: .", "validator: test ! -f bad")
 	r.write(strings.TrimPrefix(record.SnapshotPath(r.w), r.w.Root+"/"), closeTrunkSnapshot("carry-over"))
 	r.write("core/schemas/harness-origin.json", string(origin))
-	c1 := r.commit("a", "1\n")
-	bad := r.commit("bad", "x\n")
-	c3 := r.commit("bad", "")
 	edit := escTestEntry("## S50 the edit", "RESOLVED", escTimedLabel+" DP-7-1")
 	decision := strings.Replace(escUpDecision("DP-7-1"), edit, "", 1)
 	entry := escTestEntry("## S50 audit base "+bad, "RESOLVED", escTimedLabel+" DP-7-1")

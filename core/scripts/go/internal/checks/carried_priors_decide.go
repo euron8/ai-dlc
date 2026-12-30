@@ -1,6 +1,11 @@
 package checks
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+
+	"ai-dlc/internal/round"
+)
 
 // carriedKind says what a line of a prior review is to the pass after it.
 type carriedKind int
@@ -30,30 +35,33 @@ type carriedPrior struct {
 
 // carriedLine is one line of a review, outside its fences.
 type carriedLine struct {
-	N    int
-	Text string
+	N     int
+	Text  string
+	Below bool // it stands below a fence that nothing closes, so whether it is an example cannot be told
 }
 
-// carriedOutside is a review's lines outside its fences. A fence opens at a line whose first three characters
-// after any blanks are ``` or ~~~, and ends at the next line that starts with the same three.
+// carriedOutside is a review's lines outside its fences, as package round follows fences in a review.
 func carriedOutside(review []byte) (out []carriedLine) {
-	fence := ""
+	for _, l := range carriedAll(review) {
+		if !l.Below {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// carriedAll is those lines and every line below a fence that nothing closes. The readers of a prior take them: a
+// finding that is out of sight would go unanswered.
+func carriedAll(review []byte) (out []carriedLine) {
+	fenced, open := round.MergeReviewFenceLines(review)
 	lines := strings.Split(string(review), "\n")
 	if lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
 	for i, l := range lines {
-		t := carriedTrimLeft(l)
-		mark := t[:min(3, len(t))]
-		switch {
-		case fence != "":
-			if mark == fence {
-				fence = ""
-			}
-		case mark == "```" || mark == "~~~":
-			fence = mark
-		default:
-			out = append(out, carriedLine{i + 1, l})
+		below := open > 0 && i >= open
+		if below || i >= len(fenced) || !fenced[i] {
+			out = append(out, carriedLine{i + 1, l, below})
 		}
 	}
 	return out
@@ -171,6 +179,24 @@ func carriedField(rest, bad string) string {
 	return v
 }
 
+// carriedIsFindings says whether a line opens a `## Findings...` section.
+func carriedIsFindings(line string) bool {
+	rest, two := strings.CutPrefix(line, "## ")
+	return two && strings.HasPrefix(carriedLower(carriedNorm(rest)), "findings")
+}
+
+// carriedContainer is the container a `### ` heading opens, Critical or Important; "" for any other.
+func carriedContainer(line string) string {
+	h := strings.TrimLeft(carriedLower(carriedNorm(line[len("### "):])), "*")
+	switch {
+	case strings.HasPrefix(h, "critical"):
+		return "Critical"
+	case strings.HasPrefix(h, "important"):
+		return "Important"
+	}
+	return ""
+}
+
 // carriedPriors reads what a review leaves to the pass after it. It is the one reader: the pair check, the list
 // and the classes all take their findings, and their order, from here. held says that the review is held to the
 // heading form.
@@ -198,31 +224,19 @@ func carriedPriors(review []byte, held bool) (out []carriedPrior) {
 	for _, l := range carriedOutside(review) {
 		switch line := l.Text; {
 		case strings.HasPrefix(line, "# "), strings.HasPrefix(line, "## "):
-			rest, two := strings.CutPrefix(line, "## ")
-			findings = two && strings.HasPrefix(carriedLower(carriedNorm(rest)), "findings")
+			findings = carriedIsFindings(line)
 			top, sev, open = findings, "", -1
 			continue
 		case strings.HasPrefix(line, "### "):
-			h := strings.TrimLeft(carriedLower(carriedNorm(line[len("### "):])), "*")
-			top, sev, open, seen, labelled = false, "", -1, false, false
-			if strings.HasPrefix(h, "critical") {
-				sev = "Critical"
-			} else if strings.HasPrefix(h, "important") {
-				sev = "Important"
-			}
+			top, sev, open, seen, labelled = false, carriedContainer(line), -1, false, false
 			continue
 		case strings.HasPrefix(line, "#### "):
 			open = -1
 			if !top && (!findings || sev == "") {
 				continue
 			}
-			p := carriedPrior{Sev: sev, Text: carriedNorm(line[len("#### "):]), Line: l.N, Class: "-", Files: "-"}
-			if p.Key = carriedKey(p.Text); p.Key == "" {
-				p.Kind, p.Text = carriedNameless, line
-			}
-			if sev == "" {
-				p.Sev = "Critical/Important"
-			}
+			p := carriedHeadingOf(l, sev)
+			p.Class, p.Files = "-", "-"
 			open, seen, classes, files = len(out), true, 0, 0
 			out = append(out, p)
 			continue
@@ -259,12 +273,77 @@ func carriedPriors(review []byte, held bool) (out []carriedPrior) {
 		}
 		out = append(out, p)
 	}
+
+	// Each line below a fence that nothing closes may stand or may be an example. So each is read as if any of those
+	// above it were an example: it can add a finding or put one in doubt, and it never ends a section, clears a
+	// finding or hands one over.
+	for _, l := range carriedAll(review) {
+		if !l.Below {
+			continue
+		}
+		t := carriedTrimLeft(l.Text)
+		label, id, wrapped := carriedBold(l.Text)
+		p := carriedPrior{Sev: sev, Text: t, Line: l.N}
+		switch line := l.Text; {
+		case strings.HasPrefix(line, "## "):
+			if carriedIsFindings(line) {
+				findings, top = true, true
+			}
+			continue
+		case strings.HasPrefix(line, "### "):
+			if s := carriedContainer(line); s != "" {
+				sev, seen, labelled = s, false, false
+			}
+			continue
+		case strings.HasPrefix(line, "#### "):
+			if !top && (!findings || sev == "") {
+				continue
+			}
+			p = carriedHeadingOf(l, sev)
+			if p.Kind == carriedNameless { // named by its line, so that the next pass can answer it
+				p.Kind, p.Text = carriedHeading, fmt.Sprintf("finding without a name at line %d", l.N)
+				p.Key = carriedKey(p.Text)
+			}
+		case open >= 0 && strings.HasPrefix(line, "Class:"):
+			out[open].Class = "?"
+			continue
+		case open >= 0 && strings.HasPrefix(line, "Files:"):
+			out[open].Files = "?"
+			continue
+		case !findings || sev == "" || seen || t == "" || carriedIsNone(t):
+			continue
+		case held && (carriedIsBullet(t) || label != "" || wrapped):
+			p.Key = carriedKey(t)
+		case held:
+			continue // prose
+		case label != "":
+			p.Kind, p.Text, p.Key, p.ID = carriedLabel, label, carriedKey(label), id
+		case labelled:
+			continue
+		default:
+			p.Kind = carriedNote
+		}
+		p.Class, p.Files = "?", "?"
+		out = append(out, p)
+	}
 	return out
 }
 
-// carriedMarked says whether a review carries a column-0 `reviewed-sha:` line.
+// carriedHeadingOf is the finding of a `#### ` heading in the container sev.
+func carriedHeadingOf(l carriedLine, sev string) carriedPrior {
+	p := carriedPrior{Sev: sev, Text: carriedNorm(l.Text[len("#### "):]), Line: l.N}
+	if p.Key = carriedKey(p.Text); p.Key == "" {
+		p.Kind, p.Text = carriedNameless, l.Text
+	}
+	if sev == "" {
+		p.Sev = "Critical/Important"
+	}
+	return p
+}
+
+// carriedMarked says whether a review carries a column-0 `reviewed-sha:` line, below a fence that nothing closes too.
 func carriedMarked(review []byte) bool {
-	for _, l := range carriedOutside(review) {
+	for _, l := range carriedAll(review) {
 		if strings.HasPrefix(l.Text, carriedShaField) {
 			return true
 		}

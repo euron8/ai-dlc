@@ -43,12 +43,40 @@ func closeAnchorsTestParsed(t *testing.T) record.CloseAnchorsSchema {
 func closeAnchorsTestWorld(t *testing.T, opts ...basetest.Option) (base.World, *basetest.Control) {
 	t.Helper()
 	w, c := basetest.World(t, opts...)
+	closeAnchorsTestPutSchema(t, w)
+	return w, c
+}
+
+// closeAnchorsTestWorldToChange is closeAnchorsTestWorld for a test that then changes the repository with git itself.
+func closeAnchorsTestWorldToChange(t *testing.T, why basetest.WhyChange, opts ...basetest.Option) (base.World, *basetest.Control) {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, why, opts...)
+	closeAnchorsTestPutSchema(t, w)
+	return w, c
+}
+
+func closeAnchorsTestPutSchema(t *testing.T, w base.World) {
+	t.Helper()
 	p, err := record.CloseAnchorsSchemaPath(w)
 	if err != nil {
 		t.Fatal(err)
 	}
 	closeTestPut(t, p, closeAnchorsTestSchema)
-	return w, c
+}
+
+// closeAnchorsTestCommits is a World whose tree holds the test schema, committed, with a second commit after that one
+// and a branch at the first whose name begins like a placeholder. It answers both commits.
+func closeAnchorsTestCommits(t *testing.T, opts ...basetest.Option) (w base.World, first, second string) {
+	t.Helper()
+	w, _ = basetest.World(t, opts...)
+	made := closeSeeded(t, w, "anchors", nil, func(w base.World, _ []string) []string {
+		closeAnchorsTestPutSchema(t, w)
+		first := closeTestCommit(t, w, "one", "f.txt", "1")
+		second := closeTestCommit(t, w, "two", "f.txt", "2")
+		closeTestGit(t, w, "branch", "pending-work", first)
+		return []string{first, second}
+	})
+	return w, made[0], made[1]
 }
 
 func closeTestPut(t *testing.T, path, text string) {
@@ -98,6 +126,7 @@ func closeAnchorsTestEntries(text string) []record.CloseAnchorsEntry {
 func TestCloseAnchorsRegionProblem(t *testing.T) {
 	s := closeAnchorsTestParsed(t)
 	now, before := record.CloseAnchorsRender(s.Label), record.CloseAnchorsRenderBefore(s)
+	unphased := record.CloseAnchorsRenderUnphased(s.Label)
 	body := "- sprint: 1\n  sha: abc\n"
 	for name, c := range map[string]struct {
 		text string
@@ -105,6 +134,9 @@ func TestCloseAnchorsRegionProblem(t *testing.T) {
 		line int
 	}{
 		"this module's render":                      {now + body, false, 0},
+		"this module's render before phased":        {unphased + body, false, 0},
+		"that render, one byte changed":             {strings.Replace(unphased, "# Audit Anchors", "# Audit anchors", 1) + body, true, 1},
+		"a render with another set of reasons":      {strings.Replace(now, "|phased", "|paused", 1) + body, true, 1},
 		"the earlier render":                        {before + body, false, 0},
 		"after a first line":                        {"\n" + now + body, false, 0},
 		"no region":                                 {body, true, 0},
@@ -509,10 +541,7 @@ func TestCloseAuditVerbsWithoutASchema(t *testing.T) {
 
 func TestClosePriorAnchorVerb(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := closeAnchorsTestWorld(t, basetest.In("sub"))
-	first := closeTestCommit(t, w, "one", "f.txt", "1")
-	second := closeTestCommit(t, w, "two", "f.txt", "2")
-	closeTestGit(t, w, "branch", "pending-work", first)
+	w, first, second := closeAnchorsTestCommits(t, basetest.In("sub"))
 	put := func(name, text string) { closeTestPut(t, filepath.Join(w.Cwd, name), text) }
 	put("a.md", "- sprint: 3\n  sha: "+first[:10]+"\n- sprint: 4\n  sha: "+second+"   # merged\n- sprint: 5\n  sha: PENDING\n")
 	for _, c := range []struct {
@@ -604,9 +633,7 @@ func TestClosePriorAnchorVerb(t *testing.T) {
 
 func TestCloseAuditCloseVerb(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := closeAnchorsTestWorld(t, basetest.In("sub"))
-	first := closeTestCommit(t, w, "one", "f.txt", "1")
-	closeTestGit(t, w, "branch", "pending-work", first)
+	w, first, _ := closeAnchorsTestCommits(t, basetest.In("sub"))
 	file := filepath.Join(w.Cwd, "a.md")
 	start := "- sprint: 3\n  sha: abc\n- sprint: 007\n  sha: def"
 	closeTestPut(t, file, start)
@@ -680,7 +707,7 @@ func closeAnchorsOnly(status, name string) bool {
 
 func TestCloseAuditBackfillVerb(t *testing.T) {
 	basetest.Beside(t)
-	w, c := closeAnchorsTestWorld(t)
+	w, c := closeAnchorsTestWorldToChange(t, basetest.OnlyThisTest)
 	const licensed = "chore(s9): backfill audit-anchor SHA after retro PR #8 merge"
 	base0 := closeTestCommit(t, w, "start", "out/anchors.md", "0", "src/a.go", "0")
 	good := closeTestCommit(t, w, licensed, "out/anchors.md", "1")

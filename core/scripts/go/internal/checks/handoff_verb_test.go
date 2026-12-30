@@ -495,8 +495,9 @@ const (
 	handoffOneRun = "$ x\nhead: 0123456\n"
 )
 
-// handoffShallow is a history of the older program with a story, cloned to a depth that leaves that commit out.
-var handoffShallow = basetest.Prepare(func(k *basetest.Making) error {
+// handoffShallow is a history of the older program with a story, cloned to a depth that leaves that commit out. It is only
+// read: by the test of the shallow clone, and as the other repository that a caller's environment names.
+var handoffShallow = basetest.Share(func(k *basetest.Making) error {
 	m := making{w: k.World}
 	m.commit(handoffOldPaths[0], "--render-dar", handoffAt, handoffCiting, "ev/a.txt", handoffOneRun)
 	m.commit("x", "x")
@@ -542,7 +543,7 @@ func TestHandoffBlockEpoch(t *testing.T) {
 		ends = append(ends, len(steps)-1)
 	}
 	shas := b.grow(steps...)
-	_, _, places := handoffShallow.Copy(t)
+	_, _, places := handoffShallow.ReadOnly(t)
 
 	// The block itself, by the evidence check, which judges it.
 	block := b

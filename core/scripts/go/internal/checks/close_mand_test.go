@@ -92,25 +92,57 @@ func (p *closeMandProject) setPrereq(text string, mode os.FileMode) {
 
 func closeMandNew(t *testing.T, opts ...basetest.Option) *closeMandProject {
 	t.Helper()
-	return closeMandMade(t, "mandatory rules", func(*closeMandProject) {}, opts...)
+	return closeMandMade(t, closeMandPlain, nil, opts...)
 }
 
+// closeMandNewToChange is closeMandNew for a test that then changes the repository with git itself.
+func closeMandNewToChange(t *testing.T, why basetest.WhyChange, opts ...basetest.Option) *closeMandProject {
+	t.Helper()
+	return closeMandMadeToChange(t, why, closeMandPlain, nil, opts...)
+}
+
+const closeMandPlain = "mandatory rules"
+
 // closeMandMade is that project with what more adds to it, made once for each name and layout. The
-// project's own check is written again for each root, so in every copy it differs from the committed one: a test
+// project's own check is written for each root, so in every copy it differs from the committed one: a test
 // that needs a clean tree commits first.
 func closeMandMade(t *testing.T, name string, more func(*closeMandProject), opts ...basetest.Option) *closeMandProject {
 	t.Helper()
 	w, c := basetest.World(t, opts...)
-	p := &closeMandProject{t: t, w: w, c: c, got: map[string][]string{}, ans: map[string]base.Result{}}
-	bare := t.TempDir()
-	p.base = closeSeeded(t, fmt.Sprint(name, " ", w.Layout), []string{w.Root, bare}, func() []string {
-		p.fill(bare)
-		more(p)
-		return []string{p.base}
-	})[0]
-	p.ownPrereq() // it names the root
+	return closeMandLaid(t, w, c, name, more)
+}
 
-	p.ans["prior"] = base.Result{Values: map[string]string{"sha": p.base}}
+// closeMandMadeToChange is closeMandMade for a test that then changes the repository with git itself.
+func closeMandMadeToChange(t *testing.T, why basetest.WhyChange, name string, more func(*closeMandProject), opts ...basetest.Option) *closeMandProject {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, why, opts...)
+	return closeMandLaid(t, w, c, name, more)
+}
+
+func closeMandLaid(t *testing.T, w base.World, c *basetest.Control, name string, more func(*closeMandProject)) *closeMandProject {
+	t.Helper()
+	trunk := filepath.Join(t.TempDir(), "trunk.git")
+	said := closeSeeded(t, w, name, []string{trunk}, func(w base.World, beside []string) []string {
+		basetest.EmptyBareAtToChange(t, w, beside[0], closeSeedWhy)
+		m := making{w: w}
+		first := m.closeMandFill(beside[0])
+		if m.err != nil {
+			t.Fatal(m.err)
+		}
+		if more != nil {
+			more(&closeMandProject{t: t, w: w, base: first})
+		}
+		return []string{first}
+	})
+	return closeMandOver(t, w, c, said[0])
+}
+
+// closeMandOver is the project whose files stand in w's root, with the check and the stand-ins of its own.
+func closeMandOver(t *testing.T, w base.World, c *basetest.Control, first string) *closeMandProject {
+	t.Helper()
+	p := &closeMandProject{t: t, w: w, c: c, base: first, got: map[string][]string{}, ans: map[string]base.Result{}}
+	p.setPrereq("#!/bin/sh\ncat\n[ \"$1\" = 7 ] && [ \"$PWD\" = \""+w.Root+"\" ]\n", 0o755)
+	p.ans["prior"] = base.Result{Values: map[string]string{"sha": first}}
 	stand := func(name string) func(base.World, []string) base.Result {
 		return func(w base.World, args []string) base.Result {
 			p.got[name] = args
@@ -122,46 +154,56 @@ func closeMandMade(t *testing.T, name string, more func(*closeMandProject), opts
 	return p
 }
 
-func (p *closeMandProject) ownPrereq() {
-	p.t.Helper()
-	p.setPrereq("#!/bin/sh\ncat\n[ \"$1\" = 7 ] && [ \"$PWD\" = \""+p.w.Root+"\" ]\n", 0o755)
-}
-
-// fill writes and commits the project's files and pushes them to bare as the trunk.
-func (p *closeMandProject) fill(bare string) {
-	t, w := p.t, p.w
-	t.Helper()
+// closeMandFill writes and commits the project's files and pushes them as the trunk to bare, an empty repository. It
+// answers the first commit. The check it commits refuses: one that names its root is written into each copy.
+func (m *making) closeMandFill(bare string) string {
+	w := m.w
+	p := &closeMandProject{w: w}
 	schema, err := os.ReadFile("../../../../" + strings.TrimPrefix(closeMandSchemaRel, "core/"))
 	if err != nil {
 		// An installed tree keeps the schema where its layout puts it.
 		rel, _ := base.InLayout(base.Installed, closeMandSchemaRel)
-		if schema, err = os.ReadFile("../../../../../" + rel); err != nil {
-			t.Fatal(err)
-		}
+		schema, err = os.ReadFile("../../../../../" + rel)
+	}
+	if m.err == nil {
+		m.err = err
 	}
 	rel, _ := base.InLayout(w.Layout, closeMandSchemaRel)
-	p.put(w.Root+"/"+rel, string(schema))
 	marker := "core/skills/ai-dlc/SKILL.md"
 	if w.Layout == base.Installed {
 		marker = ".claude/skills/ai-dlc/SKILL.md"
 	}
-	p.put(w.Root+"/"+marker, "x\n")
-	p.base = p.commit()
+	first := m.commit(rel, string(schema), marker, "x\n")
 
-	p.put(w.Root+"/web/App.jsx", "x\n")
-	p.put(record.GatelogPath(w), closeMandConfirmed)
-	p.put(p.status(), closeMandClosed)
-	p.put(p.stories()+"/story-1.md", "## Dev Agent Record\n- dev\n")
-	p.put(record.SnapshotPath(w), closeMandAtRetro)
-	p.put(p.cycleLog(), "x\n")
-	p.put(p.anchors(), "x\n")
-	p.ownPrereq()
-	p.commit()
+	m.files("",
+		record.GatelogPath(w), closeMandConfirmed,
+		p.status(), closeMandClosed,
+		p.stories()+"/story-1.md", "## Dev Agent Record\n- dev\n",
+		record.SnapshotPath(w), closeMandAtRetro,
+		p.cycleLog(), "x\n",
+		p.anchors(), "x\n",
+		p.prereq(), "#!/bin/sh\nexit 1\n")
+	if m.err == nil {
+		m.err = os.Chmod(p.prereq(), 0o755)
+	}
+	m.commit("web/App.jsx", "x\n")
 
-	p.git(w.Root, "init", "-q", "--bare", bare)
-	p.git(w.Root, "remote", "add", "origin", bare)
-	p.git(w.Root, "push", "-q", "origin", "HEAD:refs/heads/main")
+	m.git(w.Root, "remote", "add", "origin", bare)
+	m.git(w.Root, "push", "-q", "origin", "HEAD:refs/heads/main")
+	return first
 }
+
+const closeMandFirst = "first" // the place of a file that holds the first commit
+
+// closeMandLinked is the project of closeMandNew, its trunk, and a linked worktree, detached at the tip.
+var closeMandLinked = basetest.Prepare(func(k *basetest.Making) error {
+	m := making{w: k.World}
+	bare := k.Place("trunk.git")
+	m.git(m.w.Root, "-c", "init.defaultBranch=main", "init", "-q", "--bare", bare)
+	m.files("", k.Place(closeMandFirst), m.closeMandFill(bare))
+	m.git(m.w.Root, "worktree", "add", "-q", "--detach", k.Place(linkedName))
+	return m.err
+})
 
 // want runs the verb and holds it to an exit, the skipped checks and one line it prints.
 func (p *closeMandProject) want(label string, exit int, skipped, line string) base.Result {
@@ -227,7 +269,7 @@ func TestCloseMandatoryRulesUsage(t *testing.T) {
 // Nothing of a project but its schema: what cannot be there is skipped by name, what must be there fails.
 func TestCloseMandatoryRulesBareProject(t *testing.T) {
 	basetest.Beside(t)
-	p := closeMandNew(t)
+	p := closeMandNewToChange(t, basetest.OnlyThisTest)
 	for _, path := range []string{record.OutputDir(p.w), p.prereq()} {
 		p.drop(path)
 	}
@@ -512,7 +554,7 @@ func TestCloseMandatoryRulesStories(t *testing.T) {
 
 func TestCloseMandatoryRulesTrunk(t *testing.T) {
 	basetest.Beside(t)
-	p := closeMandNew(t)
+	p := closeMandNewToChange(t, basetest.BetweenRuns)
 	head := p.git(p.w.Root, "rev-parse", "HEAD")
 	remote := p.git(p.w.Root, "remote", "get-url", "origin")
 	local := "refs/remotes/origin/main"
@@ -547,7 +589,7 @@ func TestCloseMandatoryRulesTrunk(t *testing.T) {
 
 func TestCloseMandatoryRulesTrunkName(t *testing.T) {
 	basetest.Beside(t)
-	p := closeMandNew(t)
+	p := closeMandNewToChange(t, basetest.BetweenRuns)
 	p.c.SetEnv("AI_DLC_TRUNK", "develop")
 	p.want("the remote has no such branch", 0, "7", "CHECK 7: SKIP (no origin/develop ref")
 	ahead := p.git(p.w.Root, "commit-tree", "-p", "HEAD", "-m", "a", "HEAD^{tree}")
@@ -603,9 +645,13 @@ func TestCloseMandatoryRulesPrereqStart(t *testing.T) {
 
 func TestCloseMandatoryRulesLinkedWorktree(t *testing.T) {
 	basetest.Beside(t)
-	p := closeMandNew(t)
-	linked := filepath.Join(t.TempDir(), "linked")
-	p.git(p.w.Root, "worktree", "add", "-q", "--detach", linked)
+	w, c, places := closeMandLinked.Copy(t)
+	first, err := os.ReadFile(places[closeMandFirst])
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := closeMandOver(t, w, c, string(first))
+	linked := places[linkedName]
 	main := p.w
 	p.w = closeWorldAt(p.w, linked)
 	p.setPrereq("#!/bin/sh\n[ \"$(pwd -P)\" = \"$(cd '"+linked+"' && pwd -P)\" ]\n", 0o755)
@@ -621,7 +667,7 @@ func TestCloseMandatoryRulesLinkedWorktree(t *testing.T) {
 // The checks write nothing in the project's tree.
 func TestCloseMandatoryRulesWritesNothing(t *testing.T) {
 	basetest.Beside(t)
-	p := closeMandNew(t)
+	p := closeMandNewToChange(t, basetest.OnlyThisTest)
 	p.commit()
 	p.want("clean", 0, "", "PASS")
 	if got := p.git(p.w.Root, "status", "--porcelain", "--ignored"); got != "" {

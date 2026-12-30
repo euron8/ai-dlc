@@ -351,10 +351,18 @@ const closeAnchorsShell = "." + "sh"
 
 // CloseAnchorsRender is the header region this module writes for a label: the opening marker line, the
 // header text, the closing marker line, each ended by a newline.
-func CloseAnchorsRender(label string) string {
+func CloseAnchorsRender(label string) string { return closeAnchorsRendered(label, closeAnchorsHeader) }
+
+// CloseAnchorsRenderUnphased is the header region this module wrote while the reasons were reset and abandoned
+// alone. A file still carrying it is whole: its next retro renders the header again.
+func CloseAnchorsRenderUnphased(label string) string {
+	return closeAnchorsRendered(label, strings.Replace(closeAnchorsHeader, "reset|abandoned|phased", "reset|abandoned", 1))
+}
+
+func closeAnchorsRendered(label, header string) string {
 	start, tail, end := closeAnchorsMarkers(label)
 	begin := start + "scripts/ai-dlc/go/ai-dlc check audit-render" + tail
-	return begin + "\n" + strings.TrimRight(closeAnchorsHeader, "\n") + "\n" + end + "\n"
+	return begin + "\n" + strings.TrimRight(header, "\n") + "\n" + end + "\n"
 }
 
 // closeAnchorsBeginBefore is the opening marker line the renderer before this one wrote.

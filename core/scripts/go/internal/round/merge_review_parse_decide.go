@@ -5,6 +5,7 @@ import (
 
 	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/record"
 	"ai-dlc/internal/seal"
 )
 
@@ -117,32 +118,8 @@ func mergeReviewDash(s string) string {
 	return s
 }
 
-// mergeReviewFence follows code fences. A fence opens on a run of three or more backticks (no other backtick
-// on the line) or tildes, and closes on a line holding nothing but a run of the same character at least as
-// long.
-type mergeReviewFence struct {
-	open bool
-	char byte
-	size int
-}
-
-// Skip takes the next line and says whether it is a fence line or stands inside a fence.
-func (f *mergeReviewFence) Skip(line string) bool {
-	if f.open {
-		if mergeAdvFenceEnd.MatchString(line) {
-			if run := mergeReviewNoBlanks(line); run[0] == f.char && len(run) >= f.size {
-				f.open = false
-			}
-		}
-		return true
-	}
-	if !mergeAdvFenceStart.MatchString(line) {
-		return false
-	}
-	rest := strings.TrimLeft(line, " \t")
-	f.open, f.char, f.size = true, rest[0], len(mergeAdvFenceRun.FindString(rest))
-	return true
-}
+// mergeReviewFence follows code fences by the one rule of the module.
+type mergeReviewFence = record.Fence
 
 // mergeReviewUnder says whether a container heading's text, in small letters, opens with the container name:
 // the name must end where a word ends.

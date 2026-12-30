@@ -229,7 +229,7 @@ func (r *falsifyRun) story(story string) {
 			}
 		}
 		if rnb := read["run_not_before"]; rnb.has {
-			if v := FalsifyClean(rnb.first); FalsifyTimeOK(v) {
+			if v := FalsifyClean(rnb.first); record.SprintTimeOK(v) {
 				r.windows = append(r.windows, FalsifyWindow{Story: story, AC: b.ID, NotBefore: v, Deferred: deferred})
 			} else {
 				r.fail("REFUSED run-window-malformed %s %s — 'run_not_before: %s' is not YYYY-MM-DDTHH:MM:SSZ (UTC, Z suffix, in-range fields).", shown, b.ID, rnb.first)
@@ -322,7 +322,7 @@ func (r *falsifyRun) judge() {
 	}
 	plannedOK := false
 	if planned != "" {
-		if plannedOK = FalsifyTimeOK(planned); !plannedOK {
+		if plannedOK = record.SprintTimeOK(planned); !plannedOK {
 			r.fail("REFUSED planned-close-malformed — 'planned_close: %s' in %s is not YYYY-MM-DDTHH:MM:SSZ (UTC, Z suffix, in-range fields).", base.ShownName(planned), base.ShownName(source))
 		}
 	}
