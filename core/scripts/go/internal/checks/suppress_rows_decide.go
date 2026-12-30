@@ -20,6 +20,8 @@ type SuppressInForceRow struct {
 	Elapsed string // gates that recorded the check since the authorization
 	Auth    string
 	Short   string // the heading cut to 92 characters, its marker kept
+	Key     string // the whole heading without its marker and trailing blanks
+	At      string // the authorization time; of a timed decision, the time it proceeds at
 }
 
 // SuppressWaiverRow is one entry that may stand behind a waived failure: every OVERRIDDEN entry, with no
@@ -27,6 +29,7 @@ type SuppressInForceRow struct {
 type SuppressWaiverRow struct {
 	Status, Catalog, Check, Expires, Auth string
 	Key                                   string // the whole heading without its marker and trailing blanks
+	At                                    string // the authorization time, as in SuppressInForceRow; "" of an OVERRIDDEN entry
 }
 
 const (
@@ -133,7 +136,7 @@ func suppressUndated(rows []suppressRow) bool {
 // suppressRead says whether a key is one this rule reads from a metrics row.
 func suppressRead(key string) bool {
 	switch key {
-	case "ts", "catalog", "check", "verdict", "waiver_id", "evidence":
+	case "ts", "catalog", "check", "verdict", "waiver_id", "evidence", "suppressed_by":
 		return true
 	}
 	return false
@@ -220,7 +223,8 @@ func suppressMetricsDoubt(text string, rows []record.GatelogMetric) string {
 type suppressGate struct {
 	Catalog, Check, At, Verdict string
 	Waiver                      string // without trailing spaces
-	Adopted                     bool   // a plain FAIL whose whole evidence is the adjudicator's verdict file
+	Covers                      []record.GatelogCover
+	Adopted                     bool // a plain FAIL whose whole evidence is the adjudicator's verdict file
 }
 
 // suppressTimeline is the gate metrics. Found is false when no metrics file is there: a lifetime cannot then
@@ -236,7 +240,7 @@ func suppressTimelineOf(path string, rows []record.GatelogMetric) suppressTimeli
 	t := suppressTimeline{Path: path, Found: true}
 	times := map[string]bool{}
 	for _, m := range rows {
-		g := suppressGate{Catalog: suppressCatalog(m.Catalog), Check: m.Check, At: m.TS, Verdict: m.Verdict}
+		g := suppressGate{Catalog: suppressCatalog(m.Catalog), Check: m.Check, At: m.TS, Verdict: m.Verdict, Covers: m.SuppressedBy}
 		if m.WaiverID != nil {
 			g.Waiver = strings.TrimRight(*m.WaiverID, " ")
 		}

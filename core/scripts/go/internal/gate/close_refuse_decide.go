@@ -147,19 +147,25 @@ func closeAdjudicated(r ruleRun, nonce string) (why string, exit int) {
 }
 
 // closeJudged is what the adjudicator said of one check.
-type closeJudged struct{ Verdict, Evidence, Waiver string }
+type closeJudged struct {
+	Verdict, Evidence, Waiver string
+	Covers                    []record.GatelogCover // the SUPPRESSED entries a failure is let through under
+}
 
 // closeVerdictRows is the adopted verdict's answer to every judgment row. wrong is why it cannot be adopted:
-// outcome is the word the adjudication rule passed it with.
-func closeVerdictRows(v record.AdjudVerdict, nonce string, judged []string, outcome string) (rows map[string]closeJudged, wrong string) {
+// outcome is the word the adjudication rule passed it with, covers the SUPPRESSED entries it named by check. A plain FAIL with
+// none is not adopted.
+func closeVerdictRows(v record.AdjudVerdict, nonce string, judged []string, outcome string, covers map[string][]record.GatelogCover) (rows map[string]closeJudged, wrong string) {
 	if !v.GateNonce.Is(nonce) {
 		return nil, fmt.Sprintf("the verdict carries the nonce %q, not %s", v.GateNonce.Text, nonce)
 	}
 	rows = map[string]closeJudged{}
 	for _, r := range v.Verdicts {
-		j := closeJudged{Verdict: r.Verdict.Text, Evidence: r.Evidence.Text, Waiver: trimBlanks(r.WaiverID.Text)}
+		j := closeJudged{Verdict: r.Verdict.Text, Evidence: r.Evidence.Text, Waiver: trimBlanks(r.WaiverID.Text), Covers: covers[r.CheckID.Text]}
 		switch {
 		case r.Verdict.Is(resPass):
+		case r.Verdict.Is(resFail) && outcome != "pass" && len(j.Covers) == 0:
+			return nil, fmt.Sprintf("the adjudication rule let %s through and names no suppression it stands on", r.CheckID.Text)
 		case r.Verdict.Is(resFail) && outcome != "pass":
 		case r.Verdict.Is(resFailWaived) && outcome != "pass" && j.Waiver != "":
 		default:

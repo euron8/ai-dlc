@@ -37,7 +37,7 @@ func SuppressInForce(w base.World, opts SuppressOptions) ([]SuppressInForceRow, 
 	for i, r := range rows {
 		if r.Status == suppressStatus {
 			out = append(out, SuppressInForceRow{Catalog: r.Catalog, Check: r.Check, Expires: r.Expires,
-				Elapsed: strconv.Itoa(elapsed[i]), Auth: r.AuthLine, Short: r.Short})
+				Elapsed: strconv.Itoa(elapsed[i]), Auth: r.AuthLine, Short: r.Short, Key: r.Key, At: r.Auth})
 		}
 	}
 	return out, nil
@@ -56,7 +56,7 @@ func SuppressWaivers(w base.World, opts SuppressOptions) ([]SuppressWaiverRow, e
 	for _, r := range rows {
 		row := SuppressWaiverRow{Status: r.Status, Auth: r.AuthLine, Key: r.Key}
 		if r.Status == suppressStatus {
-			row.Catalog, row.Check, row.Expires = r.Catalog, r.Check, r.Expires
+			row.Catalog, row.Check, row.Expires, row.At = r.Catalog, r.Check, r.Expires, r.Auth
 		}
 		out = append(out, row)
 	}

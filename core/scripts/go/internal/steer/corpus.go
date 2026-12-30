@@ -170,10 +170,12 @@ func (o opened) onDisk(w base.World) func(session string) bool {
 // member is what one transcript gives the citation: how many of the lead's records it holds, the ids of its
 // questions to the operator, and its tuples.
 type member struct {
-	count  int
-	asked  []string
-	tuples []tuple
-	recs   []rec // kept only for the audit
+	count        int
+	asked        []string
+	tuples       []tuple
+	recs         []rec // kept only for the audit
+	damaged      int   // lines left out because they hold no whole JSON object
+	firstDamaged int   // the number of the first of them
 }
 
 // reader reads each member whole, once, one at a time.
@@ -219,6 +221,7 @@ func (rd *reader) read(path string) (*member, error) {
 	}
 	lines, _ := record.TranscriptParse(data, record.TranscriptOptions{})
 	m := &member{}
+	m.damaged, m.firstDamaged = damagedLines(data, lines)
 	for _, l := range lines {
 		if sidechain(l) {
 			continue

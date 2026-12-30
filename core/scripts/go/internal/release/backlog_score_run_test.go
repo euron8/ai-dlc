@@ -194,6 +194,32 @@ func TestBacklogClosedRules(t *testing.T) {
 	const ok, landed = "true", "\n**LANDED (v1.5.0).** ok"
 	fail := entry("9", "verify: sh exit 9"+landed)
 	was := pre + entry("1", sh(ok)) + entry("2", sh("exit 1")) + entry("3", sh("exit 9")) + entry("4", sh(ok)) + fail
+	// Entries filed and closed by one branch are judged one by one, so one run judges them all.
+	filed, refused := was, []string{}
+	for i, c := range []struct {
+		name, body string
+		refused    bool
+	}{
+		{"a word nobody has", sh("no_such_word_here") + landed, true},
+		{"no receipt", "text" + landed, true},
+		{"a fenced receipt", "```\nverify: sh true\n```" + landed, true},
+		{"an empty one-liner", "verify: sh" + landed, true},
+		{"does not parse", sh("if true; then") + landed, true},
+		{"a carriage return", "verify: manual\r" + landed, true},
+		{"a no-break space", "verify: sh" + scoreNbsp + "true" + landed, true},
+		{"a non-ASCII letter", sh("grep -q '"+scoreE+"' src/e.txt") + landed, false},
+		{"manual", "verify: manual" + landed, false},
+		{"has, held", "verify: has VERSION \"1.5\"" + landed, false},
+		{"has, not held", "verify: has VERSION \"9.9\"" + landed, true},
+		{"a fenced close line", sh("exit 1") + "\n```" + landed + "\n```", true},
+	} {
+		id := itoa(11 + i)
+		filed += entry(id, c.body)
+		if c.refused {
+			refused = append(refused, "R8 BL-"+id)
+		}
+	}
+	w, _ := scoreRepo(t, map[string]string{ledgerRel: was, archiveRel: "# Archive\n\n", "src/e.txt": scoreE + "\n"})
 	for _, c := range []struct{ name, ledger, archive, want string }{
 		{"nothing closed", was, "", ""},
 		{"closed, passes", pre + entry("1", sh(ok)+landed) + fail, "", ""},
@@ -204,20 +230,8 @@ func TestBacklogClosedRules(t *testing.T) {
 		{"moved, fails", pre + fail, entry("2", sh("exit 1")+landed), "R8 BL-2"},
 		{"closed and moved", pre + entry("2", sh("exit 1")+landed), entry("3", sh("exit 9")+landed), "R8 BL-2, R8 BL-3"},
 		{"both files hold it", pre + entry("2", sh("exit 1")+landed), entry("2", sh("exit 1")+landed), "R8 BL-2"},
-		{"filed and closed", was + entry("5", sh("no_such_word_here")+landed), "", "R8 BL-5"},
-		{"no receipt", was + entry("5", "text"+landed), "", "R8 BL-5"},
-		{"a fenced receipt", was + entry("5", "```\nverify: sh true\n```"+landed), "", "R8 BL-5"},
-		{"an empty one-liner", was + entry("5", "verify: sh"+landed), "", "R8 BL-5"},
-		{"does not parse", was + entry("5", sh("if true; then")+landed), "", "R8 BL-5"},
-		{"a carriage return", was + entry("5", "verify: manual\r"+landed), "", "R8 BL-5"},
-		{"a no-break space", was + entry("5", "verify: sh"+scoreNbsp+"true"+landed), "", "R8 BL-5"},
-		{"a non-ASCII letter", was + entry("5", sh("grep -q '"+scoreE+"' src/e.txt")+landed), "", ""},
-		{"manual", was + entry("5", "verify: manual"+landed), "", ""},
-		{"has, held", was + entry("5", "verify: has VERSION \"1.5\""+landed), "", ""},
-		{"has, not held", was + entry("5", "verify: has VERSION \"9.9\""+landed), "", "R8 BL-5"},
-		{"a fenced close line", was + entry("5", sh("exit 1")+"\n```"+landed+"\n```"), "", "R8 BL-5"},
+		{"filed and closed, each in its way", filed, "", strings.Join(refused, ", ")},
 	} {
-		w, _ := scoreRepo(t, map[string]string{ledgerRel: was, archiveRel: "# Archive\n\n", "src/e.txt": scoreE + "\n"})
 		put(t, w, ledgerRel, c.ledger)
 		put(t, w, archiveRel, "# Archive\n\n"+c.archive)
 		save(t, w)

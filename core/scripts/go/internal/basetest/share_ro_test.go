@@ -114,7 +114,8 @@ func TestWhatASharedRepositoryLeaves(t *testing.T) {
 	}
 }
 
-// What a killed process left is removed though it cannot be written, and no link is followed on the way.
+// What a killed process left is removed though it cannot be written, or holds a directory that is closed to its owner, and no link is followed on
+// the way.
 func TestLockedDirectoriesGo(t *testing.T) {
 	dir, outside := t.TempDir(), filepath.Join(t.TempDir(), "outside")
 	dead := filepath.Join(dir, "5", "shared")
@@ -122,6 +123,11 @@ func TestLockedDirectoriesGo(t *testing.T) {
 		os.WriteFile(dead+"/file", nil, 0o640), setWrites(filepath.Dir(dead), false)); err != nil {
 		t.Fatal(err)
 	}
+	closed := filepath.Join(dir, "6", "closed")
+	if err := errors.Join(os.MkdirAll(closed+"/below", 0o755), os.WriteFile(closed+"/below/file", nil, 0o640), os.Chmod(closed+"/below", 0), os.Chmod(closed, 0)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(closed, 0o700); os.Chmod(closed+"/below", 0o700) }) // for a run that fails
 	mode := func(at string) os.FileMode {
 		st, err := os.Stat(at)
 		if err != nil {
@@ -135,8 +141,10 @@ func TestLockedDirectoriesGo(t *testing.T) {
 	if _, err := processDir(dir, 9, func(int) bool { return false }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(filepath.Join(dir, "5")); !os.IsNotExist(err) {
-		t.Errorf("the dead process's directory stands: %v", err)
+	for _, dead := range []string{"5", "6"} {
+		if _, err := os.Lstat(filepath.Join(dir, dead)); !os.IsNotExist(err) {
+			t.Errorf("the directory of dead process %s stands: %v", dead, err)
+		}
 	}
 	if mode(outside) != 0o640 {
 		t.Errorf("outside %o", mode(outside))

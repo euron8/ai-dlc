@@ -1026,7 +1026,22 @@ func TestArtifactBudgetDamagedLead(t *testing.T) {
 	for _, ts := range []string{right, wrong} {
 		f.snap(table + row(ts, "in-flight"))
 		f.want(0, args, "SKIP  ", "!UNJUDGED", "!--row-set")
-		f.want(2, stamps(f, "", row(ts, "in-flight")), "UNJUDGED  cand line ", "!--row-set")
+		f.want(2, stamps(f, "", row(ts, "in-flight")), "UNJUDGED  cand line ", "!--row-set", "ERROR: ", "If none of this can be done for a row that this write adds, leave the row out", "Commit nothing into the lead tree until it has ended", "with `-` as its dispatched-at")
+	}
+	// What that refusal says to do is done as it says: the item is written without the row, and the row once its teammate has ended.
+	f.snap("## " + record.SnapshotSectionOpenItems + "\n" + table)
+	for _, op := range [][]string{
+		{strings.Fields(artifactBudgetOpenItem)[0], "r1 toolu_r1 writes a.md"},
+		{"--row-add", strings.Trim(strings.TrimSpace(row("-", record.SnapshotStatusDelivered)), "| ")},
+		{"--row-status", "r1", record.SnapshotStatusStopped},
+	} {
+		if res := base.Call(f.w, record.SnapshotUpdateVerb, op...); res.Exit != 0 {
+			t.Fatalf("%q: exit %d %s%s", op, res.Exit, res.Printed, res.PrintedErr)
+		}
+		f.want(0, args, "PASS", "!UNJUDGED", "!SKIP", "!ERROR")
+	}
+	if data, err := os.ReadFile(record.SnapshotPath(f.w)); err != nil || !strings.Contains(string(data), "- r1 toolu_r1 writes a.md\n") || !strings.Contains(string(data), "| - | "+record.SnapshotStatusStopped+" |") {
+		t.Errorf("the item and the row: %v\n%s", err, data)
 	}
 }
 

@@ -101,8 +101,8 @@ func (s *Shared) ReadOnly(t *testing.T, opts ...Option) (base.World, *Control, P
 	return w, c, places
 }
 
-// setWrites gives or takes the owner's leave to write all below dir, and takes everyone else's with it. It follows no link: what a link names may stand
-// outside.
+// setWrites gives or takes the owner's leave to write all below dir, and takes everyone else's with it. With the leave a directory can be listed and
+// entered too. It follows no link: what a link names may stand outside.
 func setWrites(dir string, may bool) error {
 	return filepath.WalkDir(dir, func(at string, d fs.DirEntry, err error) error {
 		if err != nil || d.Type()&fs.ModeSymlink != 0 {
@@ -115,6 +115,9 @@ func setWrites(dir string, may bool) error {
 		mode := st.Mode().Perm() &^ 0o222
 		if may {
 			mode = st.Mode().Perm() | 0o200
+			if d.IsDir() {
+				mode |= 0o700 // a closed one can be neither listed nor emptied
+			}
 		}
 		if mode == st.Mode().Perm() { // even the same mode, set again, tells git of a change
 			return nil
@@ -123,7 +126,7 @@ func setWrites(dir string, may bool) error {
 	})
 }
 
-// removeLocked removes a directory that may hold some that cannot be written.
+// removeLocked removes a directory that may hold some that cannot be written or listed.
 func removeLocked(dir string) error {
 	if os.RemoveAll(dir) == nil {
 		return nil

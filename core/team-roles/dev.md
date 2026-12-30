@@ -147,11 +147,22 @@ Before starting any task, read these files in order, each file over 16 KB in `of
 8. Populate the Dev Agent Record in the story file with: model name/version,
    date, and a brief summary of implementation decisions. This is a gate
    blocker. Empty template placeholders will cause QA rejection.
-9. Update the story file header `Status:` field to reflect current state.
-10. Update `_bmad-output/implementation-artifacts/sprint-status.yaml` to match
-    the story status. Do this in the same commit as the story file change.
-    Mismatched status between the story file and sprint-status.yaml is a gate
-    blocker that QA will reject.
+9. Update the story file's status to the current state: the `status:` field of its frontmatter
+   when the file opens with a `---` block (add the field when it is missing), and the
+   `**Status:**` header when it has one. Only a file with no frontmatter carries its status in
+   the header alone.
+10. In your worktree, run
+    `scripts/ai-dlc/go/ai-dlc sprint derive --story <the story file> --lead-root <the lead checkout>`,
+    the lead checkout being the directory that holds the `scripts/ai-dlc` of `<lead engine>`; leave
+    `--lead-root` out when your brief carries no such path. It copies the story file's status into
+    the story's entry in both copies of `sprint-status.yaml`
+    (`_bmad-output/implementation-artifacts/` and `_bmad-output/planning-artifacts/`). Never write
+    that status by hand. The copy is made when the call exits 0 and its `implementation:` and
+    `planning:` lines each say `1 resolved`: commit both files in the same commit as the story
+    file change. When it prints `SKIP story-absent`, your worktree has no entry for the story:
+    commit without the two files and say so in your report. On anything else, send what it
+    printed to the lead. Mismatched status between the story file and sprint-status.yaml is a
+    gate blocker that QA will reject.
 11. If this story had an escalation in `docs/escalations/pending.md`, mark it
     RESOLVED in the same commit that marks the story done.
 12. When adding new environment variables, update both the real `.env` and any
@@ -178,8 +189,9 @@ Run every full-suite run (step 6) through `scripts/ai-dlc/go/ai-dlc session admi
           iteration only and MUST NOT be cited as gate evidence.
     - [ ] Dev Agent Record populated in story file (model, date, summary).
           No `{{...}}` placeholders — gate check #4 scans for these.
-    - [ ] Story file `Status:` header updated to current state
-    - [ ] `sprint-status.yaml` updated in SAME COMMIT: `status: review`
+    - [ ] Story file status updated to current state (item 9)
+    - [ ] `sprint derive --story` run (item 10) and both copies of `sprint-status.yaml` in the
+          SAME COMMIT, the entry at `status: review`, or its `SKIP story-absent` line reported
     - [ ] Commit message follows conventional commits with scope
     - [ ] **Scope verification:** Run `git diff --staged --stat` and verify
           every file is within the story's scope. Log the output in the

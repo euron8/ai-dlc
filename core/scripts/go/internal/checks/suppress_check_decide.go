@@ -26,6 +26,7 @@ const (
 	SuppressRuleTarget      = "waiver-target"             // the entry it names suppresses something else
 	SuppressRuleWaiverState = "waiver-status"             // the entry it names waives nothing
 	SuppressRuleArchived    = "waiver-archived"           // it names an archived suppression not in force
+	SuppressRuleEdited      = "suppression-edited"        // it was given more life after a gate let a failure through
 )
 
 // suppressCounts is what one run was computed over.
@@ -301,10 +302,12 @@ func (j *suppressJudge) owed(g suppressGate) {
 		j.gate(SuppressRuleUntimed, g, "the row carries no gate time, so nothing can be counted from it")
 	case g.Adopted:
 		j.removed(g)
+		j.edited(g)
 	case g.Waiver == "":
 		j.gate(SuppressRuleNoWaiver, g, "it names no waiver, so no operator authority can be joined to it")
 	default:
 		j.waived(g)
+		j.edited(g)
 	}
 }
 

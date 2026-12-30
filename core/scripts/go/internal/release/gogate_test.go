@@ -451,10 +451,10 @@ func TestGoGateWidth(t *testing.T) {
 		text string
 		want int
 		from string
-	}{{"", 4, "the default"}, {"2", 2, "from AI_DLC_FIXTURE_JOBS"}, {"4", 4, "from AI_DLC_FIXTURE_JOBS"}, {"many", 4, none}, {"0", 4, none}, {"-1", 4, none}, {"99", 99, "from AI_DLC_FIXTURE_JOBS"}} {
+	}{{"", 12, "the default"}, {"2", 2, "from AI_DLC_FIXTURE_JOBS"}, {"12", 12, "from AI_DLC_FIXTURE_JOBS"}, {"many", 12, none}, {"0", 12, none}, {"-1", 12, none}, {"99", 99, "from AI_DLC_FIXTURE_JOBS"}} {
 		t.Run(c.text, func(t *testing.T) {
 			t.Parallel()
-			packages := []string{"./a", "./b", "./c", "./d", "./e", "./f"}
+			packages := strings.Fields("./a ./b ./c ./d ./e ./f ./g ./h ./i ./j ./k ./l ./m ./n") // more than the default
 			l := newGoGateLab(t, packages...)
 			l.c.SetEnv(goGateWidthEnv, c.text)
 			atOnce, inner := min(c.want, len(packages)), l.w.Run
@@ -471,7 +471,7 @@ func TestGoGateWidth(t *testing.T) {
 			ends := l.step
 			l.step = func(look int) {
 				l.mu.Lock()
-				full = full || len(l.runs) == atOnce
+				full = full || len(l.runs) >= atOnce
 				now := full
 				l.mu.Unlock()
 				if now {
@@ -482,10 +482,10 @@ func TestGoGateWidth(t *testing.T) {
 			if says := fmt.Sprintf("release go-gate: %d package(s) at a time: %s\n", c.want, c.from); strings.Count(l.c.Stderr(), says) != 1 {
 				t.Errorf("it does not say %q once: %s", says, l.c.Stderr())
 			}
-			if got.Exit != 0 || got.Values["passed"] != "6" || l.most != atOnce {
+			if got.Exit != 0 || got.Values["passed"] != "14" || l.most != atOnce {
 				t.Errorf("exit %d, values %v, %d at once, want %d", got.Exit, got.Values, l.most, atOnce)
 			}
-			if want := slices.Repeat([]string{"[] false"}, 6); !slices.Equal(given, want) {
+			if want := slices.Repeat([]string{"[] false"}, 14); !slices.Equal(given, want) {
 				t.Errorf("the variable is given: %v", given)
 			}
 		})

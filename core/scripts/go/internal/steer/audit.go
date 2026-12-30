@@ -32,6 +32,8 @@ type AuditReport struct {
 	Starvation, Steamroll, UnboundedWait, WrongJoin int
 	HeldCalls                                       int
 	HeldMs                                          int64
+	Damaged                                         int    // lines of the members left out because they are damaged; a violation there is not counted, and what it held can no longer clear another
+	DamagedAt                                       string // the first of them: the member as an absolute path, and the line
 }
 
 // Count is every violation found.
@@ -69,6 +71,10 @@ func Audit(w base.World, q AuditQuery) (AuditReport, error) {
 			return AuditReport{}, err
 		}
 		auditMember(filepath.Base(f), m.recs, origin, lim, &t)
+		if m.damaged > 0 && rep.Damaged == 0 {
+			rep.DamagedAt = fmt.Sprintf("line %d of %s", m.firstDamaged, base.ShownName(absolute(w, f)))
+		}
+		rep.Damaged += m.damaged
 		delete(rd.cache, f)
 		rep.Read = append(rep.Read, absolute(w, f))
 	}
@@ -137,7 +143,8 @@ func one(v []string) (string, bool) {
 const SkipEmpty = "empty"
 
 // AuditVerb is `steering audit`. With neither corpus flag it reads this session's transcript, or with
-// --since its directory; where that cannot be found it answers SKIP. --count prints the count alone.
+// --since its directory; where that cannot be found it answers SKIP. --count prints the count, and
+// behind it how many damaged lines were left out when there are any.
 func AuditVerb(w base.World, args []string) base.Result {
 	var sinces []string
 	count := false
@@ -165,10 +172,16 @@ func AuditVerb(w base.World, args []string) base.Result {
 		"wrong_join":     strconv.Itoa(rep.WrongJoin),
 		"scanned":        strconv.Itoa(len(rep.Read)),
 		"excluded":       strconv.Itoa(rep.Excluded),
+		"damaged":        strconv.Itoa(rep.Damaged),
 		"corpus":         rep.Corpus,
 	}
 	if count {
-		fmt.Fprintln(w.Stdout, rep.Count())
+		// The count stands first: the gate records the first number of this line.
+		line := strconv.Itoa(rep.Count())
+		if rep.Damaged > 0 {
+			line += fmt.Sprintf(" (%d damaged line(s) left out, the count can be too low or too high)", rep.Damaged)
+		}
+		fmt.Fprintln(w.Stdout, line)
 		return base.Result{Values: values}
 	}
 	scanned := strconv.Itoa(len(rep.Read))
@@ -186,6 +199,9 @@ func AuditVerb(w base.World, args []string) base.Result {
 	fmt.Fprintf(w.Stdout, "transcripts scanned : %s\n", scanned)
 	fmt.Fprintf(w.Stdout, "corpus              : %s\n", base.ShownName(rep.Corpus))
 	fmt.Fprintf(w.Stdout, "transcripts read    : %s\n", read)
+	if rep.Damaged > 0 {
+		fmt.Fprintf(w.Stdout, "damaged lines       : %d left out, the first is %s; a violation on such a line is not counted, and one named below can come of what such a line held\n", rep.Damaged, rep.DamagedAt)
+	}
 	fmt.Fprintf(w.Stdout, "exempt from check A : the question to the operator; a call sharing its message is charged only after the answer; the advisor; the idle wait; the bare git push; a call whose message a hook held on its own safety net is charged only after the longest hold (%d call(s) discounted, %.1fs held)\n",
 		rep.HeldCalls, float64(rep.HeldMs)/1000)
 	res := base.Result{Values: values}

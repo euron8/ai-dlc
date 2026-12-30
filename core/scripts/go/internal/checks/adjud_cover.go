@@ -25,6 +25,10 @@ const (
 	adjudWaiverOpen = "waiver-unresolved"
 )
 
+// AdjudSuppressedBy is the value of the verdict verb that holds the SUPPRESSED entries each lifted check stands on, as
+// record.GatelogCoversText writes them. It is there when there are any.
+const AdjudSuppressedBy = "suppressed_by"
+
 const adjudTimedDecision = "Timed decision: "
 
 // adjudCover is the escalation entries that may lift a failure, after each one's authorization was found in the
@@ -212,12 +216,13 @@ func (c *adjudCase) verify(asks []adjudAsk, corpus steer.Corpus, esc string, out
 // adjudJudged is what became of the checks that failed.
 type adjudJudged struct {
 	waived, suppressed, blocking []string
-	reason                       string // "" when the blocking checks are the block's only cause
+	covers                       map[string][]record.GatelogCover // by check, the SUPPRESSED entries it is lifted under
+	reason                       string                           // "" when the blocking checks are the block's only cause
 }
 
 // adjudLift takes from the failed checks those a verified waiver or suppression covers.
 func adjudLift(v record.AdjudVerdict, fails []string, cover adjudCover) adjudJudged {
-	var j adjudJudged
+	j := adjudJudged{covers: map[string][]record.GatelogCover{}}
 	lifted := AdjudWaivedChecks(v, cover.waivers)
 	open := false
 	for _, r := range v.Verdicts {
@@ -234,8 +239,18 @@ func adjudLift(v record.AdjudVerdict, fails []string, cover adjudCover) adjudJud
 		switch {
 		case slices.Contains(lifted, id):
 			j.waived = append(j.waived, id)
+			for _, r := range v.Verdicts {
+				if w, ok := AdjudWaiverFind(cover.waivers, r.WaiverID.Text); ok && r.CheckID.Text == id && w.Status == suppressStatus {
+					j.covers[id] = append(j.covers[id], record.GatelogCover{Heading: w.Key, Expires: w.Expires, Authorized: w.At})
+				}
+			}
 		case slices.ContainsFunc(cover.inForce, covers):
 			j.suppressed = append(j.suppressed, id)
+			for _, r := range cover.inForce {
+				if covers(r) {
+					j.covers[id] = append(j.covers[id], record.GatelogCover{Heading: r.Key, Expires: r.Expires, Authorized: r.At})
+				}
+			}
 		default:
 			j.blocking = append(j.blocking, id)
 		}

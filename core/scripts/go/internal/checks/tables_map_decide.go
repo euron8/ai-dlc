@@ -25,9 +25,6 @@ var (
 
 	tablesDisposed = regexp.MustCompile(`(^|[^a-z0-9_])(clear|revised|n/a|n-a)([^a-z0-9_]|$)|not[- ]matched`)
 	tablesNotAppl  = regexp.MustCompile(`(^|[^a-z0-9_])(n/a|n-a)([^a-z0-9_]|$)|not[- ]applicable`)
-
-	tablesBareFence = regexp.MustCompile("^[ \t]*(```+|~~~+)[ \t]*$")
-	tablesAnyFence  = regexp.MustCompile("^[ \t]*(```|~~~)")
 )
 
 func tablesTongueOf(lower func(string) string, more string) tablesTongue {
@@ -60,24 +57,34 @@ type tablesMapLine struct {
 // a whole. No heading: SKIP no-map-heading. No section naming a pattern and each saying not applicable: SKIP
 // map-not-applicable.
 //
-// The fences here are this table's own: any line of nothing but three or more backticks or tildes closes one.
+// Fences are followed as package round follows them in a review. Where the answer would be SKIP and a map heading
+// stands below a fence that nothing closes, it is FAIL.
 func tablesMap(name string, data []byte) (v tablesVerdict, refused string) {
 	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
 		return v, name + " is not a UTF-8 text file"
 	}
-	lines := tablesLines(data)
+	lines, fenced, open := tablesText(data)
 	rank := map[string]int{"SKIP": 1, "PASS": 2, "FAIL": 3}
 	for _, t := range tablesTongues {
-		if got := tablesMapIn(t, name, lines); rank[got.Word] > rank[v.Word] {
+		if got := tablesMapIn(t, name, lines, fenced, open); rank[got.Word] > rank[v.Word] {
 			v = got
 		}
 	}
 	return v, ""
 }
 
-func tablesMapIn(t tablesTongue, name string, lines []string) tablesVerdict {
-	read, maps := tablesMapRead(t, lines)
+func tablesMapIn(t tablesTongue, name string, lines []string, fenced []bool, open int) tablesVerdict {
+	read, maps, held := tablesMapRead(t, lines, fenced)
 	v := tablesVerdict{Examined: 1}
+	unclosed := open > 0 && held > open
+	hidden := func() tablesVerdict {
+		v.Word, v.Evidence = "FAIL", fmt.Sprintf("%s:%d", name, open)
+		v.Message = fmt.Sprintf("a fence opened at line %d is never closed, and the Self-Discrimination Map heading at line %d stands in it", open, held)
+		return v
+	}
+	if len(maps) == 0 && unclosed {
+		return hidden()
+	}
 	if len(maps) == 0 {
 		v.Word, v.Reason, v.Message = "SKIP", "no-map-heading", "no Self-Discrimination Map heading in "+name
 		return v
@@ -108,6 +115,9 @@ func tablesMapIn(t tablesTongue, name string, lines []string) tablesVerdict {
 	if lack == "" {
 		return pass(maps[0], "whole review")
 	}
+	if noneApply && unclosed {
+		return hidden()
+	}
 	if noneApply {
 		v.Word, v.Reason = "SKIP", "map-not-applicable"
 		v.Message = "every Self-Discrimination Map section names no pattern and says not applicable"
@@ -119,24 +129,19 @@ func tablesMapIn(t tablesTongue, name string, lines []string) tablesVerdict {
 	return v
 }
 
-// tablesMapRead reads the lines; maps holds the index of every map heading.
-func tablesMapRead(t tablesTongue, lines []string) (read []tablesMapLine, maps []int) {
-	fence := false
+// tablesMapRead reads the lines; maps holds the index of every map heading outside a fence, held is the line, from 1,
+// of the last one inside a fence, 0 for none.
+func tablesMapRead(t tablesTongue, lines []string, fenced []bool) (read []tablesMapLine, maps []int, held int) {
 	for i, line := range lines {
 		var (
 			l     tablesMapLine
 			small = t.lower(line)
-			in    = true
 		)
-		switch {
-		case fence && tablesBareFence.MatchString(line):
-			fence = false
-		case !fence && tablesAnyFence.MatchString(line):
-			fence = true
-		case !fence:
-			in = false
-		}
-		if !in {
+		if fenced[i] {
+			if t.heading.MatchString(small) {
+				held = i + 1
+			}
+		} else {
 			hashes := len(line) - len(strings.TrimLeft(line, "#"))
 			if t.level.MatchString(line) {
 				l.level = hashes
@@ -154,7 +159,7 @@ func tablesMapRead(t tablesTongue, lines []string) (read []tablesMapLine, maps [
 		l.notAppl = tablesNotAppl.MatchString(small)
 		read = append(read, l)
 	}
-	return read, maps
+	return read, maps, held
 }
 
 // tablesMapJudge is what a run of lines lacks, "" for nothing, and how many patterns it names.

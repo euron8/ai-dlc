@@ -24,6 +24,9 @@ type GatelogMetric struct {
 	Evidence    json.RawMessage `json:"evidence"`
 	TokSlice    int             `json:"tok_slice"`
 	WaiverID    *string         `json:"waiver_id,omitempty"`
+	// SuppressedBy is the SUPPRESSED entries a failure was let through under; none on any other row, and none on
+	// a row written before gates recorded them.
+	SuppressedBy []GatelogCover `json:"suppressed_by,omitempty"`
 }
 
 // GatelogMetricsParse reads the ledger's bytes: every row in file order. A line that is not a JSON object is

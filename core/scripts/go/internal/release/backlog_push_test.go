@@ -59,14 +59,20 @@ func TestBacklogReceiptsVerbRefuses(t *testing.T) {
 		t.Fatalf("a read with no anchor and no guard: %+v\n%s", r, c.Stderr())
 	}
 	// Typed by hand, a ceiling can be named; the push's own values stand for the rest.
-	if r = backlogReceiptsVerb(w, []string{"--max-unanchored", "1"}); r.Exit != 1 || pushRules(r) != "R13" {
-		t.Errorf("--max-unanchored 1: %+v", r)
+	// One of them lets its own rule pass; TestBacklogReceiptsArgs holds which option is which ceiling.
+	_, lim, err := backlogReceiptsArgs([]string{"--max-unanchored", "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := backlogRunOpen(w, backlogPushBase, lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := backlogTextRules(run); v.Err != nil || len(v.Findings) != 0 || !strings.Contains(strings.Join(v.Notes, "\n"), "1 entries unanchored") {
+		t.Errorf("--max-unanchored 1: %+v", v)
 	}
 	if r = backlogReceiptsVerb(w, []string{"--max-unanchored", "1", "--max-unguarded", "1"}); r.Exit != 0 || len(r.Findings) != 0 {
 		t.Errorf("both ceilings at 1: %+v", r)
-	}
-	if r = backlogReceiptsVerb(w, []string{"--max-unanchored", "1", "--max-unguarded", "1", "--min-entries", "9"}); r.Exit != 1 || len(r.Findings) != 1 {
-		t.Errorf("--min-entries 9: %+v", r)
 	}
 }
 

@@ -400,6 +400,13 @@ func AdjudVerdict(w base.World, args []string) base.Result {
 		fmt.Fprintf(w.Stderr, "SUPPRESSED: check %s failed, and an in-force entry whose authorization was found covers it\n", id)
 	}
 	values := map[string]string{"outcome": "pass", "blocking": strings.Join(j.blocking, "\n"), "blocking_reason": j.reason, "nonce": nonce}
+	if len(j.covers) > 0 {
+		text, err := record.GatelogCoversText(j.covers)
+		if err != nil {
+			return cannot(err)
+		}
+		values[AdjudSuppressedBy] = text
+	}
 	if len(j.blocking) > 0 {
 		values["outcome"] = "blocked"
 		text := "the adjudicator failed " + strings.Join(j.blocking, ", ") + "; the lead owns the block, and this verdict is what it adopts"

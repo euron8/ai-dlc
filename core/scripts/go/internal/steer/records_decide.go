@@ -244,3 +244,22 @@ func (r rec) typedText() string {
 
 // jsonTrim is a raw JSON value without the white space JSON allows around it.
 func jsonTrim(raw []byte) []byte { return bytes.Trim(raw, " \t\n\r") }
+
+// damagedLines counts the lines of transcript bytes that TranscriptParse left out of lines, its whole answer for them, and
+// gives the number of the first. A last line without its line end is not counted: the harness may still be writing it.
+func damagedLines(data []byte, lines []record.TranscriptLine) (count, first int) {
+	kept := map[int]bool{}
+	for _, l := range lines {
+		kept[l.N] = true
+	}
+	whole := data[:bytes.LastIndexByte(data, '\n')+1]
+	record.TranscriptEachLine(whole, func(n int, _ []byte) {
+		if kept[n] {
+			return
+		}
+		if count++; count == 1 {
+			first = n
+		}
+	})
+	return count, first
+}

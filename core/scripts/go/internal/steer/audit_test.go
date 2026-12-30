@@ -559,3 +559,52 @@ func TestHookDenied(t *testing.T) {
 		}
 	}
 }
+
+// A damaged line is left out of the count, and both forms of the verb say so; the count stays first and the exit is what it
+// was. A blank line is not damaged, and neither is a last line that is still being written.
+func TestAuditVerbSaysWhatItLeftOut(t *testing.T) {
+	const cut = `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","inp`
+	dir := t.TempDir()
+	whole := steamrolled(t)
+	join := func(parts ...string) []byte { return []byte(strings.Join(parts, "")) }
+	for _, c := range []struct {
+		name    string
+		data    []byte
+		damaged string
+		first   string
+	}{
+		{"two lines cut short", join("{}\n", cut, "\n", string(whole), cut, "\n"), "2", "line 2"},
+		{"a line that is no object", join(string(whole), "\n[]\n"), "1", "line 4"},
+		{"a cut line and one being written", join(string(whole), cut, "\n", cut), "1", "line 3"},
+		{"a last line being written", join(string(whole), cut), "0", ""},
+		{"a whole last line with no line end", join(strings.TrimSuffix(string(whole), "\n")), "0", ""},
+		{"a blank line", join("\n \n", string(whole)), "0", ""},
+	} {
+		file := filepath.Join(dir, "t.jsonl")
+		put(t, file, c.data)
+		w, out := world(t)
+		res := AuditVerb(w, []string{"--transcript", file, "--count"})
+		want := "1\n"
+		if c.damaged != "0" {
+			want = "1 (" + c.damaged + " damaged line(s) left out, the count can be too low or too high)\n"
+		}
+		if res.Exit != 0 || out.Stdout() != want || res.Values["count"] != "1" || res.Values["damaged"] != c.damaged {
+			t.Errorf("%s, --count: exit %d stdout %q values %v", c.name, res.Exit, out.Stdout(), res.Values)
+		}
+		w, out = world(t)
+		res = AuditVerb(w, []string{"--transcript", file})
+		line := "damaged lines       : " + c.damaged + " left out, the first is " + c.first + " of " + file + ";"
+		if res.Exit != 1 || len(res.Findings) != 1 || strings.Contains(out.Stdout(), line) != (c.damaged != "0") || strings.Contains(out.Stdout(), "damaged") != (c.damaged != "0") {
+			t.Errorf("%s: exit %d, want the line %q\n%s", c.name, res.Exit, line, out.Stdout())
+		}
+	}
+	// Over a directory the lines are added up, and the first is named with its own file, which is not the first read.
+	many := t.TempDir()
+	put(t, filepath.Join(many, "a.jsonl"), whole)
+	put(t, filepath.Join(many, "b.jsonl"), join("{}\n{}\n", cut, "\n"))
+	put(t, filepath.Join(many, "c.jsonl"), join(cut, "\n", cut, "\n"))
+	w, out := world(t)
+	if res := AuditVerb(w, []string{"--dir", many}); res.Values["damaged"] != "3" || !strings.Contains(out.Stdout(), "3 left out, the first is line 3 of "+filepath.Join(many, "b.jsonl")+";") {
+		t.Errorf("a directory: %v\n%s", res.Values, out.Stdout())
+	}
+}

@@ -85,34 +85,36 @@ func (l *leadLab) git(args ...string) string {
 }
 func (l *leadLab) rev(name string) string { l.t.Helper(); return l.git("rev-parse", "--verify", name) }
 
-// commit makes a commit on a parent without touching a work tree. A text of leadLabGone takes a file out.
+// commit makes a commit on a parent without touching a work tree, in one start of git. A text of leadLabGone takes a
+// file out. The objects lie in a pack, and the ref git makes the commit under is gone when it answers;
+// it is one name, so a lab makes one commit at a time.
 func (l *leadLab) commit(parent, message string, files map[string]string) string {
 	l.t.Helper()
-	index := filepath.Join(l.t.TempDir(), "index")
-	do := func(stdin string, args ...string) string {
-		cmd := exec.Command("git", append([]string{"-C", l.w.Root}, args...)...)
-		cmd.Dir = l.w.Root
-		cmd.Env = append(basetest.CleanEnv(), "GIT_INDEX_FILE="+index)
-		cmd.Stdin = strings.NewReader(stdin)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			l.t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSuffix(string(out), "\n")
-	}
-	do("", "read-tree", parent)
+	data := func(text string) string { return "data " + itoa(len(text)) + "\n" + text + "\n" }
+	quoted := strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n")
+	gone, held := "", ""
 	for path, text := range files {
-		if text == leadLabGone {
-			do("", "update-index", "--force-remove", "--", path)
-			continue
-		}
 		mode := "100644"
 		if path == leadHook {
 			mode = "100755"
 		}
-		do("", "update-index", "--add", "--cacheinfo", mode+","+do(text, "hash-object", "-w", "--stdin")+","+path)
+		path = "\"" + quoted.Replace(path) + "\""
+		if text == leadLabGone {
+			gone += "D " + path + "\n"
+		} else {
+			held += "M " + mode + " inline " + path + "\n" + data(text)
+		}
 	}
-	return do(message, "commit-tree", "-p", parent, do("", "write-tree"))
+	const made = "refs/lab/made"
+	cmd := exec.Command("git", "-C", l.w.Root, "-c", "fastimport.unpackLimit=0", "fast-import", "--quiet", "--force", "--date-format=now")
+	cmd.Dir, cmd.Env = l.w.Root, basetest.CleanEnv()
+	cmd.Stdin = strings.NewReader("commit " + made + "\nmark :1\ncommitter t <t@example.invalid> now\n" + data(message) + "from " + parent + "\n" + gone + held +
+		"\nget-mark :1\nreset " + made + "\nfrom " + strings.Repeat("0", 40) + "\n\n")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		l.t.Fatalf("git fast-import on %s: %v: %s", parent, err, out)
+	}
+	return strings.TrimSuffix(string(out), "\n")
 }
 
 const leadLabGone = "\x00gone"
