@@ -214,13 +214,30 @@ const closeRetroTestBranch = "ai-dlc/retro/sprint-7"
 func closeRetroTestWorld(t *testing.T, opts ...basetest.Option) (base.World, *basetest.Control) {
 	t.Helper()
 	w, c := basetest.World(t, opts...)
-	closeSeeded(t, "retro", []string{w.Root}, func() []string {
+	closeRetroTestLay(t, w, "main")
+	return w, c
+}
+
+// closeRetroTestWorldToChange is closeRetroTestWorld for a test that then changes the repository with git itself.
+func closeRetroTestWorldToChange(t *testing.T, why basetest.WhyChange, opts ...basetest.Option) (base.World, *basetest.Control) {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, why, opts...)
+	closeRetroTestLay(t, w, "main")
+	return w, c
+}
+
+// closeRetroTestLay puts the retro into w, with a trunk of that name.
+func closeRetroTestLay(t *testing.T, w base.World, trunk string) {
+	t.Helper()
+	closeSeeded(t, w, "retro beside "+trunk, nil, func(w base.World, _ []string) []string {
 		closeRetroTestGit(t, w, "commit", "-q", "--allow-empty", "-m", "start")
 		closeRetroTestGit(t, w, "checkout", "-q", "-b", closeRetroTestBranch)
 		closeRetroTestCommit(t, w, closeRetroTestText(closeRetroMinChars, closeRetroMinPersonas, closeRetroMinPhases))
+		if trunk != "main" {
+			closeRetroTestGit(t, w, "branch", "-m", "main", trunk)
+		}
 		return nil
 	})
-	return w, c
 }
 
 // closeRetroTestCommit commits a transcript and then a document that cites that commit.
@@ -262,14 +279,14 @@ func TestCloseRetroEvidencePasses(t *testing.T) {
 		closeRetroTestRun(t, w, c, closeRetroTestBranch, 0, "", pass)
 	})
 	t.Run("under another trunk name", func(t *testing.T) {
-		w, c := closeRetroTestWorld(t)
-		closeRetroTestGit(t, w, "branch", "-m", "main", "trunk")
+		w, c := basetest.World(t)
+		closeRetroTestLay(t, w, "trunk")
 		c.SetEnv("AI_DLC_TRUNK", "trunk")
 		closeRetroTestRun(t, w, c, closeRetroTestBranch, 0, "", "merge-base: "+closeRetroTestGit(t, w, "rev-parse", "trunk")[:12]+"\n")
 	})
 	t.Run("with no trunk to name a merge base", func(t *testing.T) {
-		w, c := closeRetroTestWorld(t)
-		closeRetroTestGit(t, w, "branch", "-m", "main", "trunk")
+		w, c := basetest.World(t)
+		closeRetroTestLay(t, w, "trunk")
 		closeRetroTestRun(t, w, c, closeRetroTestBranch, 0, "", "merge-base: (missing)\n")
 	})
 }
@@ -278,7 +295,7 @@ func TestCloseRetroEvidencePasses(t *testing.T) {
 func closeRetroTestPush(t *testing.T, w base.World) {
 	t.Helper()
 	bare := filepath.Join(t.TempDir(), "remote.git")
-	closeRetroTestGit(t, w, "init", "-q", "--bare", bare)
+	basetest.EmptyBareAtToChange(t, w, bare, basetest.OnlyThisTest)
 	closeRetroTestGit(t, w, "remote", "add", "origin", bare)
 	closeRetroTestGit(t, w, "push", "-q", "origin", closeRetroTestBranch)
 	closeRetroTestGit(t, w, "fetch", "-q", "origin")
@@ -288,7 +305,7 @@ func closeRetroTestPush(t *testing.T, w base.World) {
 
 func TestCloseRetroEvidencePushedBranchOnly(t *testing.T) {
 	basetest.Beside(t)
-	w, c := closeRetroTestWorld(t)
+	w, c := closeRetroTestWorldToChange(t, basetest.OnlyThisTest)
 	closeRetroTestPush(t, w)
 	for _, b := range []string{closeRetroTestBranch, "origin/" + closeRetroTestBranch} {
 		closeRetroTestRun(t, w, c, b, 0, "", "Sprint 7 / origin/"+closeRetroTestBranch+"\n")
@@ -308,40 +325,47 @@ func TestCloseRetroEvidenceFinds(t *testing.T) {
 		name, branch string
 		set          func(t *testing.T, w base.World)
 		want         string
+		commits      bool // set changes the repository with git
 	}{
-		{"no document", "", func(t *testing.T, w base.World) { remove(t, w, closeRetroDocName("7")) }, "RETRO_DOC_MISSING"},
-		{"an empty document", "", func(t *testing.T, w base.World) { closeRetroTestWrite(t, w.Root, closeRetroDocName("7"), "") }, "CITATION_MISSING"},
+		{"no document", "", func(t *testing.T, w base.World) { remove(t, w, closeRetroDocName("7")) }, "RETRO_DOC_MISSING", false},
+		{"an empty document", "", func(t *testing.T, w base.World) { closeRetroTestWrite(t, w.Root, closeRetroDocName("7"), "") }, "CITATION_MISSING", false},
 		{"no sha", "", func(t *testing.T, w base.World) {
 			closeRetroTestWrite(t, w.Root, closeRetroDocName("7"), closeRetroTestPath)
-		}, "SHA_MISSING"},
+		}, "SHA_MISSING", false},
 		{"a sha of no commit", "", func(t *testing.T, w base.World) {
 			closeRetroTestWrite(t, w.Root, closeRetroDocName("7"), closeRetroTestPath+"@"+closeRetroTestSha)
-		}, "SHA_CHECK"},
+		}, "SHA_CHECK", false},
 		{"a commit without the transcript", "", func(t *testing.T, w base.World) {
 			closeRetroTestWrite(t, w.Root, closeRetroDocName("7"), closeRetroTestPath+"@"+closeRetroTestGit(t, w, "rev-parse", "main"))
-		}, "SHA_CHECK"},
+		}, "SHA_CHECK", false},
 		{"HEAD without the transcript", "", func(t *testing.T, w base.World) {
 			closeRetroTestGit(t, w, "symbolic-ref", "HEAD", "refs/heads/main")
-		}, "SHA_CHECK"},
-		{"a branch without the transcript", "main", func(t *testing.T, w base.World) {}, "TRANSCRIPT_MISSING"},
-		{"no transcript on disk", "", func(t *testing.T, w base.World) { remove(t, w, closeRetroTestPath) }, "TRANSCRIPT_EMPTY"},
-		{"an empty transcript, committed and cited", "", func(t *testing.T, w base.World) { closeRetroTestCommit(t, w, "") }, "TRANSCRIPT_EMPTY"},
-		{"edited on disk", "", func(t *testing.T, w base.World) { closeRetroTestWrite(t, w.Root, closeRetroTestPath, full+"x") }, "SHA_MISMATCH"},
+		}, "SHA_CHECK", true},
+		{"a branch without the transcript", "main", func(t *testing.T, w base.World) {}, "TRANSCRIPT_MISSING", false},
+		{"no transcript on disk", "", func(t *testing.T, w base.World) { remove(t, w, closeRetroTestPath) }, "TRANSCRIPT_EMPTY", false},
+		{"an empty transcript, committed and cited", "", func(t *testing.T, w base.World) { closeRetroTestCommit(t, w, "") }, "TRANSCRIPT_EMPTY", true},
+		{"edited on disk", "", func(t *testing.T, w base.World) { closeRetroTestWrite(t, w.Root, closeRetroTestPath, full+"x") }, "SHA_MISMATCH", false},
 		{"edited and committed", "", func(t *testing.T, w base.World) {
 			closeRetroTestWrite(t, w.Root, closeRetroTestPath, full+"x")
 			closeRetroTestGit(t, w, "commit", "-q", "-am", "edit")
-		}, "SHA_MISMATCH"},
+		}, "SHA_MISMATCH", true},
 		{"edited on the branch, HEAD elsewhere", "", func(t *testing.T, w base.World) {
 			closeRetroTestWrite(t, w.Root, closeRetroTestPath, full+"x")
 			closeRetroTestGit(t, w, "commit", "-q", "-am", "edit")
 			closeRetroTestGit(t, w, "checkout", "-q", "--detach", "HEAD^")
-		}, "SHA_MISMATCH"},
+		}, "SHA_MISMATCH", true},
 		{"a short transcript, committed and cited", "", func(t *testing.T, w base.World) { closeRetroTestCommit(t, w, "Phase 1") },
-			"FLOOR_CHARS FLOOR_PERSONAS FLOOR_PHASES"},
+			"FLOOR_CHARS FLOOR_PERSONAS FLOOR_PHASES", true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			w, ctl := closeRetroTestWorld(t)
+			var w base.World
+			var ctl *basetest.Control
+			if c.commits {
+				w, ctl = closeRetroTestWorldToChange(t, basetest.OnlyThisTest)
+			} else {
+				w, ctl = closeRetroTestWorld(t)
+			}
 			c.set(t, w)
 			if c.branch == "" {
 				c.branch = closeRetroTestBranch

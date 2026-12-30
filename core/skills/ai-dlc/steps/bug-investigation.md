@@ -23,7 +23,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 | `2c` | 2c. Adversarial verification of the root-cause claim | take `<bug-slug>` from the `bug investigation <bug-slug>:` line of Open Items; join the findings file `bug-analysis-oneshot-<bug-slug>.md`, dispatching the `adversary` only when that file is absent and no teammate row lists one; then dispose of each CRITICAL and MAJOR that has no disposition yet |
 | `3` | 3. Create Fix Story | read section 0's "Close the line when the analysis is cited." paragraph too; take `<bug-slug>` from the `bug investigation <bug-slug>:` line of Open Items; list the fix stories already under `s<N>/stories/` and write only the missing ones |
 | `4` | 4. Validation | for each fix story, continue at the first of these not done: the one-shot `s<N>/bug-fix-oneshot-<slug>.md`, its repair, the architect residue `s<N>/fold-architecture-<slug>.md` for a folded story, the provenance stamp, the direct fold's gate arms |
-| `5` | 5. Sprint Setup | run the readiness check when no verdict of it is recorded, route each finding not routed yet, then write the sprint-status entries that are missing |
+| `5` | 5. Sprint Setup | run the readiness check when no verdict of it is recorded, route each finding not routed yet, then make section 5's `sprint set` calls, which leave an entry that is already there |
 | `6` | 6. Gate Validation and Proceed | read section 0's "Close the line when the analysis is cited." paragraph too; continue at the first of the section's numbered gate items not done, then route to `discovery.md` on a design flaw or `implementation.md` on an implementation error |
 
 ## EXECUTION SEQUENCE
@@ -326,10 +326,13 @@ flow generates the tracking file after a PASS, and only the `readiness` intent s
 verdict. A CONCERNS or FAIL verdict is a finding, never an operator question: route each finding to
 the `pm` or the `architect`, role-bound per Rule 19, then re-invoke ONCE after they land; a second CONCERNS or FAIL verdict is a HARD_BLOCK the lead routes.
 
-The lead, not `/bmad-sprint-planning`, writes the sprint into each canonical copy of the
-sprint-status yaml: `planned_close: <ISO-8601 UTC>` in its sprint block, and one entry per story
-under its `stories:` mapping, the story id as the key, carrying `status:` plus `file:` wherever
-the path is not derivable from the key.
+The lead, not `/bmad-sprint-planning`, writes the sprint into the sprint-status yaml, by these calls
+and never by hand. Each call writes every canonical copy:
+
+1. Once: `scripts/ai-dlc/go/ai-dlc sprint set --planned-close <YYYY-MM-DDTHH:MM:SSZ>`, the time in UTC.
+2. Once for each story file of the sprint: `scripts/ai-dlc/go/ai-dlc sprint set --story <story file> --add`.
+
+When a call is refused, run the command it prints, or fix what it names and run the call again.
 
 ### 6. Gate Validation and Proceed
 

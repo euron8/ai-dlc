@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -9,11 +10,12 @@ import (
 	"syscall"
 	"testing"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 )
 
-// closeSeed is a project made once, with git's own files, by the first test that asks for it, and copied into
-// the directories of every later one. Nothing writes it after that.
+// closeSeed is a project made once, with git's own files, and copied into the directories of every test that asks for
+// it, the first one too. Nothing writes it after that.
 type closeSeed struct {
 	once sync.Once
 	made bool
@@ -30,28 +32,48 @@ type closeSeedFile struct {
 
 var closeSeeds sync.Map
 
-// closeSeeded puts the project of that name into dirs, which hold nothing but a new repository or nothing at
-// all, and answers what build answered. A path of a directory it was made in, in git's configuration, becomes
-// that of the new one; a file outside git that holds such a path is the caller's to write again. A directory
-// with no file in it is not copied.
-func closeSeeded(t *testing.T, name string, dirs []string, build func() []string) []string {
+// closeSeedWhy is why the World a project is made in is changed with git.
+var closeSeedWhy = basetest.OtherChange("the project is made here once, and every test that begins from it takes a copy")
+
+// closeSeeded puts the project of that name into w's root, which holds nothing but a new repository, and into the
+// directories beside it, which are not there yet, and answers what build answered. The first test that asks has
+// build make it, in a World of the build's own with w's layout and in as many directories beside it, none of which
+// is there yet; each layout has a project of its own. In a copy, a path of a directory it was made in becomes that
+// of the new one in the project's git configuration, and no other file may hold one: one inside a compressed git
+// object is not seen. A directory with no file in it is not copied.
+func closeSeeded(t *testing.T, w base.World, name string, beside []string, build func(w base.World, beside []string) []string) []string {
 	t.Helper()
-	v, _ := closeSeeds.LoadOrStore(name, &closeSeed{})
-	s, first := v.(*closeSeed), false
+	v, _ := closeSeeds.LoadOrStore(fmt.Sprint(name, " ", w.Layout), &closeSeed{})
+	s := v.(*closeSeed)
 	s.once.Do(func() {
-		first = true
-		s.said, s.from = build(), dirs
-		for _, d := range dirs {
+		var opts []basetest.Option
+		if w.Layout == base.Installed {
+			opts = append(opts, basetest.Installed())
+		}
+		own, _ := basetest.WorldToChange(t, closeSeedWhy, opts...)
+		s.from = []string{own.Root}
+		for range beside {
+			s.from = append(s.from, filepath.Join(t.TempDir(), "beside"))
+		}
+		s.said = build(own, s.from[1:])
+		for _, d := range s.from {
 			s.tree = append(s.tree, closeSeedRead(t, d))
+		}
+		for i, files := range s.tree {
+			for _, f := range files {
+				for _, from := range s.from {
+					if (i > 0 || f.name != closeSeedConfig) && strings.Contains(string(f.text), from) {
+						t.Fatalf("%s of the project %q names the directory it was made in", f.name, name)
+					}
+				}
+			}
 		}
 		s.made = true
 	})
 	if !s.made {
 		t.Fatalf("the project %q could not be made", name)
 	}
-	if first {
-		return s.said
-	}
+	dirs := append([]string{w.Root}, beside...)
 	for i, files := range s.tree {
 		for _, f := range files {
 			p := filepath.Join(dirs[i], f.name)
@@ -59,7 +81,7 @@ func closeSeeded(t *testing.T, name string, dirs []string, build func() []string
 				t.Fatal(err)
 			}
 			text := f.text
-			if f.name == ".git/config" {
+			if i == 0 && f.name == closeSeedConfig {
 				for j, from := range s.from {
 					text = []byte(strings.ReplaceAll(string(text), from, dirs[j]))
 				}
@@ -71,6 +93,8 @@ func closeSeeded(t *testing.T, name string, dirs []string, build func() []string
 	}
 	return s.said
 }
+
+const closeSeedConfig = ".git/config"
 
 // closeWriteAlone writes a file while this process starts no other: a program started beside the write would
 // hold the file open for a moment, and a file open for writing may not be startable.
@@ -123,7 +147,7 @@ func closeRepoHead(t *testing.T, root string) (head, common string) {
 	return string(b), common
 }
 
-// closeHead is the commit a checkout stands at, just after a commit: git keeps that branch in a file of its own.
+// closeHead is the commit a checkout stands at, just after a commit or in a copy of closeSeeded: git keeps that branch in a file of its own.
 func closeHead(t *testing.T, root string) string {
 	t.Helper()
 	head, common := closeRepoHead(t, root)
@@ -168,7 +192,7 @@ func closeRepoState(t *testing.T, root string) string {
 // A copy is the project that was made, to git too, and what one test does to its own reaches no other.
 func TestCloseSeededCopies(t *testing.T) {
 	basetest.Beside(t)
-	a, seed := closeTrunkNewRepo(t)
+	a, seed := closeTrunkNewRepoToChange(t, basetest.BetweenRuns)
 	was := closeRepoState(t, a.w.Root)
 	one := a.commit("seed", "changed\n")
 	if got := a.git("rev-parse", "HEAD"); got != one || one == seed {
@@ -196,5 +220,67 @@ func TestCloseSeededCopies(t *testing.T) {
 	}
 	if got := closeRepoState(t, c.w.Root); !strings.Contains(got, link) {
 		t.Errorf("the state does not show a worktree: %s", got)
+	}
+}
+
+// The project is made in directories of its own, so the first test that asks holds a copy, as every later one does.
+func TestCloseSeededGivesTheFirstAskerACopy(t *testing.T) {
+	basetest.Beside(t)
+	w, c := basetest.World(t)
+	bare := filepath.Join(t.TempDir(), "trunk.git")
+	var ran []string
+	tip := closeSeeded(t, w, w.Root, []string{bare}, func(own base.World, beside []string) []string { // no other test has this root's name
+		ran = append([]string{own.Root}, beside...)
+		m := making{w: own}
+		basetest.EmptyBareAtToChange(t, own, beside[0], closeSeedWhy)
+		tip := m.commit("a", "1\n")
+		m.git(own.Root, "remote", "add", "origin", beside[0])
+		m.git(own.Root, "push", "-q", "origin", "HEAD:refs/heads/main")
+		if m.err != nil {
+			t.Fatal(m.err)
+		}
+		return []string{tip}
+	})[0]
+	if len(ran) != 2 || ran[0] == w.Root || ran[1] == bare {
+		t.Fatalf("it was made in %q, and the first test that asked has %q", ran, []string{w.Root, bare})
+	}
+	for _, d := range ran { // a copy needs nothing of where it was made
+		if err := os.RemoveAll(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := closeTrunkRepo{t, w, c}
+	if got := r.git("rev-parse", "HEAD"); got != tip {
+		t.Errorf("HEAD is %s, want %s", got, tip)
+	}
+	if got := r.git("status", "--porcelain"); got != "" {
+		t.Errorf("the copy is not clean: %s", got)
+	}
+	if got := r.git("remote", "get-url", "origin"); got != bare {
+		t.Errorf("the trunk is at %s, want %s", got, bare)
+	}
+	if got := r.git("ls-remote", "origin", "refs/heads/main"); got != tip+"\trefs/heads/main" {
+		t.Errorf("the trunk answers %q, want %s", got, tip)
+	}
+}
+
+// A project is made once for each layout, in a World of that layout.
+func TestCloseSeededLayouts(t *testing.T) {
+	basetest.Beside(t)
+	first, _ := basetest.World(t)
+	installed, _ := basetest.World(t, basetest.Installed())
+	again, _ := basetest.World(t)
+	runs := 0
+	for _, w := range []base.World{first, installed, again} {
+		said := closeSeeded(t, w, first.Root, nil, func(own base.World, _ []string) []string {
+			runs++
+			return []string{fmt.Sprint(own.Layout)}
+		})
+		if want := fmt.Sprint(w.Layout); said[0] != want {
+			t.Errorf("it was made in the layout %s, want %s", said[0], want)
+		}
+	}
+	if runs != 2 {
+		t.Errorf("it was made %d times for two layouts", runs)
 	}
 }

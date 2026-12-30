@@ -8,6 +8,7 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/checks"
 	"ai-dlc/internal/record"
 )
 
@@ -17,7 +18,12 @@ func anchorEntry(n, sha string) string {
 
 func anchorNew(t *testing.T, entries ...string) (k *retroKit, rel, archive, header string) {
 	t.Helper()
-	k = retroNew(t, basetest.In("deep"))
+	return anchorOn(t, retroNew(t, basetest.In("deep")), entries...)
+}
+
+func anchorOn(t *testing.T, kit *retroKit, entries ...string) (k *retroKit, rel, archive, header string) {
+	t.Helper()
+	k = kit
 	k.schema("audit-anchors.json")
 	schema, err := record.CloseAnchorsLoadSchema(k.w)
 	if err != nil {
@@ -80,6 +86,7 @@ func TestRetroAnchorHeader(t *testing.T) {
 	}
 	for name, text := range map[string]string{
 		"a line of it changed":  strings.Replace(whole, "\n", "\nmore\n", 1),
+		"as rendered unphased":  record.CloseAnchorsRenderUnphased(schema.Label) + strings.TrimPrefix(whole, header),
 		"as rendered before it": record.CloseAnchorsRenderBefore(schema) + strings.TrimPrefix(whole, header),
 	} {
 		k.put(rel, "before\n"+text)
@@ -267,5 +274,41 @@ func TestRetroShownError(t *testing.T) {
 	}
 	if said := retroSaid(errors.New("a\nb")); said != `"a\nb"` {
 		t.Errorf("%s", said)
+	}
+}
+
+// A sprint that shipped as one phase of a plan gets its anchor without a retro, also in a file whose header was
+// rendered before that reason was added: every check that reads the file passes, in the order the steps run them,
+// and the next retro renders the header again. The one commit is what the record has to name.
+func TestPhasedAnchor(t *testing.T) {
+	basetest.Beside(t)
+	k, rel, _, header := anchorOn(t, retroNewToChange(t, basetest.OnlyThisTest), anchorEntry("3", anchorSha))
+	schema, err := record.CloseAnchorsLoadSchema(k.w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := record.CloseAnchorsRenderUnphased(schema.Label)
+	if old == header || strings.Contains(old, "phased") || !strings.Contains(old, "`close_reason: reset|abandoned` ") {
+		t.Fatalf("the header before the reason was added: %s", old)
+	}
+	was := old + strings.TrimPrefix(k.get(rel), header)
+	k.put(rel, was)
+	squash := k.commitStaged("the squash of sprint 4")
+	k.want("the file as an earlier release left it", 0, "", checks.CloseAuditAnchors, []string{rel}, "PASS: 1 entry")
+	k.want("the next sprint before the record", 1, "", checks.ClosePriorAnchor, []string{rel, "5"}, "no entry for sprint 4")
+	k.want("a reason of no set", 1, "", checks.CloseAuditClose, []string{rel, "4", "shipped", squash}, "not one of reset, abandoned, phased")
+	if k.get(rel) != was {
+		t.Error("a refused record wrote")
+	}
+	k.want("the record", 0, "", checks.CloseAuditClose, []string{rel, "4", "phased", squash}, squash)
+	if got := k.get(rel); got != was+"- sprint: 4\n  sha: "+squash+"\n  close_reason: phased\n" {
+		t.Errorf("%s", got)
+	}
+	k.want("Check 18, the entries", 0, "", checks.CloseAuditEntries, []string{rel})
+	k.want("Check 18, the anchor", 0, "", checks.ClosePriorAnchor, []string{rel, "5"}, "close_reason: phased", squash)
+	k.want("the whole file under the old header", 0, "", checks.CloseAuditAnchors, []string{rel}, "PASS: 2 entries")
+	k.want("the next retro", 0, "done", RetroAnchor, []string{"5"}, "ANCHOR: sprint 5 entry appended\n", "PASS: 3 entries")
+	if got := k.get(rel); !strings.HasPrefix(got, header) || strings.Count(got, "BEGIN GENERATED") != 1 {
+		t.Errorf("the header was not rendered again: %s", got)
 	}
 }

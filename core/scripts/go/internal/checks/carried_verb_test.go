@@ -304,8 +304,8 @@ func TestCarriedNoHistoryBinds(t *testing.T) {
 	b.w.Run = run
 }
 
-// carriedClones is a project with the rule and a pair, and two clones of it.
-var carriedClones = basetest.Prepare(func(k *basetest.Making) error {
+// carriedClones is a project with the rule and a pair, and two clones of it. It is only read.
+var carriedClones = basetest.Share(func(k *basetest.Making) error {
 	m := making{w: k.World}
 	m.commit(carriedGoPaths[1], "x\n")
 	m.commit(carriedP1, carriedOne, carriedP2, carriedYes)
@@ -316,7 +316,7 @@ var carriedClones = basetest.Prepare(func(k *basetest.Making) error {
 
 func TestCarriedShallow(t *testing.T) {
 	basetest.Beside(t)
-	w, _, places := carriedClones.Copy(t)
+	w, _, places := carriedClones.ReadOnly(t)
 	b := carriedBed{t, w}
 	s, whole := places["shallow"]+"/", places["whole"]+"/"
 	for _, args := range [][]string{{s + carriedP1, s + carriedP2}, {"--list", s + carriedP1}, {"--classes", s + carriedP1}} {
@@ -353,13 +353,13 @@ func TestCarriedInheritedGitDir(t *testing.T) {
 	basetest.Beside(t)
 	b := carriedCopy(t, carriedModule)
 	b.write(b.w.Root, carriedP1, carriedOne, carriedP2, "x\n")
-	other := carriedCopy(t, carriedPair) // a repository with no rule in it: asked, it would answer PENDING
+	other, _, _ := handoffShallow.ReadOnly(t) // no commit of it and no file adds the rule of the carried lines: asked, it would answer PENDING
 	env := func() []string {
-		d := other.w.Root + "/.git"
-		return append(basetest.CleanEnv(), "GIT_DIR="+d, "GIT_WORK_TREE="+other.w.Root, "GIT_COMMON_DIR="+d, "GIT_INDEX_FILE="+d+"/index")
+		d := other.Root + "/.git"
+		return append(basetest.CleanEnv(), "GIT_DIR="+d, "GIT_WORK_TREE="+other.Root, "GIT_COMMON_DIR="+d, "GIT_INDEX_FILE="+d+"/index")
 	}
 	b.w.Run = base.OSRunExits(b.w.Cwd, env, base.NewExits())
-	if out := base.Git(b.w, b.w.Root, "rev-parse", "--show-toplevel"); strings.TrimSuffix(string(out.Stdout), "\n") != other.w.Root {
+	if out := base.Git(b.w, b.w.Root, "rev-parse", "--show-toplevel"); strings.TrimSuffix(string(out.Stdout), "\n") != other.Root {
 		t.Fatalf("the environment does not lead git away: %s", out.Stdout)
 	}
 	b.want("inherited", 1, "", "has no carried: line", carriedP1, carriedP2)

@@ -183,17 +183,6 @@ func TestFalsifyKeysAndValues(t *testing.T) {
 		}
 	}
 	for s, want := range map[string]bool{
-		"2026-10-29T09:36:22Z": true, "2026-12-31T23:59:59Z": true, "0000-01-01T00:00:00Z": true,
-		"2026-13-01T00:00:00Z": false, "2026-00-01T00:00:00Z": false, "2026-01-32T00:00:00Z": false, "2026-01-00T00:00:00Z": false,
-		"2026-01-01T24:00:00Z": false, "2026-01-01T00:60:00Z": false, "2026-01-01T00:00:60Z": false,
-		"2026-01-01T00:00:00": false, "2026-01-01T00:00:00z": false, "2026-01-01 00:00:00Z": false, "2026-01-01T00:00:00+00": false,
-		"2026-1-01T00:00:00Z": false, "2026-01-01T00:00:00Z ": false, "\u0662026-01-01T00:00:00Z": false, "": false,
-	} {
-		if FalsifyTimeOK(s) != want {
-			t.Errorf("time %q", s)
-		}
-	}
-	for s, want := range map[string]bool{
 		"CO-S1-X": true, "CO-S320-run-window.v2_x": true, "CO-S12--x": true, "CO-S12-.-x": true, "CO-S012-9": true,
 		"CO-S12-": false, "CO-S12": false, "CO-S-x": false, "CO-Sx-y": false, "CO-S12-.x": false, "CO-S12-_": false,
 		"CO-S12-x y": false, "CO-S12-x/y": false, "co-s12-x": false, "CO-12-x": false, "CO-S1a-x": false, "CO-S12-\u00e9": false,
@@ -685,5 +674,39 @@ func TestFalsifyEarliestClose(t *testing.T) {
 	os.Remove(record.SprintViewPath(w.Root, record.SprintImplementation))
 	if res, out, _ := falsifyRunOnce(w, "--stories-dir", "stories"); res.Exit != 2 || strings.Contains(out, "EARLIEST-CLOSE") {
 		t.Errorf("a window with no sprint-status file: exit %d %q", res.Exit, out)
+	}
+}
+
+// TestFalsifyReadsTheSetClose runs the check over a planned close that `sprint set` wrote: the time is the one the
+// windows are compared with, whatever stood on the line before.
+func TestFalsifyReadsTheSetClose(t *testing.T) {
+	const early, close, late = "2026-10-01T00:00:00Z", "2026-10-15T00:00:00Z", "2026-10-29T09:36:22Z"
+	for name, was := range map[string]string{
+		"no line": "", "a tab before a comment": "planned_close: " + late + "\t# the end\n", "a quote never closed": "planned_close: \"soon\n", "no value": "planned_close:\n",
+		"quoted": "planned_close: '" + late + "'   # the end\n", "text after the time": "planned_close: " + close + " or so\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, _ := falsifyWorld(t)
+			falsifyFloor(t, w, "5")
+			for _, v := range record.SprintViews {
+				falsifyStatus(t, w, v, "sprint: 7\r\nstatus: active\r\n"+was)
+			}
+			if r := record.SprintSet(w, []string{"--planned-close", close}, nil); r.Exit != 0 {
+				t.Fatalf("exit %d", r.Exit)
+			}
+			for _, v := range record.SprintViews {
+				f, _, err := record.SprintRead(w, w.Root, v)
+				if got := FalsifyPlannedClose(string(f.Raw), f.PlannedClose); err != nil || got != close || f.PlannedClose != close {
+					t.Fatalf("%s: %q, record reads %q, %v", v, got, f.PlannedClose, err)
+				}
+			}
+			for when, exit := range map[string]int{early: 0, close: 0, late: 1} {
+				mutatePut(t, filepath.Join(w.Root, "s.md"), falsifyStory("- **AC1 (x).** ok", "  run_not_before: "+when), 0o644)
+				res, out, errOut := falsifyRunOnce(w, "s.md")
+				if res.Exit != exit || exit == 0 && !strings.Contains(out, "PASS") || exit == 1 && !strings.Contains(errOut, "is later than planned_close "+close) {
+					t.Fatalf("a window at %s: exit %d\n%s\n%s", when, res.Exit, out, errOut)
+				}
+			}
+		})
 	}
 }

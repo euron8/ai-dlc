@@ -44,11 +44,13 @@ source; do not infer either value from anywhere else.
     Rule 26(b) rationale record, and guard machinery without a stated
     trigger, false-positive cost, and removal condition.
 - Produce a structured review document per PR in `docs/reviews/`.
-- Verify `sprint-status.yaml` was updated alongside the story file `Status:`
-  header. Flag as Important if missing.
+- Verify `sprint-status.yaml` was updated alongside the story file's status,
+  which stands in the `status:` field of its frontmatter, in the `**Status:**`
+  header, or in both. Flag as Important if missing.
 - Approve, request changes, or block the PR with clear justification.
 - Dispatched as the closing writer after gate 3 passes, the closing writer
-  updates the story file `Status:` header and `sprint-status.yaml` to `done`,
+  sets the story file's status (the frontmatter `status:` field, the
+  `**Status:**` header, or both) and `sprint-status.yaml` to `done`,
   writes the story's `deferred_acs` beside `status: done` in both views, and
   makes the upstream close-out, all in the closing commit. As a gate-1 reviewer
   you do NOT make these writes. The closing writer also writes the story file's

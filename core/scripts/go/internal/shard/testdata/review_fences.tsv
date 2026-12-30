@@ -1,0 +1,11 @@
+a fence closed by its own mark	"~~~\nx\n~~~\nreviewed-sha: abcdef1\n"	abcdef1
+a fence closed by a longer run	"```\nx\n  ````  \nreviewed-sha: abcdef1\n"	abcdef1
+below a shorter run that closes nothing	"````\nx\n```\nreviewed-sha: abcdef1\n"	none
+below another mark that closes nothing	"```\nx\n~~~\nreviewed-sha: abcdef1\n"	none
+inside a fence shown in a fence	"````\n```\nreviewed-sha: abcdef1\n```\n````\n"	none
+a second value below a line of code	"reviewed-sha: abcdef1\n```text```\nreviewed-sha: 1234567\n```\nx\n```\n"	two
+below a line of code	"```text```\nreviewed-sha: abcdef1\n"	abcdef1
+below a fence that shows a fence line	"````\n```\nx\n````\nreviewed-sha: abcdef1\n"	abcdef1
+a second value inside a fence shown in a fence	"reviewed-sha: abcdef1\n````\n```\nreviewed-sha: 1234567\n```\n````\n"	abcdef1
+below a fence line with a word	"```\n```sh\nreviewed-sha: abcdef1\n```\n"	none
+above a fence that is never closed and hides none	"reviewed-sha: abcdef1\n```\nreviewed-sha: 1234567\n```\n~~~\nx\n"	abcdef1

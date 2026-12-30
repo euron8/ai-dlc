@@ -37,6 +37,16 @@ var partDiffRuled = map[string]string{
 	"narrow-twofiles":       "the shell answers FULL too, saying the finding has more than one Files: line (rd:297)",
 }
 
+// partDiffByValues is the cases that ask the two functions a map is decided by, not the whole verb: what tells them
+// apart is values alone. Among the other cases a whole run of the verb stays for a map, for a SERIAL and for a refusal.
+// Two SERIAL reasons have none, sharding switched off and at most one counted file: they leave PartDiffMap by the same
+// return as the threshold, and TestPartDiffThreshold holds their text.
+var partDiffByValues = []string{
+	"map-default", "map-2", "map-3", "map-9", "map-64", "map-even", "map-numbers", "map-numbers-9",
+	"map-serial-one-counted", "map-serial-none-counted", "map-serial-off", "map-serial-nothing", "map-serial-leading",
+	"map-environment", "map-environment-off", "map-environment-high", "map-environment-loses",
+}
+
 func partDiffMapCase(name string, exit int, from, to string, more ...string) partDiffCase {
 	return partDiffCase{name: name, exit: exit, args: append([]string{"--map", "@WT@", "@" + from + "@", "@" + to + "@"}, more...)}
 }
@@ -245,6 +255,37 @@ func partDiffAsk(t *testing.T, w base.World, args []string) (word PartRouteWord,
 var partDiffShellExit = map[PartRouteWord]int{
 	PartRouteRoute: 0, PartRouteNarrow: 0, PartRouteRerun: 0, PartRouteSkip: 0, PartRouteFull: 1, PartRouteRefused: 2}
 
+// partDiffDecided is the answer to a case of partDiffByValues, given what git printed for its range.
+func partDiffDecided(t *testing.T, w base.World, c partDiffCase, o PartDiffOptions, numstat []byte, roots []string) (got partDiffRecorded) {
+	t.Helper()
+	limits, fault := partDiffLimitsOf(o, c.env)
+	if fault != "" {
+		t.Fatal(fault)
+	}
+	var captures map[string]bool
+	if o.CapturesSet {
+		data, ok := partDiffRead(w, o.Captures)
+		if !ok {
+			t.Fatalf("no captures list %s", o.Captures)
+		}
+		captures = partDiffCaptures(data)
+	}
+	files, a, stopped := partDiffFiles(numstat, roots, limits, captures, o.CapturesSet)
+	if !stopped {
+		a.Rows, a.Serial = partDiffPartition(files, nil, limits.MaxParts)
+	}
+	switch {
+	case a.Refused != "":
+		return partDiffRecorded{exit: 2, err: a.Refused}
+	case a.Serial != "":
+		return partDiffRecorded{exit: 3, out: "SERIAL: " + a.Serial + "\n"}
+	}
+	for _, r := range a.Rows {
+		got.out += r.Line() + "\n"
+	}
+	return got
+}
+
 func TestPartDiffRecordedAnswers(t *testing.T) {
 	r := partDiffSeed(t)
 	partDiffStub(t)
@@ -254,12 +295,43 @@ func TestPartDiffRecordedAnswers(t *testing.T) {
 			t.Errorf("a ruled difference names no case: %s", name)
 		}
 	}
+	roots, err := base.ArtifactScanRoots(r.w, r.w.Root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked, numstat := map[string]PartDiffOptions{}, map[string][]byte{} // by case, and by range
+	for _, name := range partDiffByValues {
+		i := slices.IndexFunc(cases, func(c partDiffCase) bool { return c.name == name })
+		if i < 0 {
+			t.Fatalf("no case is named %s", name)
+		}
+		var args []string
+		for _, a := range cases[i].args[1:] {
+			args = append(args, r.fill(a))
+		}
+		o, fault := partDiffArgs(args)
+		if fault != "" {
+			t.Fatalf("%s: %s", name, fault)
+		}
+		if _, have := numstat[o.Base+".."+o.Sha]; !have {
+			if numstat[o.Base+".."+o.Sha], fault = partDiffNumstat(r.w, r.w.Root, o.Base, o.Sha); fault != "" {
+				t.Fatal(fault)
+			}
+		}
+		asked[name] = o
+	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			if c.shardDir() != "run/sd/one" { // those three runs follow one another in one directory
 				t.Parallel()
 			}
 			want := partDiffGolden(t, r, c.name)
+			if o, ok := asked[c.name]; ok {
+				if got := partDiffDecided(t, r.w, c, o, numstat[o.Base+".."+o.Sha], roots); got != want {
+					t.Errorf("%s\ngot  %s\nwant %s", strings.Join(c.args, " "), partDiffShow(got), partDiffShow(want))
+				}
+				return
+			}
 			var args []string
 			for _, a := range c.args {
 				args = append(args, r.fill(a))

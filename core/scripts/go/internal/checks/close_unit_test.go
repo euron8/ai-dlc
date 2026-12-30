@@ -14,7 +14,7 @@ import (
 // The trunk audit takes its start from the real prior-anchor verb: the anchors file's entry for the sprint
 // before the one named, resolved by git. No stand-in is between the two.
 func TestCloseTrunkAuditStartsAtTheRealPriorAnchor(t *testing.T) {
-	r, seed := closeTrunkNewRepo(t)
+	r, seed := closeTrunkNewRepoToChange(t, basetest.OnlyThisTest)
 	schema, err := record.CloseAnchorsSchemaPath(r.w)
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +95,8 @@ func (f closeTestWrites) Rename(from, to string) error {
 // the verb reaches here, so a verb that stopped at its arguments does not pass as one that changed nothing.
 func TestCloseVerbsChangeOnlyTheirOwnFiles(t *testing.T) {
 	basetest.Beside(t)
-	r, seed := closeTrunkNewRepo(t)
+	r, made := closeTrunkWith(t, closeTrunkOneMore)
+	seed, head := made[0], made[1]
 	schema, err := record.CloseAnchorsSchemaPath(r.w)
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +106,6 @@ func TestCloseVerbsChangeOnlyTheirOwnFiles(t *testing.T) {
 	r.write(strings.TrimPrefix(record.SnapshotPath(r.w), r.w.Root+"/"), closeTrunkSnapshot("carry-over"))
 	anchors := record.CloseAnchorsPath(r.w)
 	r.write(strings.TrimPrefix(anchors, r.w.Root+"/"), record.CloseAnchorsRender("x")+"- sprint: 3\n  sha: "+seed+"\n")
-	head := r.commit("a", "1\n")
 	mark := record.CloseWatermarkPath(r.w)
 	skills := r.w.Root + "/.claude" + "/skills"
 	closeTestPut(t, skills+"/ai-dlc/a.md", "/bmad-x\n")
@@ -233,8 +233,7 @@ func TestCloseOddNamesArePrintedQuoted(t *testing.T) {
 // a bad entry inside it is found, and a sprint recorded inside it is not recorded a second time.
 func TestCloseAnchorsUnknownRegionHidesNothing(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := closeAnchorsTestWorld(t)
-	sha := closeTestCommit(t, w, "one", "a", "1\n")
+	w, sha, _ := closeAnchorsTestCommits(t)
 	open := "<!-- BEGIN GENERATED: audit-anchors-header — source: schemas/audit-anchors.json; rendered by hand; do not edit by hand -->\n"
 	shut := "<!-- END GENERATED: audit-anchors-header -->\n"
 	file := filepath.Join(w.Root, "anchors.md")

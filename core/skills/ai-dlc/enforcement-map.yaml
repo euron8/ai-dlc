@@ -1254,11 +1254,16 @@ non_catalog_units:
       - site: route-fresh-start.md Step 6 (roll)
         posture: BLOCKS on exit 1 (prior sprint not closed, or a frozen archive differs)
         why: >-
-          the pipeline's ONLY rotation point. Rotation belongs at START, not at
+          the rotation point of a pipeline start. Rotation belongs at START, not at
           close: sprint-id must read the closed sprint's `status: done`, and a
           rotate-at-close prunes exactly that block before the successor exists — so
           the number has nowhere to come from and the roll falls to whoever remembers
           to do it by hand.
+      - site: deploy-validate.md section 7 (roll, the next sprint of a multi-sprint plan)
+        posture: BLOCKS on exit 1 (prior sprint not closed, or a frozen archive differs)
+        why: >-
+          the next sprint of a plan starts here and not at the router. The list closes
+          the sprint and names its successor's number in the same place.
     checks:
       - id: preamble-only-never-greenfield
         asserts: a canonical with no `sprint:` key REFUSES (exit 1), never resolves to 1
@@ -1300,6 +1305,11 @@ non_catalog_units:
           the ONLY producer of the closure block Check 3 reads. Hand-editing
           `status: done` leaves the block unwritten, so Check 3 could never pass —
           the block had no producer at all until this `close` mode.
+      - site: deploy-validate.md section 7 (ai-dlc sprint close)
+        posture: writes status:done + the sprint_<N>_housekeeping block
+        why: >-
+          a sprint that shipped as one phase of a plan has no retro, and roll refuses
+          over a sprint that is not done.
       - site: retro.md Step 5c (ai-dlc check mandatory-rules <N>)
         posture: gates the retro commit
         why: >-

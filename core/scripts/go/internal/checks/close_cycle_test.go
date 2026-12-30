@@ -2,6 +2,7 @@ package checks
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -317,16 +318,38 @@ type closeCycleT struct {
 	c *basetest.Control
 }
 
-func closeCycleWorld(t *testing.T, branch string, opts ...basetest.Option) closeCycleT {
+// closeCycleWorldToChange is that project with nothing on the branch yet, for a test that then changes the repository with git itself.
+func closeCycleWorldToChange(t *testing.T, why basetest.WhyChange, branch string, opts ...basetest.Option) closeCycleT {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, why, opts...)
+	return closeCycleLaid(t, w, c, branch)
+}
+
+// closeCycleBriefed is that project with the three review commits of sprint 3's brief on the branch.
+func closeCycleBriefed(t *testing.T, branch string, opts ...basetest.Option) closeCycleT {
 	t.Helper()
 	w, c := basetest.World(t, opts...)
-	x := closeCycleT{t, w, c}
-	closeSeeded(t, "cycle "+branch, []string{w.Root}, func() []string {
+	return closeCycleLaid(t, w, c, branch, closeCycleThree("Sprint 3 brief")...)
+}
+
+// closeCycleBriefedToChange is closeCycleBriefed for a test that then changes the repository with git itself.
+func closeCycleBriefedToChange(t *testing.T, why basetest.WhyChange, branch string, opts ...basetest.Option) closeCycleT {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, why, opts...)
+	return closeCycleLaid(t, w, c, branch, closeCycleThree("Sprint 3 brief")...)
+}
+
+// closeCycleLaid puts the project into w, with a commit on the branch for each subject.
+func closeCycleLaid(t *testing.T, w base.World, c *basetest.Control, branch string, subjects ...string) closeCycleT {
+	t.Helper()
+	closeSeeded(t, w, fmt.Sprintf("cycle %s %q", branch, subjects), nil, func(w base.World, _ []string) []string {
+		x := closeCycleT{t: t, w: w}
 		x.commit("start")
 		x.git("checkout", "-q", "-b", branch)
+		x.commit(subjects...)
 		return nil
 	})
-	return x
+	return closeCycleT{t, w, c}
 }
 
 func (x closeCycleT) git(args ...string) string {
@@ -398,8 +421,8 @@ func (x closeCycleT) want(exit int, cause, says string, args ...string) base.Res
 func TestCloseCycleCommitsPassAndMissing(t *testing.T) {
 	basetest.Beside(t)
 	for _, opts := range [][]basetest.Option{nil, {basetest.In("sub/deep")}, {basetest.Installed(), basetest.In("sub")}} {
-		x := closeCycleWorld(t, "ai-dlc/feature/sprint-3", opts...)
-		sha := x.commit(closeCycleThree("Sprint 3 brief")...)
+		x := closeCycleBriefed(t, "ai-dlc/feature/sprint-3", opts...)
+		sha := closeHead(t, x.w.Root)
 		x.log(closeCycleSec("3", "Brief (v1)", 3, sha[:8]))
 		x.want(0, "", "RESULT: PASS")
 		if r := x.want(0, "", "3/3 | PASS", "ai-dlc/feature/sprint-3"); len(r.Findings) != 0 {
@@ -414,7 +437,7 @@ func TestCloseCycleCommitsPassAndMissing(t *testing.T) {
 
 func TestCloseCycleCommitsNothingMeasured(t *testing.T) {
 	basetest.Beside(t)
-	x := closeCycleWorld(t, "ai-dlc/feature/sprint-3")
+	x := closeCycleWorldToChange(t, basetest.BetweenRuns, "ai-dlc/feature/sprint-3")
 	x.log(closeCycleSec("3", "Brief", 3, ""))
 	x.want(1, "no-commits", "holds no commits")
 	x.want(1, "no-commits", "'nowhere' names no commit", "nowhere")
@@ -432,7 +455,7 @@ func TestCloseCycleCommitsNothingMeasured(t *testing.T) {
 
 func TestCloseCycleCommitsAnotherTrunk(t *testing.T) {
 	basetest.Beside(t)
-	x := closeCycleWorld(t, "develop")
+	x := closeCycleWorldToChange(t, basetest.OnlyThisTest, "develop")
 	x.commit(closeCycleThree("Sprint 3 brief")...)
 	x.git("checkout", "-q", "-b", "x/sprint-3")
 	x.log(closeCycleSec("3", "Brief", 3, ""))
@@ -443,9 +466,8 @@ func TestCloseCycleCommitsAnotherTrunk(t *testing.T) {
 
 func TestCloseCycleCommitsCarveOuts(t *testing.T) {
 	basetest.Beside(t)
-	x := closeCycleWorld(t, "ai-dlc/feature/sprint-3")
+	x := closeCycleBriefedToChange(t, basetest.BetweenRuns, "ai-dlc/feature/sprint-3")
 	merged := x.git("rev-parse", "main")
-	x.commit(closeCycleThree("Sprint 3 brief")...)
 	brief := closeCycleSec("3", "Brief", 3, "")
 	x.log(brief + closeCycleSec("2", "PRD", 3, merged) + closeCycleSec("1", "PRD", 3, closeCycleShaB) + closeCycleSec("3", "Test Strategy", 1, ""))
 	r := x.want(0, "", closeCycleMerged)
@@ -467,8 +489,7 @@ func TestCloseCycleCommitsCarveOuts(t *testing.T) {
 func TestCloseCycleCommitsSprintSource(t *testing.T) {
 	basetest.Beside(t)
 	for _, opts := range [][]basetest.Option{nil, {basetest.Installed(), basetest.In("sub")}} {
-		x := closeCycleWorld(t, "work", opts...)
-		x.commit(closeCycleThree("Sprint 3 brief")...)
+		x := closeCycleBriefed(t, "work", opts...)
 		x.log(closeCycleSec("3", "Brief", 3, ""))
 		x.want(2, "", "cannot tell which sprint is under validation")
 		x.schema()
@@ -512,7 +533,7 @@ func TestCloseCycleCommitsLinkedWorktree(t *testing.T) {
 
 func TestCloseCycleCommitsInputs(t *testing.T) {
 	basetest.Beside(t)
-	x := closeCycleWorld(t, "ai-dlc/feature/sprint-3")
+	x := closeCycleWorldToChange(t, basetest.BetweenRuns, "ai-dlc/feature/sprint-3")
 	if r := x.want(1, "", "validation log file missing"); len(r.Findings) != 1 {
 		t.Errorf("%+v", r.Findings)
 	}
@@ -540,8 +561,7 @@ func TestCloseCycleCommitsInputs(t *testing.T) {
 // A git that fails for a reason that is not a missing name could not run: never "no commits".
 func TestCloseCycleCommitsGitFails(t *testing.T) {
 	basetest.Beside(t)
-	x := closeCycleWorld(t, "ai-dlc/feature/sprint-3")
-	x.commit(closeCycleThree("Sprint 3 brief")...)
+	x := closeCycleBriefed(t, "ai-dlc/feature/sprint-3")
 	x.log(closeCycleSec("3", "Brief", 3, "") + closeCycleSec("2", "PRD", 3, closeCycleShaB))
 	x.want(0, "", "RESULT: PASS")
 	run := x.w.Run
@@ -571,8 +591,7 @@ func TestCloseCycleCommitsGitFails(t *testing.T) {
 // Where the range gives no answer the two names are looked up: git says that a name leads to no commit, or it fails.
 func TestCloseCycleCommitsNames(t *testing.T) {
 	basetest.Beside(t)
-	x := closeCycleWorld(t, "ai-dlc/feature/sprint-3")
-	x.commit(closeCycleThree("Sprint 3 brief")...)
+	x := closeCycleBriefedToChange(t, basetest.OnlyThisTest, "ai-dlc/feature/sprint-3")
 	x.log(closeCycleSec("3", "Brief", 3, ""))
 	x.git("branch", "other")
 	// An id that names a tree is no commit that the log can cite.

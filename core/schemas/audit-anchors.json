@@ -36,8 +36,8 @@
     "sha":          { "required": true,  "pattern": "^\\S+$",   "desc": "retro-PR merge SHA on main (short or full), or a PENDING placeholder until merged" },
     "closed_at":    { "required": false,                        "desc": "retro-PR merge time (documentary; free-form)" },
     "audit_window": { "required": false,                        "desc": "<prior-sprint-sha>..<sprint-N-sha> git rev range for the next sprint's per-class test-debt audit (documentary)" },
-    "close_reason": { "required": false, "enum": ["reset", "abandoned"],
-                                                                "desc": "present ONLY on a sprint closed without a retro-PR merge; `sha` is then the commit the sprint actually stopped at, not a merge SHA" }
+    "close_reason": { "required": false, "enum": ["reset", "abandoned", "phased"],
+                                                                "desc": "present ONLY on a sprint closed without a retro-PR merge; `sha` is then the commit the sprint actually stopped at, not a retro merge SHA; for `phased`, a sprint that shipped as one phase of a multi-sprint plan, it is the squash commit of the sprint's PR" }
   },
   "$close_reason_comment": [
     "WHY A SPRINT CAN CLOSE WITHOUT A RETRO-PR MERGE, and why absence could not say so.",

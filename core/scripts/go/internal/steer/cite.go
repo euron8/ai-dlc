@@ -125,10 +125,12 @@ func (ci *citer) pair(quote, authorizedAt string, acceptCaptured bool) CiteAnswe
 	if hit != nil {
 		return matched(hit, fmt.Sprintf("cite: scanned %d transcript(s) from %s", len(o.files), o.id))
 	}
+	// A refusal's report says how many damaged lines it was taken without. A match's does not.
+	left := ci.leftOut()
 	// No record at all is a fact about the corpus, and only when files were read: an empty list is a
 	// fact about the lower bound, which the lead writes, and keeps the plain answer.
 	if count == 0 {
-		report := fmt.Sprintf("cite: 0 records across %d transcript(s) from %s", len(o.files), o.id)
+		report := fmt.Sprintf("cite: 0 records across %d transcript(s) from %s", len(o.files), o.id) + left
 		token := CiteNoMatch
 		if len(o.files) > 0 {
 			token = CiteNoRecords
@@ -143,7 +145,7 @@ func (ci *citer) pair(quote, authorizedAt string, acceptCaptured bool) CiteAnswe
 		window = fmt.Sprintf(" within +/-%ds of the cited authorization time %s", CiteToleranceSeconds, authorizedAt)
 	}
 	report := fmt.Sprintf("cite: scanned %d transcript(s) from %s, no genuine operator message carried it%s", len(o.files), o.id, window)
-	ans := CiteAnswer{Exit: 1, Answer: CiteNoMatch, Report: report, Notes: []string{report}}
+	ans := CiteAnswer{Exit: 1, Answer: CiteNoMatch, Report: report + left, Notes: []string{report + left}}
 
 	// The words may have been captured in a session whose transcript is gone. That is a diagnosis and
 	// acquits nothing, except by the accepted-capture route.
@@ -187,6 +189,22 @@ func (ci *citer) pair(quote, authorizedAt string, acceptCaptured bool) CiteAnswe
 	ans.Answer = CitePruned
 	ans.Notes = append(ans.Notes, fmt.Sprintf("cite: %s captured it in session(s) %s, whose transcript is not on disk in %s: pruned, so the words cannot be verified either way", log, strings.Join(pruned, ", "), o.beside))
 	return ans
+}
+
+// leftOut says how many damaged lines the corpus's members hold, once all are read; "" for none.
+func (ci *citer) leftOut() string {
+	count, line, file := 0, 0, ""
+	for _, f := range ci.o.files {
+		m := ci.rd.cache[f]
+		if m.damaged > 0 && count == 0 {
+			line, file = m.firstDamaged, base.ShownName(absolute(ci.w, f))
+		}
+		count += m.damaged
+	}
+	if count == 0 {
+		return ""
+	}
+	return "; " + leftOutNote(count, line, file)
 }
 
 // Cite verifies one citation. Exit 2 with a note says the question could not be put: the corpus, a member

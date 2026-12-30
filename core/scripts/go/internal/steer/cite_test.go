@@ -269,6 +269,59 @@ func TestCiteCorpusAnswers(t *testing.T) {
 	}
 }
 
+// A refusal says how many damaged lines it was taken without, and its answer and exit are what they were. A match says
+// nothing of them.
+func TestCiteDamagedLines(t *testing.T) {
+	w, _ := world(t)
+	hello := userText(4, "good morning to you all")
+	carrier := cutLine(t, userText(5, quote), quote)
+	for _, c := range []struct {
+		name, answer, left string
+		lines              []any
+	}{
+		{"the carrier", CiteNoMatch, "1 damaged line(s) left out, the first is line 2 of ", []any{hello, carrier}},
+		{"the question, with its answer whole", CiteNoMatch, "1 damaged line(s) left out, the first is line 1 of ", []any{cutAsk, answered(5, "q1", `"Which one?"="`+quote+`"`)}},
+		{"every line", CiteNoRecords, "2 damaged line(s) left out, the first is line 1 of ", []any{carrier, cutReply}},
+		{"none", CiteNoMatch, "", []any{hello}},
+	} {
+		dir := oneFile(t, c.lines...)
+		a := cited(w, dir, quote)
+		want := "cite: scanned 1 transcript(s) from " + dir + ", no genuine operator message carried it"
+		if c.answer == CiteNoRecords {
+			want = "cite: 0 records across 1 transcript(s) from " + dir
+		}
+		if c.left != "" {
+			want += "; " + c.left + dir + "/s.jsonl"
+		}
+		if a.Exit != 1 || a.Answer != c.answer || a.Route != "" || a.Report != want || !reflect.DeepEqual(a.Notes, []string{want}) {
+			t.Errorf("%s: %+v, want the report %q", c.name, a, want)
+		}
+	}
+	// Over a directory the lines are added up, and the first is named with its own file.
+	dir := corpus(t, map[string][]byte{"a.jsonl": jsonl(t, hello), "b.jsonl": jsonl(t, hello, cutReply), "c.jsonl": jsonl(t, cutReply, cutReply)})
+	if a := cited(w, dir, quote); !strings.HasSuffix(a.Report, "; 3 damaged line(s) left out, the first is line 2 of "+dir+"/b.jsonl") {
+		t.Errorf("a directory: %+v", a)
+	}
+	// A last line with no line end may still be being written: it is not counted.
+	dir = corpus(t, map[string][]byte{"s.jsonl": append(jsonl(t, hello, cutReply), cutReply...)})
+	if a := cited(w, dir, quote); !strings.HasSuffix(a.Report, "; 1 damaged line(s) left out, the first is line 2 of "+dir+"/s.jsonl") {
+		t.Errorf("a line still being written: %+v", a)
+	}
+	dir = oneFile(t, cutReply, userText(5, quote))
+	if a := cited(w, dir, quote); a.Exit != 0 || a.Answer != CiteMatch+" "+at(5) || a.Report != "cite: scanned 1 transcript(s) from "+dir {
+		t.Errorf("a carrier beside a damaged line: %+v", a)
+	}
+	// The accepted capture is a match too; the same capture not asked for is a refusal.
+	dir = oneFile(t, hello, cutReply)
+	history(t, w, entry(strings.Replace(at(10), ".000Z", "Z", 1)+" -- AskUserQuestion", "5e55-gone", true, quote))
+	for _, accept := range []bool{true, false} {
+		a := Cite(w, CiteQuery{Corpus: Corpus{Dir: dir}, Quote: quote, AuthorizedAt: at(10), AcceptCaptured: accept})
+		if (a.Route == RouteCaptured) != accept || strings.Contains(strings.Join(a.Notes, "\n")+a.Report, "damaged") == accept {
+			t.Errorf("a captured answer, accepted %v: %+v", accept, a)
+		}
+	}
+}
+
 func TestCiteWindowPrePass(t *testing.T) {
 	w, _ := world(t)
 	const said = 20000

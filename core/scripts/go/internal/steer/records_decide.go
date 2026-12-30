@@ -3,6 +3,8 @@ package steer
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -245,21 +247,67 @@ func (r rec) typedText() string {
 // jsonTrim is a raw JSON value without the white space JSON allows around it.
 func jsonTrim(raw []byte) []byte { return bytes.Trim(raw, " \t\n\r") }
 
-// damagedLines counts the lines of transcript bytes that TranscriptParse left out of lines, its whole answer for them, and
-// gives the number of the first. A last line without its line end is not counted: the harness may still be writing it.
-func damagedLines(data []byte, lines []record.TranscriptLine) (count, first int) {
-	kept := map[int]bool{}
-	for _, l := range lines {
-		kept[l.N] = true
-	}
-	whole := data[:bytes.LastIndexByte(data, '\n')+1]
-	record.TranscriptEachLine(whole, func(n int, _ []byte) {
-		if kept[n] {
+// damagedLine is a line of a transcript that holds no whole JSON object.
+type damagedLine struct {
+	n   int
+	raw []byte
+	cut bool // the last line, with no line end: the harness may still be writing it
+	// The span of time the line can stand in, in milliseconds, both ends included. With no limit on a side it is the
+	// least or the greatest number.
+	from, to int64
+}
+
+// damagedLines gives the lines of transcript bytes that TranscriptParse left out of lines, its whole answer for them.
+// written is when the file was last written.
+func damagedLines(data []byte, lines []record.TranscriptLine, written bound, zone *time.Location) []damagedLine {
+	var out []damagedLine
+	last := bytes.Count(data, []byte("\n")) + 1
+	at := 0 // the first of lines that is not above the line in hand
+	record.TranscriptEachLine(data, func(n int, raw []byte) {
+		if at < len(lines) && lines[at].N == n {
+			at++
 			return
 		}
-		if count++; count == 1 {
-			first = n
-		}
+		d := damagedLine{n: n, raw: append([]byte(nil), raw...), cut: n == last}
+		d.from, d.to = damagedSpan(lines[:at], lines[at:], written, zone)
+		out = append(out, d)
 	})
-	return count, first
+	return out
+}
+
+// damagedSpan is the span between the nearest record above a damaged line and the nearest below it whose time can be read,
+// a subagent's too. The records of a file can stand out of order, so the span runs from the smaller time to the larger.
+// With no such record below, the line is no later than the file's last write.
+func damagedSpan(above, below []record.TranscriptLine, written bound, zone *time.Location) (from, to int64) {
+	timeOf := func(l record.TranscriptLine) (b bound) {
+		stamp, _ := jsString(l.Fields["timestamp"])
+		b.ms, b.set = ParseTime(stamp, zone)
+		return b
+	}
+	var before, after bound
+	for i := len(above) - 1; i >= 0 && !before.set; i-- {
+		before = timeOf(above[i])
+	}
+	for i := 0; i < len(below) && !after.set; i++ {
+		after = timeOf(below[i])
+	}
+	if !after.set {
+		after = written
+	}
+	from, to = math.MinInt64, math.MaxInt64
+	if before.set {
+		from = before.ms
+	}
+	if after.set {
+		to = after.ms
+	}
+	if before.set && after.set {
+		from, to = min(before.ms, after.ms), max(before.ms, after.ms)
+	}
+	return from, to
+}
+
+// leftOutNote says how many damaged lines an answer was taken without; file is the first one's, as it is shown.
+func leftOutNote(count, line int, file string) string {
+	return fmt.Sprintf("%d damaged line(s) left out, the first is line %d of %s", count, line, file)
 }

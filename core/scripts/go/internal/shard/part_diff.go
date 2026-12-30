@@ -69,16 +69,13 @@ func PartDiffMap(w base.World, o PartDiffOptions) PartDiffAnswer {
 	if partDiffFilled(roots) == 0 {
 		return partDiffNo(2, "%s declares no scan root", wt)
 	}
-	got := partDiffGit(w, wt, "-c", "core.quotePath=false", "diff", "--numstat", "--no-relative", "--no-renames", "--no-textconv", "--no-ext-diff", from+".."+sha)
-	if got.Err != nil || got.Exit != 0 {
-		return partDiffNo(2, "git diff --numstat %s..%s failed in %s: %s", from, sha, wt, partDiffFirstLine(got.Stderr))
+	numstat, fault := partDiffNumstat(w, wt, from, sha)
+	if fault != "" {
+		return partDiffNo(2, "%s", fault)
 	}
-	files, all, quoted := partDiffReviewable(got.Stdout, roots)
-	if quoted != "" {
-		return partDiffNo(1, "the diff names a path git had to quote (%s); a quoted path is never parsed", quoted)
-	}
-	if why := partDiffThreshold(limits, len(files), all, partDiffCited(files, captures), o.CapturesSet); why != "" {
-		return PartDiffAnswer{Serial: why}
+	files, stop, stopped := partDiffFiles(numstat, roots, limits, captures, o.CapturesSet)
+	if stopped {
+		return stop
 	}
 
 	m := record.PartDiffManifest{Worktree: wt, Base: from, Sha: sha, MinFiles: limits.MinFiles, MaxParts: limits.MaxParts}
@@ -89,10 +86,7 @@ func PartDiffMap(w base.World, o PartDiffOptions) PartDiffAnswer {
 			return no
 		}
 	}
-	rows, serial := partDiffSet(mapped, residue, limits.MaxParts)
-	if serial == "" {
-		serial = partDiffKeyFault(rows)
-	}
+	rows, serial := partDiffPartition(mapped, residue, limits.MaxParts)
 	if serial != "" {
 		return PartDiffAnswer{Serial: serial}
 	}
@@ -162,6 +156,15 @@ func partDiffNarrowFrom(w base.World, wt, from, sha, prior string, files []partD
 // partDiffGit runs git in a worktree, for the repository the worktree is in.
 func partDiffGit(w base.World, wt string, args ...string) base.Out {
 	return base.GitWorld(w).Run(base.Cmd{Argv: append([]string{"git", "-C", wt}, args...), Env: []string{"LC_ALL=C"}})
+}
+
+// partDiffNumstat is what git prints for the files of from..sha and their changed lines.
+func partDiffNumstat(w base.World, wt, from, sha string) (numstat []byte, fault string) {
+	got := partDiffGit(w, wt, "-c", "core.quotePath=false", "diff", "--numstat", "--no-relative", "--no-renames", "--no-textconv", "--no-ext-diff", from+".."+sha)
+	if got.Err != nil || got.Exit != 0 {
+		return nil, fmt.Sprintf("git diff --numstat %s..%s failed in %s: %s", from, sha, wt, partDiffFirstLine(got.Stderr))
+	}
+	return got.Stdout, ""
 }
 
 // partDiffText is a command's answer without its last newlines.

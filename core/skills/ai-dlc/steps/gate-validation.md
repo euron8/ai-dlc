@@ -744,12 +744,13 @@ population at both gates, so no waiver is filed or asked for it; a `HELD-UNRULED
   - **The story file is right and the entry is stale.** The repair is a
     `scripts/ai-dlc/go/ai-dlc sprint derive` run, which rewrites the VALUES of an entry that already
     exists in every canonical copy and NEVER creates one. If the envelope
-    carries no entry for the story, write the entry by hand from the story
-    file's own frontmatter, in each canonical copy: the story id as a key under
-    `stories:`, carrying `status:` — an entry without it is compared on nothing
-    and exits 1 — plus `file:` wherever the path is not derivable from the key.
-    The lead writes those entries by hand at `stories-test-strategy.md` §3 and
-    `bug-investigation.md` §5.
+    carries no entry for the story, or one with no `status:`, create it with
+    `scripts/ai-dlc/go/ai-dlc sprint set --story <story file> --add`, never by
+    hand: the call takes the status from the story file and writes each
+    canonical copy. In a repair made in the story worktree, give this call
+    `--root <the story worktree>`, and the `--check` below
+    `--root <the story worktree> --story <story file>`. The lead makes the same call for each story at
+    `stories-test-strategy.md` §3 and §3a and `bug-investigation.md` §5.
     Then confirm the transcription with
     `scripts/ai-dlc/go/ai-dlc sprint derive --check`: `0 drifted key(s)` means the entry agrees with the
     story file, and a non-zero count means it does not. Confirm with `--check`
@@ -1708,8 +1709,9 @@ silent skip on a missing audit-anchor is forbidden. Exit 2 is a malformed
 invocation, NOT a missing anchor — fix the argument and re-run.
 
 The prior sprint may have ended without a retro-PR merge. Its entry then carries
-`close_reason: reset|abandoned` and a `sha` that is the commit that sprint stopped
-at, written by `scripts/ai-dlc/go/ai-dlc check audit-close` (retro.md Step 5b). That resolves like any other
+`close_reason: reset|abandoned|phased` and a `sha` that is the commit that sprint stopped
+at, written by `scripts/ai-dlc/go/ai-dlc check audit-close` (retro.md Step 5b; for `phased`,
+deploy-validate.md section 7). That resolves like any other
 anchor and this check PASSES on it; the resolver prints a NOTE naming the reason,
 so the audit window's lower bound is never silently a non-merge. **This is not an
 exemption path** — a sprint with no entry at all still fails this check CLOSED,

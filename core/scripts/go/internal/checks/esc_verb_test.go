@@ -23,6 +23,39 @@ const (
 func escTestWorld(t *testing.T, opts ...basetest.Option) (w base.World, c *basetest.Control, dir string) {
 	t.Helper()
 	w, c = suppressWorld(t, opts...)
+	return w, c, escTestLay(t, w, c)
+}
+
+// escTestWorldToChange is escTestWorld for a test that writes with git there. It has no enforcement map, which is read for an
+// entry that suppresses a check, and none of these tests has one; nor have those of escTestCopy and escTestCopyToChange.
+func escTestWorldToChange(t *testing.T, why basetest.WhyChange, opts ...basetest.Option) (w base.World, c *basetest.Control, dir string) {
+	t.Helper()
+	w, c = basetest.WorldToChange(t, why, opts...)
+	return w, c, escTestLay(t, w, c)
+}
+
+// escTestHard is a project whose one commit holds the escalation file with escTestHardBlock.
+var (
+	escTestHardBlock = escTestEntry("## S50 the block", "HARD_BLOCK", "why")
+	escTestHard      = committed(suppressEsc, escTestHardBlock)
+)
+
+// escTestCopy is a copy of a prepared project with what escTestLay lays; escTestCopyToChange is one that the test changes with git.
+func escTestCopy(t *testing.T, made *basetest.Prepared) (w base.World, c *basetest.Control, dir string) {
+	t.Helper()
+	w, c, _ = made.Copy(t)
+	return w, c, escTestLay(t, w, c)
+}
+
+func escTestCopyToChange(t *testing.T, made *basetest.Prepared, why basetest.WhyChange) (w base.World, c *basetest.Control, dir string) {
+	t.Helper()
+	w, c, _ = made.CopyToChange(t, why)
+	return w, c, escTestLay(t, w, c)
+}
+
+// escTestLay gives a project the harness declaration, and its World a HOME and the transcript directory, which it returns.
+func escTestLay(t *testing.T, w base.World, c *basetest.Control) (dir string) {
+	t.Helper()
 	text, err := os.ReadFile("../../../../schemas/harness-origin.json")
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +71,7 @@ func escTestWorld(t *testing.T, opts ...basetest.Option) (w base.World, c *baset
 	line, _ := json.Marshal(map[string]any{"type": "user", "timestamp": "2030-01-02T01:00:05.000Z",
 		"message": map[string]any{"role": "user", "content": "yes: " + escTestSaid + ", and tell me after"}})
 	escTestPut(t, filepath.Join(dir, "s.jsonl"), string(line)+"\n")
-	return w, c, dir
+	return dir
 }
 
 func escTestRuleNames(res base.Result) string {
@@ -296,7 +329,8 @@ func TestEscSprintNamedFile(t *testing.T) {
 	// The history asked for a relabel is the named file's.
 	w, ctl, dir, _ := nested()
 	escTestPut(t, escTestPending(w.Root), escTestEntry("## S50 a", "HARD_BLOCK"))
-	gitCommit(t, w.Root, "2030-01-01T00:00:00Z")
+	basetest.EmptyAtToChange(t, w, w.Root, basetest.OnlyThisTest)
+	stubCommit(t, w)
 	escTestPut(t, escTestPending(w.Root), escTestEntry("## S50 a", "DECIDED_AUTONOMOUSLY"))
 	if res := EscResolution(w, []string{"sprint", "50", "--escalations", rel, "--dir", dir}); res.Exit != 1 || escTestRuleNames(res) != escRuleRelabel {
 		t.Errorf("a relabel in the named file: %+v\n%s%s", res, ctl.Stdout(), ctl.Stderr())
@@ -378,15 +412,13 @@ func TestEscSprintSuppressionsInForce(t *testing.T) {
 
 func TestEscSprintRelabel(t *testing.T) {
 	basetest.Beside(t)
-	hard := escTestEntry("## S50 the block", "HARD_BLOCK", "why")
+	hard := escTestHardBlock
 	own := escTestEntry("## S50 the block", "DECIDED_AUTONOMOUSLY", "why")
 	run := func(w base.World) base.Result { return EscResolution(w, []string{"sprint", "50"}) }
 
 	// Committed as a hard block, now the lead's own call.
-	w, ctl, _ := escTestWorld(t)
+	w, ctl, _ := escTestCopyToChange(t, escTestHard, basetest.BetweenRuns)
 	p := escTestPending(w.Root)
-	escTestPut(t, p, hard)
-	stubCommit(t, w)
 	if res := run(w); res.Exit != 0 || res.Values["relabelled"] != "0" {
 		t.Errorf("still a hard block: exit %d values %v", res.Exit, res.Values)
 	}
@@ -416,7 +448,7 @@ func TestEscSprintRelabel(t *testing.T) {
 	w.Run = plain
 
 	// Never committed as hard.
-	w, _, _ = escTestWorld(t)
+	w, _, _ = escTestWorldToChange(t, basetest.OnlyThisTest)
 	p = escTestPending(w.Root)
 	escTestPut(t, p, own)
 	stubCommit(t, w)
@@ -424,7 +456,7 @@ func TestEscSprintRelabel(t *testing.T) {
 		t.Errorf("never a hard block: exit %d values %v", res.Exit, res.Values)
 	}
 	// Another sprint's relabel is not this gate's.
-	w, _, _ = escTestWorld(t)
+	w, _, _ = escTestWorldToChange(t, basetest.OnlyThisTest)
 	p = escTestPending(w.Root)
 	escTestPut(t, p, strings.Replace(hard, "S50", "S49", 1))
 	stubCommit(t, w)
@@ -433,10 +465,8 @@ func TestEscSprintRelabel(t *testing.T) {
 		t.Errorf("another sprint's entry: exit %d values %v", res.Exit, res.Values)
 	}
 	// The heading held twice: which one was hard cannot be said, so neither is a finding, and the run says so.
-	w, ctl, _ = escTestWorld(t)
+	w, ctl, _ = escTestCopy(t, escTestHard)
 	p = escTestPending(w.Root)
-	escTestPut(t, p, hard)
-	stubCommit(t, w)
 	escTestPut(t, p, own+own)
 	if res := run(w); res.Exit != 0 || res.Values["relabelled"] != "0" || !strings.Contains(res.Values["unjudged"], "held twice") || !strings.Contains(ctl.Stderr(), "held twice") {
 		t.Errorf("a heading held twice: exit %d values %v stderr %q", res.Exit, res.Values, ctl.Stderr())
@@ -469,7 +499,7 @@ func TestEscInstalledLayout(t *testing.T) {
 
 func TestEscGitThatCannotStart(t *testing.T) {
 	own := escTestEntry("## S50 the block", "DECIDED_AUTONOMOUSLY", "why")
-	w, _, _ := escTestWorld(t)
+	w, _, _ := escTestWorldToChange(t, basetest.OnlyThisTest)
 	escTestPut(t, escTestRulesPath(w.Root, false), escTestRules)
 	p := escTestPending(w.Root)
 	escTestPut(t, p, escTestEntry("## S50 a", "RESOLVED", escTestCite)+own)

@@ -154,7 +154,12 @@ func (r *convRun) convReleaseTimed(rec string, f convRecordFacts, idx int) (conv
 		if a.Exit == 1 {
 			return taken(r.convBlind(rec, what, "the transcripts in "+corpus.Dir+corpus.Transcript+" hold no record of the lead session"), nil)
 		}
-		return taken(r.convBlind(rec, what, "the transcripts could not be asked: "+strings.Join(a.Notes, "; ")), nil)
+		why := strings.Join(a.Notes, "; ")
+		// The transcripts were given and read: what is missing is not a directory.
+		if a.Damaged && r.full() {
+			return taken(convReleased{Why: what + " cannot be verified: " + why}, nil)
+		}
+		return taken(r.convBlind(rec, what, "the transcripts could not be asked: "+why), nil)
 	case convCiteNo:
 		return convReleased{Why: convTimedRefused(f.Timed, a.Answer, convBase(p.File), f.Kind, corpus.Dir+corpus.Transcript)}, nil
 	}

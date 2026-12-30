@@ -168,23 +168,6 @@ func falsifyAlnum(c byte) bool {
 	return falsifyDigit(c) || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
 }
 
-// FalsifyTimeOK says whether s is YYYY-MM-DDTHH:MM:SSZ with a month 01 to 12, a day 01 to 31, an hour to
-// 23, minutes and seconds to 59. Two such texts compare as their times do.
-func FalsifyTimeOK(s string) bool {
-	const shape = "dddd-dd-ddTdd:dd:ddZ"
-	if len(s) != len(shape) {
-		return false
-	}
-	for i := 0; i < len(shape); i++ {
-		if shape[i] == 'd' && !falsifyDigit(s[i]) || shape[i] != 'd' && s[i] != shape[i] {
-			return false
-		}
-	}
-	two := func(at int) int { return int(s[at]-'0')*10 + int(s[at+1]-'0') }
-	mo, dd, hh, mi, ss := two(5), two(8), two(11), two(14), two(17)
-	return mo >= 1 && mo <= 12 && dd >= 1 && dd <= 31 && hh <= 23 && mi <= 59 && ss <= 59
-}
-
 // FalsifyCarryOverOK says whether s is a carry-over id: `CO-S`, a sprint in digits, `-`, and a descriptor
 // of letters, digits, `.`, `_` and `-` in which a letter or digit opens it or follows a `-`.
 func FalsifyCarryOverOK(s string) bool {

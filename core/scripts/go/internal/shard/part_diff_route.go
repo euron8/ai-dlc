@@ -70,11 +70,7 @@ func partRouteRead(w base.World, worktree, prior, sha, captures string) (p partR
 
 // partRouteDelta reads the rework since the prior: from its one reviewed sha to the frozen one.
 func (p *partRoutePrior) partRouteDelta(w base.World) (full PartRouteAnswer) {
-	outside := partRouteOutside(p.review)
-	if run := partRouteReplay(outside); run != "" {
-		return partRouteFull("%s carries '%s', a hand-over replay whose result is not RED; a failed replay is re-validated in full", p.name, run)
-	}
-	short, fault := partRouteReviewed(p.name, outside)
+	short, fault := partRoutePriorText(p.name, p.review)
 	if fault != "" {
 		return partRouteFull("%s", fault)
 	}

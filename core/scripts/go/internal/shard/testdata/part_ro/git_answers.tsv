@@ -78,6 +78,8 @@ plain	story-base	".|stories/s1.md|merged|"	1	"the story stories/s1.md existed be
 plain	story-base	"stories|stories/s1.md|deleted|readded"	1	"the story stories/s1.md existed before deleted and is absent at it (deleted, then re-added)"
 plain	story-base	".|stories/s1.md|empty|nosuch"	2	"record-only-diff: UNEVALUABLE \u2014 story is not a file at empty or nosuch: stories/s1.md"
 plain	story-base	".|stories/s1.md|merged|mergedadded"	1	"the story stories/s1.md existed before merged and is absent at it (deleted, then re-added)"
+plain	story-base	".|stories/s1.md|mergedreset|readded"	1	"the story at mergedreset has already been status: review or done"
+plain	story-base	".|stories/s1.md|mergeddocs|readded"	0	""
 plain	story-base	".|stories|ready|records"	2	"record-only-diff: UNEVALUABLE \u2014 story is not a file at ready: stories"
 plain	story-base	".|stories|empty|records"	2	"record-only-diff: UNEVALUABLE \u2014 story is not a file at empty or records: stories"
 plain	story-base	".|stories|ready|"	0	""

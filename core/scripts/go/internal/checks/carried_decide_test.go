@@ -42,7 +42,7 @@ func TestCarriedPriors(t *testing.T) {
 		{"blanks are a space or a tab", both, "## Findings\n#### \tA \t b \t\n#### \u00a0A\u00a0 b\n", []string{"heading A b [-|-]", "heading \u00a0A\u00a0 b [-|-]"}},
 
 		{"a fenced heading", both, "## Findings\n```\n#### A\n```\n#### B\n", []string{"heading B [-|-]"}},
-		{"another mark does not close a fence", both, "~~~\n```\n~~~\n## Findings\n#### B\n  ~~~\n#### C\n", []string{"heading B [-|-]"}},
+		{"another mark does not close a fence", both, "~~~\n```\n~~~\n## Findings\n#### B\n  ~~~\n```\n#### C\n~~~\n", []string{"heading B [-|-]"}},
 		{"two back quotes are no fence", both, "## Findings\n``\n#### A\n``\n", []string{"heading A [-|-]"}},
 
 		{"no Class and no Files line", both, "## Findings\n#### A\ntext\n", []string{"heading A [-|-]"}},

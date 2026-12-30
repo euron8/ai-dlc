@@ -171,8 +171,7 @@ func TestCloseErrorsRoute(t *testing.T) {
 
 func TestCloseErrorsPriorAnchor(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := closeAnchorsTestWorld(t)
-	first := closeTestCommit(t, w, "one", "f.txt", "1")
+	w, first, _ := closeAnchorsTestCommits(t)
 	closeTestPut(t, w.Root+"/live.md", "- sprint: 4\n  sha: "+first+"\n")
 	closeErrWant(t, "control", closeCallOwn(w, ClosePriorAnchor, w.Root+"/live.md", "5"), 0, first)
 	closeErrWant(t, "git", closeCallOwn(closeErrGit(w, closeErrFatal, "rev-parse", "--verify"), ClosePriorAnchor, w.Root+"/live.md", "5"), 2, "git could not answer")
@@ -182,8 +181,8 @@ func TestCloseErrorsPriorAnchor(t *testing.T) {
 
 func TestCloseErrorsCycle(t *testing.T) {
 	basetest.Beside(t)
-	x := closeCycleWorld(t, "ai-dlc/feature/sprint-3")
-	sha := x.commit(closeCycleThree("Sprint 3 brief")...)
+	x := closeCycleBriefedToChange(t, basetest.BetweenRuns, "ai-dlc/feature/sprint-3")
+	sha := closeHead(t, x.w.Root)
 	x.log(closeCycleSec("3", "Brief", 3, sha[:8]))
 	x.want(0, "", "RESULT: PASS")
 	x.log(closeCycleSec("3", "PRD", 3, ""))
@@ -196,9 +195,9 @@ func TestCloseErrorsCycle(t *testing.T) {
 
 func TestCloseErrorsTrunk(t *testing.T) {
 	basetest.Beside(t)
-	r, seed := closeTrunkNewRepo(t)
+	r, made := closeTrunkWith(t, closeTrunkProgram)
+	seed, c1 := made[0], made[1]
 	r.classes("class: a", "paths: .", "validator: ./d/v")
-	c1 := r.commit("d/v", "#!/bin/sh\nexit 0\n")
 	w := r.w
 	call := func(name string, broken base.World, exit int, says string, args ...string) {
 		t.Helper()

@@ -327,7 +327,8 @@ state, so the command REFUSES it with exit 1 and names the file. Restore
     scripts/ai-dlc/go/ai-dlc sprint roll --sprint <sprint_id> \
       [--name "<sprint name>"] [--variant <variant>] [--intensity <intensity>]
 
-This is the pipeline's ONLY rotation point, and it is idempotent — on a
+A pipeline start rotates here and nowhere else; the next sprint of a multi-sprint plan is rotated by
+`deploy-validate.md` section 7. The command is idempotent — on a
 re-plan (`sprint_id` unchanged) it is a no-op, so it is always safe to run.
 When the prior sprint is closed it freezes that sprint to
 `s<N>/sprint-status.yaml` — the path grammar's slot, not the

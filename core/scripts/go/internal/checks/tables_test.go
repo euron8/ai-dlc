@@ -273,7 +273,7 @@ func TestTablesFrozen(t *testing.T) {
 	tablesWant(t, "HEAD of a second worktree", ask(wt), 1, "", "placeholders=1 ")
 	tablesWant(t, "HEAD of the first", ask("."), 0, "", "4 PASS")
 
-	other, _, _ := tablesLinked.Copy(t)
+	other, _, _ := handoffShallow.ReadOnly(t)
 	for name, value := range map[string]string{"GIT_DIR": "/.git", "GIT_WORK_TREE": "", "GIT_COMMON_DIR": "/.git", "GIT_INDEX_FILE": "/.git/index"} {
 		b.w = basetest.Inherit(b.w, name, other.Root+value)
 	}
@@ -566,7 +566,7 @@ func TestTablesMap(t *testing.T) {
 		head = "## Self-Discrimination Map\n"
 		all  = "Pattern 1: CLEAR\nPattern 2: revised\nPattern 3: N/A\n"
 	)
-	b := carriedSeed(t)
+	b := carriedPlain(t)
 	for _, c := range []struct {
 		name, text  string
 		exit        int

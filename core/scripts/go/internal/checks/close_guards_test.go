@@ -74,9 +74,7 @@ var closeErrStopped = base.Out{Err: base.ErrTimeout}
 
 func TestCloseGuardsAnchors(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := closeAnchorsTestWorld(t)
-	first := closeTestCommit(t, w, "one", "f.txt", "1")
-	second := closeTestCommit(t, w, "two", "f.txt", "2")
+	w, first, second := closeAnchorsTestCommits(t)
 	live := w.Root + "/live.md"
 	text := "- sprint: 4\n  sha: " + first + "\n"
 	closeTestPut(t, live, text)
@@ -179,9 +177,8 @@ func TestCloseGuardsRetro(t *testing.T) {
 
 func TestCloseGuardsCycle(t *testing.T) {
 	basetest.Beside(t)
-	x := closeCycleWorld(t, "work")
+	x := closeCycleBriefed(t, "work")
 	x.schema()
-	x.commit(closeCycleThree("Sprint 3 brief")...)
 	x.log(closeCycleSec("3", "Brief", 3, ""))
 	x.want(0, "", "RESULT: PASS")
 	w := x.w
@@ -224,9 +221,9 @@ func TestCloseGuardsStories(t *testing.T) {
 
 func TestCloseGuardsTrunk(t *testing.T) {
 	basetest.Beside(t)
-	r, seed := closeTrunkNewRepo(t)
+	r, made := closeTrunkWith(t, closeTrunkProgram)
+	seed, last := made[0], made[1]
 	r.classes("class: a", "paths: .", "validator: ./d/v")
-	last := r.commit("d/v", "#!/bin/sh\nexit 0\n")
 	w := r.w
 	call := func(name string, broken base.World, says string) {
 		t.Helper()

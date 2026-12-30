@@ -9,6 +9,15 @@ import (
 	"ai-dlc/internal/shard"
 )
 
+// mergeReviewRow is one row of a per-AC table, whatever its result.
+type mergeReviewRow struct {
+	Line   int
+	AC     string // the id the cell begins with, "" for none
+	IDCell string // the whole cell, without `*` and backquotes
+	Result string // the result cell, the same way, no blanks around it
+	Odd    bool   // the row has another number of cells than the table's first
+}
+
 // mergeReviewFailRow is one row of the per-AC table whose result reads FAIL. AC is "-" for a cell with no id.
 type mergeReviewFailRow struct {
 	Line int
@@ -24,15 +33,32 @@ var (
 	mergeReviewHandRE    = regexp.MustCompile(`^(parts|handover|handover-run):`)
 )
 
-// mergeReviewFailRows reads the tables under a file's Acceptance Criteria heading, outside fences. A table's
+// mergeReviewFailRows is the rows whose result reads FAIL.
+func mergeReviewFailRows(data []byte) (out []mergeReviewFailRow) {
+	for _, r := range mergeReviewRows(data) {
+		if mergeReviewFailRE.MatchString(base.LowerASCII(r.Result)) {
+			out = append(out, mergeReviewFailRow{Line: r.Line, AC: mergeReviewDash(r.AC)})
+		}
+	}
+	return out
+}
+
+// mergeReviewRows reads the tables under a file's Acceptance Criteria heading, outside fences. A table's
 // first row names its columns; a table with no `Result` or `Verdict` column is not read, and one with no `AC`
 // column holds the ids in its first.
-func mergeReviewFailRows(data []byte) []mergeReviewFailRow {
+func mergeReviewRows(data []byte) []mergeReviewRow {
+	width := func(cells []string) int {
+		if n := len(cells) - 1; strings.Trim(cells[n], " \t") == "" {
+			return n
+		}
+		return len(cells)
+	}
 	var (
-		out                     []mergeReviewFailRow
+		out                     []mergeReviewRow
 		fence                   mergeReviewFence
 		section, table          bool
 		resultColumn, idsColumn int
+		columns                 int
 	)
 	for i, line := range mergeReviewLines(data) {
 		if fence.Skip(line) {
@@ -51,7 +77,7 @@ func mergeReviewFailRows(data []byte) []mergeReviewFailRow {
 		}
 		cells := strings.Split(line, "|") // cells[0] is what stands before the first bar
 		if !table {
-			table, resultColumn, idsColumn = true, 0, 0
+			table, resultColumn, idsColumn, columns = true, 0, 0, width(cells)
 			for c := 1; c < len(cells); c++ {
 				h := base.LowerASCII(strings.Trim(strings.ReplaceAll(cells[c], "*", ""), " \t"))
 				if resultColumn == 0 && (h == "result" || h == "verdict") {
@@ -66,18 +92,19 @@ func mergeReviewFailRows(data []byte) []mergeReviewFailRow {
 			}
 			continue
 		}
-		if mergeReviewRuleRE.MatchString(line) || resultColumn == 0 || resultColumn >= len(cells) {
+		if mergeReviewRuleRE.MatchString(line) || resultColumn == 0 {
 			continue
 		}
 		plain := strings.NewReplacer("*", "", "`", "")
-		if !mergeReviewFailRE.MatchString(base.LowerASCII(strings.Trim(plain.Replace(cells[resultColumn]), " \t"))) {
-			continue
+		row := mergeReviewRow{Line: i + 1, Odd: width(cells) != columns}
+		if resultColumn < len(cells) {
+			row.Result = strings.Trim(plain.Replace(cells[resultColumn]), " \t")
 		}
-		id := ""
 		if idsColumn < len(cells) {
-			id = mergeReviewACRE.FindString(strings.TrimLeft(plain.Replace(cells[idsColumn]), " \t"))
+			row.IDCell = strings.Trim(plain.Replace(cells[idsColumn]), " \t")
+			row.AC = mergeReviewACRE.FindString(row.IDCell)
 		}
-		out = append(out, mergeReviewFailRow{Line: i + 1, AC: mergeReviewDash(id)})
+		out = append(out, row)
 	}
 	return out
 }

@@ -25,10 +25,7 @@ type StrategyTable struct {
 const strategyBlanks = " \t\n\v\f\r"
 
 var (
-	strategyFenceEnd   = regexp.MustCompile("^[ \t]*(```+|~~~+)[ \t]*$")
-	strategyFenceStart = regexp.MustCompile("^[ \t]*(```+[^`]*|~~~+.*)$")
-	strategyFenceRun   = regexp.MustCompile("^(```+|~~~+)")
-	strategyRule       = regexp.MustCompile(`^:?-+:?$`)
+	strategyRule = regexp.MustCompile(`^:?-+:?$`)
 )
 
 // StrategyLevel is the level of a markdown heading whose text is h, alone or followed by a blank and
@@ -61,29 +58,13 @@ func StrategyParse(story []byte) StrategyTable {
 		return t
 	}
 	var (
-		fence, on, hasRes bool
-		char              byte
-		size, opened      int
+		fence      Fence
+		on, hasRes bool
 	)
 	// A zero byte is dropped before the lines are cut.
 	for i, line := range strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(story), "\x00", ""), "\n"), "\n") {
 		n := i + 1
-		if !fence {
-			opened = n
-		}
-		if fence && strategyFenceEnd.MatchString(line) {
-			run := strings.NewReplacer(" ", "", "\t", "").Replace(line)
-			if run[0] == char && len(run) >= size {
-				fence = false
-				continue
-			}
-		}
-		if !fence && strategyFenceStart.MatchString(line) {
-			body := strings.TrimLeft(line, " \t")
-			fence, char, size = true, body[0], len(strategyFenceRun.FindString(body))
-			continue
-		}
-		if fence {
+		if fence.At(n, line) {
 			continue
 		}
 		if StrategyLevel(line, StrategyHeading) == 2 {
@@ -136,8 +117,6 @@ func StrategyParse(story []byte) StrategyTable {
 			ID: first, Case: cells[1], Kind: cells[2], ResolvesTo: strings.Join(cells[3:], "|"), Line: n,
 		})
 	}
-	if fence {
-		t.Unclosed = opened
-	}
+	t.Unclosed = fence.Opened()
 	return t
 }

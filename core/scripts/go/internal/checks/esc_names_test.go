@@ -315,9 +315,7 @@ func TestEscWorkTreeNameThatEndsInALineEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 		at := escTestStand(t, w, dir)
-		if out := at.Run(base.Cmd{Argv: []string{"git", "init", "-q", "."}}); out.Err != nil || out.Exit != 0 {
-			t.Fatalf("git init: %v %s", out.Err, out.Stderr)
-		}
+		basetest.EmptyAt(t, w, at.Cwd)
 		escTestPut(t, escTestPending(at.Cwd), bogus)
 		if res := EscStatus(at, nil); res.Exit != 1 {
 			t.Errorf("a work tree whose name ends in %q: exit %d, want its own file's finding, 1", end, res.Exit)

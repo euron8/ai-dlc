@@ -162,39 +162,63 @@ func (r carriedRepo) carriedPending(w base.World, file string) (why, refused str
 
 // carriedLegacy says which role file a gate-2 pass ran against, when that file asks for no carried: lines; "" when
 // the pass is checked. The role file is read at the pass's reviewed sha, and in the checkout when it cannot be
-// found there. A role file that is there and cannot be read lets nothing go unchecked, and so does none at all.
-// refused is why git does not say what is at the sha.
+// found there. A role file that is there and cannot be read lets nothing go unchecked, and so does none at all. A
+// sha below a fence that nothing closes may be the pass's own, so where the role file at one asks for the lines the
+// pass is checked. refused is why git does not say what is at a sha.
 func (r carriedRepo) carriedLegacy(w base.World, review []byte) (legacy, refused string) {
 	if r.top == "" {
 		return "", ""
 	}
 	sha, why := carriedSha(review)
 	if why == "" {
-		out := carriedGit(w, r.top, "rev-parse", "-q", "--verify", sha+"^{commit}")
-		if out.Err != nil || out.Exit > 1 || out.Exit == 1 && record.ObjectUnread(out) {
-			return "", r.top + ": git does not say whether " + carriedShaField + " " + sha + " names a commit" + base.GitSaid(out)
-		}
-		if out.Exit != 0 {
-			why = "its " + carriedShaField + " " + sha + " names no commit in " + r.top
+		var asks bool
+		if legacy, asks, why, refused = r.carriedRoleAt(w, sha); refused != "" || asks {
+			return "", refused
 		}
 	}
-	if why == "" {
-		for _, p := range carriedRolePaths {
-			held := carriedGit(w, r.top, "ls-tree", "--full-tree", sha, "--", p)
-			if !carriedRan(held) {
-				return "", r.top + ": git does not say whether " + p + " is tracked at " + sha
-			}
-			if len(held.Stdout) == 0 {
-				continue
-			}
-			role := carriedGit(w, r.top, "cat-file", "blob", sha+":"+p)
-			if !carriedRan(role) || carriedHasDuty(role.Stdout) {
-				return "", ""
-			}
-			return p + " at " + sha, ""
-		}
-		why = "qa.md is tracked at " + sha + " in neither layout"
+	if why != "" {
+		legacy = r.carriedRoleHere(w, why)
 	}
+	if legacy == "" {
+		return "", ""
+	}
+	for _, sha := range carriedShasBelow(review) {
+		if _, asks, _, no := r.carriedRoleAt(w, sha); no != "" || asks {
+			return "", no
+		}
+	}
+	return legacy, ""
+}
+
+// carriedRoleAt reads the role file at a commit: asks when it asks for carried: lines or cannot be read, else its
+// place. why says that the sha leads to none.
+func (r carriedRepo) carriedRoleAt(w base.World, sha string) (at string, asks bool, why, refused string) {
+	out := carriedGit(w, r.top, "rev-parse", "-q", "--verify", sha+"^{commit}")
+	if out.Err != nil || out.Exit > 1 || out.Exit == 1 && record.ObjectUnread(out) {
+		return "", false, "", r.top + ": git does not say whether " + carriedShaField + " " + sha + " names a commit" + base.GitSaid(out)
+	}
+	if out.Exit != 0 {
+		return "", false, "its " + carriedShaField + " " + sha + " names no commit in " + r.top, ""
+	}
+	for _, p := range carriedRolePaths {
+		held := carriedGit(w, r.top, "ls-tree", "--full-tree", sha, "--", p)
+		if !carriedRan(held) {
+			return "", false, "", r.top + ": git does not say whether " + p + " is tracked at " + sha
+		}
+		if len(held.Stdout) == 0 {
+			continue
+		}
+		role := carriedGit(w, r.top, "cat-file", "blob", sha+":"+p)
+		if !carriedRan(role) || carriedHasDuty(role.Stdout) {
+			return "", true, "", ""
+		}
+		return p + " at " + sha, false, "", ""
+	}
+	return "", false, "qa.md is tracked at " + sha + " in neither layout", ""
+}
+
+// carriedRoleHere is the place of the checkout's role file when it asks for no carried: lines; "" otherwise.
+func (r carriedRepo) carriedRoleHere(w base.World, why string) string {
 	for _, p := range carriedRolePaths {
 		at := r.top + "/" + p
 		st, err := w.FS.Stat(at)
@@ -202,13 +226,13 @@ func (r carriedRepo) carriedLegacy(w base.World, review []byte) (legacy, refused
 			continue
 		}
 		if err != nil || !st.IsRegular {
-			return "", ""
+			return ""
 		}
 		role, err := w.FS.ReadFile(at)
 		if err != nil || carriedHasDuty(role) {
-			return "", ""
+			return ""
 		}
-		return at + " (on disk: " + why + ")", ""
+		return at + " (on disk: " + why + ")"
 	}
-	return "", ""
+	return ""
 }

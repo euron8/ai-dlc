@@ -334,8 +334,15 @@ For each completed task, verify:
 - [ ] No files modified outside the teammate's ownership boundary
 - [ ] No hardcoded secrets, credentials, or environment-specific values
 - [ ] Dev agent record in story file is populated (no empty template placeholders)
-- [ ] Story file header `Status:` matches sprint-status.yaml (reject if
-  mismatched; do not treat as a follow-up item)
+- [ ] The story file's status (the `status:` field of its frontmatter, the
+  `**Status:**` header, or both) matches the story's entry in both copies of
+  sprint-status.yaml (reject if mismatched; do not treat as a follow-up item).
+  A story with no entry in either copy of your worktree is no mismatch when
+  `sprint check` or `sprint derive --check`, run with
+  `--story <story file> --lead-root <the lead checkout>`, answers
+  `SKIP story-absent`: the lead checkout has the entry. An entry missing in one
+  copy only is a mismatch, also when the command exits 0, and so is an entry
+  that the lead checkout lacks too.
 - [ ] Any new environment variables are present in both `.env` and the
   environment template file
 - [ ] **Production Integrity Tests exist (HARD GATE — non-deferrable):**
@@ -484,6 +491,10 @@ Write the file's verdict in ONE of two forms, never both: the one line `Verdict:
 A `## Verdict` heading followed by `Verdict: PASS` fails Check 1 in `gate-validation.md`, which reads the heading's next non-blank line and gets `Verdict:`, not a member.
 Per-AC PASS/FAIL rows belong in a table under their own heading; a second verdict line carrying a
 different member fails Check 1 as well.
+
+In a serial validation file that table is `| AC | Result | Expected | Got |` under the heading
+`## Acceptance Criteria`, and every deferred or deploy-pending AC stands in that file with its discharge
+predicate under `## Deferred ACs`.
 
 ## Findings Template
 

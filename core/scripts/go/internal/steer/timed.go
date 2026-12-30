@@ -35,6 +35,9 @@ type TimedAnswer struct {
 	Blocks  []string // each time the block was put up, the newest first, and the first act after it (timedScan.facts)
 	Failed  []string // each act that failed, and when its result came
 	Notes   []string // what goes to standard error
+	// Damaged: a match does not stand for a damaged line that can have held what refuses it. The exit is 2, and the one note
+	// names the line and says what to do.
+	Damaged bool
 }
 
 func timedRefused(token string, notes ...string) TimedAnswer {
@@ -77,17 +80,38 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 	if q.Since != "" && !since.set {
 		return timedRefused(TimedNoHeading, fmt.Sprintf("timed: the lower bound %q is not a timestamp, so no block can be shown to follow it", q.Since))
 	}
-	scan := &timedScan{id: q.ID, acted: acted, since: since, failed: map[string]bound{}}
+	scan := newTimedScan(q.ID, acted, since)
 	rd := newReader(w, origin)
-	rd.see = scan.see
+	rd.see, rd.mtimes = scan.see, o.mtimes
 	count, cands, err := rd.candidates(o.files, false)
 	if err != nil {
 		return usage(err.Error())
 	}
+	for _, f := range o.files {
+		m, err := rd.read(f)
+		if err != nil {
+			return usage(err.Error())
+		}
+		// Nothing of the lead's or the operator's stands in a subagent's file.
+		if m.foreign {
+			continue
+		}
+		for _, d := range m.lost {
+			scan.lost = append(scan.lost, lostLine{file: f, damagedLine: d})
+		}
+	}
 	notes := []string{fmt.Sprintf("timed: scanned %d transcript(s) from %s", len(o.files), o.id)}
+	shown := func(file string) string { return base.ShownName(absolute(w, file)) }
+	// A refusal says how many damaged lines it was taken without.
+	no := func(token string) TimedAnswer {
+		if n := len(scan.lost); n > 0 {
+			notes = append(notes, "timed: "+leftOutNote(n, scan.lost[0].n, shown(scan.lost[0].file)))
+		}
+		return timedRefused(token, notes...)
+	}
 	// An empty list is a fact about the lower bound and denies as no block, never as an unreadable corpus.
 	if len(o.files) > 0 && count == 0 {
-		return timedRefused(TimedNoRecords, notes...)
+		return no(TimedNoRecords)
 	}
 	if len(scan.heads) == 0 && !scan.unbadged {
 		if len(o.files) > 0 {
@@ -112,13 +136,13 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 			}
 			if len(list) > 0 {
 				notes = append(notes, fmt.Sprintf("timed: %s is named by session(s) %s, whose transcript is not on disk in %s", q.ID, strings.Join(list, ", "), o.beside))
-				return timedRefused(TimedPruned, notes...)
+				return no(TimedPruned)
 			}
 		}
-		return timedRefused(TimedNoHeading, notes...)
+		return no(TimedNoHeading)
 	}
 	if len(scan.heads) == 0 {
-		return timedRefused(TimedNoRecommendation, notes...)
+		return no(TimedNoRecommendation)
 	}
 	// The operator records that can answer THIS decision.
 	var spoke []candidate
@@ -149,11 +173,15 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 		at.ms, at.set = ParseTime(q.ActedAt, zone)
 	}
 	v := judge(scan, spoke, q.Binds, q.BindsBadged, q.ActedAt, at, minute, entryOK, w.Now().UnixMilli())
-	a := TimedAnswer{Exit: 1, Answer: v.answer, Late: v.late, Heading: v.heading, Stated: v.stated, Act: v.act, Notes: notes}
-	a.Blocks, a.Failed = scan.facts()
-	if v.heading != "" {
-		a.Exit = 0
+	var a TimedAnswer
+	if v.heading == "" {
+		a = no(v.answer)
+	} else if d, ok := scan.doubt(spoke, v); ok {
+		a = TimedAnswer{Exit: 2, Damaged: true, Notes: []string{timedDoubtNote(q.ID, shown(d.file), d.damagedLine)}}
+	} else {
+		a = TimedAnswer{Answer: v.answer, Late: v.late, Heading: v.heading, Stated: v.stated, Act: v.act, Notes: notes}
 	}
+	a.Blocks, a.Failed = scan.facts()
 	return a
 }
 

@@ -170,9 +170,7 @@ func TestEscWhichTreeIsJudged(t *testing.T) {
 
 	// Another work tree, with its own file.
 	other := escTestStand(t, w, t.TempDir())
-	if out := other.Run(base.Cmd{Argv: []string{"git", "init", "-q", "."}}); out.Err != nil || out.Exit != 0 {
-		t.Fatalf("git init: %v %s", out.Err, out.Stderr)
-	}
+	basetest.EmptyAt(t, w, other.Cwd)
 	escTestPut(t, escTestPending(other.Cwd), bogus)
 	if res := EscStatus(other, nil); res.Exit != 1 {
 		t.Errorf("standing in another work tree: exit %d, want that tree's finding, 1", res.Exit)
@@ -242,10 +240,8 @@ func TestEscSprintArchiveThatCannotBeRead(t *testing.T) {
 
 // A history command that fails is never read as "no history".
 func TestEscHistoryThatFails(t *testing.T) {
-	w, _, _ := escTestWorld(t)
+	w, _, _ := escTestCopy(t, escTestHard)
 	p := escTestPending(w.Root)
-	escTestPut(t, p, escTestEntry("## S50 the block", "HARD_BLOCK", "why"))
-	stubCommit(t, w)
 	escTestPut(t, p, escTestEntry("## S50 the block", "DECIDED_AUTONOMOUSLY", "why"))
 	if res := EscResolution(w, []string{"sprint", "50"}); res.Exit != 1 {
 		t.Fatalf("the control: exit %d, want the relabel, 1", res.Exit)
@@ -273,7 +269,7 @@ func TestEscRelabelUnderAnUnchangedHeading(t *testing.T) {
 	entry := func(status string) string {
 		return "## S50 the block\none\ntwo\nthree\n" + escTestStatus + status + "\nwhy\n"
 	}
-	w, _, _ := escTestWorld(t)
+	w, _, _ := escTestWorldToChange(t, basetest.BetweenRuns)
 	p := escTestPending(w.Root)
 	escTestPut(t, p, entry("OPERATOR_DECISION"))
 	stubCommit(t, w)
@@ -375,10 +371,8 @@ func TestEscPlacesThatCannotBeLookedAt(t *testing.T) {
 // work tree git refuses to answer for.
 func TestEscDamagedRepositoryIsNoEmptyOne(t *testing.T) {
 	basetest.Beside(t)
-	w, _, _ := escTestWorld(t)
+	w, _, _ := escTestCopy(t, escTestHard)
 	p := escTestPending(w.Root)
-	escTestPut(t, p, escTestEntry("## S50 the block", "HARD_BLOCK", "why"))
-	stubCommit(t, w)
 	escTestPut(t, p, escTestEntry("## S50 the block", "DECIDED_AUTONOMOUSLY", "why"))
 	args := []string{"sprint", "50"}
 	if res := EscResolution(w, args); res.Exit != 1 {

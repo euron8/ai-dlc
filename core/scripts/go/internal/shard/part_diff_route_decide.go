@@ -8,6 +8,7 @@ import (
 
 	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/record"
 )
 
 // PartRouteClasses is the classes of a finding that a record-only re-review may close, separated by one blank.
@@ -131,26 +132,43 @@ func partRouteNarrowFault(fs []partRouteFinding) string {
 	return ""
 }
 
-var (
-	partRouteFenceOpen  = regexp.MustCompile("^[ \t]*(```|~~~)")
-	partRouteFenceClose = regexp.MustCompile("^[ \t]*(```+|~~~+)[ \t]*$")
-	partRouteBlanks     = regexp.MustCompile("[ \t]+")
-)
+var partRouteBlanks = regexp.MustCompile("[ \t]+")
 
-// partRouteOutside is a review file's lines outside its fences.
+// partRouteOutside is a review file's lines outside its fences, by the rule the gate and the review merge follow. Those
+// two ask package round, which imports this package; the rule itself is package record's.
 func partRouteOutside(review []byte) (out []string) {
-	in := false
-	for _, l := range partDiffLines(review) {
-		switch {
-		case in:
-			in = !partRouteFenceClose.MatchString(l)
-		case partRouteFenceOpen.MatchString(l):
-			in = true
-		default:
+	fenced, _ := record.FenceLines(review)
+	for i, l := range partDiffLines(review) {
+		if i >= len(fenced) || !fenced[i] {
 			out = append(out, l)
 		}
 	}
 	return out
+}
+
+// partRouteBelow is the lines below a fence that nothing closes.
+func partRouteBelow(review []byte) []string {
+	if _, open := record.FenceLines(review); open > 0 {
+		return partDiffLines(review)[open:]
+	}
+	return nil
+}
+
+// partRoutePriorText is the one sha a prior review says it read, or why its rework is not routed. Whether a line below a
+// fence that nothing closes is an example cannot be told: a replay that is not RED or a sha there is a doubt.
+func partRoutePriorText(name string, review []byte) (sha, why string) {
+	outside, below := partRouteOutside(review), partRouteBelow(review)
+	for _, lines := range [][]string{outside, below} {
+		if run := partRouteReplay(lines); run != "" {
+			return "", fmt.Sprintf("%s carries '%s', a hand-over replay whose result is not RED; a failed replay is re-validated in full", name, run)
+		}
+	}
+	for _, l := range below {
+		if strings.HasPrefix(l, "reviewed-sha:") {
+			return "", name + " carries a reviewed-sha line inside a fence that is never closed"
+		}
+	}
+	return partRouteReviewed(name, outside)
 }
 
 // partRouteReplay is the first hand-over replay line whose result is not RED; "" when there is none.

@@ -1,6 +1,9 @@
 package round
 
-import "ai-dlc/internal/prov"
+import (
+	"ai-dlc/internal/prov"
+	"ai-dlc/internal/record"
+)
 
 // Which lines of a file stand in a code fence, as the two finding readers see them. Both functions follow fences
 // with mergeReviewFence, the rule of the review reader. MergeAdvFindings holds the same rule in a loop of its own;
@@ -26,33 +29,14 @@ func MergeAdvFenceLines(data []byte) (fenced []bool, open int) {
 	for i, line := range mergeAdvLines(data) {
 		in := false
 		if scan.Next(line) == prov.Outside {
-			in, open = mergeFenceNext(&fence, line, i+1, open)
+			in = fence.At(i+1, line)
 		}
 		fenced = append(fenced, in)
 	}
-	return fenced, open
+	return fenced, fence.Opened()
 }
 
 // MergeReviewFenceLines is the reading of the review shards. It knows no provenance block.
 func MergeReviewFenceLines(data []byte) (fenced []bool, open int) {
-	var fence mergeReviewFence
-	for i, line := range mergeReviewLines(data) {
-		var in bool
-		in, open = mergeFenceNext(&fence, line, i+1, open)
-		fenced = append(fenced, in)
-	}
-	return fenced, open
-}
-
-// mergeFenceNext takes line nr: whether it is fenced, and the line that opened the fence open after it.
-func mergeFenceNext(fence *mergeReviewFence, line string, nr, open int) (bool, int) {
-	was := fence.open
-	in := fence.Skip(line)
-	switch {
-	case !fence.open:
-		open = 0
-	case !was:
-		open = nr
-	}
-	return in, open
+	return record.FenceLines(data)
 }
