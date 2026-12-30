@@ -8,7 +8,7 @@ import (
 )
 
 // Gone waits until a process that was stopped is gone: one that was killed is there until the system has collected it, however long
-// that takes. One that was not stopped has to run for as long as the test's process does, so that Go's limit on the package shows it.
+// that takes. One that was not stopped has to run for as long as the test's process does, so that the test is stopped for its silence, which shows it.
 func Gone(t testing.TB, pid int) {
 	t.Helper()
 	if pid <= 1 {

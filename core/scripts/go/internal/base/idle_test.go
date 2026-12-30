@@ -83,7 +83,7 @@ func endIfLeft(t *testing.T, dir string, returned *atomic.Bool) {
 }
 
 // idleLasts is the end of a script that runs until it is stopped, or until the test's process, which started it, is gone: a test that
-// Go's own limit ends runs no clean-up.
+// is stopped for its silence runs no clean-up.
 const idleLasts = `while kill -0 $PPID 2>/dev/null; do sleep 0.1; done`
 
 // runIdle starts c in dir on a goroutine of its own and gives where its answer comes.
@@ -201,6 +201,32 @@ echo x`
 			t.Errorf("want ErrIdle and exit -1, got %+v", out)
 		}
 	})
+
+	// With IdleQuit the first word is QUIT. What the command says then is in Out, and only one that has not ended by it gets the TERM. No
+	// verdict is about speed: the first row waits an hour for the end, and in the second nothing else ends the command.
+	for _, row := range []struct {
+		name, onQuit, says string
+		most               time.Duration
+	}{
+		{"QUIT comes first and is enough", `echo stood here; exit 3`, "stood here\n", time.Hour},
+		{"TERM comes after it", `echo stood here`, "stood here\nasked again\n", 500 * time.Millisecond},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			s := newIdleSeam(t)
+			dir := t.TempDir()
+			old := termGraceNanos.Swap(int64(time.Hour))
+			t.Cleanup(func() { termGraceNanos.Store(old) })
+			script := `trap "` + row.onQuit + `" QUIT; trap "echo asked again; exit" TERM; echo $$ > "$1/main"; : > "$1/ready"; ` + idleLasts
+			res := runIdle(t, dir, Cmd{Argv: []string{"sh", "-c", script, "sh", dir}, Idle: idle, IdleQuit: row.most})
+			s.wantArmed(t, "at the start", idle)
+			waitForFile(t, filepath.Join(dir, "ready"))
+			s.advance(idle)
+			s.goOff()
+			if out := <-res; !errors.Is(out.Err, ErrIdle) || out.Exit != -1 || string(out.Stdout) != row.says {
+				t.Errorf("exit %d, %v, said %q", out.Exit, out.Err, out.Stdout)
+			}
+		})
+	}
 
 	t.Run("the stop asks the whole group to end, not the command alone", func(t *testing.T) {
 		s := newIdleSeam(t)

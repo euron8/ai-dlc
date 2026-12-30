@@ -62716,3 +62716,40 @@ Provenance: batch 286, unit G1, by ai-dlc-7b in a run; id allocated by lead ai-d
 
 verify: manual
 
+## BL-1593 — a Go test package is stopped for taking long, not for being stuck
+
+**DEFECT.** Go gives a test package ten minutes, whatever it does with them. On a busy computer a package whose tests all go on is cut off there, and its run is lost: sixteen runs in batch 286 by the lead's count, one of them a push (0.1514.0, package `update` at 600.5 s, its three running tests 18 to 21 seconds old). And a test that hangs shows only after the same ten minutes.
+
+The first push of 0.1539.0, on 2026-12-29, was red on this limit alone, in five packages: `round`, `checks`, `hooks`, `gate` and `record`.
+
+The shell suite's push hook had judged this better (BL-606): it stopped a run in which nothing was written for a while, and never one for its length. The Go suite did not take that over.
+
+Operator, 2026-12-30: "Take recommendations", on the choice between silence beside the ten minutes, silence in place of both limits of BL-1526 item 4 (recommended), and no change.
+
+Goal, one done condition: a package of the Go suite is stopped when it has written nothing for ten minutes, never for the time it takes, and the stop names the tests that had not ended.
+
+Work list:
+
+1. BUILT. `release go-test` and `release go-gate` start each package with `-timeout=0 -json`, so a line comes for every test that starts, waits, goes on or ends. A package that writes nothing for 600 seconds is stopped. It counts as failed (T1) and the others run on. What is printed is go's text without `-json`; a caller's own `-v` or `-json` still shows what it asks for, but is not handed to go.
+2. BUILT. The stop sends QUIT first. go goes on reading while its test program writes the stack of every goroutine, ends the commands of its tests (`basetest/ending.go`, BL-1588) and exits. What is left after 30 seconds gets TERM, then KILL. The field is `base.Cmd.IdleQuit`; no other command uses it.
+3. BUILT. The four packages that run a share of package `update` through a go of their own (`basetest/share`) pass on what that run prints as it comes, and hand the QUIT on. When the inner run is cut off, they name the tests that ran then; an inner run that has not ended 15 seconds after the QUIT is killed. Its limit of nine minutes is gone.
+
+What a push shows for a stopped package: the output of the tests that had not ended, with the stacks, then `SILENT: <package> wrote nothing for 600 seconds and was stopped; not ended: <tests>`. Its line in `ai-dlc-gate-readings.jsonl` has exit -1. It leaves no pass (BL-1591).
+
+Limits:
+
+- One test that prints nothing for ten minutes is stopped though it works. The longest test of the suite itself on record took 255 seconds; the tests that only run a share took up to 544, and pass on progress now.
+- A test that prints for ever is never stopped. Nor is a program that a test left running, that holds the output and prints on: go gave it one minute after the last test, and now a person must stop the run.
+- Building counts as silence. In the three gates whose logs could be matched, a package's whole time was at most 9.3 seconds more than its tests'.
+- A program that a test left running and that holds the output is found after ten minutes; go gave it one minute. The line says so.
+- Of what a passed test printed past its log, the lines that begin with four spaces, or with eight or more, are not shown when its package fails; go shows them. What a failed test printed so can stand apart from it, for go itself puts such a line down to the test it named last.
+- A `verify:` line of this backlog starts `go test` itself and keeps go's ten minutes. A `-timeout` that the caller of `release go-test` gives holds too.
+- A test program that a test starts from its own binary dies of the QUIT as before, without a clean-up.
+
+Step: n/a
+
+Provenance: batch 286, cluster SILENCESTOP; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1546.0).** Batch 286, cluster SILENCESTOP. Items 1 to 3.
+
+verify: sh cd core/scripts/go || exit 9; n="$(go test -count=1 -v -run "^(TestGoTestStopsASilentPackage|TestGoTestSilentNames|TestGoTestSilentIsNoPass)$" ./internal/release | grep -cE "^--- PASS: TestGoTest(StopsASilentPackage|SilentNames|SilentIsNoPass) ")"; [ "$n" = 3 ] || exit 1

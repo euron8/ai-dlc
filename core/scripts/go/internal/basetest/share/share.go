@@ -1,4 +1,4 @@
-// Package share divides the tests of package internal/update among several test binaries, so that each has Go's time limit to itself.
+// Package share divides the tests of package internal/update among several test binaries, which run side by side.
 // Package update leaves out what Table names, and each package that Table names runs its part.
 package share
 
@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -142,10 +143,14 @@ func Out(dir string) (int, error) {
 	return len(matched(Skip(), tests)), err
 }
 
+// quitWait is how long the inner run may take to end by a QUIT. `release go-test` gives the whole package 30 seconds.
+const quitWait = 15 * time.Second
+
 // Run runs the share of the package whose test calls it, found by the name of its directory: every test of the share passes, or skips
-// itself. The run is the push hook's, with its environment; its limit is under Go's, so that it ends, and what it said is shown,
-// before the calling binary's own. A flag of the calling run, -race say, does not reach it, and go's own cache does not know what it read:
-// a caller sets -count=1.
+// itself. The run is the push hook's, with its environment. It has no limit of its own, and what it prints is said here as it comes: so
+// `release go-test`, which stops a package that is silent, sees how the inner run goes on. It stops with a QUIT, which is handed on, for
+// the stacks. Where the calling run has a limit the inner one ends before it. A flag of the calling run, -race say, does not reach it, and
+// go's own cache does not know what it read: a caller sets -count=1.
 func Run(t *testing.T) {
 	here, err := os.Getwd()
 	if err != nil {
@@ -171,7 +176,29 @@ func Run(t *testing.T) {
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // its own group, which nothing outlives
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGTERM) }
 	c.WaitDelay = 5 * time.Second
-	out, failed := c.CombinedOutput()
+	said := &reader{to: t.Output()}
+	c.Stdout, c.Stderr = said, said
+	quit := make(chan os.Signal, 1) // taken before the start: this process does not die of it and leave the inner run
+	signal.Notify(quit, syscall.SIGQUIT)
+	defer signal.Stop(quit)
+	failed := c.Start()
+	if failed == nil {
+		over := make(chan struct{})
+		go func() {
+			select {
+			case <-quit:
+				syscall.Kill(-c.Process.Pid, syscall.SIGQUIT) // not ctx: its TERM would end go, and what the test program says with it
+				select {
+				case <-over:
+				case <-time.After(quitWait): // go waits for whoever holds its test program's output, and it is about to lose this process
+					syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
+				}
+			case <-over:
+			}
+		}()
+		failed = c.Wait()
+		close(over)
+	}
 	if c.Process != nil {
 		// go ends at once by the TERM. Its test program ends the commands of its tests first, which takes the grace of package base, 2 seconds.
 		for end := time.Now().Add(8 * time.Second); syscall.Kill(-c.Process.Pid, 0) == nil && time.Now().Before(end); {
@@ -179,19 +206,20 @@ func Run(t *testing.T) {
 		}
 		syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
 	}
-	said, ended, skipped := results(out)
+	said.end()
+	ended, skipped := said.ended, said.skipped
 	slices.Sort(want)
 	slices.Sort(ended)
 	if failed != nil || !slices.Equal(want, ended) {
 		t.Errorf("%v: %v; %d tests passed or were skipped, and the source of package update has %d", c.Args, failed, len(ended), len(want))
+		if ran := said.running(); len(ran) > 0 {
+			t.Errorf("began and did not end: %s", strings.Join(ran, ", "))
+		}
 		for _, name := range want {
 			if !slices.Contains(ended, name) {
 				t.Errorf("neither passed nor was skipped: %s", name)
 			}
 		}
-	}
-	if t.Failed() || testing.Verbose() {
-		t.Logf("%s", said)
 	}
 	t.Logf("%d tests of package update passed or were skipped here; skipped, subtests too: %q", len(ended), skipped)
 }
@@ -199,32 +227,67 @@ func Run(t *testing.T) {
 // inner is the words of the go test that runs a share. Where the calling run logs what its tests read, in the file log, the inner one does
 // too, beside it: `release go-test` rests a pass on both.
 func inner(pattern, log string) []string {
-	args := []string{"test", "-count=1", "-timeout=9m", "-json", "-run", pattern, "ai-dlc/internal/update"}
+	args := []string{"test", "-count=1", "-timeout=0", "-json", "-run", pattern, "ai-dlc/internal/update"}
 	if log != "" {
 		args = append(args, "-args", "-test.testlogfile="+log+Log)
 	}
 	return args
 }
 
-// results reads what go test -json printed: the text, the tests that passed or skipped themselves, and each skip, a subtest's too.
-func results(out []byte) (text string, ended, skipped []string) {
-	var said strings.Builder
-	for _, line := range bytes.SplitAfter(out, []byte("\n")) {
-		var e struct{ Action, Test, Output string }
-		if json.Unmarshal(line, &e) != nil {
-			said.Write(line) // no event: go's own words
-			continue
+// reader reads what go test -json prints, as it comes: the text goes to to, and it keeps the tests that passed or skipped themselves, each skip,
+// a subtest's too, and which tests run.
+type reader struct {
+	to             io.Writer
+	part           []byte // the beginning of a line
+	ended, skipped []string
+	runs           []string // began, do not wait for their turn, and have not ended
+}
+
+func (r *reader) Write(p []byte) (int, error) {
+	r.part = append(r.part, p...)
+	for {
+		line, rest, whole := bytes.Cut(r.part, []byte("\n"))
+		if !whole {
+			return len(p), nil
 		}
-		said.WriteString(e.Output)
-		if e.Test == "" || e.Action != "pass" && e.Action != "skip" {
-			continue
-		}
-		if e.Action == "skip" {
-			skipped = append(skipped, e.Test)
-		}
-		if !strings.Contains(e.Test, "/") {
-			ended = append(ended, e.Test)
+		r.line(r.part[:len(line)+1])
+		r.part = rest
+	}
+}
+
+// end reads a last line that has no end.
+func (r *reader) end() { r.line(r.part) }
+
+// running is the tests that began and did not end, without those that wait for a subtest of theirs.
+func (r *reader) running() (names []string) {
+	for _, name := range r.runs {
+		if !slices.ContainsFunc(r.runs, func(other string) bool { return strings.HasPrefix(other, name+"/") }) {
+			names = append(names, name)
 		}
 	}
-	return said.String(), ended, skipped
+	return names
+}
+
+func (r *reader) line(line []byte) {
+	var e struct{ Action, Test, Output string }
+	if json.Unmarshal(line, &e) != nil {
+		r.to.Write(line) // no event: go's own words
+		return
+	}
+	io.WriteString(r.to, e.Output)
+	switch e.Action {
+	case "run", "cont":
+		r.runs = append(r.runs, e.Test)
+	case "pause", "pass", "skip", "fail":
+		r.runs = slices.DeleteFunc(r.runs, func(name string) bool { return name == e.Test })
+	}
+	if e.Test == "" || e.Action != "pass" && e.Action != "skip" {
+		return
+	}
+	if e.Action == "skip" {
+		r.skipped = append(r.skipped, e.Test)
+	}
+	if !strings.Contains(e.Test, "/") {
+		r.ended = append(r.ended, e.Test)
+	}
 }

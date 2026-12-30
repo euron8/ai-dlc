@@ -101,6 +101,7 @@ func TestSignalledTestProgramEndsItsCommands(t *testing.T) {
 		{"TERM", []string{"-test.paniconexit0"}, 0, syscall.SIGTERM, 143},
 		{"INT", []string{"-test.paniconexit0"}, 0, syscall.SIGINT, 130},
 		{"HUP", []string{"-test.paniconexit0"}, 0, syscall.SIGHUP, 129},
+		{"QUIT", []string{"-test.paniconexit0"}, 0, syscall.SIGQUIT, 131},
 		{"HUP, which it was started to ignore, then TERM", []string{"-test.paniconexit0"}, syscall.SIGHUP, syscall.SIGTERM, 143},
 		{"TERM to a copy that a test starts", nil, 0, syscall.SIGTERM, -1},
 	} {
@@ -189,3 +190,26 @@ func TestWorldsLeaveTheList(t *testing.T) {
 		}
 	}
 }
+
+// neverRead is an output that nobody reads.
+type neverRead struct{}
+
+func (neverRead) Write([]byte) (int, error) { select {} }
+
+// A QUIT writes where every goroutine stands, and does not wait for ever for a reader.
+func TestSayStacks(t *testing.T) {
+	stands, over := make(chan struct{}), make(chan struct{})
+	go func() { close(stands); standsHere(over) }()
+	<-stands
+	defer close(over)
+	for said := ""; !strings.Contains(said, "standsHere"); { // until that goroutine has come so far
+		var b strings.Builder
+		sayStacks(&b, time.Hour)
+		if said = b.String(); !strings.HasPrefix(said, "SIGQUIT: quit\n\ngoroutine ") || !strings.Contains(said, "TestSayStacks") {
+			t.Fatalf("%s", said)
+		}
+	}
+	sayStacks(neverRead{}, time.Millisecond)
+}
+
+func standsHere(over chan struct{}) { <-over }

@@ -98,7 +98,7 @@ func Resting(what, function string) (waiting, others int) {
 	return waiting, others
 }
 
-// Until returns once one of the conditions holds. No clock ends it: Go's limit on the package ends a test that hangs, and names it.
+// Until returns once one of the conditions holds. No clock ends it: `release go-test` stops a package that is silent, and names the test that hangs.
 func Until(conditions ...func() bool) {
 	for {
 		for _, holds := range conditions {

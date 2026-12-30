@@ -732,7 +732,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// endWithParent ends this program, which a test started, once the test's process is gone: Go's limit on a package ends a test without its
+// endWithParent ends this program, which a test started, once the test's process is gone: a stop for silence ends a test without its
 // clean-up, and what the test started must not stay.
 func endWithParent(parent int) {
 	for os.Getppid() == parent {
@@ -741,7 +741,7 @@ func endWithParent(parent int) {
 	os.Exit(2)
 }
 
-// waitForFile returns once the file is there. No clock ends it: Go's limit on the package ends a test that hangs, and names it.
+// waitForFile returns once the file is there. No clock ends it: `release go-test` stops a package that is silent, and names the test that hangs.
 func waitForFile(t *testing.T, path string) {
 	t.Helper()
 	for {

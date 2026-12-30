@@ -28,6 +28,8 @@ func goTestAsk(args []string) (flags, packages []string, all bool, err error) {
 	return flags, packages, all, nil
 }
 
-// goTestWords begin every go test the verbs start, after the program itself. With -count=1 no result comes from go's own cache, which does
-// not know what a program read that a test started. What need not run again is goPasses' to say.
-var goTestWords = []string{"test", "-count=1", "-p", "1"}
+// goTestWords begin every go test the verbs start, after the program itself. No clock ends a package: -timeout=0 takes away the ten minutes
+// that go gives one by default, and -json makes go hand on what a test program says as it comes, so that goTester.goTest sees a silent one.
+// With -count=1 no result comes from go's own cache, which does not know what a program read that a test started. What need not run again is
+// goPasses' to say.
+var goTestWords = []string{"test", "-count=1", "-p", "1", "-timeout=0", "-json"}

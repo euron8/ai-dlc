@@ -38,7 +38,7 @@ func TestAdjudWriteOnceTwoWriters(t *testing.T) {
 		return second.Alive(pid)
 	})
 	second.Lock = func(l base.LockSpec) (func(), error) {
-		l.Wait = time.Hour // longer than Go lets the package run: the first writer may be held up for as long as it likes
+		l.Wait = time.Hour // longer than a package may be silent: the first writer may be held up for as long as it likes
 		return lock(l)
 	}
 	path := first.Root + "/x"

@@ -58,8 +58,8 @@ func mergeReviewMainInstall() map[string]string {
 const mergeReviewMainDir = "a directory\n"
 
 // mergeReviewMainReads answers git's reads of a repository nothing has changed from the first answer. Any other git
-// command makes every read ask again; a read that failed is never kept. A time limit on a git becomes an hour, longer than Go lets the
-// package run, so that a busy machine does not decide a test.
+// command makes every read ask again; a read that failed is never kept. A time limit on a git becomes an hour, so that a
+// busy machine does not decide a test.
 func mergeReviewMainReads(run func(base.Cmd) base.Out) func(base.Cmd) base.Out {
 	kept := map[string]base.Out{}
 	return func(c base.Cmd) base.Out {

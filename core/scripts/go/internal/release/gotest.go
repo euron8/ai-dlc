@@ -1,6 +1,7 @@
 package release
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -16,6 +17,8 @@ const GoTestVerb = "release go-test"
 const (
 	goTestWidth    = 2                      // packages at a time
 	goTestLook     = 250 * time.Millisecond // between two looks at what runs
+	goTestSilence  = 600 * time.Second      // a package that has written nothing for that long is stopped
+	goTestQuit     = 30 * time.Second       // so long it may say where it stood and end what it started; basetest and basetest/share need less
 	goTestCacheEnv = "AI_DLC_GO_CACHE"      // package basetest refuses a run that has none
 	goTestAllEnv   = "AI_DLC_GO_TEST_ALL"   // 1: no pass is used, and every package runs
 )
@@ -33,7 +36,8 @@ type goTestEnd struct {
 
 // LeadGoTest runs each named package, or with none named each of the module, as a `go test -count=1 -p 1` of its own, two at a time, also
 // while a push gate runs. A package whose tests passed and of which no input has changed since does not run (goPasses): a line says when it
-// passed. With -all every package runs, and with a flag of go test or with base.ListMakersEnv too. What go printed goes out when its package has ended; the verb's own
+// passed. With -all every package runs, and with a flag of go test or with base.ListMakersEnv too. A package that writes nothing for ten
+// minutes is stopped and has failed; one that goes on writing may take as long as it does. What go printed goes out when its package has ended; the verb's own
 // lines go to standard error. After the last package it trims Go's shared build cache (trimCache), which changes nothing of the answer.
 //
 // Exit 0: every package passed, now or before. Exit 1, Values "outcome": T1 a package failed. Exit 2: it could not run.
@@ -115,12 +119,21 @@ func goTestWhole(w base.World) []string {
 	return env
 }
 
-// goTestWith runs a command in the module with these variables and no other. A signal ends go at once and leaves its test program, which then
+// goTestCmd is a command in the module with these variables and no other. A signal ends go at once and leaves its test program, which then
 // ends the commands of its tests.
+func goTestCmd(w base.World, env []string, argv ...string) base.Cmd {
+	return base.Cmd{Dir: goTestModule(w), Argv: append(append([]string{"/usr/bin/env", "-i"}, env...), argv...), OwnGroup: true, EndsOwn: true}
+}
+
+// goTestWith runs goTestCmd.
 func goTestWith(w base.World, env []string, argv ...string) base.Out {
-	out := w.Run(base.Cmd{Dir: goTestModule(w), Argv: append(append([]string{"/usr/bin/env", "-i"}, env...), argv...), OwnGroup: true, EndsOwn: true})
-	if out.Err == nil && (out.Exit == 126 || out.Exit == 127) { // env's own word for a program that does not start
-		out.Err = fmt.Errorf("%s does not start: %s", argv[0], base.TrimSpaceC(string(out.Stderr)))
+	return goTestStarted(w.Run(goTestCmd(w, env, argv...)), argv[0])
+}
+
+// goTestStarted is what goTestCmd left, with env's own word for a program that does not start as the error it is.
+func goTestStarted(out base.Out, program string) base.Out {
+	if out.Err == nil && (out.Exit == 126 || out.Exit == 127) {
+		out.Err = fmt.Errorf("%s does not start: %s", program, base.TrimSpaceC(string(out.Stderr)))
 	}
 	return out
 }
@@ -296,16 +309,39 @@ func (t *goTester) plan(packages []string) {
 	}
 }
 
-// goTest is one package's go test. What its tests start and read is written down beside the build cache; where that cannot be, they run
-// all the same and leave no pass.
+// goTest is one package's go test. It has no limit on its time: it is stopped when it has written nothing for goTestSilence, and is then a
+// package that failed, with Exit -1, which names the tests that had not ended. What its tests start and read is written down beside the
+// build cache; where that cannot be, they run all the same and leave no pass.
 func (t *goTester) goTest(pkg string) base.Out {
-	argv := append(append([]string{"go"}, goTestWords...), t.flags...)
+	argv := append(append([]string{"go"}, goTestWords...), goTestHanded(t.flags)...)
 	argv, env := append(argv, pkg), t.env
 	if starts := t.file(pkg, "starts"); t.bare == "" && t.W.FS.WriteFile(starts, base.StartsHead(t.W.Root), 0o644) == nil {
 		env = append(slices.Clone(env), base.StartsFileEnv+"="+starts)
 		argv = append(argv, "-args", "-test.testlogfile="+t.file(pkg, goTestLogs[0]))
 	}
-	return goTestWith(t.W, env, argv...)
+	var silent time.Time // since when it is being stopped
+	c := goTestCmd(t.W, env, argv...)
+	c.Idle, c.IdleQuit = goTestSilence, goTestQuit
+	c.Alive = func() bool { silent = t.W.Now(); return false }
+	out := t.W.Run(c)
+	stopped := errors.Is(out.Err, base.ErrIdle)
+	if !stopped {
+		silent = time.Time{}
+	}
+	said := goTestRead(out.Stdout, silent)
+	if stopped {
+		out.Err, out.Exit = nil, -1
+	}
+	if events, every := goTestShows(t.flags); !events {
+		out.Stdout = []byte(said.plain(out.Exit != 0, every))
+	}
+	if stopped {
+		if n := len(out.Stdout); n > 0 && out.Stdout[n-1] != '\n' { // go ended within a line
+			out.Stdout = append(out.Stdout, '\n')
+		}
+		out.Stdout = append(out.Stdout, said.silent(pkg, goTestSilence)...)
+	}
+	return goTestStarted(out, argv[0])
 }
 
 // end takes what a package's run left, and keeps its pass.
