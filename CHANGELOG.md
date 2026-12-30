@@ -19,6 +19,87 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1548.0] - 2026-12-30
+
+### A retro's party-mode block has to cite the transcript the retro cites (BL-1422)
+
+- `check retro-evidence` took the first citation of the transcript in the retro document and never looked at the provenance block, and `provenance check` looks only at the form of the block's `transcript_path`. So a block that cites another file passed both when the text beside it cites the right one. `check retro-evidence` now refuses it, with the code `BLOCK_CITATION`.
+- The block's path has to be the sprint's transcript, from the project's root, and its commit the one the document cites or another that holds the same transcript.
+- What a project does about one: write the citation the document gives, `<path>@<sha>`, into the block's `transcript_path` and commit the retro document. The transcript is not touched.
+- `check retro-evidence` now reads `provenance-block.json` from where `provenance check` does, and exits 2 when it finds none.
+
+### A provenance block whose `lead_role` was never filled in is refused (BL-1401)
+
+- The taught line `lead_role: <the step file ...>` passed `provenance check` when it was left as it stands. It is refused now, and `provenance stamp` refuses to copy it, or an unfilled `invoked_at` or `mode`, from a pass onto a story. The merge of review shards refused it already; all three ask one function.
+- What a project does about one: write into the block the step file that started the evaluation, or for `invoked_at` and `mode` what the pass ran with. For a story whose block came from a pass, correct the pass and stamp the story again.
+- Still open: an optional field, such as `artifact`, still passes with its placeholder.
+
+### One package reads provenance blocks for the fold rule (BL-1409)
+
+- The strict reader that `check fold-architect` used was a second parser in another package. It is now part of package `prov`, and its answers are the same. Other hand-written readers remain and are listed in BL-1409.
+
+### Verdicts, finished seats, waivers and capability ids are each read by one rule (BL-1414, BL-1417, BL-1420, BL-1421)
+
+Five checks had a reading of their own for something another check already decides, so the two could answer differently about one file. Each now asks the check that owns the question. Where the two differed, the stricter answer holds, but for one that is named under the ids:
+
+- **Review verdicts (`review verdicts`).** Refused now: `Verdict:` with the value on the next line, and a verdict whose value is directly followed by a Windows line end. Write `Verdict: APPROVED` on one line, or a `## Verdict` heading with the value below it, and save the file with plain line ends. The verb needs the installed `gate-validation.md` and the role file of the gate asked for; without them it stops with exit 2.
+- **The same verdicts read by `round merge check-serial`, the gate transition and the start of gate 3.** Refused now, as `review verdicts` already did: a tab before the value, on the verdict line or on the line below the heading, a file with a NUL byte, a verdict in text that is not UTF-8, and a line that is a verdict line but for a special blank or letter outside ASCII. Write the verdict with plain blanks and letters. The review merge refuses the last of these too, and names the shard that holds the line.
+- **Finished seats (`review seats`).** A seat's file whose closing line carries a hash that no longer matches the file, or that is not UTF-8, is `REDISPATCH`. Dispatch the seat again.
+- **Deferred criteria at deploy.** An operator authorization counts only in an escalation entry whose status is RESOLVED or OVERRIDDEN, with one status on its status line. When the operator has decided, set the entry's status. An entry that rests on a released timed decision needs no change, unless it names two different decisions: keep one. A special blank or letter that decides what a line of the entry says stops the check with exit 2 and names the line.
+- **Waivers for a spawn (the dispatch hook, before the gate adjudicator).** The hook takes a waiver only from an entry that Check 22 takes it from: the row is named under the same heading as the OVERRIDDEN status, that heading names the sprint, and the status line holds one status. A repair written under a smaller heading still counts. A name that two spawns of the sprint share waives neither: name the spawn by its `tool_use_id`. When the sprint has a recorded spawn, an escalation file that cannot be read as entries (text that is not UTF-8, a control byte, a no-break space that decides where an entry begins or what it says) now refuses the dispatch and names the line to repair.
+- **Requirement and capability ids (`requirements precheck` and the mirror of the requirements).** An id is read to the end of its word: `LR-S9-9a` no longer reads as `LR-S9-9`, and a SPEC that declares only `CAP-1a` no longer covers `CAP-1`. A functional requirement must name a capability the SPEC declares in its list; a mere mention elsewhere in the SPEC no longer counts, so add the capability or correct the citation. A SPEC whose capabilities cannot be read is a finding. Where the slot holds a number, a bullet of the slot or the PRD with that number and another id (`LR-S9-9` and `LR-S9-9a`) is refused, as before; the mirror now also refuses it when one stands in the slot and the other in the PRD, where it wrote the first over the second. An id is a whole number with no suffix: write one requirement with the same number in both files, and give a second requirement the next unused one. One answer is looser. `(CAP-1a)` is now taken as a citation where the SPEC declares `CAP-1a`, as `check spec-join` takes it; before, the precheck said that the requirement cites nothing.
+
+### Six rules that were written twice are now written once (BL-1411, BL-1419, BL-1425)
+
+What changes in a project:
+
+- An agent definition of your own that only quotes the marker of a generated one is no longer taken for a generated one when a teammate is dispatched. Before, the teammate could be started from that file with its pinned model taken from there, or the file was called stale.
+- A story's gate 3 closes on a waived check 22 only when the adjudication's own rule waives it. Newly refused is a verdict word written with an escape. A waiver that names another sprint than the verdict's is refused too; our own programs record none.
+- Before the first gate the lead runs `check spawn-ledger` in place of a search of the ledger. The search also showed dispatches the check does not judge, and violations already cleared.
+- Uninstall takes our block out of `.gitignore` with the program that wrote it, and no longer needs `jq` for that. A last line of yours with no line end keeps having none. When the block cannot be taken out, uninstall says so, and lists `.gitignore` among what is left.
+- A file name that carries a sprint number is refused when its path names two different ones of more than 15 digits each; such numbers are not told apart. Before, it was let through.
+
+The sixth rule changes no answer: whether a message typed while the lead was working came from the operator.
+
+Still open: the file name the write check suggests and the place `sync artifact-paths` gives can differ (BL-1425), and the analysis of transcripts has its own test for a queued message (BL-1411).
+
+### A review that went on by its timer is recorded by a command, and its release is checked as other timed decisions are (BL-1406, BL-1408, BL-1415)
+
+For a project that uses ai-dlc:
+
+- When the waiting time of a decision has passed with no answer, the lead runs `decision proceed` in place of writing the `**Proceeded:**` line by hand. The rule text and the hooks say so. For a stopped review the command takes a new form, `--release RESOLUTION <KIND> <pass file>`; `--release NONE` is for a decision that no program reads.
+- The command wants the line `**Filed at step:**` in the decision's entry, and the rule text now lists it among the lines to file. An open entry without it is refused with a message that names the line: add it with the step the decision was filed at, and run the command again. An entry filed at deploy validation also needs `**Reversible:** <the undo command>`; where the act cannot be undone and the block did not name it, or the block does not carry the release, put the decision again under a new id, with a new waiting time.
+- An entry whose `**Proceeded:**` line was written by hand stands: go on with its record or its work.
+- Changed answer: a stopped review no longer goes on by a timed decision that was marked `**Unbound:**` or that has released another record already. Quote the operator in `operator_authorization:`, or put the stop to the operator again under a new id. This is asked only while the stopped pass is the newest of its series; where a later pass has run, the record keeps its release.
+- Changed answer: the gate no longer takes a timed decision that the operator answered on a question menu after the work went on. Until now only a typed answer ended it. Record the resolution again with the operator's words. An answer picked on a menu that is under 12 characters, which no record can quote, ends no release; a typed one still does, and the rule text says how to go on from it.
+- When a block does not carry its release, the refusal also names the words its message lacked, for an act that cannot be undone too.
+- An entry for a decision is still filed by hand, so BL-1406 stays open.
+
+For work on ai-dlc itself:
+
+- The reader that finds a file's seal row in a damaged write ledger stands in package `seal`, beside the one for a sound ledger, and no longer in package `round`. The mark of `round wait` has package `seal` compare a file with its row, in three places where it did so itself. No answer changes.
+- A test holds the table that says which step answers a deferred finding to the step files, in both directions.
+
+### Three checks ask git once for what they asked several times (BL-1470)
+
+- `check held-stories` asks once where the lead records lie, not once for each story it looks up. `check artifact-budget` asks once for the shared git directory, for all the in-flight rows of a snapshot. Table 4 of `check gate3-tables` reads the story once, and a commit named twice is resolved once.
+- Their answers do not change. How many starts of git this saves in a project is not counted.
+- Still open: tables 4 and 7 of one run of gate 3 each open the repository, the commits and the story again.
+
+### The check of acceptance criteria reads the sprint status file as every other check does (BL-1404)
+
+- `check ac-falsifiability` takes the sprint and `planned_close` from the one reader of `sprint-status.yaml`. Every form of the two lines that it refused before is still refused.
+- Refused now: a `planned_close` in backticks, or written plain with a tab before its `# comment`; a `sprint:` line with a form feed, a vertical tab or a lone carriage return in it or before it; a `sprint:` number in the second status file that is too large to hold. Write the time plain or in quotes, and a space before the `#`.
+- When a criterion carries `run_not_before`, the check needs the sprint-status schema that the installer puts in place; without it the answer is exit 2.
+
+### Package `jointest` can no longer be cut off for taking long, so its backlog entry is closed (BL-1595)
+
+For work on ai-dlc itself; nothing changes in a project that uses it.
+
+- BL-1595 is closed: package `jointest` can no longer be cut off for taking long, because 0.1546.0 took the ten-minute limit away, and it took 71 to 309 seconds in the eleven push gates up to that of 0.1546.0 that ran more of its tests side by side. Why two runs beside many others were so slow is not known; that question is BL-1591 item 7.
+- BL-1470, BL-1526 and BL-1585 spoke of the ten minutes as a limit that stands. They now say that it is gone.
+- BL-1186 now says that two parts of its gate-3 freeze that are not built, the gate-1 pin and the evidence a dev files outside its report, are left so by the operator's ruling, and where it says what would reopen them.
+
 ## [0.1547.0] - 2026-12-30
 
 ### The tests of the session commands start git less often (BL-1585)

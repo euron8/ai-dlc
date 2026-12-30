@@ -1,10 +1,12 @@
 package hooks
 
 import (
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/checks"
 	"ai-dlc/internal/record"
 )
 
@@ -15,8 +17,12 @@ type agentWaiverKeys struct {
 	Invalid []agentWaiverRow
 }
 
-// agentWaiverRow is one row that needs a repair. Name is "" when it equals the role, which names no one spawn.
-type agentWaiverRow struct{ ID, Name string }
+// agentWaiverRow is one row that needs a repair. Name is "" when it equals the role, which names no one spawn. Tells is false
+// for a name that Check 22 takes for no one row: an entry then waives the row by its id alone.
+type agentWaiverRow struct {
+	ID, Name string
+	Tells    bool
+}
 
 func (r agentWaiverRow) key() string {
 	if r.ID != "" {
@@ -27,6 +33,7 @@ func (r agentWaiverRow) key() string {
 
 func agentWaiverKeysOf(rows []record.SpawnRow, stopped []record.SpawnStoppedRow, sprint int64, shardable func(role string) bool) agentWaiverKeys {
 	k := agentWaiverKeys{Names: map[string]bool{}}
+	tells := checks.SpawnNameTells(rows, sprint)
 	add := func(name string) {
 		if name != "" {
 			k.Names[name] = true
@@ -43,7 +50,7 @@ func agentWaiverKeysOf(rows []record.SpawnRow, stopped []record.SpawnStoppedRow,
 		add(r.ToolUseID)
 		add(name)
 		if r.Shard == agentShardInvalid && shardable(r.Role) && (r.ToolUseID != "" || name != "") {
-			k.Invalid = append(k.Invalid, agentWaiverRow{r.ToolUseID, name})
+			k.Invalid = append(k.Invalid, agentWaiverRow{r.ToolUseID, name, tells(r)})
 		}
 	}
 	for _, s := range stopped {
@@ -67,8 +74,6 @@ var (
 	agentWaiverRemedyRE   = regexp.MustCompile(`^(- )?\*\*Remediation[^*]*:\*\*`)
 	agentWaiverSubheadRE  = regexp.MustCompile(`^###` + agentWaiverSpace + `*Remediation`)
 	agentWaiverInlineRE   = regexp.MustCompile(`(^|[^A-Za-z])Remediation:`)
-	agentWaiverStatusRE   = regexp.MustCompile(`^\*\*[Ss]tatus:\*\*` + agentWaiverSpace + `*`)
-	agentWaiverTokenRE    = regexp.MustCompile(`[A-Z_]+`)
 	agentWaiverSubjectRE  = regexp.MustCompile(`^(Blocker type|Context|Decision|Spawn)`)
 	agentWaiverSentenceRE = regexp.MustCompile(agentWaiverEnd)
 	agentWaiverWordRE     = regexp.MustCompile(`[^a-z0-9'-]+`)
@@ -76,59 +81,30 @@ var (
 	agentWaiverNegateRE   = regexp.MustCompile(`^(no|not|never|none|nor|without|cannot)$|n't$`)
 	agentWaiverExceptRE   = regexp.MustCompile(`exception \([1-4]\)([^-]|$)|exception [1-4]([^0-9-]|$)|data-dependency|pass-repair-pass|authoring-chain|serial-document`)
 	agentWaiverAgainRE    = regexp.MustCompile(`re-?dispatch`)
-	agentWaiverNameRE     = regexp.MustCompile(`[A-Za-z0-9_.-]+`)
 )
 
-// agentWaivers reads the escalation file for a sprint: the headings of the overridden entries that settle the spawn
-// check and name no spawn of the sprint, and the rows that no overridden entry names and repairs. An entry runs
-// from one `## ` heading to the next; its last status counts.
-func agentWaivers(text string, sprint string, keys agentWaiverKeys) (unnamed []string, uncovered []agentWaiverRow) {
-	if len(keys.Names) == 0 {
-		return nil, nil // every entry would read as naming nothing
-	}
-	inSprint := regexp.MustCompile(`[Ss]` + regexp.QuoteMeta(sprint) + `([^0-9]|$)`)
-	covered := make([]bool, len(keys.Invalid))
+// agentWaiverText is what the lines of an entry say, its heading the first of them.
+type agentWaiverText struct {
+	Status  string // the last one a line opens with
+	About   bool   // it settles the spawn check
+	Sharded bool   // a remediation says the work was dispatched again in shards
+	Whole   string
+}
+
+// agentWaiverRead reads an entry's lines.
+func agentWaiverRead(lines []string) (out agentWaiverText) {
 	var (
-		header, status, field string
-		body                  []string
-		about, sharded        bool
-		remedy                []string // the open remediation field; nil when none is open
+		field  string
+		remedy []string // the open remediation field; nil when none is open
 	)
 	settle := func() {
 		if remedy != nil && agentWaiverSharded(strings.Join(remedy, " ")) {
-			sharded = true
+			out.Sharded = true
 		}
 		remedy = nil
 	}
-	flush := func() {
-		if header == "" || status != "OVERRIDDEN" || !inSprint.MatchString(header) {
-			return
-		}
-		whole, named, has := strings.Join(body, "\n"), false, map[string]bool{}
-		for _, w := range agentWaiverNameRE.FindAllString(whole, -1) {
-			w = strings.TrimRight(w, ".")
-			has[w] = true
-			named = named || keys.Names[w]
-		}
-		if about && !named {
-			unnamed = append(unnamed, header)
-		}
-		if !sharded && !agentWaiverExcepts(whole) {
-			return
-		}
-		for i, r := range keys.Invalid {
-			covered[i] = covered[i] || r.ID != "" && has[r.ID] || r.Name != "" && has[r.Name]
-		}
-	}
-	for _, l := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
-		l, _, _ = strings.Cut(l, "\x00") // a line ends at a NUL byte
-		if strings.HasPrefix(l, "## ") {
-			settle()
-			flush()
-			header, body, status, field, sharded = l, []string{l}, "", "", false
-			about = agentWaiverHeadRE.MatchString(l)
-			continue
-		}
+	out.About, out.Whole = agentWaiverHeadRE.MatchString(lines[0]), strings.Join(lines, "\n")
+	for _, l := range lines[1:] {
 		blank := base.TrimSpaceC(l) == ""
 		if blank || strings.HasPrefix(l, "###") || agentWaiverFieldRE.MatchString(l) {
 			settle()
@@ -144,10 +120,8 @@ func agentWaivers(text string, sprint string, keys agentWaiverKeys) (unnamed []s
 		case remedy != nil:
 			remedy = append(remedy, l)
 		}
-		if at := agentWaiverStatusRE.FindStringIndex(l); at != nil {
-			if t := agentWaiverTokenRE.FindString(l[at[1]:]); t != "" {
-				status = t
-			}
+		if f, _ := checks.EscFieldOf(l); f.Kind == checks.EscFieldStatus && f.Value != "" {
+			out.Status = f.Value
 		}
 		if m := agentWaiverBareRE.FindStringSubmatch(l); m != nil {
 			field = m[1]
@@ -155,11 +129,80 @@ func agentWaivers(text string, sprint string, keys agentWaiverKeys) (unnamed []s
 		if blank || strings.HasPrefix(l, "###") {
 			field = ""
 		}
-		about = about || agentWaiverSubjectRE.MatchString(field) && agentWaiverCheckRE.MatchString(l)
-		body = append(body, l)
+		out.About = out.About || agentWaiverSubjectRE.MatchString(field) && agentWaiverCheckRE.MatchString(l)
 	}
 	settle()
-	flush()
+	return out
+}
+
+// agentWaiverRecord is one record of the escalation file with a status of its own, or the one that opens a `## ` entry.
+type agentWaiverRecord struct {
+	record.SuppressEntry
+	Lines []string // its heading and lines, and those of the records with no status that follow it in the entry
+}
+
+// agentWaiverEntries cuts a file into its `## ` entries, each the records it holds, itself the first. A record above the
+// first `## ` heading is in none.
+func agentWaiverEntries(doc record.SuppressEntryDoc) (out [][]agentWaiverRecord) {
+	for _, e := range doc.Group(record.SuppressGroupLineStart) {
+		lines := append([]string{e.Header}, e.Body...)
+		switch {
+		case e.Level == 2:
+			out = append(out, []agentWaiverRecord{{e, lines}})
+		case len(out) == 0:
+		default:
+			in := &out[len(out)-1]
+			if e.Status != "" || checks.EscTwoStatuses(e.Body) {
+				*in = append(*in, agentWaiverRecord{e, lines})
+			} else {
+				last := &(*in)[len(*in)-1]
+				last.Lines = append(last.Lines, lines...)
+			}
+		}
+	}
+	return out
+}
+
+// agentWaivers reads the escalation file for a sprint: the headings of the overridden entries that settle the spawn
+// check and name no spawn of the sprint, and the rows that no overridden entry names and repairs. An entry runs from one
+// `## ` heading to the next and its last status counts. A row is covered by a record of such an entry that the spawn check
+// itself takes for a waiver of the sprint: the record names the row, and it, or a part with no status that follows it, says
+// how the work was repaired.
+func agentWaivers(doc record.SuppressEntryDoc, sprint string, keys agentWaiverKeys) (unnamed []string, uncovered []agentWaiverRow) {
+	if len(keys.Names) == 0 {
+		return nil, nil // every entry would read as naming nothing
+	}
+	inSprint := regexp.MustCompile(`[Ss]` + regexp.QuoteMeta(sprint) + `([^0-9]|$)`)
+	covered := make([]bool, len(keys.Invalid))
+	for _, records := range agentWaiverEntries(doc) {
+		header := records[0].Header
+		var lines []string
+		for _, r := range records {
+			lines = append(lines, r.Lines...)
+		}
+		entry := agentWaiverRead(lines)
+		if entry.Status != "OVERRIDDEN" || !inSprint.MatchString(header) {
+			continue
+		}
+		if entry.About && !slices.ContainsFunc(checks.SpawnWords(entry.Whole), func(w string) bool { return keys.Names[w] }) {
+			unnamed = append(unnamed, header)
+		}
+		for _, r := range records {
+			if !checks.SpawnWaives(r.SuppressEntry) || !inSprint.MatchString(r.Header) {
+				continue
+			}
+			if said := agentWaiverRead(r.Lines); !said.Sharded && !agentWaiverExcepts(said.Whole) {
+				continue
+			}
+			has := map[string]bool{}
+			for _, w := range checks.SpawnWords(r.Header + "\n" + strings.Join(r.Body, "\n")) {
+				has[w] = true
+			}
+			for i, row := range keys.Invalid {
+				covered[i] = covered[i] || row.ID != "" && has[row.ID] || row.Tells && row.Name != "" && has[row.Name]
+			}
+		}
+	}
 	for i, r := range keys.Invalid {
 		if !covered[i] {
 			uncovered = append(uncovered, r)

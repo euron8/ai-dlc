@@ -3,6 +3,7 @@ package round
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -239,6 +240,13 @@ func convQuoteShort(quote string) string {
 		return fmt.Sprintf("its operator_authorization quotes '%s' (%d characters once white space is collapsed), under the floor of %d. Fix: quote a longer span of the operator's message.", q, n, steer.CiteFloor)
 	}
 	return ""
+}
+
+// convQuotable says whether a record can quote some span of a message: one long enough, with no letter that convQuoteOdd
+// refuses.
+func convQuotable(words string) bool {
+	spans := strings.FieldsFunc(words, func(c rune) bool { return convQuoteOdd(string(c)) != "" })
+	return slices.ContainsFunc(spans, func(s string) bool { return convQuoteShort(s) == "" })
 }
 
 // convQuoteOdd says why a quote cannot be compared letter for letter; "" when it can: a letter outside a to z is

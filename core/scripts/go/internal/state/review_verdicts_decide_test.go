@@ -1,9 +1,14 @@
 package state
 
 import (
+	"io"
 	"reflect"
 	"strings"
 	"testing"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/round"
 )
 
 // Must-not 34
@@ -30,66 +35,80 @@ func TestReviewVerdictsArgs(t *testing.T) {
 	}
 }
 
-// Must-not 24, 27: which line is a verdict line, and which value is read from it.
-func TestReviewVerdictsRead(t *testing.T) {
-	for _, c := range []struct {
-		text string
-		want []string
-	}{
-		{"Verdict: PASS\n", []string{"PASS"}}, {"verdict:PASS", []string{"PASS"}}, {"VERDICT: x\n", []string{"x"}},
-		{"DeCiSiOn: PASS\n", []string{"PASS"}}, {"**Verdict:** PASS\n", []string{"PASS"}}, {"**Verdict**: **PASS**\n", []string{"PASS"}},
-		{"- code-review verdict: PASS\n", []string{"PASS"}}, {"\v\tFinal Verdict\f: PASS\n", []string{"PASS"}},
-		{"## Verdict\n\nPASS\n", []string{"PASS"}}, {"## Verdict\r\n\r\nPASS\r\n", []string{"PASS"}},
-		{"### Final Verdict:\n \t\n  ** PASS\nBLOCKED\n", []string{"PASS"}},
-		{"Verdict: PASS, with notes\n", []string{"PASS"}}, {"Verdict: PASS.\n", []string{"PASS"}}, {"Verdict: PASS (x)\n", []string{"PASS"}},
-		{"Verdict: PASS)\n", []string{"PASS"}}, {"Verdict: NEEDS_REWORK\tx\n", []string{"NEEDS_REWORK"}},
-		{"Verdict: PASS-pending-PVC x\n", []string{"PASS-pending-PVC"}}, {"Verdict: PASS;\n", []string{"PASS;"}},
-		{"Verdict: PASSed\n", []string{"PASSed"}}, {"Verdict: PASS\u00e9\n", []string{"PASS\u00e9"}},
-		{"Verdict: PASS\u00a0x\n", []string{"PASS\u00a0x"}}, {"Verdict: (PASS)\n", []string{"(PASS)"}}, {"Verdict: pass\n", []string{"pass"}},
-		{"Verdict:: PASS\n", []string{":"}}, {"## Verdict\nVerdict: PASS\n", []string{"Verdict:", "PASS"}},
-		{"## Verdict\n\u00a0\nPASS\n", []string{"\u00a0"}},
-		{"Verdict: PASS\nDecision: BLOCKED\n", []string{"PASS", "BLOCKED"}},
-		{"Verdict:\n", []string{""}}, {"Verdict:\tPASS\n", []string{""}}, {"## Verdict\n**\nPASS\n", []string{""}},
-		{"", nil}, {"two words verdict: PASS\n", nil}, {"Verdicts: PASS\n", nil}, {"Verdict - PASS\n", nil},
-		{"> Verdict: PASS\n", nil}, {"x1 verdict: PASS\n", nil}, {"_verdict: PASS\n", nil}, {"the verdict is PASS\n", nil},
-		{"\u2014 Verdict: PASS\n", nil}, {"\u00e9 verdict: PASS\n", nil}, {"\ufeffVerdict: PASS\n", nil}, {"Verdict\uff1a PASS\n", nil},
-	} {
-		if got, problem := reviewVerdictsRead([]byte(c.text)); problem != "" || !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%q: %q %q", c.text, got, problem)
-		}
+// reviewVerdictsWorld is a project with the shipped files the verdict rules are read from.
+func reviewVerdictsWorld(t *testing.T, opts ...basetest.Option) (base.World, *basetest.Control) {
+	t.Helper()
+	w, c := basetest.World(t, opts...)
+	k := &retroKit{t: t, w: w}
+	for _, name := range []string{"skills/ai-dlc/steps/gate-validation", "team-roles/code-reviewer", "team-roles/qa"} {
+		k.shipped("core/" + name + ".md")
 	}
+	return w, c
 }
 
-// Must-not 24
+// Must-not 24, 27: which line is a verdict line, which value is read from it and what is refused; and the gate
+// transition's reader gives every text the same answer.
 func TestReviewVerdictsJudge(t *testing.T) {
-	for _, c := range []struct{ text, gate, value, reason string }{
-		{"Verdict: APPROVED\n", "1", "APPROVED", ""}, {"Verdict: PASS\n", "2", "PASS", ""},
-		{"Verdict: APPROVED\nDecision: APPROVED.\n", "1", "APPROVED", ""},
-		{"Verdict: APPROVED\n\xff\n", "1", "APPROVED", ""}, {"Verdict: APPROVED \u2014 x\n", "1", "APPROVED", ""},
-		{"Verdict: APPROVED\n", "2", "", "value 'APPROVED' is not in the gate 2 set"},
-		{"Verdict: PASS\n", "1", "", "value 'PASS' is not in the gate 1 set"},
-		{"Verdict: PASS-pending-PVC\n", "2", "", "value 'PASS-pending-PVC' is not in the gate 2 set"},
-		{"Verdict: NEEDS_REWORK\n", "2", "", "value 'NEEDS_REWORK' is not in the gate 2 set"},
-		{"Verdict: APPROVED\n", "both", "", "value 'APPROVED' is not in the gate both set"},
-		{"Verdict: PASS\n", "both", "", "value 'PASS' is not in the gate both set"},
-		{"text\n", "1", "", "zero verdict lines"}, {"", "1", "", "zero verdict lines"},
-		{"Verdict: APPROVED\nVerdict: BLOCKED\n", "1", "", "two verdict lines read different values"},
-		{"Verdict: APPROVED\nVerdict:\n", "1", "", "a verdict line gives no value"},
-		{"Verdict: APPROVED\x00\n", "1", "", "holds a NUL byte and is not text"},
-		{"Verdict: APPROVED \xff\n", "1", "", "line 1 gives a verdict and is not valid UTF-8"},
-		{"## Verdict\n\nAPPROVED \xff\n", "1", "", "line 3 gives a verdict and is not valid UTF-8"},
-	} {
-		if value, reason := reviewVerdictsJudge([]byte(c.text), c.gate); value != c.value || reason != c.reason {
-			t.Errorf("%q at %s: %q %q", c.text, c.gate, value, reason)
+	w, _ := reviewVerdictsWorld(t)
+	w.Stdout = io.Discard
+	rules := map[string][]reviewVerdictsRule{}
+	for _, gate := range []string{"1", "2", "both"} {
+		for _, g := range reviewVerdictsGates(gate) {
+			r, err := round.MergeVerdictRulesOf(w, g[1])
+			if err != nil {
+				t.Fatal(err)
+			}
+			rules[gate] = append(rules[gate], reviewVerdictsRule{g[0], r})
 		}
 	}
-	// A line that is a verdict line but for one blank or letter outside ASCII.
-	for _, line := range []string{
-		"\u00a0Verdict: BLOCKED", "\u0085Verdict: BLOCKED", "Final\u2029Verdict: BLOCKED", "Verdict\u3000: BLOCKED", "\u2009Verdict",
-		"Verd\u0131ct: BLOCKED", "VERD\u0130CT: BLOCKED", "Deci\u017fion: BLOCKED", "\u212aey verdict: BLOCKED", "\u017f verdict: BLOCKED",
+	const (
+		set  = "which is not one of"
+		none = "Check 1 reads '<none>'"
+		no   = "verdict pattern 0 time(s)"
+		odd  = "a verdict line but for a character outside ASCII"
+		text = "in text that is not valid UTF-8"
+	)
+	for _, c := range []struct{ text, gate, value, reason string }{
+		{"Verdict: APPROVED\n", "1", "APPROVED", ""}, {"Verdict: PASS", "2", "PASS", ""}, {"DeCiSiOn: PASS\n", "2", "PASS", ""},
+		{"**Verdict:** PASS\n", "2", "PASS", ""}, {"**Verdict**: **PASS**\n", "2", "PASS", ""}, {"- code-review verdict:PASS\n", "2", "PASS", ""},
+		{"\v\tFinal Verdict\f: PASS\n", "2", "PASS", ""}, {"## Verdict\n\nPASS\n", "2", "PASS", ""}, {"## Verdict\n \t\n  ** PASS\nx\n", "2", "PASS", ""},
+		{"Verdict: PASS, with notes\n", "2", "PASS", ""}, {"Verdict: PASS.\n", "2", "PASS", ""}, {"Verdict: PASS (x)\n", "2", "PASS", ""},
+		{"Verdict: PASS)\n", "2", "PASS", ""}, {"Verdict: PASS\tx\n", "2", "PASS", ""},
+		{"Verdict: APPROVED\nDecision: APPROVED.\n", "1", "APPROVED", ""}, {"Verdict: APPROVED \u2014 x\n", "1", "APPROVED", ""},
+		{"Verdict: APPROVED\n\xff\n\u00a0\n", "1", "APPROVED", ""}, {"Verdict: APPROVED\nthe \u00a0verdict is out\n", "1", "APPROVED", ""},
+
+		{"Verdict: NEEDS_REWORK\n", "2", "", "value 'NEEDS_REWORK' does not pass gate 2"},
+		{"Verdict: BLOCKED\n", "1", "", "value 'BLOCKED' does not pass gate 1"},
+		{"Verdict: APPROVED\n", "2", "", set}, {"Verdict: PASS\n", "1", "", set}, {"Verdict: PASS-pending-PVC x\n", "2", "", "'PASS-pending-PVC'"},
+		{"Verdict: APPROVED\n", "both", "", set}, {"Verdict: PASS\n", "both", "", set}, {"Verdict: NEEDS_REWORK\n", "both", "", "does not pass gate 1"},
+		{"Verdict: PASS;\n", "2", "", set}, {"Verdict: PASSed\n", "2", "", set}, {"Verdict: PASS\u00e9\n", "2", "", set}, {"Verdict: PASS\u00a0x\n", "2", "", set},
+		{"Verdict: (PASS)\n", "2", "", set}, {"Verdict: pass\n", "2", "", set}, {"Verdict:: PASS\n", "2", "", set}, {"## Verdict\n\u00a0\nPASS\n", "2", "", set},
+		{"## Verdict\r\n\r\nPASS\r\n", "2", "", set}, {"Verdict: PASS\r\n", "2", "", set},
+		{"### Final Verdict:\nPASS\n", "2", "", none}, {"Verdict:\n", "2", "", none}, {"Verdict:\tPASS\n", "2", "", none}, {"## Verdict\n**\nPASS\n", "2", "", none},
+		{"Verdict: PASS\nDecision: BLOCKED\n", "2", "", "2 different values (PASS BLOCKED)"}, {"## Verdict\nVerdict: PASS\n", "2", "", "2 different values"},
+		{"Verdict: APPROVED\nVerdict:\n", "1", "", "2 different values"},
+		{"", "2", "", no}, {"two words verdict: PASS\n", "2", "", no}, {"Verdicts: PASS\n", "2", "", no}, {"Verdict - PASS\n", "2", "", no},
+		{"> Verdict: PASS\n", "2", "", no}, {"x1 verdict: PASS\n", "2", "", no}, {"_verdict: PASS\n", "2", "", no}, {"\u2014 Verdict: PASS\n", "2", "", no},
+		{"\ufeffVerdict: PASS\n", "2", "", no}, {"Verdict\uff1a PASS\n", "2", "", no},
+		{"Verdict: APPROVED\x00\n", "1", "", "holds a NUL byte"}, {"Verdict: APPROVED\n\x00\n", "1", "", "holds a NUL byte"},
+		{"Verdict: APPROVED \xff\n", "1", "", text}, {"## Verdict\n\nAPPROVED \xff\n", "1", "", text},
+		{"Verdict: APPROVED\n\u00a0Verdict: BLOCKED\n", "1", "", odd}, {"Verdict: APPROVED\n\u0085Verdict: BLOCKED\n", "1", "", odd},
+		{"Verdict: APPROVED\nFinal\u2029Verdict: BLOCKED\n", "1", "", odd}, {"Verdict: APPROVED\nVerdict\u3000: BLOCKED\n", "1", "", odd},
+		{"Verdict: APPROVED\n\u2009Verdict\n", "1", "", odd}, {"Verdict: APPROVED\nVerd\u0131ct: BLOCKED\n", "1", "", odd},
+		{"Verdict: APPROVED\nVERD\u0130CT: BLOCKED\n", "1", "", odd}, {"Verdict: APPROVED\nDeci\u017fion: BLOCKED\n", "1", "", odd},
+		{"Verdict: APPROVED\n\u212aey verdict: BLOCKED\n", "1", "", odd}, {"\u017f verdict: APPROVED\n", "1", "", odd},
 	} {
-		if _, reason := reviewVerdictsJudge([]byte("Verdict: APPROVED\n"+line+"\n"), "1"); reason != "line 2 is a verdict line but for a character outside ASCII" {
-			t.Errorf("%q: %q", line, reason)
+		value, reason := reviewVerdictsJudge(rules[c.gate], []byte(c.text), "f.md")
+		if value != c.value || (reason == "") != (c.reason == "") || !strings.Contains(reason, c.reason) {
+			t.Errorf("%q at %s: %q %q", c.text, c.gate, value, reason)
+		}
+		if c.gate == "both" {
+			continue
+		}
+		reviewSeatsWrite(t, w, map[string]string{"f.md": c.text})
+		read := round.MergeReadVerdict(w, "f.md", reviewVerdictsGates(c.gate)[0][1])
+		if passes := read.Exit == 0 && rules[c.gate][0].Passes(read.Values["verdict"]); passes != (reason == "") {
+			t.Errorf("%q at %s: the gate transition's reader says %+v, this verb %q", c.text, c.gate, read, reason)
 		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 
 	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/checks"
 	"ai-dlc/internal/derive"
 )
 
@@ -100,33 +101,45 @@ func requirementsPrecheckMirrors(sprint string, slot, prd requirementsPrecheckDo
 	for _, c := range plan.Twice {
 		out = append(out, requirementsPrecheckFinding{requirementsPrecheckMirror, prd.Rel, c.Line, fmt.Sprintf("%s is written again with other text than line %d", c.ID, c.First)})
 	}
+	for _, p := range plan.Pairs {
+		doc := slot.Rel
+		if p.InPRD {
+			doc = prd.Rel
+		}
+		out = append(out, requirementsPrecheckFinding{requirementsPrecheckMirror, doc, p.Line, p.Text()})
+	}
 	return out, false
 }
 
-var (
-	requirementsPrecheckCapID    = regexp.MustCompile(`CAP-[0-9]+`)
-	requirementsPrecheckCapCited = regexp.MustCompile(`\(CAP-[0-9]+\)`)
-)
-
-// requirementsPrecheckCaps are the sprint's functional requirements in the PRD that cite no capability, or one
-// the SPEC does not carry.
-func requirementsPrecheckCaps(sprint string, prd requirementsPrecheckDoc, spec string) (out []requirementsPrecheckFinding) {
-	carried := map[string]bool{}
-	for _, c := range requirementsPrecheckCapID.FindAllString(spec, -1) {
-		carried[c] = true
+// requirementsPrecheckCaps are the sprint's functional requirements in the PRD that cite no capability, or one the SPEC
+// does not declare. A SPEC whose capabilities cannot be told is one finding, in its own first line, when there is such
+// a requirement.
+func requirementsPrecheckCaps(sprint string, prd, spec requirementsPrecheckDoc) (out []requirementsPrecheckFinding) {
+	caps, refusal := checks.SpecJoinCaps(base.ShownName(spec.Rel), spec.Text)
+	declared := map[string]bool{}
+	for _, c := range caps {
+		declared[c] = true
 	}
 	fr := regexp.MustCompile(`^- \*\*FR-S` + sprint + `-[0-9]+`)
 	for i, l := range prd.Lines {
 		if !fr.MatchString(l) {
 			continue
 		}
-		if !requirementsPrecheckCapCited.MatchString(l) {
+		if refusal != "" {
+			first, _, _ := strings.Cut(refusal, "\n")
+			return []requirementsPrecheckFinding{{requirementsPrecheckCap, spec.Rel, 1, first}}
+		}
+		ids, cited := checks.SpecJoinCapWords(l), false
+		for _, c := range ids {
+			cited = cited || strings.Contains(l, "("+c+")")
+		}
+		if !cited {
 			out = append(out, requirementsPrecheckFinding{requirementsPrecheckCap, prd.Rel, i + 1, "FR carries no (CAP-m) citation"})
 			continue
 		}
-		for _, c := range requirementsPrecheckCapID.FindAllString(l, -1) {
-			if !carried[c] {
-				out = append(out, requirementsPrecheckFinding{requirementsPrecheckCap, prd.Rel, i + 1, "cites " + c + ", which the SPEC does not carry"})
+		for _, c := range ids {
+			if !declared[c] {
+				out = append(out, requirementsPrecheckFinding{requirementsPrecheckCap, prd.Rel, i + 1, "cites " + c + ", which the SPEC does not declare"})
 			}
 		}
 	}
@@ -185,11 +198,10 @@ func requirementsPrecheckWordByte(c byte) bool {
 // requirementsPrecheckAnswers are the PRD's decision headings that do not say ANSWERED while a locked bullet of
 // the sprint, in the PRD or the slot, names the decision. An id no heading carries is another series'.
 func requirementsPrecheckAnswers(sprint string, prd, slot requirementsPrecheckDoc) (out []requirementsPrecheckFinding) {
-	pat := requirementsMirrorPattern(sprint)
 	named := map[string]string{}
 	for _, doc := range []requirementsPrecheckDoc{prd, slot} {
 		for i, l := range doc.Lines {
-			bullet := requirementsMirrorID(pat, l)
+			bullet := requirementsMirrorID(sprint, l)
 			if bullet == "" {
 				continue
 			}

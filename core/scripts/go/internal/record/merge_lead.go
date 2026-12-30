@@ -27,25 +27,34 @@ func MergeLeadPath(w base.World, repo, name string) (string, error) {
 	if _, _, ok := MergeLeadNameSplit(name); !ok {
 		return "", fmt.Errorf("'%s' %w", base.ShownName(name), ErrMergeLeadName)
 	}
-	_, at, err := base.PhysicalPathAsked(w.FS, w.Cwd, repo)
+	at, said, err := MergeLeadAsk(w, repo)
 	if err != nil {
 		return "", err
+	}
+	return MergeLeadPathFrom(w, at, said, name)
+}
+
+// MergeLeadAsk is the question MergeLeadPath puts to git, for a caller that looks for several records: at and said are
+// what MergeLeadPathFrom takes. said is never empty without an error.
+func MergeLeadAsk(w base.World, repo string) (at, said string, err error) {
+	if _, at, err = base.PhysicalPathAsked(w.FS, w.Cwd, repo); err != nil {
+		return "", "", err
 	}
 	st, err := w.FS.Stat(at)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if !st.IsDir {
-		return "", fmt.Errorf("%s is not a directory", base.ShownName(repo))
+		return "", "", fmt.Errorf("%s is not a directory", base.ShownName(repo))
 	}
 	out := w.Run(base.Cmd{Dir: at, Argv: []string{"git", "rev-parse", "--git-common-dir"}, Unset: base.GitVars()})
 	if out.Err != nil {
-		return "", out.Err
+		return "", "", out.Err
 	}
 	if out.Exit != 0 || strings.TrimRight(string(out.Stdout), "\n") == "" {
-		return "", fmt.Errorf("%s is not in a git repository", base.ShownName(repo))
+		return "", "", fmt.Errorf("%s is not in a git repository", base.ShownName(repo))
 	}
-	return MergeLeadPathFrom(w, at, string(out.Stdout), name)
+	return at, string(out.Stdout), nil
 }
 
 // MergeLeadPathFrom is MergeLeadPath for a caller that has asked git already: said is what

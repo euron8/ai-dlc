@@ -158,6 +158,19 @@ func artpathStoryNamed(p string) string {
 	return p[:at] + "story-s" + p[at+len("story-"):]
 }
 
+// ArtpathSprints counts the different sprints a path names in any of its components, declared ids left out. A sprint
+// behind a dot counts, as in `x.s7`, where base.SprintToken sees none.
+func ArtpathSprints(ids []string, p string) int {
+	seen := map[string]bool{}
+	for _, part := range strings.Split(p, "/") {
+		masked, _ := base.ArtifactMask(ids, part)
+		for _, n := range artpathNumbers(masked) {
+			seen[n] = true
+		}
+	}
+	return len(seen)
+}
+
 // artpathNumbers is the sprint numbers of a component's tokens, without leading zeros. Numbers of more than
 // fifteen digits are not told apart: a path is never taken for one of two sprints on such a difference.
 func artpathNumbers(component string) []string {

@@ -1,8 +1,10 @@
 package round
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
@@ -49,16 +51,23 @@ type mergeReviewCheck1 struct {
 	Distinct int      // different values those lines read
 	First    string   // the value the first one reads; "<none>" when a verdict line has no value
 	Values   []string // the different values, in the order first read
+	Doubt    string   // why the file must not be read for a verdict; "" when it may be. The counts are given all the same
 }
 
 // List is the values with a blank between two.
 func (c mergeReviewCheck1) List() string { return strings.Join(c.Values, " ") }
 
-// mergeReviewCheck1Value is the value a text opens with, after blanks and `*`: the run of capitals and
+// mergeReviewLookalike writes as ASCII every blank and letter outside it that a reader can take for one of the pattern's.
+var mergeReviewLookalike = strings.NewReplacer(
+	"\u0085", " ", "\u00a0", " ", "\u1680", " ", "\u180e", " ", "\u2000", " ", "\u2001", " ", "\u2002", " ", "\u2003", " ", "\u2004", " ",
+	"\u2005", " ", "\u2006", " ", "\u2007", " ", "\u2008", " ", "\u2009", " ", "\u200a", " ", "\u2028", " ", "\u2029", " ", "\u202f", " ",
+	"\u205f", " ", "\u3000", " ", "\u0130", "i", "\u0131", "i", "\u017f", "s", "\u212a", "k")
+
+// mergeReviewCheck1Value is the value a text opens with, after spaces and `*`: the run of capitals and
 // underscores when it ends at the end of the text or before a blank, `.`, `,`, `(`, `)` or `*`; otherwise the
 // whole word.
 func mergeReviewCheck1Value(s string) string {
-	s = strings.TrimLeft(s, " \t*")
+	s = strings.TrimLeft(s, " *")
 	n := 0
 	for n < len(s) && (s[n] >= 'A' && s[n] <= 'Z' || s[n] == '_') {
 		n++
@@ -73,12 +82,24 @@ func mergeReviewCheck1Value(s string) string {
 }
 
 // mergeReviewCheck1Read reads a file the way Check 1 does: at each line the pattern matches, the value after
-// the first `:`, else on the next line that is not blank. Each caller applies its own rule on the counts.
+// the first `:`, else on the next line that is not blank. Each caller applies its own rule on the counts, and takes no
+// verdict from a file in doubt: one with a NUL byte, with a verdict read from a line that is not valid UTF-8, or with a line
+// that would be a verdict line if a blank or a letter outside ASCII were a plain one.
 func mergeReviewCheck1Read(p mergeReviewPattern, data []byte, path string) (mergeReviewCheck1, *mergeReviewRefusal) {
 	var c mergeReviewCheck1
-	for _, l := range mergeAdvLines(data) {
+	doubt := func(format string, a ...any) {
+		if c.Doubt == "" {
+			c.Doubt = fmt.Sprintf(format, a...)
+		}
+	}
+	if bytes.IndexByte(data, 0) >= 0 {
+		doubt("holds a NUL byte and is not text")
+	}
+	for i, l := range mergeAdvLines(data) {
 		if p.Match(l) {
 			c.Count++
+		} else if plain := mergeReviewLookalike.Replace(l); plain != l && p.Match(plain) {
+			doubt("has at line %d a verdict line but for a character outside ASCII", i+1)
 		}
 	}
 	if c.Count == 0 {
@@ -98,6 +119,9 @@ func mergeReviewCheck1Read(p mergeReviewPattern, data []byte, path string) (merg
 					break
 				}
 			}
+		}
+		if !utf8.ValidString(s) {
+			doubt("gives the verdict of line %d in text that is not valid UTF-8", i+1)
 		}
 		v := mergeReviewCheck1Value(s)
 		if v == "" {
@@ -123,6 +147,9 @@ func mergeReviewVerdictOf(l mergeReviewLifts, data []byte, path string) (verdict
 	if r != nil {
 		return "", r
 	}
+	if c.Doubt != "" {
+		return "", mergeReviewRefuse("serial", path+" "+c.Doubt+", so no verdict is read from it")
+	}
 	if c.Count == 0 {
 		return "", mergeReviewRefuse("serial", path+" matches Check 1's verdict pattern 0 time(s), so it carries no verdict to read")
 	}
@@ -134,6 +161,21 @@ func mergeReviewVerdictOf(l mergeReviewLifts, data []byte, path string) (verdict
 	}
 	return c.First, nil
 }
+
+// MergeVerdictRules is what one gate's verdicts are read by: Check 1's pattern and the gate's verdict set.
+type MergeVerdictRules struct{ lifts mergeReviewLifts }
+
+// Read is the one verdict of a review file's bytes, as MergeReadVerdict reads it; refusal says why there is none.
+func (m MergeVerdictRules) Read(data []byte, path string) (verdict, refusal string) {
+	verdict, r := mergeReviewVerdictOf(m.lifts, data, path)
+	if r != nil {
+		return "", r.Reason
+	}
+	return verdict, ""
+}
+
+// Passes says whether a verdict passes the gate: it is the best of the gate's set.
+func (m MergeVerdictRules) Passes(verdict string) bool { return m.lifts.Gate.Rank(verdict) == 1 }
 
 // mergeReviewKeyedText is one shard's key and bytes.
 type mergeReviewKeyedText struct {

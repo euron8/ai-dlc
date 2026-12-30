@@ -26,6 +26,8 @@ func mergeReviewSerialVerdict(l mergeReviewLifts, data []byte, file string) (str
 	case bad != nil:
 		bad.Owner = mergeReviewSerialOwner
 		return "", bad
+	case c.Doubt != "":
+		return "", mergeReviewSerialBad("%s %s; write the file as UTF-8 text with the verdict line in plain letters and blanks", file, c.Doubt)
 	case c.Count < 1:
 		return "", mergeReviewSerialBad("%s matches Check 1's verdict pattern 0 time(s); write the verdict as '## Verdict' with the value alone on the next non-blank line, or as one 'Verdict: <VALUE>' line", file)
 	case c.Distinct != 1:

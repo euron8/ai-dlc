@@ -202,8 +202,8 @@ will remove and asks first; `--force` skips the question.
 
 Some things stay for you to delete by hand:
 
-- The AI/DLC block in `.gitignore`, when `jq` is not on `PATH` or
-  `.claude/schemas/pipeline-state-paths.json` is gone, when the block is not closed
+- The AI/DLC block in `.gitignore`, when
+  `.claude/schemas/pipeline-state-paths.json` is gone or does not name its two marker lines, when the block is not closed
   by its end line, or when `.gitignore` holds a NUL byte or cannot be read or written
 - A filled `docs/operator-runbooks/deploy-protocol.md`, schema, session-driver and other
   rule files you edited, and settings you changed: uninstall names each one it keeps

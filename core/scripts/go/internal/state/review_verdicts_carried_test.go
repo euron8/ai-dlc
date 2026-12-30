@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
-	"ai-dlc/internal/basetest"
 )
 
 const (
@@ -15,7 +14,7 @@ const (
 
 // Must-not 26: a later pass is held to the findings of the pass before it by the real check.
 func TestReviewVerdictsCarriedReal(t *testing.T) {
-	const yes, qa = "Verdict: APPROVED\n", "Verdict: PASS\n"
+	const yes, qa, verdicts = "Verdict: APPROVED\n", "Verdict: PASS\n", "## Verdict\nPASS | NEEDS_REWORK\n"
 	one := map[string]string{"r/o.md": yes}
 	for _, c := range []struct {
 		name  string
@@ -45,10 +44,10 @@ func TestReviewVerdictsCarriedReal(t *testing.T) {
 			"FAIL r/s-p3.md carried findings: FAIL: prior Critical finding has no carried: line in r/s-p3.md: One"},
 		{"no file holds the pass before", map[string]string{"r/s.md": reviewVerdictsPrior, "r/s-p3.md": yes}, "r/s.md", 0,
 			"PASS r/s.md -> r/s-p3.md APPROVED"},
-		{"gate 2, asked for", map[string]string{"r/s-qa-validation.md": reviewVerdictsPrior, "r/s-qa-validation-p2.md": qa, "core/team-roles/qa.md": "## Carried Findings\n"},
+		{"gate 2, asked for", map[string]string{"r/s-qa-validation.md": reviewVerdictsPrior, "r/s-qa-validation-p2.md": qa, "core/team-roles/qa.md": "## Carried Findings\n" + verdicts},
 			"--gate 2 r/s-qa-validation.md", 1,
 			"FAIL r/s-qa-validation.md -> r/s-qa-validation-p2.md carried findings: FAIL: prior Critical finding has no carried: line in r/s-qa-validation-p2.md: One"},
-		{"gate 2, a role that does not ask for it", map[string]string{"r/s-qa-validation.md": reviewVerdictsPrior, "r/s-qa-validation-p2.md": qa, "core/team-roles/qa.md": "## Verdict\n"},
+		{"gate 2, a role that does not ask for it", map[string]string{"r/s-qa-validation.md": reviewVerdictsPrior, "r/s-qa-validation-p2.md": qa, "core/team-roles/qa.md": verdicts},
 			"--gate 2 r/s-qa-validation.md", 0, "PASS r/s-qa-validation.md -> r/s-qa-validation-p2.md PASS"},
 		{"a pass number that opens with a zero", map[string]string{"r/s-p7.md": reviewVerdictsPrior, "r/s-p9.md": "x\n", "r/s-p010.md": yes}, "r/s-p010.md", 2,
 			"r/s-p010.md: its name does not say clearly which pass it is"},
@@ -59,7 +58,7 @@ func TestReviewVerdictsCarriedReal(t *testing.T) {
 		{"a prior that is not text", map[string]string{"r/s.md": reviewVerdictsPrior + "\x00", "r/s-p2.md": yes + reviewVerdictsBoth}, "r/s.md", 2,
 			"r/s.md holds a NUL byte"},
 	} {
-		w, _ := basetest.World(t)
+		w, _ := reviewVerdictsWorld(t)
 		reviewSeatsWrite(t, w, one)
 		reviewSeatsWrite(t, w, c.files)
 		args := strings.Fields(c.args)
@@ -100,13 +99,13 @@ func TestReviewVerdictsCarriedEpoch(t *testing.T) {
 	}
 	rule := map[string]string{module: "module x\n"}
 
-	w, _ := basetest.World(t)
+	w, _ := reviewVerdictsWorld(t)
 	commit(w, reviews)
 	ask(t, w, 0, "PASS r/s.md -> r/s-p2.md APPROVED\n", "r/s.md")
 	commit(w, rule)
 	ask(t, w, 0, "PASS r/s.md -> r/s-p2.md APPROVED\n", "r/s.md")
 
-	w, _ = basetest.World(t)
+	w, _ = reviewVerdictsWorld(t)
 	commit(w, rule)
 	commit(w, reviews)
 	ask(t, w, 1, "FAIL r/s.md -> r/s-p2.md carried findings: FAIL: prior Critical finding", "r/s.md")

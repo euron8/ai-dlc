@@ -50,7 +50,7 @@ var statelistOpen = map[string]int{
 	"checks/artifact_budget.go":      3, // pipeline-snapshot.md: the name is compared with it first
 	"checks/close_cycle.go":          2, // planning-artifacts and implementation-artifacts
 	"checks/close_mand.go":           2, // planning-artifacts and implementation-artifacts
-	"checks/falsify.go":              1, // planning-artifacts and implementation-artifacts
+	"checks/falsify.go":              2, // planning-artifacts and implementation-artifacts
 	"derive/owed.go":                 1, // ai-dlc-update
 	"derive/scope.go":                1, // gate-adjudication
 	"derive/scope_decide.go":         1, // gate-adjudication

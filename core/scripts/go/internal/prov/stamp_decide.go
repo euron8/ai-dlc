@@ -171,6 +171,13 @@ func decidePass(s Schema, profileName, passPath, text, override string) (plan st
 		return plan, 1, fmt.Sprintf("profile '%s' is a ONE-SHOT profile and its terminal pass must carry no verdict, but this one stamps '%s'. A verdict means a convergence pass was handed to the one-shot door; stamp it with the convergence profile instead", profileName, plan.Verdict)
 	}
 
+	// The id is judged below: an id given on the command line stands in for the pass's own.
+	for _, spec := range s.Fields {
+		if v := f.Get(spec.Name); spec.Required && spec.Name != "tool_use_id" && Unfilled(v) {
+			return plan, 1, fmt.Sprintf("terminal pass %s leaves %s at the taught placeholder '%s'. Write the value the pass ran with into its block, then stamp again", passPath, spec.Name, v)
+		}
+	}
+
 	plan.Values, plan.Legacy = map[string]string{}, map[string]string{}
 	for _, k := range prof.BatchInvariant {
 		if v := f.Get(k); v != "" {

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/checks"
 	"ai-dlc/internal/record"
 )
 
@@ -86,10 +87,11 @@ func transitionWaivers(p record.GatePlan) (recorded bool, headings []string) {
 }
 
 // transitionWaived is "" when a verdict waives check 22 by a heading gate 3 recorded: its one row for 22r, or for
-// 22 in a verdict that has no 22r. Otherwise it is why not.
+// 22 in a verdict that has no 22r. Otherwise it is why not. What waives a row is the adjudication's rule; close adds that
+// there is one row and that its waiver_id is, letter for letter, a heading of this gate 3.
 func transitionWaived(v record.AdjudVerdict, headings []string) string {
 	var rows []record.AdjudVerdictRow
-	for _, id := range []string{"22r", "22"} {
+	for _, id := range []string{"22r", checkSpawnLedger} {
 		for _, r := range v.Verdicts {
 			if r.CheckID.Is(id) {
 				rows = append(rows, r)
@@ -110,6 +112,8 @@ func transitionWaived(v record.AdjudVerdict, headings []string) string {
 		return "its check 22r names no waiver_id"
 	case !slices.Contains(headings, heading):
 		return "the waiver_id of its check 22r, '" + oneLine(heading) + "', is no heading gate 3 recorded as naming the violations"
+	case !slices.Contains(checks.AdjudWaivedByHeadings(v, headings), rows[0].CheckID.Text):
+		return "its check 22r is not waived by the adjudication's own rule: " + record.AdjudWaived + " must stand there without an escape, and the waiver_id must name the sprint of the verdict's gate_series_id, '" + oneLine(v.GateSeriesID.Text) + "'"
 	}
 	return ""
 }

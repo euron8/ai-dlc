@@ -55,10 +55,8 @@ func lifeRecs(data []byte) (recs []lifeRec) {
 				}
 			}
 		}
-		if l.Type == "attachment" {
-			if a := lifeObj(l.Fields["attachment"]); !l.Sidechain && lifeStr(a["type"]) == "queued_command" && lifeStr(lifeObj(a["origin"])["kind"]) == "human" {
-				r.Queued = lifeStr(a["prompt"])
-			}
+		if !l.Sidechain {
+			r.Queued = steer.QueuedByPerson(l)
 		}
 		recs = append(recs, r)
 	}

@@ -1195,40 +1195,6 @@ func TestConvStateLedgerUnreadChanged(t *testing.T) {
 	}
 }
 
-func TestConvLedgerStream(t *testing.T) {
-	row := func(kind, actor, path, sha string) string {
-		return `{"kind":"` + kind + `","actor":"` + actor + `","path":"` + path + `","sha256":"` + sha + `"}`
-	}
-	merge, kind := seal.ProgramActor+mergeAdvOutProgram, record.ArtifactKindSeal
-	one := row(kind, merge, "a", "1")
-	for _, c := range []struct {
-		name, text, want string
-		ok               bool
-	}{
-		{"none", "", "", true},
-		{"one", one + "\n", "1", true},
-		{"the newest", one + "\n5\n" + row(kind, merge, "a", "2"), "2", true},
-		{"on one line", "[] null \"x\" {} " + one + " 5", "1", true},
-		{"over two lines", strings.Replace(one, ",", ",\n", 1), "1", true},
-		{"below a byte order mark", "\xef\xbb\xbf" + one, "1", true},
-		{"a row of another program", one + row(kind, seal.ProgramActor+"x", "a", "2"), "1", true},
-		{"a row of a tool", one + row(kind, "session", "a", "2"), "1", true},
-		{"a row of another kind", one + row("artifact-write", merge, "a", "2"), "1", true},
-		{"a row of another path", one + row(kind, merge, "b", "2"), "1", true},
-		{"a key in capitals", one + strings.Replace(row(kind, merge, "a", "2"), "path", "PATH", 1), "1", true},
-		{"a path that is a number", one + strings.Replace(row(kind, merge, "a", "2"), `"a"`, "7", 1), "1", true},
-		{"cut", one + "\n{\"ts\":", "1", false},
-		{"a word", "abc\n" + one, "", false},
-	} {
-		if rows, ok := convLedgerStream([]byte(c.text)); ok != c.ok || rows["a"] != c.want {
-			t.Errorf("%s: %v %v", c.name, rows, ok)
-		}
-	}
-	if rows, _ := convLedgerStream([]byte(strings.Replace(one, `,"sha256":"1"`, "", 1))); len(rows) != 1 || rows["a"] != "" {
-		t.Errorf("a row with no sha256: %v", rows)
-	}
-}
-
 // A record is refused like a pass when its directory is named through a `..` after a link and a directory also
 // stands at the path read as text; the nearest misses name one directory.
 func TestConvParentStep(t *testing.T) {
@@ -1460,27 +1426,6 @@ func TestConvParentStepOneDirectory(t *testing.T) {
 	w.FS = convSameTestFS{s.w.FS}
 	if err := convParentStep(w, file); err != nil {
 		t.Errorf("one directory under two spellings: %v", err)
-	}
-}
-
-func TestConvLedgerLines(t *testing.T) {
-	row := func(path, sha string) string {
-		return `{"kind":"` + record.ArtifactKindSeal + `","actor":"` + seal.ProgramActor + mergeAdvOutProgram + `","path":"` + path + `","sha256":"` + sha + `"}`
-	}
-	rows, lost := convLedgerLines([]byte(row("a", "1") + "\n{\"n\":.5}\n\n" + row("b", "2") + " " + row("a", "3") + "\n" + strings.Replace(row("c", "4"), `"4"`, `.5`, 1) + "\n{\"ts\":"))
-	if len(rows) != 2 || rows["a"] != "3" || rows["b"] != "2" || len(lost) != 3 {
-		t.Errorf("rows %v, %d lines lost", rows, len(lost))
-	}
-	for name, want := range map[string]bool{"c": true, "ts": true, "a": false, "sha256x": false} {
-		if convLedgerNames(lost[1:], name+`"`) != want {
-			t.Errorf("%s: want %v", name, want)
-		}
-	}
-	// A name JSON writes behind a backslash stands on the line in another spelling; a slash behind one is a slash.
-	for line, want := range map[string]bool{`{"path":"x\"y",.5}`: true, `{"path":"x\\y",.5}`: true, `{"path":"s\u0031",.5}`: true, `{"n":.5}\`: true, `{"path":"s\/q",.5}`: false, `{"path":"s\/z",.5}`: true} {
-		if convLedgerNames([][]byte{[]byte(line)}, "z") != want {
-			t.Errorf("%s: want %v", line, want)
-		}
 	}
 }
 

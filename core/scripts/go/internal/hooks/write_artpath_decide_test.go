@@ -44,6 +44,10 @@ func TestWriteArtpathJudge(t *testing.T) {
 		{"a/b/s007-x-s7.md", "a/b/s007/x.md"},            // one sprint, two spellings
 		{"a/b/s0-x.md", "a/b/s0/x.md"},
 
+		// numbers of more than fifteen digits are one number: they are not told apart
+		{"a/b/s1234567890123456/x-s1234567890123457.md", "a/b/s1234567890123456/s1234567890123457/x.md"},
+		{"a/b/s123456789012345/x-s123456789012346.md", ""},
+
 		// the slot is there already
 		{"a/b/s312/s312-x.md", "a/b/s312/x.md"},
 		{"a/b/s312/sub/s312-x.md", "a/b/s312/sub/x.md"},

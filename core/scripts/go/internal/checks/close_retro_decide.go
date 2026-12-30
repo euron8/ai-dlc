@@ -7,6 +7,7 @@ import (
 
 	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/prov"
 	"ai-dlc/internal/record"
 )
 
@@ -41,6 +42,7 @@ const (
 	closeRetroShaMissing        = "SHA_MISSING"
 	closeRetroShaMismatch       = "SHA_MISMATCH"
 	closeRetroShaCheck          = "SHA_CHECK"
+	closeRetroBlockCitation     = "BLOCK_CITATION"
 )
 
 // closeRetroSprintOK reports whether s is a positive whole number in the ten ASCII digits.
@@ -132,7 +134,25 @@ type closeRetroFacts struct {
 	Text                   string // as it is on disk
 	CitedBlob, HeadBlob    string // "": git could not resolve it; the two errors say why
 	CitedErr, HeadErr      string
-	Cited                  string // the transcript's bytes at the cited sha
+	Cited                  string            // the transcript's bytes at the cited sha
+	Blocks                 []closeRetroBlock // the document's party-mode blocks that name a transcript
+}
+
+// closeRetroBlock is one party-mode block; Same says that it cites the transcript the document cites.
+type closeRetroBlock struct {
+	prov.PartyCitation
+	Same bool
+}
+
+var closeRetroShaRE = regexp.MustCompile(`^[a-f0-9]{7,40}$`)
+
+// closeRetroBlockSha is the sha a block cites the transcript at path by, "" when it cites another file or no sha.
+func closeRetroBlockSha(value, path string) string {
+	sha, ok := strings.CutPrefix(strings.TrimPrefix(value, "./"), path+"@")
+	if !ok || !closeRetroShaRE.MatchString(sha) {
+		return ""
+	}
+	return sha
 }
 
 // closeRetroShaJudge is the citation's verdict: "" and "" when the cited sha holds the transcript as it is at
@@ -200,6 +220,11 @@ func closeRetroJudge(f closeRetroFacts, size closeRetroSize) []base.Finding {
 	}
 	if code, detail := closeRetroShaJudge(f); code != "" {
 		add(code, f.DocPath, f.CiteLine, detail)
+	}
+	for _, b := range f.Blocks {
+		if !b.Same {
+			add(closeRetroBlockCitation, f.DocPath, b.Line, "the party-mode block cites "+b.Value+" as its transcript_path, and the document cites "+f.Path+"@"+f.CiteSha+": write that citation into the block")
+		}
 	}
 	return out
 }

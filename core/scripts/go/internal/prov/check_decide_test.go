@@ -87,6 +87,7 @@ func TestCheckFieldValues(t *testing.T) {
 		"required field absent":   good.without("lead_role"),
 		"required field empty":    good.with("lead_role", ""),
 		"required, only comment":  good.with("lead_role", "# to be filled"),
+		"required, not filled in": good.with("lead_role", "<the step file that dispatched it> # which step"),
 		"skill outside the list":  good.with("skill", "made-up-skill"),
 		"mode outside the enum":   good.with("mode", "team"),
 		"mode solo":               good.with("mode", "solo"),
@@ -109,6 +110,7 @@ func TestCheckAcceptsCorrectWork(t *testing.T) {
 	good := skillBlock("bmad-prd")
 	for name, text := range map[string]string{
 		"the sentinel id":         doc(good.with("tool_use_id", "NOT_ACCESSIBLE").block()),
+		"a filled value with <":   doc(good.with("lead_role", "steps/x.md <lead>").block()),
 		"a field nobody knows":    doc(good.with("reviewer_mood", "fine").block()),
 		"a comment after a value": doc(good.with("lead_role", "steps/x.md   # the lead's step").block()),
 		"a comment line":          doc(strings.Replace(good.block(), "mode:", "# how it ran\nmode:", 1)),

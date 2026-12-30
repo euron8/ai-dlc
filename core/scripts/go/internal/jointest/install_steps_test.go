@@ -1,7 +1,6 @@
 package jointest
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -33,6 +32,7 @@ case "$verb" in
   settings_merge) [ -e "$AI_DLC_PROJECT_ROOT/.claude/settings.json" ] || echo '{}' > "$AI_DLC_PROJECT_ROOT/.claude/settings.json" ;;
   settings_unmerge) echo removed=no ;;
   prefix) echo '<!-- made by us' ;;
+  sync_ignore) echo removed=no ;;
 esac
 `
 
@@ -479,57 +479,39 @@ func TestInstallSteps(t *testing.T) {
 		}
 	}
 
-	// Our block in .gitignore is cut only when it is closed. The project's own agent files that a definition replaced
-	// stay where they were kept, and are named.
-	schema := struct {
-		Begin string `json:"block_begin"`
-		End   string `json:"block_end"`
-	}{}
-	if err := json.Unmarshal([]byte(stepsText(filepath.Join(proj, ".claude/schemas/pipeline-state-paths.json"))), &schema); err != nil || schema.Begin == "" || schema.End == "" {
-		t.Fatalf("the markers: %q %v", schema, err)
-	}
-	block, open := schema.Begin+"\nours/\n"+schema.End+"\n", schema.Begin+"\nours/\n"
+	// Our block in .gitignore is taken out by `sync ignore --remove`: what is said of each answer. The project's own agent
+	// files that a definition replaced stay where they were kept, and are named.
+	const gone, stays = "Removed AI/DLC transient-state block", "was not taken out of .gitignore (exit "
 	for name, c := range map[string]struct {
-		text, want string
-		replaced   bool
+		answer   string // "": there is no .gitignore, and nothing is asked
+		has      string
+		replaced bool
 	}{
-		"ig-closed":  {"a/\n" + block + "b/\n", "a/\nb/\n", true},
-		"ig-two":     {block + "a/\n" + block + schema.End + "\nb/\n", "a/\n" + schema.End + "\nb/\n", false},
-		"ig-open":    {"a/\n" + open + "b/\n", "", false},
-		"ig-nested":  {"a/\n" + open + "b/\n" + block + "c/\n", "", true},
-		"ig-reopens": {block + "a/\n" + open + "b/", "", false},
-		"ig-nul":     {"a\x00b/\n" + block, "", false},
-		"ig-link":    {"a/\n" + block + "b/\n", "a/\nb/\n", false},
+		"ig-removed":  {"0\nremoved=yes\n", gone, true},
+		"ig-no-block": {"0\nremoved=no\n", "", false},
+		"ig-open":     {"1\nno line closes it\n", "  no line closes it\n  WARNING: the AI/DLC block " + stays + "1", true},
+		"ig-unread":   {"2\n", stays + "2", false},
+		"ig-silent":   {"0\n", stays + "0", false},
+		"ig-no-file":  {"", "", false},
 	} {
-		p := copyOf(name)
+		p, answers := copyOf(name), map[string]string{"settings_unmerge": "0\nremoved=no\n"}
 		at := filepath.Join(p, ".gitignore")
-		s.write(at, c.text)
-		s.write(at+".ai-dlc-new", own)
-		if name == "ig-link" { // the link and the mode of the file behind it stay
-			if err := errors.Join(os.Rename(at, at+"-shared"), os.Symlink(".gitignore-shared", at), os.Chmod(at, 0o600)); err != nil {
-				t.Fatal(err)
-			}
+		if err := os.RemoveAll(at); err != nil {
+			t.Fatal(err)
 		}
+		if c.answer != "" {
+			answers["sync_ignore"] = c.answer
+			s.write(at, own)
+		}
+		s.write(at+".ai-dlc-new", own)
 		if c.replaced {
 			s.write(filepath.Join(p, ".claude/agents-replaced/dev.2.md"), own)
 		}
-		out, rc, _ := s.run(map[string]string{"settings_unmerge": "0\nremoved=no\n"}, "uninstall.sh", p, "--force")
-		cut := c.want != ""
-		if !cut {
-			c.want = c.text
-		}
-		if got := stepsText(filepath.Join(p, ".gitignore")); rc != 0 || got != c.want {
-			t.Errorf("%s: exit %d, .gitignore reads %q, want %q", name, rc, got, c.want)
-		}
-		if strings.Contains(out, "Removed AI/DLC transient-state block") != cut || strings.Contains(out, "so .gitignore was left") == cut ||
-			strings.Contains(out, "      "+schema.Begin+"\n      "+schema.End+"\n") == cut || stepsText(at+".ai-dlc-new") != own {
-			t.Errorf("%s: what was done is not said, or a file of the project's is gone:\n%s", name, out)
-		}
-		if name == "ig-link" {
-			to, err := os.Readlink(at)
-			if st, serr := os.Stat(at); err != nil || serr != nil || to != ".gitignore-shared" || st.Mode().Perm() != 0o600 {
-				t.Errorf("%s: the link leads to %q (%v), and the file behind it is %v (%v)", name, to, err, st, serr)
-			}
+		out, rc, calls := s.run(answers, "uninstall.sh", p, "--force")
+		asked := slices.ContainsFunc(calls, func(l string) bool { return strings.HasSuffix(l, "|ai-dlc|sync ignore --remove") })
+		if rc != 0 || asked != (c.answer != "") || stepsHas(at) != asked || !strings.Contains(out, c.has) || strings.Contains(out, gone) != (c.has == gone) ||
+			strings.Contains(out, stays) != strings.Contains(c.has, stays) || strings.Contains(out, "which may still hold the AI/DLC block") != strings.Contains(c.has, stays) || stepsText(at+".ai-dlc-new") != own {
+			t.Errorf("%s: exit %d, asked %v, or what was done is not said, or a file of the project's is gone:\n%s", name, rc, asked, out)
 		}
 		if stepsHas(filepath.Join(p, ".claude/agents-replaced/dev.2.md")) != c.replaced || strings.Contains(out, "\n      dev.2.md\n") != c.replaced {
 			t.Errorf("%s: the project's replaced agent file is gone or is not named:\n%s", name, out)

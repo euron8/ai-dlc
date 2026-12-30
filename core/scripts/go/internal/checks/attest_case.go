@@ -192,6 +192,18 @@ func attestRetroRepo(w base.World, t *attestTemp, seeds map[string][]byte, sprin
 	if err := t.put(w.FS, rel+"/"+attestTranscript(sprint), transcript); err != nil {
 		return fail(err)
 	}
+	// The check reads the block by the schema, and this repository is a project of its own: it gets the caller's.
+	at, ok := prov.SchemaPath(w)
+	if !ok {
+		return fail(checksErrorf("%s is not found, so no provenance block can be read", prov.SchemaFile))
+	}
+	schema, err := w.FS.ReadFile(at)
+	if err != nil {
+		return fail(err)
+	}
+	if err := t.put(w.FS, rel+"/core/schemas/"+prov.SchemaFile, string(schema)); err != nil {
+		return fail(err)
+	}
 	if err := steps([]string{"add", "-A"}, []string{"commit", "-q", "-m", "transcript"}); err != nil {
 		return fail(err)
 	}

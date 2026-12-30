@@ -1,6 +1,8 @@
 package round
 
 import (
+	"errors"
+
 	"ai-dlc/internal/base"
 )
 
@@ -43,4 +45,14 @@ func MergeReadVerdict(w base.World, path, gate string) base.Result {
 	}
 	mergeSay(w.Stdout, "%s", mergeReviewVerdictText(path, verdict))
 	return base.Result{Values: map[string]string{"verdict": verdict}}
+}
+
+// MergeVerdictRulesOf reads the rules of a gate, code-review or qa, for a caller that reads several files. An error
+// is of a rule that is not there or could not be read.
+func MergeVerdictRulesOf(w base.World, gate string) (MergeVerdictRules, error) {
+	l, r := mergeReviewLoadVerdict(w, gate, "lead")
+	if r != nil {
+		return MergeVerdictRules{}, errors.New(r.Reason)
+	}
+	return MergeVerdictRules{l}, nil
 }

@@ -37,7 +37,7 @@ func TestStoryNamesPrintedQuoted(t *testing.T) {
 		want(t, c.Stderr(), "the seat directory "+shown+`" is missing`)
 	})
 	t.Run("verdicts", func(t *testing.T) {
-		w, c := basetest.World(t)
+		w, c := reviewVerdictsWorld(t)
 		reviewSeatsWrite(t, w, map[string]string{"r" + odd + "/v.md": "Verdict: APPROVED\n", "r" + odd + "/w.md": "x\n", "r" + odd + "/w-p3.md": "Verdict: APPROVED\n"})
 		dir := "r" + odd + "/"
 		if res := ReviewVerdicts(w, []string{dir + "v.md", dir + "w.md"}); res.Exit != 0 {

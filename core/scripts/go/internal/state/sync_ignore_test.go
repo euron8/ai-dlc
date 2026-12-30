@@ -475,3 +475,104 @@ func TestSyncIgnoreKeyTwice(t *testing.T) {
 		}
 	}
 }
+
+// A removal takes out every closed block by its marker lines, whatever stands between them, and keeps every other byte.
+// Where what is ours cannot be told, the file stays.
+func TestSyncIgnoreRemove(t *testing.T) {
+	block, open := syncTestBegin+"\nours/\n"+syncTestEnd+"\n", syncTestBegin+"\nours/\n"
+	for label, c := range map[string]struct {
+		text, want string // want "": the file stays, and the answer is exit 1
+		out        string
+	}{
+		"a block":                         {"a/\n" + block + "b/\n", "a/\nb/\n", "removed=yes\n"},
+		"two blocks and a stray end line": {block + "a/\n" + block + syncTestEnd + "\nb/\n", "a/\n" + syncTestEnd + "\nb/\n", "removed=yes\n"},
+		"a last line with no line feed":   {block + "a/", "a/", "removed=yes\n"},
+		"a block with no last line feed":  {"a/\n" + strings.TrimSuffix(block, "\n"), "a/\n", "removed=yes\n"},
+		"a pattern of ours outside":       {"ours/\n" + block, "ours/\n", "removed=yes\n"},
+		"no block":                        {"a/\nours/\n", "a/\nours/\n", "removed=no\n"},
+		"no block, and a NUL":             {"a\x00b/\n", "a\x00b/\n", "removed=no\n"},
+		"an end line alone":               {syncTestEnd + "\na/\n", syncTestEnd + "\na/\n", "removed=no\n"},
+		"a marker with a blank behind it": {syncTestBegin + " \na/\n", syncTestBegin + " \na/\n", "removed=no\n"},
+		"a block that no line closes":     {"a/\n" + open + "b/\n", "", ""},
+		"a begin line inside a block":     {"a/\n" + open + "b/\n" + block + "c/\n", "", ""},
+		"a second block left open":        {block + "a/\n" + open + "b/", "", ""},
+		"a NUL beside a block":            {"a\x00b/\n" + block, "", ""},
+	} {
+		t.Run(label, func(t *testing.T) {
+			w, c2 := basetest.World(t, basetest.Installed())
+			syncTestStateSchema(t, w, syncTestStatePaths)
+			syncTestPut(t, w, ".gitignore", c.text)
+			exit, rules, want := 0, "", c.want
+			if want == "" {
+				exit, rules, want = 1, "sync-ignore-stale", c.text
+			}
+			r := SyncIgnore(w, []string{"--remove"})
+			syncTestWant(t, "remove", r, exit, "", rules)
+			if got := syncTestMust(t, w, ".gitignore"); got != want {
+				t.Errorf("the file reads %q, want %q", got, want)
+			}
+			if c2.Stdout() != c.out {
+				t.Errorf("it says %q, want %q", c2.Stdout(), c.out)
+			}
+			if exit == 1 && !(strings.Contains(r.Findings[0].Text, syncTestBegin) && strings.Contains(r.Findings[0].Text, syncTestEnd)) {
+				t.Errorf("the lines to delete by hand are not named: %s", r.Findings[0].Text)
+			}
+		})
+	}
+}
+
+// A file that is a block and nothing else is left empty, and a link and the mode of the file behind it stay.
+func TestSyncIgnoreRemoveThroughLink(t *testing.T) {
+	w, _ := basetest.World(t, basetest.Installed())
+	syncTestStateSchema(t, w, syncTestStatePaths)
+	syncTestPut(t, w, "shared", syncTestBlock)
+	syncTestChmod(t, w, "shared", 0o600)
+	syncTestLink(t, w, "shared", ".gitignore")
+	syncTestWant(t, "remove", SyncIgnore(w, []string{"--remove"}), 0, "", "")
+	if got := syncTestMust(t, w, "shared"); got != "" || !syncTestIsLink(w, ".gitignore") || syncTestMode(t, w, "shared") != 0o600 {
+		t.Errorf("the file reads %q, a link %v, mode %o", got, syncTestIsLink(w, ".gitignore"), syncTestMode(t, w, "shared"))
+	}
+}
+
+// A removal needs the two marker lines of the declaration and no more of it. Without them nothing is cut; without a
+// .gitignore the declaration is not asked for.
+func TestSyncIgnoreRemoveDeclaration(t *testing.T) {
+	marks := `"block_begin": "` + syncTestBegin + `", "block_end": "` + syncTestEnd + `"`
+	for label, c := range map[string]struct {
+		declaration string
+		exit        int
+	}{
+		"only the markers":           {"{" + marks + "}", 0},
+		"another release's":          {"{" + marks + `, "paths": "later", "ROOT": 1}`, 0},
+		"none":                       {"", 2},
+		"no JSON":                    {"{" + marks, 2},
+		"no end line":                {`{"block_begin": "` + syncTestBegin + `"}`, 2},
+		"an empty begin line":        {strings.Replace("{"+marks+"}", syncTestBegin, "", 1), 2},
+		"a marker of two lines":      {strings.Replace("{"+marks+"}", syncTestEnd, `x\ny`, 1), 2},
+		"one line for both":          {strings.Replace("{"+marks+"}", syncTestEnd, syncTestBegin, 1), 2},
+		"a marker that is no text":   {`{"block_begin": 1, "block_end": 2}`, 2},
+		"the begin line given twice": {`{"block_begin": "x", ` + marks + "}", 2},
+	} {
+		w, _ := basetest.World(t, basetest.Installed())
+		if c.declaration != "" {
+			syncTestStateSchema(t, w, c.declaration)
+		}
+		if r := SyncIgnore(w, []string{"--remove"}); r.Exit != 0 {
+			t.Errorf("%s, and no .gitignore: exit %d", label, r.Exit)
+		}
+		text, want := "a/\n\n"+syncTestBlock, "a/\n\n"
+		if c.exit != 0 {
+			want = text
+		}
+		syncTestPut(t, w, ".gitignore", text)
+		syncTestWant(t, label, SyncIgnore(w, []string{"--remove"}), c.exit, "", "")
+		if got := syncTestMust(t, w, ".gitignore"); got != want {
+			t.Errorf("%s: the file reads %q, want %q", label, got, want)
+		}
+	}
+	w, _ := basetest.World(t, basetest.Installed())
+	syncTestStateSchema(t, w, syncTestStatePaths)
+	syncTestPut(t, w, ".gitignore/x", "")
+	syncTestWant(t, "a directory", SyncIgnore(w, []string{"--remove"}), 2, "", "")
+	syncTestWant(t, "two forms at once", SyncIgnore(w, []string{"--check", "--remove"}), 2, "", "")
+}

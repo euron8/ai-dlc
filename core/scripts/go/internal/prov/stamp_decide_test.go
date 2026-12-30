@@ -95,6 +95,13 @@ func TestStampSkillAndLens(t *testing.T) {
 	if p.Legacy["skill"] != "bmad-review-adversarial-general" || p.Legacy["lens"] != "" {
 		t.Errorf("the rendering a check also accepts: %+v", p.Legacy)
 	}
+
+	// A required value left at its taught placeholder is not copied onto a story; an id given beside it stands in.
+	refused(t, "lead_role not filled in", s, DefaultProfile, passOf(native().with("lead_role", "<the step file>").block()), "", 1, "leaves lead_role at the taught placeholder")
+	refused(t, "invoked_at not filled in", s, DefaultProfile, passOf(native().with("invoked_at", "<ISO 8601 UTC, to the second>").block()), "", 1, "leaves invoked_at at the taught placeholder")
+	if p := plan(t, s, DefaultProfile, passOf(native().with("tool_use_id", "<the id>").block()), tID); p.ToolUseID != tID {
+		t.Errorf("the id given: %q", p.ToolUseID)
+	}
 	gone := tSchema(t, func(d obj) { d["lens_pins"] = obj{} })
 	refused(t, "lens pins gone", gone, "bug-story-provenance", passOf(oneShot().block()), "", 2, "lens_pins")
 	plan(t, gone, DefaultProfile, passOf(native().block()), "")

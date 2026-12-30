@@ -481,3 +481,35 @@ func TestConstantsHeldOnce(t *testing.T) {
 		t.Error("the decision block's exported patterns")
 	}
 }
+
+// A message a person queued is handed on as written; the same line of any other origin is none.
+func TestQueuedByPerson(t *testing.T) {
+	const words = " <system-reminder>x</system-reminder>\nhold on "
+	human := obj{"kind": "human"}
+	for name, c := range map[string]struct {
+		attached obj
+		want     string
+	}{
+		"a person's":          {obj{"type": "queued_command", "prompt": words, "origin": human}, words},
+		"a task's":            {obj{"type": "queued_command", "prompt": words, "origin": obj{"kind": "task-notification"}}, ""},
+		"of no origin":        {obj{"type": "queued_command", "prompt": words}, ""},
+		"another kind":        {obj{"type": "task_status", "prompt": words, "origin": human}, ""},
+		"no text":             {obj{"type": "queued_command", "prompt": []any{words}, "origin": human}, ""},
+		"another letter case": {obj{"type": "queued_command", "prompt": words, "origin": obj{"kind": "Human"}}, ""},
+	} {
+		raw, err := json.Marshal(obj{"attachment": c.attached})
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := record.TranscriptLine{Type: "attachment"}
+		if err := json.Unmarshal(raw, &l.Fields); err != nil {
+			t.Fatal(err)
+		}
+		if got := QueuedByPerson(l); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+		if l.Type = "user"; QueuedByPerson(l) != "" {
+			t.Errorf("%s: a line that is no attachment holds a queued message", name)
+		}
+	}
+}

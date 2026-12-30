@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/checks"
 )
 
 // The rule: under a scan root the directory `s<N>` is the only place a path names its sprint, and a file name
@@ -124,7 +125,7 @@ func writeArtpathJudge(rel string, ids []string) (suggest string, blamed bool) {
 	if !base.SprintToken(name) {
 		return "", false
 	}
-	if writeArtpathSprints(rel, ids) > 1 {
+	if checks.ArtpathSprints(ids, rel) > 1 {
 		return "", false
 	}
 	stripped, sprint := writeArtpathStrip(name)
@@ -135,22 +136,6 @@ func writeArtpathJudge(rel string, ids []string) (suggest string, blamed bool) {
 		}
 	}
 	return dir + "/s" + sprint + "/" + stripped, true
-}
-
-// writeArtpathSprints counts the different sprints a path names in any of its components, declared ids left out.
-func writeArtpathSprints(rel string, ids []string) int {
-	seen := map[string]bool{}
-	for _, part := range strings.Split(rel, "/") {
-		masked, _ := base.ArtifactMask(ids, part)
-		short := strings.ReplaceAll(strings.ReplaceAll(masked, "sprint-", "s"), "-", ".")
-		for _, piece := range strings.Split(short, ".") {
-			// One piece holds no separator, so a token in it is the whole of it: a letter, then the number.
-			if base.SprintToken(piece) {
-				seen[writeArtpathNumber(piece[1:])] = true
-			}
-		}
-	}
-	return len(seen)
 }
 
 // writeArtpathNumber is a sprint's digits without leading zeros.

@@ -116,7 +116,7 @@ const (
 // want asks for one id's time: a cause of "" is ts, anything else that refusal.
 func (s *waitDispatchScene) want(what, id, ledger, ts, cause string, fault bool) {
 	s.t.Helper()
-	d, got := waitDispatchAsk(s.w, id, ledger)
+	d, got := waitDispatchAsk(s.w, id, ledger, new(string))
 	if d != WaitDispatchTime(s.w, id, ledger) {
 		s.t.Errorf("%s: the two readings differ", what)
 	}

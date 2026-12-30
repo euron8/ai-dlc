@@ -129,9 +129,11 @@ func TestSpecNamesInEachAnswer(t *testing.T) {
 		{"falsify, no sprint status", rooted, window("", "5"), Falsify, []string{rel}, 2, "no sprint-status file exists"},
 		{"falsify, a sprint in doubt", rooted, window("sprint:\u00a0300\nsprint: 2\n", "5"), Falsify, []string{rel}, 2, "which sprint this is"},
 		{"falsify, no sprint", rooted, window("name: x\n", "5"), Falsify, []string{rel}, 2, "no top-level integer"},
-		{"falsify, a sprint past the floor's digits", rooted, window("sprint: 99999999999999999999999999\n", "5"), Falsify, []string{rel}, 2, "which is no sprint number"},
+		{"falsify, a sprint past the floor's digits", rooted, window("sprint: 1234567890123456789\n", "5"), Falsify, []string{rel}, 2, "which is no sprint number"},
+		{"falsify, a sprint too large to hold", rooted, window("sprint: 99999999999999999999999999\n", "5"), Falsify, []string{rel}, 2, "too large to read"},
 		{"falsify, a status that is not text", rooted, window("\xff\n", "5"), Falsify, []string{rel}, 2, "could not be read"},
 		{"falsify, a close that is no time", rooted, window("sprint: 7\nplanned_close: soon\n", "5"), Falsify, []string{rel}, 1, "planned-close-malformed"},
+		{"falsify, a close with a control character in its comment", rooted, window("sprint: 7\nplanned_close: soon\t# \x1b[2J\n", "5"), Falsify, []string{rel}, 1, "planned-close-malformed"},
 		{"falsify, no close", lexicon, window("sprint: 7\n", "5"), Falsify, []string{rel}, 1, "planned-close-missing"},
 		{"falsify, a window after the close", lexicon, window("sprint: 7\nplanned_close: 2026-01-01T00:00:00Z\n", "5"), Falsify, []string{rel}, 1, "run-window-after-close"},
 

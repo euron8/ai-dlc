@@ -1,7 +1,6 @@
 package hooks
 
 import (
-	"bytes"
 	"errors"
 	"strings"
 	"unicode/utf8"
@@ -19,7 +18,7 @@ var (
 	errAgentSprint   = errors.New("the sprint's number is too large")
 )
 
-func agentIsGenerated(def []byte) bool { return bytes.Contains(def, []byte(state.SyncAgentsMarker)) }
+func agentIsGenerated(def []byte) bool { return state.SyncAgentsGenerated(def) }
 
 func agentChars(s string) int { return utf8.RuneCountInString(s) }
 
@@ -50,7 +49,7 @@ func agentWaiverRefusal(sprint string, unnamed []string, left []agentWaiverRow, 
 		for _, h := range unnamed {
 			heads = append(heads, base.ShownName(h))
 		}
-		say = append(say, "An OVERRIDDEN entry for sprint "+sprint+" in docs/escalations/pending.md dispositions Check 22 and names no spawn of that sprint: "+strings.Join(heads, " ")+" -- Check 22 clears exactly the spawns an entry names (gate-validation.md, Check 22 clearing arm 1), so this waiver clears nothing and the gate would fail on it. Name each waived spawn verbatim: its spawn-ledger tool_use_id, its agent id, or its dispatch name (a name equal to the role, such as `dev`, names no one spawn).")
+		say = append(say, "An OVERRIDDEN entry for sprint "+sprint+" in docs/escalations/pending.md dispositions Check 22 and names no spawn of that sprint: "+strings.Join(heads, " ")+" -- Check 22 clears exactly the spawns an entry names (gate-validation.md, Check 22 clearing arm 1), so this waiver clears nothing and the gate would fail on it. Name each waived spawn verbatim: its spawn-ledger tool_use_id, its agent id, or its dispatch name (a name equal to the role, such as `dev`, names no one spawn; nor does a name that two spawns of the sprint share: give the tool_use_id there).")
 	}
 	if len(left) > 0 {
 		var keys []string

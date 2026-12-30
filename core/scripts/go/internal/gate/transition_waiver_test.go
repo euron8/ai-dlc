@@ -167,10 +167,10 @@ func TestTransitionWaivers(t *testing.T) {
 	transitionHas(t, "pre-ledger", p.All("gate-log"), "Check 22 SKIP: PRE-LEDGER: none")
 	transitionHas(t, "pre-ledger", p.All("gate-log"), "Check 22 COUNTS: 0")
 
-	put(t, b.w, pendingFile, "## E one\ntext\n### F\nmore\n")
-	transitionSpawnSays(t, transitionFound(checks.SpawnOutcomeRecorded, "k1\tcite\tE one", "k2\tcite\t-"), "RECORDED: x\n")
+	put(t, b.w, pendingFile, "## S7 E one\ntext\n### S7 F\nmore\n")
+	transitionSpawnSays(t, transitionFound(checks.SpawnOutcomeRecorded, "k1\tcite\tS7 E one", "k2\tcite\t-"), "RECORDED: x\n")
 	b.stops("recorded, and one that no entry names", 2, []string{"COULD NOT RUN check-22"}, b.threeArgs("1")...)
-	args = transitionSpawnSays(t, transitionFound(checks.SpawnOutcomeRecorded, "k1\tcite\tE one", "k2\tcite\tF"), "RECORDED: every one\n")
+	args = transitionSpawnSays(t, transitionFound(checks.SpawnOutcomeRecorded, "k1\tcite\tS7 E one", "k2\tcite\tS7 F"), "RECORDED: every one\n")
 	run := func(pass, nonce string) record.GatePlan {
 		t.Helper()
 		b.nonce = nonce
@@ -180,25 +180,25 @@ func TestTransitionWaivers(t *testing.T) {
 	if !strings.Contains(strings.Join(*args, " "), "--escalations "+pendingFile) {
 		t.Errorf("asked without the entries: %q", *args)
 	}
-	if got := row22(p.Nonce); got != "SKIP reason=new-waiver E one ; F" {
+	if got := row22(p.Nonce); got != "SKIP reason=new-waiver S7 E one ; S7 F" {
 		t.Errorf("a new waiver: row 22 is %q", got)
 	}
 	if logs := "\n" + strings.Join(p.All("gate-log"), "\n") + "\n"; !strings.Contains(logs, "\nCheck 22 RECORDED: every one\n") {
 		t.Errorf("the line of recorded violations is not as it should be: %q", logs)
 	}
-	digest, _ := transitionDigestOf(b.w, "## E one\ntext\n")
-	if w := p.All("check22-waiver"); len(w) != 2 || w[0] != "E one digest="+digest {
+	digest, _ := transitionDigestOf(b.w, "## S7 E one\ntext\n")
+	if w := p.All("check22-waiver"); len(w) != 2 || w[0] != "S7 E one digest="+digest {
 		t.Errorf("waivers %q", w)
 	}
 	p = run("3", transitionLater)
-	if got := row22(p.Nonce); got != "SKIP reason=new-waiver E one ; F" {
+	if got := row22(p.Nonce); got != "SKIP reason=new-waiver S7 E one ; S7 F" {
 		t.Errorf("a gate 3 that was not closed: row 22 is %q", got)
 	}
 
 	// The adjudicator waives it; a PASS does not.
 	b.records(transitionLater, "26", record.CheckpointPass)
 	verdict := func(rows string) {
-		b.put(record.AdjudVerdictPath(b.w, transitionLater), `{"gate_series_id":"x","verdicts":[`+rows+`]}`)
+		b.put(record.AdjudVerdictPath(b.w, transitionLater), `{"gate_series_id":"implementation-story1x1-s7-x","verdicts":[`+rows+`]}`)
 	}
 	b.stops("no verdict", 1, []string{"does not waive them: it is not there"}, b.args("close", "1")...)
 	verdict(`{"check_id":"22r","verdict":"PASS"}`)
@@ -207,34 +207,36 @@ func TestTransitionWaivers(t *testing.T) {
 	b.stops("another heading", 1, []string{"is no heading gate 3 recorded"}, b.args("close", "1")...)
 	b.put(record.AdjudVerdictPath(b.w, transitionLater), "{")
 	b.stops("a verdict cut short", 2, []string{"COULD NOT RUN close"}, b.args("close", "1")...)
-	verdict(`{"check_id":"22","verdict":"FAIL"},{"check_id":"22r","verdict":"FAIL_WAIVED","waiver_id":"F "}`)
+	verdict(`{"check_id":"22r","verdict":"FAIL\u005fWAIVED","waiver_id":"S7 F"}`)
+	b.stops("the word written with an escape", 1, []string{"not waived by the adjudication's own rule"}, b.args("close", "1")...)
+	verdict(`{"check_id":"22","verdict":"FAIL"},{"check_id":"22r","verdict":"FAIL_WAIVED","waiver_id":"S7 F "}`)
 	b.pass(b.args("close", "1")...)
 
 	// The entries stand now, at any later pass, until one of them is edited.
 	const third = "implementation-20300102T050405Z"
 	p = run("4", third)
-	if got := row22(third); got != "WAIVED E one ; F" {
+	if got := row22(third); got != "WAIVED S7 E one ; S7 F" {
 		t.Errorf("a standing waiver: row 22 is %q", got)
 	}
 	b.records(third, "26", record.CheckpointPass)
 	if q := b.pass(b.args("close", "1")...); len(q.All("check22")) != 1 || q.Nonce != third {
 		t.Errorf("close at a standing waiver: %+v", q)
 	}
-	put(t, b.w, pendingFile, "## E one\ntext \n\n### F\nmore!\n")
+	put(t, b.w, pendingFile, "## S7 E one\ntext \n\n### S7 F\nmore!\n")
 	const fourth = "implementation-20300102T060405Z"
 	run("5", fourth)
-	if got := row22(fourth); got != "SKIP reason=new-waiver F" {
+	if got := row22(fourth); got != "SKIP reason=new-waiver S7 F" {
 		t.Errorf("an edited entry: row 22 is %q", got)
 	}
 	// Put aside under another nonce than its own, which is a closed one.
-	edited, _ := transitionDigestOf(b.w, "### F\nmore!\n")
-	odd := b.three("9-9-g3-p2", b.sha, third, "check22-waiver: F digest="+edited+"\n")
+	edited, _ := transitionDigestOf(b.w, "### S7 F\nmore!\n")
+	odd := b.three("9-9-g3-p2", b.sha, third, "check22-waiver: S7 F digest="+edited+"\n")
 	if err := os.Rename(odd, odd+"."+fourth); err != nil {
 		t.Fatal(err)
 	}
 	const fifth = "implementation-20300102T070405Z"
 	run("6", fifth)
-	if got := row22(fifth); got != "SKIP reason=new-waiver F" {
+	if got := row22(fifth); got != "SKIP reason=new-waiver S7 F" {
 		t.Errorf("an aside of another nonce: row 22 is %q", got)
 	}
 	b.put(b.path("9-9-g3-p1"), "sha: cut")

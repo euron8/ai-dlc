@@ -213,9 +213,10 @@ func tablesOpen(w base.World, a tablesAsk) (c tablesCommits, refused string) {
 			return c, "--root " + a.Root + " is not the top of its worktree, " + c.top
 		}
 	}
+	named := map[string]string{} // a name given twice is one commit
 	for _, s := range []*string{&c.head, &c.base} {
-		full := ""
-		if !strings.HasPrefix(*s, "-") {
+		full := named[*s]
+		if full == "" && !strings.HasPrefix(*s, "-") {
 			if out := tablesGit(w, c.top, nil, "rev-parse", "-q", "--verify", *s+"^{commit}"); carriedRan(out) {
 				full = carriedFirst(out.Stdout)
 			}
@@ -223,6 +224,7 @@ func tablesOpen(w base.World, a tablesAsk) (c tablesCommits, refused string) {
 		if full == "" {
 			return c, *s + " names no commit in " + c.top
 		}
+		named[*s] = full
 		*s = full
 	}
 	c.text, refused = c.file(c.head, c.story)
@@ -272,9 +274,11 @@ func (c tablesCommits) placeholders() (v tablesVerdict, refused string) {
 		if tablesPlainName(p) {
 			v.Examined++
 		}
-		data, no := c.file(c.head, p)
-		if no != "" {
-			return v, no
+		data := c.text
+		if p != c.story {
+			if data, no = c.file(c.head, p); no != "" {
+				return v, no
+			}
 		}
 		hits += tablesPlaceholderLines(data)
 		n, open := tablesEmptyFields(data)

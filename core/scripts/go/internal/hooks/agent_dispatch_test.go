@@ -36,7 +36,7 @@ func agentTestDef(model, effort string, roles ...string) string {
 	if effort != "" {
 		b += "effort: " + effort + "\n"
 	}
-	b += "---\n<!-- " + state.SyncAgentsMarker + " x -->\n" + state.SyncRoleContractLine(roles[0]) + "\nFIRST action.\n"
+	b += "---\n" + state.SyncAgentsPrefix + "x -->\n" + state.SyncRoleContractLine(roles[0]) + "\nFIRST action.\n"
 	for _, r := range roles {
 		b += state.SyncRoleContractBegin(r) + "\n" + agentTestRoleText(r) + state.SyncRoleContractEnd + "\n"
 	}
@@ -230,6 +230,7 @@ func agentTestCases() []agentTestCase {
 		{name: "a file named beside another contract", in: named("Your operating contract is docs/x.md for now. See .claude/team-roles/dev.md for it."), files: uncopied, row: `"contract_via":"prompt"`},
 		{name: "marks of a web page in a prompt", in: named("a <b> & c"), files: uncopied, row: `"contract_via":"prompt"`, edit: "a <b> & c", say: "was added to the prompt"},
 		{name: "a definition of another effort", in: dev, files: map[string]string{".claude/agents/dev.md": agentTestDef("sonnet", "low", "dev")}, row: `"definition_stale":true`, edit: `"model":"sonnet"`, say: "STALE"},
+		{name: "a person's definition that quotes the marker", in: dev, files: map[string]string{".claude/agents/dev.md": "---\nname: dev\nmodel: opus\n---\nOurs, not <!-- " + state.SyncAgentsMarker + " x -->\nand not " + state.SyncAgentsPrefix + "x -->\n"}, row: `"definition_bound":false,"definition_stale":false`, edit: `"model":"sonnet"`, say: "no rendered"},
 		{name: "a definition and a pin of no model", in: agentTestWith(dev, "model", "-"), files: map[string]string{".claude/agents/dev.md": agentTestDef("", "", "dev"), ".claude/settings.json": `{"aiDlcRoles":{"dev":{}}}`}, row: `"definition_bound":false`},
 		{name: "an effort that is none", in: agentTestCall("adversary", agentTestDL), files: map[string]string{".claude/agents/adversary.md": agentTestDef("opus", "", "adversary")}, row: `"definition_bound":true`, edit: `"subagent_type":"adversary"`, say: "name and model params removed"},
 		{name: "a definition and no role file", in: named("x"), files: map[string]string{agentTestRoles + "dev.md": "-"}, deny: "by neither carrier"},

@@ -663,7 +663,7 @@ THE EXIT:  STOP -> ADJUDICATE -> RESOLVE -> VERIFY
 2. ADJUDICATE. Put this as a TIMED decision (rule-bodies/rule-11.md, the timed route): file it as
    DP-<sprint>-<n> with its ~**Proceeds at:**~ and its beat, and end the turn on its DECISION
    PENDING block, naming ~{PASS}~ above the heading. With no answer by the
-   stated time, proceed on your recommendation and record it as ~timed_decision:~; an answer is
+   stated time, proceed on your recommendation with ~`+record.DecProceedVerb+`~ and record it as ~timed_decision:~; an answer is
    quoted in ~operator_authorization:~ instead. Present the finding, the repair that caused it,
    whether that repair weakened something LOAD-BEARING (an AC, a predicate, a guard, a
    LOCKED_REQUIREMENTS entry -- test: after the edit, can the check still FAIL?), and your

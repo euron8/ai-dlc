@@ -134,6 +134,30 @@ func specJoinIDs(id *regexp.Regexp, text string, sure bool) []string {
 	return ids
 }
 
+// specJoinWord is the identifier of one shape that opens a text, read on to the end of its word, "" when none does. A sound
+// one is what specJoinIDs lists; one with more letters, digits or `_` against it keeps them, so it is no other's name.
+func specJoinWord(id *regexp.Regexp, text string) string {
+	n := len(id.FindString(text))
+	for n > 0 && n < len(text) && (specJoinAlnum(text[n]) || text[n] == '_') {
+		n++
+	}
+	return text[:n]
+}
+
+// SpecJoinReqLead is the locked requirement's id that opens a text, read to the end of its word; "" for none.
+func SpecJoinReqLead(text string) string { return specJoinWord(specJoinReqID, text) }
+
+// SpecJoinCapWords is every capability id a text writes, wherever it stands, each read to the end of its word.
+func SpecJoinCapWords(text string) (ids []string) {
+	for i := 0; i < len(text); i++ {
+		if id := specJoinWord(specJoinCapID, text[i:]); id != "" {
+			ids = append(ids, id)
+			i += len(id) - 1
+		}
+	}
+	return ids
+}
+
 // specJoinNames says whether a text names an identifier: it is there with no ASCII letter, digit or hyphen
 // against it.
 func specJoinNames(text, id string) bool {

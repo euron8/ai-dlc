@@ -392,6 +392,20 @@ func spawnNameText(r record.SpawnRow) string {
 	return string(r.Fields["name"])
 }
 
+// SpawnNameTells gives, for the rows of a ledger, whether a row can be named by its name: it has one that is not its role,
+// and no other row of the sprint has the same.
+func SpawnNameTells(rows []record.SpawnRow, sprint int64) func(record.SpawnRow) bool {
+	names := map[string]int{}
+	for _, r := range rows {
+		if spawnOfSprint(r.Fields, sprint) {
+			names[spawnNameText(r)]++
+		}
+	}
+	return func(r record.SpawnRow) bool {
+		return r.Name != "" && r.Name != "<unnamed>" && !spawnSameWord(r.Name, r.Role) && names[r.Name] == 1
+	}
+}
+
 // spawnNameViolations gives each violation the words it can be named by (its tool use id; the ids of the
 // agents that ran under it; its name, when that is not its role and no other row of the sprint has it) and
 // looks for the first of them that an OVERRIDDEN entry of the sprint names.
@@ -399,12 +413,7 @@ func spawnNameViolations(in spawnInputs, all []spawnViolation) {
 	if len(all) == 0 {
 		return
 	}
-	names := map[string]int{}
-	for _, r := range in.Rows {
-		if spawnOfSprint(r.Fields, in.Sprint) {
-			names[spawnNameText(r)]++
-		}
-	}
+	tells := SpawnNameTells(in.Rows, in.Sprint)
 	agents := map[string][]string{}
 	for _, s := range in.Stopped {
 		if s.ToolUseID != "" && s.AgentID != "" && spawnOfSprint(s.Fields, in.Sprint) {
@@ -421,7 +430,7 @@ func spawnNameViolations(in spawnInputs, all []spawnViolation) {
 		if row.ToolUseID != "" {
 			keys = append(append(keys, row.ToolUseID), agents[row.ToolUseID]...)
 		}
-		if row.Name != "" && row.Name != "<unnamed>" && !spawnSameWord(row.Name, row.Role) && names[row.Name] == 1 {
+		if tells(row) {
 			keys = append(keys, row.Name)
 		}
 		if len(keys) > 0 {
@@ -438,16 +447,22 @@ func spawnNameViolations(in spawnInputs, all []spawnViolation) {
 
 const spawnOverridden = "OVERRIDDEN"
 
+// SpawnWaives says whether an entry, read under SuppressGroupLineStart, can waive a row of the spawn ledger: its status is
+// OVERRIDDEN, no line of it gives two statuses, and its heading holds no tab.
+func SpawnWaives(e record.SuppressEntry) bool {
+	return e.Status == spawnOverridden && !strings.Contains(e.Key, "\t") && !EscTwoStatuses(e.Body)
+}
+
 // spawnNamed is every word of every OVERRIDDEN entry of the sprint, with the heading of the first entry that
 // holds it. A word is a run of letters, digits, `_`, `.` and `-`, its closing dots off.
 func spawnNamed(d record.SuppressEntryDoc, sprint int64) map[string]string {
 	ours := regexp.MustCompile(`[Ss]` + strconv.FormatInt(sprint, 10) + `([^0-9]|$)`)
 	named := map[string]string{}
 	for _, e := range d.Group(record.SuppressGroupLineStart) {
-		if e.Status != spawnOverridden || !ours.MatchString(e.Header) || strings.Contains(e.Key, "\t") || spawnTwoStatuses(e.Body) {
+		if !SpawnWaives(e) || !ours.MatchString(e.Header) {
 			continue
 		}
-		for _, word := range spawnWords(e.Header + "\n" + strings.Join(e.Body, "\n")) {
+		for _, word := range SpawnWords(e.Header + "\n" + strings.Join(e.Body, "\n")) {
 			if _, seen := named[word]; !seen {
 				named[word] = e.Key
 			}
@@ -456,9 +471,9 @@ func spawnNamed(d record.SuppressEntryDoc, sprint int64) map[string]string {
 	return named
 }
 
-// spawnTwoStatuses says whether a line that opens with the status label holds the label again: such a line
+// EscTwoStatuses says whether a line that opens with the status label holds the label again: such a line
 // gives two statuses, and its entry waives nothing.
-func spawnTwoStatuses(body []string) bool {
+func EscTwoStatuses(body []string) bool {
 	labels := []string{"**S" + "tatus:**", "**s" + "tatus:**"}
 	for _, line := range body {
 		n := 0
@@ -476,7 +491,8 @@ func spawnWordByte(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-'
 }
 
-func spawnWords(text string) []string {
+// SpawnWords is every word of a text, in order: a run of letters, digits, `_`, `.` and `-`, its closing dots off.
+func SpawnWords(text string) []string {
 	var out []string
 	for i := 0; i < len(text); {
 		if !spawnWordByte(text[i]) {

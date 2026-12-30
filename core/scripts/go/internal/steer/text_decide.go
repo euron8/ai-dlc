@@ -1,6 +1,7 @@
 package steer
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -131,20 +132,24 @@ func (r rec) cited(o Origin) string { return citedPrompt(o, r.free()) }
 // queued is a message the operator typed while the lead was mid-turn: a queued-command attachment whose
 // origin kind is exactly "human". Any other kind, and no origin at all, is another session or the harness.
 func (r rec) queued(o Origin) string {
-	if r.kind != "attachment" || r.attach == nil {
+	return citedPrompt(o, queuedByPerson(r.kind, r.attach))
+}
+
+// QueuedByPerson is a message a person typed while the session was working, as written, reminder blocks and all; ""
+// for any other line. Whether the line is a teammate's is for the caller to ask.
+func QueuedByPerson(l record.TranscriptLine) string {
+	return queuedByPerson(l.Type, jsObject(l.Fields["attachment"]))
+}
+
+func queuedByPerson(kind string, attach map[string]json.RawMessage) string {
+	if t, _ := jsString(attach["type"]); kind != "attachment" || t != "queued_command" {
 		return ""
 	}
-	if t, _ := jsString(r.attach["type"]); t != "queued_command" {
+	if from, _ := jsString(jsObject(attach["origin"])["kind"]); from != "human" {
 		return ""
 	}
-	if kind, _ := jsString(jsObject(r.attach["origin"])["kind"]); kind != "human" {
-		return ""
-	}
-	prompt, ok := jsString(r.attach["prompt"])
-	if !ok {
-		return ""
-	}
-	return citedPrompt(o, prompt)
+	prompt, _ := jsString(attach["prompt"])
+	return prompt
 }
 
 const commandOpen = "<command-"

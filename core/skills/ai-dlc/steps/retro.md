@@ -156,7 +156,8 @@ The seats cover:
    citation with `git cat-file -p "${sha}:<path>"`, and that syntax takes a
    tree-ish: handed a blob it exits `fatal: path '<path>' exists on disk,
    but not in '<sha>'`. It then enforces byte-match between the cited
-   SHA's content and the file on HEAD.
+   SHA's content and the file on HEAD. The block and the document's text cite
+   the same transcript: a block that cites another is `BLOCK_CITATION`.
 
 **Author the transcript to pass on the first commit — do not backfill.**
 `check retro-evidence` enforces a shape floor and

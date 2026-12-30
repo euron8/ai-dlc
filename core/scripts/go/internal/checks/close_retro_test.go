@@ -226,6 +226,7 @@ func closeRetroTestWorld(t *testing.T, opts ...basetest.Option) (base.World, *ba
 // closeRetroTestCommit commits a transcript and then a document that cites that commit.
 func closeRetroTestCommit(t *testing.T, w base.World, text string) {
 	t.Helper()
+	closeRetroTestWrite(t, w.Root, "core/schemas/provenance-block.json", attestSchema(t))
 	closeRetroTestWrite(t, w.Root, closeRetroTestPath, text)
 	closeRetroTestGit(t, w, "add", "-f", closeRetroTestPath)
 	closeRetroTestGit(t, w, "commit", "-q", "-m", "transcript")
@@ -406,4 +407,57 @@ func TestCloseRetroEvidenceCannotRun(t *testing.T) {
 		}
 		closeRetroTestRun(t, w, c, closeRetroTestBranch, 2, "", "")
 	})
+}
+
+// A party-mode block beside prose that cites the right transcript: the block has to cite it too.
+func TestCloseRetroEvidenceBlock(t *testing.T) {
+	basetest.Beside(t)
+	w, c := closeRetroTestWorld(t)
+	at := filepath.Join(w.Root, closeRetroDocName("7"))
+	prose, err := os.ReadFile(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cited := closeRetroTestGit(t, w, "log", "-1", "--format=%H", "--", closeRetroTestPath)
+	later := closeRetroTestGit(t, w, "rev-parse", "HEAD") // holds the same transcript
+	first := closeRetroTestGit(t, w, "rev-parse", "main") // holds none
+	party := func(citation string) string {
+		return "\n" + spawnBlock("skill: bmad-party-mode", "transcript_path: "+citation+"  # where it is")
+	}
+	good := closeRetroTestPath + "@" + cited
+	short := strings.Replace(string(prose), cited, cited[:12], 1)
+	for _, x := range []struct{ name, text, want string }{
+		{"the same citation", party(good), ""},
+		{"a shorter sha", party(good[:len(good)-30]), ""},
+		{"written from ./", party("./" + good), ""},
+		{"short prose, the whole sha in the block", party(good), ""},
+		{"short prose, a longer sha of no commit", party(closeRetroTestPath + "@" + cited[:12] + strings.Repeat("0", 28)), "BLOCK_CITATION"},
+		{"another commit that holds the transcript", party(closeRetroTestPath + "@" + later), ""},
+		{"another file at a sha that is one", party("x.md@" + cited), "BLOCK_CITATION"},
+		{"another sprint's transcript", party(strings.Replace(good, "s7", "s6", 1)), "BLOCK_CITATION"},
+		{"a file whose name ends like it", party("old/" + good), "BLOCK_CITATION"},
+		{"a commit without the transcript", party(closeRetroTestPath + "@" + first), "BLOCK_CITATION"},
+		{"a sha of no commit", party(closeRetroTestPath + "@" + closeRetroTestSha), "BLOCK_CITATION"},
+		{"no sha", party(closeRetroTestPath), "BLOCK_CITATION"},
+		{"the second block alone is wrong", party(good) + party("x.md@"+cited), "BLOCK_CITATION"},
+		{"a block of another skill", strings.Replace(party("x.md@"+cited), "bmad-party-mode", "bmad-prd", 1), ""},
+		{"a block that names no transcript", "\n" + spawnBlock("skill: bmad-party-mode"), ""},
+		{"a block that cannot be read", strings.Replace(party("x.md@"+cited), "skill:", "no field\nskill:", 1), ""},
+	} {
+		text := string(prose)
+		if strings.HasPrefix(x.name, "short prose") {
+			text = short
+		}
+		closeRetroTestWrite(t, w.Root, closeRetroDocName("7"), text+x.text)
+		res := CloseRetroEvidence(w, []string{closeRetroTestBranch, "7"})
+		if want := map[bool]int{true: 0, false: 1}[x.want == ""]; res.Exit != want || closeRetroTestRules(res.Findings) != x.want {
+			t.Errorf("%s: exit %d %+v, want %q\n%s", x.name, res.Exit, res.Findings, x.want, c.Stderr())
+		}
+	}
+	if err := os.Remove(filepath.Join(w.Root, "core/schemas/provenance-block.json")); err != nil {
+		t.Fatal(err)
+	}
+	if res := CloseRetroEvidence(w, []string{closeRetroTestBranch, "7"}); res.Exit != 2 || !strings.Contains(c.Stderr(), "provenance-block.json not found") {
+		t.Errorf("no schema: exit %d, %s", res.Exit, c.Stderr())
+	}
 }

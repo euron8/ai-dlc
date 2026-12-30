@@ -219,10 +219,11 @@ func artifactBudgetTimes(w base.World, d record.SnapshotDoc, rel, dir string, ke
 	var ledger []artifactBudgetDispatched
 	ledger, t.Unread = artifactBudgetLedger(data)
 	t.Backdated = artifactBudgetBackdated(rows, ledger, round.MergeBackdateTolerance, rel)
+	common := new(string) // git names it once for all the ids: nothing here changes the repository
 	for _, r := range rows {
 		var answers []round.WaitDispatch
 		for _, id := range artifactBudgetCandidates(r.Agent) {
-			a := round.WaitDispatchTime(w, id, path)
+			a := round.WaitDispatchTimeAgain(w, id, path, common)
 			if a.Note != "" && !slices.Contains(t.Notes, a.Note) {
 				t.Notes = append(t.Notes, a.Note)
 			}

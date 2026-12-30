@@ -164,7 +164,7 @@ func DecProceed(w base.World, args []string) base.Result {
 		return decRefuse(r.spentLine(r.e)).result(w)
 	}
 	if !a.hasRel {
-		return decUsage(w, DecProceedVerb, "proceed needs --release <KIND> <target>..., the literal on the block's (Recommended) line, or --release NONE for a decision no program reads")
+		return decUsage(w, DecProceedVerb, "proceed needs --release <KIND> <target>..., the literal on the block's (Recommended) line, --release RESOLUTION <KIND> <pass file> for the resolution record of a review series, or --release NONE for a decision no program reads")
 	}
 	if !none {
 		if ans, usage, ok := r.bind(a.rel, true); !ok {
@@ -505,7 +505,7 @@ func DecArm(w base.World, args []string) base.Result {
 func init() {
 	const corpus = "[--transcript <file> | --dir <dir>] [--pending <file>]..."
 	base.Register(base.Verb{Name: DecProceedVerb, Run: DecProceed,
-		Usage: "DP-<s>-<n> --release <KIND> <target>... | --release NONE " + corpus})
+		Usage: "DP-<s>-<n> --release <KIND> <target>... | --release RESOLUTION <KIND> <pass file> | --release NONE " + corpus})
 	base.Register(base.Verb{Name: DecVerifyVerb, Run: DecVerify,
 		Usage: "DP-<s>-<n> [--release <KIND> <target>...] " + corpus + " [--also <literal>]... [--closed]; with no --release it says whether the operator replied, and releases nothing"})
 	base.Register(base.Verb{Name: DecPreActVerb, Run: DecPreAct,

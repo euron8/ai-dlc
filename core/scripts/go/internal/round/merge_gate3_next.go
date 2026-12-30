@@ -43,7 +43,7 @@ func mergeGate3Reads(w base.World, pat mergeReviewPattern, t mergeFreezeTree, re
 		return false, mergeReviewCannot("lead", shown+" cannot be read, so it carries no verdict to read")
 	}
 	c, r := mergeReviewCheck1Read(pat, data, shown)
-	return r == nil && c.Distinct == 1 && c.First == want, r
+	return r == nil && c.Doubt == "" && c.Distinct == 1 && c.First == want, r
 }
 
 // mergeGate3Rows is every story of a sprint whose gate 3 is owed: gates 1 and 2 both passed, and no gate 3 ran

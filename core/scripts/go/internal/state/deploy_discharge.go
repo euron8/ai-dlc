@@ -53,7 +53,7 @@ func deployDischarge(w base.World, verb string, args []string, atCheckpoint bool
 		return base.Result{Status: "SKIP", Reason: "empty", Values: map[string]string{"outcome": "none"}}
 	}
 	rows := d.latest()
-	var texts []string
+	var texts, paths []string
 	for _, p := range record.DecPendingPaths(w) {
 		data, there, err := retroReadText(w, p)
 		if err != nil {
@@ -65,9 +65,12 @@ func deployDischarge(w base.World, verb string, args []string, atCheckpoint bool
 		if _, err := record.SuppressEntriesParse(data); err != nil {
 			return base.Refuse(w, "%s: the entries of %s could not be read: %v", verb, base.ShownName(p), retroSaid(err))
 		}
-		texts = append(texts, string(data))
+		texts, paths = append(texts, string(data)), append(paths, p)
 	}
-	waivers := deployWaivers(texts, rows)
+	waivers, badText, badLine := deployWaivers(texts, rows)
+	if badText > 0 {
+		return base.Refuse(w, "%s: line %d of %s: a blank or a letter outside the plain set decides what this line says; write it with plain ones", verb, badLine, base.ShownName(paths[badText-1]))
+	}
 	released, notes := map[deployAsk]bool{}, []string{}
 	for _, ask := range deployAsks(rows, waivers) {
 		r := retroCall(w, record.DecVerify, ask.decision, "--release", "WAIVE", ask.story, ask.ac)

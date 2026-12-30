@@ -41,13 +41,19 @@ type WaitDispatch struct {
 // teammate where a wait does not look: in the directory AI_DLC_TEAMMATE_DIR names, with the lead's transcript gone,
 // under another project's name, and by an agent id in other letters where the disk takes them.
 func WaitDispatchTime(w base.World, id, ledger string) WaitDispatch {
-	d, _ := waitDispatchAsk(w, id, ledger)
+	return WaitDispatchTimeAgain(w, id, ledger, new(string))
+}
+
+// WaitDispatchTimeAgain is WaitDispatchTime for a caller that asks for several ids in one call. common is what
+// record.TranscriptLocateAgain takes. The ledger and the transcripts are read again for each id.
+func WaitDispatchTimeAgain(w base.World, id, ledger string, common *string) WaitDispatch {
+	d, _ := waitDispatchAsk(w, id, ledger, common)
 	return d
 }
 
 // waitDispatchAsk is WaitDispatchTime with the one word for what failed; "" when Found.
-func waitDispatchAsk(w base.World, id, ledger string) (WaitDispatch, string) {
-	r := &waitDispatchReader{w: w, ledgerPath: ledger, common: new(string)}
+func waitDispatchAsk(w base.World, id, ledger string, common *string) (WaitDispatch, string) {
+	r := &waitDispatchReader{w: w, ledgerPath: ledger, common: common}
 	ts, epoch, stop := r.ask(id)
 	if stop != nil {
 		return WaitDispatch{ID: id, Fault: stop.Fault, Cause: stop.Cause, Why: stop.Why, Remedy: stop.Remedy, Note: r.passed,
@@ -373,7 +379,7 @@ func waitDispatchTsRun(w base.World, args []string) base.Result {
 	if id == "" {
 		return usage("no id is given")
 	}
-	d, cause := waitDispatchAsk(w, id, ledger)
+	d, cause := waitDispatchAsk(w, id, ledger, new(string))
 	if d.Note != "" {
 		fmt.Fprintf(w.Stderr, "%s: %s\n", WaitDispatchTsVerb, d.Note)
 	}

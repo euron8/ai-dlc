@@ -374,9 +374,9 @@ func syncAgentsRender(r syncAgentsRole, f syncAgentsFiles) []byte {
 	return []byte(b.String())
 }
 
-// syncAgentsGenerated reports whether a file is a generated definition: one of its lines starts with the
+// SyncAgentsGenerated reports whether a file is a generated definition: one of its lines starts with the
 // marker prefix. A file that only quotes the prefix inside a line is somebody's own.
-func syncAgentsGenerated(data []byte) bool {
+func SyncAgentsGenerated(data []byte) bool {
 	for _, l := range syncAgentsLines(data) {
 		if strings.HasPrefix(l, SyncAgentsPrefix) {
 			return true

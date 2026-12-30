@@ -173,6 +173,13 @@ func compare(row record.ArtifactSeal, hasRow bool, have string) string {
 	return StatusMismatch
 }
 
+// Holds says whether bytes a caller has read are the ones a file's row records, and gives their hash. A row that
+// records no hash holds none.
+func Holds(row record.ArtifactSeal, data []byte) (have string, same bool) {
+	have = Sha(data)
+	return have, compare(row, true, have) == StatusMatch
+}
+
 // writer names who left a row.
 func writer(actor, agentID, tool string) string {
 	if name, ok := strings.CutPrefix(actor, ProgramActor); ok {

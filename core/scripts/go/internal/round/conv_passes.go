@@ -84,16 +84,14 @@ func (r *convRun) attest() (convAttest, error) {
 			why = " (" + err.Error() + ")"
 		}
 		r.unjudge("ATTESTATION", convWhyUnreadable, "the write ledger "+ledger+" attests no pass"+why+", and the counts a merge takes off are believed only from bytes it wrote that history still holds")
-		if rows, err = r.attestStream(data); err != nil {
+		if rows, err = r.attestDamaged(data); err != nil {
 			return a, err
 		}
 	}
 	var differ []string
 	var at []int
 	for i, row := range rows {
-		if !a.Unread || row.Status == seal.AttestDiffers {
-			a.Status[i] = row.Status
-		}
+		a.Status[i] = row.Status
 		if row.Status != seal.AttestDiffers {
 			continue
 		}
@@ -127,54 +125,14 @@ func (r *convRun) attest() (convAttest, error) {
 	return a, nil
 }
 
-// attestStream says per pass whether its bytes are those of the merge's newest row, in a ledger that is not one
-// JSON object a line. A ledger that is a run of JSON values is read as that run. Any other is read line by
-// line: a line that is no run of JSON values gives no row, and when such a line names a pass the ledger cannot
-// be read for it, which is an error. No answer when a pass's directory is gone.
-func (r *convRun) attestStream(ledger []byte) ([]seal.Attest, error) {
-	rows, ok := convLedgerStream(ledger)
-	var lost [][]byte
-	if !ok {
-		rows, lost = convLedgerLines(ledger)
-	}
-	place := func(dir string) (string, error) {
-		at, err := mergePhysical(r.w, dir)
-		if err != nil {
-			err = fmt.Errorf("the directory %s cannot be held against the write ledger: %w", base.ShownName(dir), err)
-		}
-		return at, err
-	}
-	top, err := place(r.stateDir + "/")
+// attestDamaged asks package seal which passes the ledger that ProgramRow refuses records other bytes for. No answer
+// when a pass's directory is gone.
+func (r *convRun) attestDamaged(ledger []byte) ([]seal.Attest, error) {
+	rows, err := seal.ProgramDiffers(r.w, r.stateDir, mergeAdvOutProgram, r.ord.Files, convLedger(r.stateDir), ledger)
 	if mergePathGone(err) {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	out := make([]seal.Attest, len(r.ord.Files))
-	for i, f := range r.ord.Files {
-		out[i] = seal.Attest{File: f, Status: seal.AttestNone}
-		dir, err := place(convDir(f) + "/")
-		if mergePathGone(err) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		rel := strings.TrimPrefix(dir+"/", top+"/")
-		sha, has := rows[convBase(r.stateDir)+"/"+rel+convBase(f)]
-		if convLedgerNames(lost, convBase(f)) {
-			return nil, fmt.Errorf("the write ledger %s holds a line that cannot be read and names %s; repair the ledger so that each line is one JSON object", base.ShownName(convLedger(r.stateDir)), base.ShownName(convBase(f)))
-		}
-		if !has {
-			continue
-		}
-		out[i].HasRow, out[i].Row.SHA256, out[i].Status = true, sha, seal.AttestDiffers
-		if data, err := r.w.FS.ReadFile(f); err == nil && convSha(data) == sha {
-			out[i].Status = seal.AttestAttested
-		}
-	}
-	return out, nil
+	return rows, err
 }
 
 // convOr is s, or other when s is empty.

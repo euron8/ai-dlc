@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/prov"
 	"ai-dlc/internal/record"
 )
 
@@ -80,6 +81,9 @@ func CloseRetroEvidence(w base.World, args []string) base.Result {
 		}
 		f.HeadBlob, f.HeadErr = g.name("HEAD", f.Path)
 	}
+	if f.Blocks, err = closeRetroBlocks(w, g, f, doc); err != nil {
+		return base.Refuse(w, "%s: %v", CloseRetroEvidenceVerb, err)
+	}
 	if g.err != nil {
 		return base.Refuse(w, "%s: git could not be run: %v", CloseRetroEvidenceVerb, g.err)
 	}
@@ -93,6 +97,32 @@ func CloseRetroEvidence(w base.World, args []string) base.Result {
 		return base.Result{Exit: 1, Findings: found}
 	}
 	return base.Result{}
+}
+
+// closeRetroBlocks is each party-mode block of the document beside whether it cites what the document does. It is
+// asked only for a citation that resolved: any other is a finding already.
+func closeRetroBlocks(w base.World, g *closeRetroGit, f closeRetroFacts, doc string) ([]closeRetroBlock, error) {
+	if !f.DocPresent {
+		return nil, nil
+	}
+	s, err := prov.LoadSchema(w)
+	if err != nil || f.CitedBlob == "" {
+		return nil, err
+	}
+	text, _ := prov.Text([]byte(doc)) // read as UTF-8 already
+	var out []closeRetroBlock
+	for _, c := range prov.PartyCitations(s, text) {
+		b := closeRetroBlock{PartyCitation: c}
+		if sha := closeRetroBlockSha(c.Value, f.Path); sha != "" {
+			if b.Same = sha == f.CiteSha; !b.Same {
+				// The same commit written shorter or longer, or another that holds the same transcript.
+				blob, _ := g.name(sha, f.Path)
+				b.Same = blob == f.CitedBlob
+			}
+		}
+		out = append(out, b)
+	}
+	return out, nil
 }
 
 // closeRetroRead is a project file as text; present is false for a file that is not there. Anything else

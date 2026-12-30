@@ -187,7 +187,7 @@ func TestConvLedgerPlaceUnread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rows, err := r.attestStream(data); err != nil || len(rows) != 1 || !rows[0].HasRow {
+	if rows, err := r.attestDamaged(data); err != nil || len(rows) != 1 || !rows[0].HasRow {
 		t.Fatalf("sound: %+v %v", rows, err)
 	}
 	keep := r.stateDir
@@ -197,13 +197,13 @@ func TestConvLedgerPlaceUnread(t *testing.T) {
 		if err := os.Chmod(s.dir+"/shut", 0); err != nil {
 			t.Fatal(err)
 		}
-		rows, err := r.attestStream(data)
+		rows, err := r.attestDamaged(data)
 		os.Chmod(s.dir+"/shut", 0o755)
 		if err == nil || !strings.Contains(err.Error(), "cannot be held against the write ledger") {
 			t.Errorf("%+v: %+v %v", c, rows, err)
 		}
 		os.RemoveAll(s.dir + "/shut")
-		if rows, err := r.attestStream(data); rows != nil || err != nil {
+		if rows, err := r.attestDamaged(data); rows != nil || err != nil {
 			t.Errorf("%+v, gone: %+v %v", c, rows, err)
 		}
 	}
