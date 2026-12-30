@@ -45,15 +45,6 @@ func applyHexRuns(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r > 0x7F || !base.IsXDigitC(byte(r)) })
 }
 
-func applyAlone(line, digest string) bool {
-	for _, r := range applyHexRuns(line) {
-		if r == digest {
-			return true
-		}
-	}
-	return false
-}
-
 // The two words an answer about a file opens with.
 const (
 	applyPullKeep   = "Keep"
@@ -87,11 +78,20 @@ func applyAnswerVerb(h record.DecHistList, digest string) (verb string, ok bool,
 	if !applyDigest(digest) {
 		return "", false, nil
 	}
+	return applyAnswerTo(h, func(d string) bool { return d == digest })
+}
+
+// applyAnswerTo is that, of the newest answer that quotes one of the digests that ours takes.
+func applyAnswerTo(h record.DecHistList, ours func(digest string) bool) (verb string, ok bool, err error) {
+	if !h.Whole {
+		return "", false, errApplyHistory
+	}
+	quotes := func(line string) bool { return slices.ContainsFunc(applyHexRuns(line), ours) }
 	for _, e := range h.Entries {
-		if first, cited := applyAnswerFirst(e, func(q string) bool { return applyAlone(q, digest) }); cited && base.TrimSpaceC(first) != "" {
+		if first, cited := applyAnswerFirst(e, quotes); cited && base.TrimSpaceC(first) != "" {
 			verb, _, _ = strings.Cut(strings.TrimPrefix(first, "PULL "), " ")
 			ok = true
-		} else if strings.HasSuffix(e.Heading, applyAnswerHead) && slices.ContainsFunc(e.Fields, func(l string) bool { return applyAlone(l, digest) }) {
+		} else if strings.HasSuffix(e.Heading, applyAnswerHead) && slices.ContainsFunc(e.Fields, quotes) {
 			verb, ok = "", true
 		}
 	}

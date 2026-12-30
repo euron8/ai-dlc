@@ -23,5 +23,6 @@ Read on demand from `SKILL.md` step 3f and step 8, before `deliver`: read it in 
      `scripts/ai-dlc/go/ai-dlc-update ledger drain` output can never close on its receipt, because upstream will never ship
      what it declined. Annotate it by hand with `**CLOSED AS REJECTED — BY DESIGN, adjudicated
      <date>**`, the same manual `Edit` and never automatic, as the close bullet above requires.
-     Do this only when every block of the entry's extension is refused; one `PUSH-CANDIDATE`
-     block leaves the entry open.
+     An entry with `Block digest:` lines is judged by the rows of those digests: do this only when each of them has a row and every such
+     row reads `PUSH-REFUSED`. For an entry without such a line, do this only when
+     every block of its extension is refused; one `PUSH-CANDIDATE` block leaves it open.

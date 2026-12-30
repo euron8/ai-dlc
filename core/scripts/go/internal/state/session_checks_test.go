@@ -399,42 +399,47 @@ func TestSessionRemedyBothStopped(t *testing.T) {
 // The remedy's own commit that a remote has stays. The files alone are put back where the log lists them, and the
 // refusal of the commit below stands before the recovery and after it.
 func TestSessionRemedyLanded(t *testing.T) {
-	w, c, _ := sessionTestRemedyWorld(t)
+	w, c, _ := sessionTestRemedyWorldToChange(t, basetest.BetweenRuns)
 	sessionTestRecord(t, w, record.PrepushKindBlocked)
 	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
 	x := sessionTestGit(t, w, "rev-parse", "HEAD")
-	for _, name := range []string{"its log", "no log", "another tree's"} {
-		log := name != "no log"
+	syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+	stopped := sessionTestStopped(t, w)
+	sessionTestGit(t, w, "update-ref", "refs/remotes/backup/work", "HEAD")
+	sessionArtifactPaths = func(base.World) base.Result { return base.Result{} }
+	own, ownLog := sessionTestMarker(w), w.Root+"/.git/"+sessionRemedyLogName
+	other, otherLog := w.Root+"/.git/"+sessionRemedyMarkerTree+"other", w.Root+"/.git/"+sessionRemedyLogTree+"other"
+	for name, log := range map[string]bool{"its log": true, "no log": false, "another tree's": true} {
+		marker := own
 		out, errs := len(c.Stdout()), len(c.Stderr())
-		sessionTestGit(t, w, "reset", "-q", "--hard", x)
-		sessionTestGit(t, w, "clean", "-fdqx")
-		syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
-		sessionTestStop(t, w, true)
-		if !log {
-			if err := os.Remove(w.Root + "/.git/" + sessionRemedyLogName); err != nil {
+		for _, p := range []string{other, otherLog} {
+			if err := os.RemoveAll(p); err != nil {
 				t.Fatal(err)
 			}
 		}
-		marker := sessionTestMarker(w)
+		head := stopped()
+		if !log {
+			if err := os.Remove(ownLog); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if name == "another tree's" {
-			marker = w.Root + "/.git/" + sessionRemedyMarkerTree + "other"
-			for from, to := range map[string]string{sessionTestMarker(w): marker, w.Root + "/.git/" + sessionRemedyLogName: w.Root + "/.git/" + sessionRemedyLogTree + "other"} {
+			marker = other
+			for from, to := range map[string]string{own: other, ownLog: otherLog} {
 				if err := os.Rename(from, to); err != nil {
 					t.Fatal(err)
 				}
 			}
 		}
-		head := sessionTestGit(t, w, "rev-parse", "HEAD")
-		sessionTestGit(t, w, "update-ref", "refs/remotes/backup/work", head)
-		sessionTestWaiver(t, name, w)
-		sessionArtifactPaths = func(base.World) base.Result { return base.Result{} }
+		sessionTestBelow(t, name, w, x, true)
 		for range 2 {
 			sessionTestWant(t, name, SessionHandoffBlocked(w, nil), 0, sessionPausedOutcome)
 			if err := os.Remove(record.HandoffPauseFlagPath(w)); err != nil {
 				t.Fatal(err)
 			}
-			sessionTestWaiver(t, name+", after", w)
+			sessionTestBelow(t, name+", after", w, x, true)
 		}
+		sessionTestWaiver(t, name+", after", w)
 		if sessionTestGit(t, w, "rev-parse", "HEAD") != head {
 			t.Errorf("%s: a commit the remote has was taken back", name)
 		}

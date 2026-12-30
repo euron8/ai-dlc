@@ -28,7 +28,8 @@ const applyLayersRel = ".claude/skills/ai-dlc/"
 // applyForms is the two commits as the caller named them, for the commands that rows print.
 type applyForms struct {
 	Base, Theirs string
-	Carried      bool // this pull carries the machinery slice, which its apply and its finish are told by a flag
+	Carried      bool   // this pull carries the machinery slice, which its apply and its finish are told by a flag
+	Back         string // how the stamp is put back, where it names theirs already and an apply would be refused
 }
 
 // applyCarriedHint follows the finish or the apply of a pull where nothing says whether that pull was carried.
@@ -36,6 +37,11 @@ const applyCarriedHint = " (with " + pullCarriedFlag + ", if the pull was applie
 
 // next is a form of the pull, whole.
 func (r applyForms) next(form string, more ...string) string {
+	if r.Back != "" && form == applyNextApply {
+		back := r.Back
+		r.Back = ""
+		return back + ", then " + r.next(form, more...)
+	}
 	args := append([]string{r.Base, r.Theirs}, more...)
 	if r.Carried && (form == applyNextApply || form == applyNextFinish) {
 		args = append([]string{pullCarriedFlag}, args...)

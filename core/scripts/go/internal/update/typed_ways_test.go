@@ -1324,7 +1324,7 @@ func TestFlightIsFollowed(t *testing.T) {
 		if err != nil || rep.Outcome != ApplyAlreadyApplied {
 			t.Fatalf("%+v %v", rep, err)
 		}
-		k.types("the finish", k.printed("arrived", rep.Cause, []string{PullFinishVerb, k.drops, k.drops})[0], 0)
+		k.types("the finish", k.printed("arrived", rep.Cause, []string{PullFinishVerb, k.th, k.drops})[0], 0)
 		if k.read(filepath.Join(k.w.Root, applyMarkerRel)) != "" {
 			t.Error("the mark stands after it")
 		}
@@ -1637,4 +1637,120 @@ func (k *newerKit) overrideRows() string {
 		}
 	}
 	return strings.Join(rows, " ")
+}
+
+// A finish was stopped after it had stamped, so the mark stands, and something of the update is not done. Every command that is printed
+// names the base of the mark, a row that names an apply says how the stamp comes back first, and the way on ends with the update whole.
+func TestFinishStampedAndMarkedIsFollowed(t *testing.T) {
+	const plain, goFile = ".claude/skills/ai-dlc/steps/plain.md", "scripts/ai-dlc/go/a.go"
+	for _, c := range []struct{ name, code, file, old, now string }{
+		{"not committed", "finish-unapplied", plain, "plain 1\n", "plain 2\n"},
+		{"committed", "finish-go-tree", goFile, "package a\n", "package a // two\n"},
+		{"in no commit", "finish-template-unscanned", plain, "plain 2\n", "plain 2\n"},
+		{"another stamp in the commit", "finish-go-tree", goFile, "package a\n", "package a // two\n"},
+		{"stopped before its end", "finish-apply-stopped", plain, "plain 2\n", "plain 2\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			basetest.Beside(t)
+			k := newAppliedKit(t)
+			dist := k.r.Dist.dir
+			pair, mark := []string{k.b, k.th}, k.read(filepath.Join(k.w.Root, applyMarkerRel))
+			apply, finish := append([]string{PullApplyVerb}, pair...), append([]string{PullFinishVerb}, pair...)
+			k.types("the finish", finish, 0)
+			back := "git checkout HEAD -- " + StampRel
+			switch c.name {
+			case "committed":
+				k.commit()
+				back = "git show " + git(t, k.w, k.w.Root, "rev-parse", "HEAD") + "^:" + StampRel + " > " + StampRel
+			case "stopped before its end":
+				mark += applyMarkerOpens + applyOpenApply + "\n"
+			case "another stamp in the commit":
+				now := k.read(filepath.Join(k.w.Root, StampRel))
+				put(t, k.w.Root, StampRel, "version: 1.0.0\ncommit: "+k.side+"\nupstream: "+dist+"\n")
+				git(t, k.w, k.w.Root, "commit", "-qm", "another stamp", "--", StampRel)
+				put(t, k.w.Root, StampRel, now)
+				back = ""
+			case "in no commit":
+				git(t, k.w, k.w.Root, "checkout", "-q", "--orphan", "anew")
+				k.commit()
+				back = ""
+				_, rest, ok := strings.Cut(mark, "template-hashes: ")
+				line, _, _ := strings.Cut(rest, "\n")
+				if !ok {
+					t.Fatal(mark)
+				}
+				mark = strings.Replace(mark, "template-hashes: "+line+"\n", "template-hashes: "+applyMarkerNoScan+"\n", 1)
+			}
+			put(t, k.w.Root, applyMarkerRel, mark)
+			put(t, k.w.Root, c.file, c.old)
+
+			k.printed("the apply is refused", k.types("the apply is refused", apply, 1), finish)
+			same := k.rows(k.types("the stamp's release as the base", []string{PullFinishVerb, k.th, k.th}, 1))
+			k.printed("the base", rowOf(t, same, "finish-base-unverified"), finish)
+			row := rowOf(t, k.rows(k.types("held", finish, 1)), c.code)
+			k.printed("held", row, apply, finish)
+			if back != "" {
+				k.line("held", row, back, StampRel, "index:"+StampRel)
+			} else {
+				if !strings.Contains(row, "put "+k.b+" back into the `commit:` line of "+StampRel+", then `") {
+					t.Fatal(row)
+				}
+				lines := strings.Split(k.read(filepath.Join(k.w.Root, StampRel)), "\n")
+				for i, l := range lines {
+					if strings.HasPrefix(l, "commit: ") {
+						lines[i] = "commit: " + k.b
+					}
+				}
+				put(t, k.w.Root, StampRel, strings.Join(lines, "\n"))
+			}
+			k.types("the apply again", apply, 0)
+			k.types("the finish again", finish, 0)
+			if got := k.read(filepath.Join(k.w.Root, c.file)); got != c.now || k.read(filepath.Join(k.w.Root, applyMarkerRel)) != "" {
+				t.Errorf("%s is %q, want %q", c.file, got, c.now)
+			}
+		})
+	}
+}
+
+// The next release's apply does not go over such a mark, and the finish that it names ends it. A base that the clone does not give is no pass.
+func TestLaterApplyKeepsAStoppedFinish(t *testing.T) {
+	basetest.Beside(t)
+	const plain = ".claude/skills/ai-dlc/steps/plain.md"
+	k := newNewerKit(t) // it commits to the release
+	k.at(k.from, k.b)
+	k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+	finish, later := []string{PullFinishVerb, k.b, k.th}, []string{PullApplyVerb, k.th, k.drops}
+	mark := k.read(filepath.Join(k.w.Root, applyMarkerRel))
+	k.types("the finish", finish, 0)
+	put(t, k.w.Root, applyMarkerRel, strings.Replace(mark, k.b, strings.Repeat("1", 40), 1))
+	if out := k.types("a base that is not known", finish, 2); !strings.Contains(out, "this clone does not give") {
+		t.Error(out)
+	}
+	put(t, k.w.Root, applyMarkerRel, mark)
+	put(t, k.w.Root, plain, "plain 1\n")
+	// One release changes core's files, the other none that a pull writes.
+	dist := k.r.Dist.dir
+	git(t, k.w, dist, "checkout", "-q", "--detach", k.th)
+	put(t, dist, "docs/only.md", "outside core\n")
+	git(t, k.w, dist, "add", "-A")
+	git(t, k.w, dist, "commit", "-qm", "outside core")
+	outside := git(t, k.w, dist, "rev-parse", "HEAD")
+	_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: dist, Refs: []string{outside}})
+	must(t, err)
+	for _, theirs := range []string{k.drops, outside} {
+		text := k.types("the next apply", []string{PullApplyVerb, k.th, theirs}, 1)
+		if !strings.Contains(text, "REFUSED apply-pull-unfinished rc=1") || k.read(filepath.Join(k.w.Root, applyMarkerRel)) != mark {
+			t.Errorf("to %s: %s", theirs, text)
+		}
+		_, told, _ := strings.Cut(text, "so whether all of it was written is not known")
+		k.printed("the next apply", told, finish)
+	}
+	over := k.rows(k.types("the next finish", []string{PullFinishVerb, k.th, outside}, 1))
+	k.printed("the next finish", rowOf(t, over, "finish-base-unverified"), []string{PullFinishVerb, k.b, outside})
+	k.types("a file is not the release's", finish, 1)
+	put(t, k.w.Root, plain, "plain 2\n")
+	k.types("the finish as it was named", finish, 0)
+	k.delivers("the delivery", finish[1:])
+	git(t, k.w, k.w.Root, "checkout", "-q", "-b", "work") // the refusal's other way: the branch the work goes to, with the update in it
+	k.types("the next apply", later, 0)
 }

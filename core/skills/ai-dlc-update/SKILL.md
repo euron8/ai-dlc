@@ -118,6 +118,10 @@ as it is; the next pull starts from the same `base`. The line is also printed wh
 `untangle` takes its `<base>` and `<theirs>` from this line, skips step 2, and goes on as
 `untangle.md` says.
 
+**Files that core gave up.** Pass each stderr line of `pull resolve` that begins `pull resolve: ` on to the operator as printed, with an
+empty range too. It names what still stands in the project though a release took it out of core, and how it goes or stays. It
+stops nothing.
+
 **Stopping short of HEAD.** When step 2's gate returns `SELF-UPDATE-DEFER`, the deferred
 machinery slice lands only with the gated apply, after the report was rendered by the engine
 the pull was going to replace. Every `DEFER` carries a `SELF-UPDATE-SAFE-STOP` row. Its subject is a
@@ -938,7 +942,7 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    uncommitted at its written content: finish and deliver that pull with its own `<theirs>`, or
    discard its writes to those files yourself, then re-run apply. With no such `NOTE` row, do what
    the stderr line says. Either the marker `.claude/.ai-dlc-applying` of another release's pull stands: finish that pull,
-   or give it up by putting back every file it wrote and removing the marker. Or the project is on the branch of an
+   or give it up by putting back every file it wrote, `.claude/.ai-dlc-version` too, and removing the marker. Or the project is on the branch of an
    update that was not delivered: end that update, or change to the branch your work goes to, then run apply again. `NOTE pull-writes-unrecorded`
    (a pull begun under an engine that kept no record of its writes) refuses nothing.
 
@@ -961,11 +965,10 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    2. When that file does not name `<theirs>`, run the `pull finish` the refusal prints, if it prints one, as printed. When it exits 0, or none is
       printed, run `scripts/ai-dlc/go/ai-dlc-update pull deliver <base> <theirs>`.
    3. When that finish prints a `REFUSED` other than `apply-running`, STOP and report it; never remove the marker. When it ends `PENDING`, do what its rows
-      say and run the same finish again. Where a row names another way beside `pull apply`, take that way. A row whose only way is
-      `pull apply` cannot be followed as printed, because that apply is refused here; do such a row before the others: when the stamp in `HEAD` names `<base>` in its `commit:` line, by its first characters, put it
-      back with `git checkout HEAD -- .claude/.ai-dlc-version`, then run `pull apply <base> <theirs>` and
-      `pull finish <base> <theirs>`, each with `--carried-machinery-slice` if the pull was applied with it, then deliver as in 2. When `HEAD` holds another stamp, or
-      a row comes back after you did what it says, STOP and report it.
+      say, as printed, and run the same finish again. Where a row names another way beside `pull apply`, take that way. Do a row whose only
+      way is `pull apply` before the others: it says first how the stamp is put back, and that apply is refused until it is. Give each
+      apply and finish `--carried-machinery-slice` if the pull was applied with it. Then deliver as in 2. When a row comes back after you
+      did what it says, STOP and report it.
 
    `REFUSED dry-run-base-stale` and
    `REFUSED apply-base-stale`: `<base>` is not the stamp's commit. Run the command the refusal prints, which
@@ -1234,7 +1237,7 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
    rows (or refuses) before writing leaves no record, so the file stays. An `apply` for a delivered `<theirs>` that the checkout does not carry (the stamp is below it) prints `NOTE
    pull-delivered-retry`, drops the old record, takes a fresh snapshot and goes on. At that note, however the run ends, and before any answer or finish:
    1. Look for a branch that still holds the committed update: one of `git branch --list 'ai-dlc-update/*'` whose
-      `git show <branch>:.claude/.ai-dlc-version` names `<theirs>` in its `commit:` line, by its first characters. Run
+      `scripts/ai-dlc/go/ai-dlc-update stamp show <branch>` prints a `commit:` line that names `<theirs>` by its first characters (exit 1: that branch holds no stamp, so it is not the one; exit 2: read its stderr line and STOP). Run
       `gh pr list --head <branch> --state all --json number,state,headRefOid` for it. Of several, take the open one; with none open, the merged one. When there
       is no such branch, or its pull request is merged and its `headRefOid` equals `git rev-parse <branch>`, go on with this pull.
    2. When it is merged at another commit, or every one was closed without a merge, STOP and report it.
@@ -1355,8 +1358,21 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      frontmatter says `push_candidate: true` into blocks and prints one row per block, five tab-separated fields
      (status, path, index, digest, heading), the status
      `PUSH-REFUSED` or `PUSH-CANDIDATE`, keyed on the block's digest against
-     `reconcile/push-refusals.tsv` at `theirs`. Drain ONLY the `PUSH-CANDIDATE` rows into the
-     push-candidate ledger for a later upstream push-mine (spec §8.1). A `PUSH-REFUSED` row is a
+     `reconcile/push-refusals.tsv` at `theirs`. File ONLY the `PUSH-CANDIDATE` rows, for a later upstream push-mine (spec §8.1), one command
+     for each digest, with an id you choose, `PC-S<N>-<SLUG>`:
+     `scripts/ai-dlc/go/ai-dlc-update ledger drain-apply <theirs> --digest <digest> --id <id>`. `FILED` means the entry is in the
+     push-candidate ledger, with `verify: manual`; write a receipt in place of that line when a command can show that upstream took the block.
+     `ALREADY-FILED` names the entry that holds the block, in the ledger or its archive: write nothing for it. Any other exit than 0 wrote nothing.
+     Exit 1: do what its `REFUSED` line says, and file nothing for a block upstream declined. Exit 2: correct the argument the line names, or else
+     report the line and STOP. Before the first command, look in the ledger and its archive for an entry that was written by hand for one of the
+     blocks: it has no digest line, so the command does not know it. Add this line to it for each such block, from the first column, with one
+     backtick on each side of the digest and nothing else on the line, and run no command for that block:
+
+     ```
+     Block digest: `<digest>`
+     ```
+
+     A `PUSH-REFUSED` row is a
      block upstream already adjudicated and declined; re-proposing it re-opens a settled verdict.
      A block whose body has changed since it was refused digests differently and comes back as a
      `PUSH-CANDIDATE`, which is correct: it is a new proposal. `SKIP empty` (exit 0) means there is nothing to

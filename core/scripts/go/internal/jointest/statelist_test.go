@@ -134,6 +134,7 @@ var statelistLocks = map[string]int{
 	"update/incoming.go":              1, // outside the state directory
 	"update/key.go":                   1, // under the git directory
 	"update/ledger_rotate.go":         1, // under the git directory
+	"update/drain_apply.go":           1, // under the git directory: the lock of a rotation
 	"update/ovr.go":                   1, // under the git directory
 	"update/pull_apply.go":            1, // under the git directory
 	"update/pull_begin.go":            1, // under the git directory

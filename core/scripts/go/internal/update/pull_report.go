@@ -36,7 +36,11 @@ func pullStampGate(w base.World, p Proj, gitDir string, d *Dist, pair pullPair, 
 			// The record is made at the commit, before the push.
 			told = "the update is committed. If its pull request is neither open nor merged, " + deliver + ": it goes on from the commit. If it is, there is nothing to do here; a new pull needs a newer theirs"
 		} else if flying {
-			told = applyMarkerRel + " still stands, so " + applyRun(PullFinishVerb, at, pair.theirs) + applyCarriedHint + " comes before the delivery"
+			from := at
+			if m, there, err := applyMarkerRead(w); err == nil && there {
+				from = m.began(d, at, at)
+			}
+			told = applyMarkerRel + " still stands, so " + applyRun(PullFinishVerb, from, pair.theirs) + applyCarriedHint + " comes before the delivery"
 		}
 		return &pullRefused{What: form + "-already-applied", Exit: 1, Told: fmt.Sprintf("the stamp names %s, which is this theirs: the project carries the pull; %s. Nothing was written.", at, told)}
 	}

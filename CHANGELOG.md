@@ -19,6 +19,50 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1547.0] - 2026-12-30
+
+### The tests of the session commands start git less often (BL-1585)
+
+For work on ai-dlc itself; nothing changes for a project that uses it.
+
+- Five of the heaviest tests of the handoff commands made a new repository for every row, and a sixth made its starting state anew with git each time. Each now makes one or two repositories and puts the starting state back for the next row. Rows that ask one question call the function that answers it; the commands still run whole for each distinct outcome.
+- The test of the preflight compares what git holds once for all its rows, and the other tests compare a whole tree with one question to git in place of three.
+
+### An update files a candidate fix in the ledger with one command, and once (BL-1471)
+
+- `ai-dlc-update ledger drain-apply [<theirs>] --digest <digest> --id <PC-S<N>-<SLUG>>` writes the entry that the session used to copy by hand from the rows of `ledger drain`: the block's place, its digest and `verify: manual`. The session picks the id.
+- A block that an entry of the ledger or its archive holds by its digest line is `ALREADY-FILED` and nothing is written. An id that is taken in either file, in any letter case, and a block upstream declined are refused.
+- An entry filed by hand before this release has no digest line, so the command does not know its block. The update skill has the session look for such an entry first and add the line.
+- Closing an entry stays an edit by hand: it is a judgement.
+
+### The stamp of a branch is read by the update program (BL-1472)
+
+- `ai-dlc-update stamp show <ref>` prints the versions and commits of the stamp at a commit of the project. The update skill names it where it had the session run `git show` and read the text. A commit with no stamp is exit 1; a ref or a stamp that cannot be read is exit 2.
+- `scripts/bootstrap-update-skill.sh` still writes its two stamp lines itself: it serves older installs, which can lack Go.
+
+### Three entries say what is there (BL-1440, BL-1475, BL-1476)
+
+- The update engine has used the shared rule for a not-discharged citation since 0.1466.0; BL-1440 had said it did not. What is left by hand in an install and in the delivery of an untangle is written down.
+
+### An update names files that an earlier release dropped, and a finish that was stopped can be put right (BL-1508)
+
+- `pull resolve` says on stderr which files still stand in the project though the release it is stamped with, or one before it,
+  took them out of core. No pull told them: its range begins at that release. Each line has the way on, `rm` where a commit
+  holds the file and a move out of the project where none does, and how to keep the file. The answer on stdout and the exit are as before.
+- Only a file with the bytes that a release shipped at that place is named. A file of the project's own with other bytes is not, and neither
+  is an edited copy of a dropped file: the two cannot be told apart. A file that the operator answered to keep, or that an update recorded as kept, is passed
+  over. At most 20 files are named at once, and all files of tests that core no longer has are one line that names the command that lists them.
+- Where a finish was stopped after it had moved the stamp, the refusal of `pull apply`, `pull dry-run` and the rows of `pull finish` name the
+  release the update began at. Until now they named the new release as its own base, and that finish could pass with a file of
+  the release never written.
+- The apply of a later release no longer goes over such a stopped finish. It is refused, and names the finish to run first; until now
+  that apply and its finish could pass with the file still never written. Where the clone does not give the release that the stopped update
+  began at, the refusal says so, and that it is to be fetched.
+- Where the project's settings still name a dropped file, `pull resolve` says to take the name out first, and prints no `rm`.
+- After a stopped finish, a row whose way on is `pull apply` first says how the stamp is put back; until now that apply was refused.
+- The update skill follows those rows as they are printed, also where the last commit holds the stamp of another release, and names the stamp
+  among the files to put back when an unfinished update is given up.
+
 ## [0.1546.0] - 2026-12-30
 
 ### A Go test package is stopped when it is silent, not when it takes long (BL-1593)
