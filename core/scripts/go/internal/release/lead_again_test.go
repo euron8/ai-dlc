@@ -237,11 +237,11 @@ func TestLeadRestackBesideTheWindow(t *testing.T) {
 	l.want(LeadWindowOpen, 0, "", "--confirmed", "s")
 	first := l.commit(l.base, "the same tree\n", nil)
 	l.moveMain(first)
-	rebased := leadAsks(l.home+"/a/tree", "rebase -q")
+	judged := leadAsks(l.w.Root, "merge-tree") // after the first look at the window, before the lock
 	put(t, base.World{Root: l.home}, "a/push.rc", "1\n")
 
 	var free func()
-	r, came := l.between(LeadRestack, []string{"--branch", "b"}, leadMoment{rebased, func() {
+	r, came := l.between(LeadRestack, []string{"--branch", "b"}, leadMoment{judged, func() {
 		var err error
 		if free, err = l.w.Lock(base.LockSpec{Dir: l.home + "/" + leadWindowFile + ".lock"}); err != nil {
 			t.Fatal(err)
@@ -258,7 +258,7 @@ func TestLeadRestackBesideTheWindow(t *testing.T) {
 	}
 
 	l.moveMain(l.commit(first, "the same tree again\n", nil))
-	r, came = l.between(LeadRestack, []string{"--branch", "c"}, leadMoment{rebased, func() { l.want(LeadWindowClose, 0, "") }})
+	r, came = l.between(LeadRestack, []string{"--branch", "c"}, leadMoment{judged, func() { l.want(LeadWindowClose, 0, "") }})
 	if came != 1 || r.Exit != 0 || l.state(leadWindowFile) != "no file" || strings.Contains(l.c.Stdout(), "c holds the window now") {
 		t.Errorf("the window is closed meanwhile: %d moment(s), exit %d %v, window %q\n%s", came, r.Exit, r.Values, l.state(leadWindowFile), l.c.Stdout())
 	}
@@ -381,5 +381,45 @@ func TestLeadStepsSeeAChangedRelease(t *testing.T) {
 	r = LeadWindowOpen(w, open("d"))
 	if said := l.c.Stderr()[before:]; !voided || r.Exit != 2 || !strings.Contains(said, "another step changed") || l.state(leadWindowFile) != "no file" || l.rev("HEAD") != l.base {
 		t.Errorf("made void: exit %d %v, HEAD %s, window %q\n%s", r.Exit, r.Values, l.rev("HEAD"), l.state(leadWindowFile), said)
+	}
+}
+
+// A restack that moves a stamp works on the release as it read it, or leaves it as another step made it.
+func TestLeadRestackLeavesAChangedRelease(t *testing.T) {
+	t.Parallel()
+	l := newLeadLab(t)
+	l.plainStamp("a")
+	main := l.base
+	judged := leadAsks(l.w.Root, "merge-tree") // after the looks at the release, before the first change
+	restack := func(name string, m leadMoment) (base.Result, int, string) {
+		l.git("-C", l.home+"/a/tree", "reset", "-q", "--hard", strings.TrimSuffix(l.state("a/stamp"), "\n")) // each case begins whole
+		main = l.commit(main, "the same tree\n", nil)
+		l.moveMain(main)
+		before := len(l.c.Stderr())
+		r, came := l.between(LeadRestack, []string{"--branch", name}, m)
+		return r, came, l.c.Stderr()[before:]
+	}
+	at := func() string { return l.git("-C", l.home+"/a/tree", "rev-parse", "HEAD") + "\n" }
+
+	r, came, said := restack("b", leadMoment{judged, func() { l.want(LeadRestack, 0, "", "--branch", "x") }})
+	if came != 1 || r.Exit != 2 || l.state("a/branch") != "x\n" || l.state("a/base") != main+"\n" || at() != l.state("a/stamp") || !strings.Contains(said, "another step changed") {
+		t.Errorf("restacked meanwhile: %d moment(s), exit %d %v, branch %q, worktree at its stamp %v\n%s", came, r.Exit, r.Values, l.state("a/branch"), at() == l.state("a/stamp"), said)
+	}
+
+	edit := "someone's edit\n"
+	r, came, said = restack("c", leadMoment{judged, func() { put(t, base.World{Root: l.home}, "a/tree/tool.txt", edit) }})
+	if came != 1 || r.Exit != 1 || r.Values["outcome"] != "R1" || l.state("a/tree/tool.txt") != edit || l.state("a/branch") != "x\n" {
+		t.Errorf("a file edited meanwhile: %d moment(s), exit %d %v, the file %q\n%s", came, r.Exit, r.Values, l.state("a/tree/tool.txt"), said)
+	}
+
+	var other base.Result
+	r, came, said = restack("d", leadMoment{leadAsks(l.home+"/a/tree", "rebase -q"), func() { other = LeadVoid(l.w, nil) }})
+	if came != 1 || other.Exit != 1 || other.Values["outcome"] != "W1" || r.Exit != 0 || l.state("a/branch") != "d\n" || at() != l.state("a/stamp") {
+		t.Errorf("a void while the stamp moves: %d moment(s), the void exit %d %v, the restack exit %d %v\n%s", came, other.Exit, other.Values, r.Exit, r.Values, said)
+	}
+
+	r, came, said = restack("e", leadMoment{judged, func() { l.want(LeadVoid, 0, "") }})
+	if came != 1 || r.Exit != 2 || l.there(l.home+"/a") || !strings.Contains(said, "another step changed") {
+		t.Errorf("made void meanwhile: %d moment(s), exit %d %v, a there %v\n%s", came, r.Exit, r.Values, l.there(l.home+"/a"), said)
 	}
 }
