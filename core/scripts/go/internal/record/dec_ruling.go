@@ -119,7 +119,7 @@ func DecRulingLookup(w base.World, args []string) base.Result {
 	tree, err := SprintTree(w, w.Root)
 	sprint := 0
 	if err == nil {
-		sprint, err = SprintNext(w, tree)
+		sprint, err = SprintNextNulAsText(w, tree)
 	}
 	if err != nil {
 		return decRulingRefuse(w, DecRulingLookupVerb, "cannot resolve the current sprint, so a row's expires: cannot be judged: ", err)

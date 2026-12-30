@@ -501,7 +501,15 @@ func TestCloseMandatoryRulesStatus(t *testing.T) {
 		"a NUL byte on a line of its own":               "status: done\n" + house + "\x00\n",
 	} {
 		p.put(p.status(), text)
-		closeMandWantState(t, label, closeMandEnvelope(7, closeMandReadStatus(p.w)), closeMandFail, true)
+		c := closeMandEnvelope(7, closeMandReadStatus(p.w))
+		closeMandWantState(t, label, c, closeMandFail, true)
+		// The path stands in the finding's own field, so the reason does not say it again.
+		if i := strings.IndexByte(text, 0); i >= 0 {
+			want := fmt.Sprintf("cannot be read: it holds a NUL byte at line %d", strings.Count(text[:i], "\n")+1)
+			if len(c.Whys) != 1 || c.Whys[0].Text != want {
+				t.Errorf("%s: %+v, want %q", label, c.Whys, want)
+			}
+		}
 	}
 	p.put(p.status(), "status: done\nsprint_7_housekeeping:\n  envelope_status: done\n") // read, and without its evidence
 

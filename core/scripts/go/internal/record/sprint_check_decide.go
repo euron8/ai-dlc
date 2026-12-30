@@ -107,12 +107,12 @@ func sprintIn(keys []string, key string) bool {
 	return false
 }
 
-// sprintUnreadDecide ends a story verb, exit 2, on the first view with a number that cannot be read: such a
+// sprintUnreadDecide ends a story verb, exit 2, on the first view that answers nothing (SprintFile.Unanswered): such a
 // view is neither the asked sprint's nor another's.
 func sprintUnreadDecide(verb string, views []sprintStoryView, v *sprintVerdict) bool {
 	for _, vw := range views {
-		if vw.File.NumberErr != nil {
-			v.unread(verb, vw.Path, vw.File.NumberErr)
+		if vw.File.Unanswered != nil {
+			v.unread(verb, vw.Path, vw.File.Unanswered)
 			return true
 		}
 	}

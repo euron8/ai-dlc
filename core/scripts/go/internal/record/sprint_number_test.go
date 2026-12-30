@@ -139,8 +139,8 @@ func TestSprintNumberHousekeeping(t *testing.T) {
 	}
 	// It is not taken for the block of a sprint that can be asked for, and the block after it is read.
 	f := sprintParseFile(schemaOf(t), []byte(text("in_progress", numberLong)+"sprint_3_housekeeping:\n  envelope_status: done\n"))
-	if f.NumberErr != nil || len(f.Housekeeping) != 2 || f.Housekeeping[0].Sprint != -1 || f.Housekeeping[1].Sprint != 3 || f.Housekeeping[1].Fields["envelope_status"] != "done" {
-		t.Errorf("the blocks: %v %+v", f.NumberErr, f.Housekeeping)
+	if f.Unanswered != nil || len(f.Housekeeping) != 2 || f.Housekeeping[0].Sprint != -1 || f.Housekeeping[1].Sprint != 3 || f.Housekeeping[1].Fields["envelope_status"] != "done" {
+		t.Errorf("the blocks: %v %+v", f.Unanswered, f.Housekeeping)
 	}
 }
 

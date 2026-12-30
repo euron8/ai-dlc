@@ -15,7 +15,7 @@ func ConvLiveSeries(w base.World, planningDir string) ConvLive {
 	tree, err := record.SprintTree(w, w.Root)
 	n := -1
 	if err == nil {
-		n, err = record.SprintNext(w, tree)
+		n, err = record.SprintNextNulAsText(w, tree)
 	}
 	if err != nil {
 		return convLiveUnread(err)

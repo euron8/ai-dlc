@@ -1,7 +1,6 @@
 package checks
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -199,11 +198,13 @@ func spawnFoldVariant(w base.World, vals map[string]string) (variant, from strin
 	var unread error
 	w.FS = spawnStatusFS{FS: w.FS, view: view, at: at, unread: &unread}
 	f, found, err := record.SprintRead(w, w.Root, record.SprintImplementation)
+	var answers *record.SprintError
 	switch {
 	case unread != nil:
 		return "", "", checksErrorf("the sprint status: %s cannot be read: %v", at, unread)
-	case bytes.IndexByte(f.Raw, 0) >= 0:
-		return "", "", checksErrorf("the sprint status: %s holds a NUL byte", at)
+	case errors.As(err, &answers) && answers.Unanswered != nil:
+		// record names the default view; the file asked about is at.
+		return "", "", checksErrorf("the sprint status: %s: %v", at, answers.Unanswered)
 	case !utf8.Valid(f.Raw):
 		return "", "", checksErrorf("the sprint status: %s is not UTF-8 text", at)
 	}

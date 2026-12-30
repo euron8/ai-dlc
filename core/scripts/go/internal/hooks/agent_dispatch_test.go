@@ -963,15 +963,9 @@ func TestAgentDispatchSprintMended(t *testing.T) {
 				typed = []string{said[3], said[1]}
 			}
 			for _, command := range typed {
-				_, args, found := strings.Cut(command, " "+record.SnapshotUpdateVerb+" ")
-				open, last, quoted := strings.Cut(args, "'")
-				if !found || !quoted {
-					t.Fatalf("no command to type: %q", command)
-				}
-				words := append(strings.Fields(open), strings.TrimSuffix(last, "'"))
 				refused := c.refused && command == said[1]
-				if res := record.SnapshotUpdate(w, words); (res.Exit != 0) != refused {
-					t.Fatalf("typed %q: exit %d, want a refusal: %v", words, res.Exit, refused)
+				if res := printedVerb(t, w, command); (res.Exit != 0) != refused {
+					t.Fatalf("typed %q: exit %d, want a refusal: %v", command, res.Exit, refused)
 				}
 			}
 			if c.refused {

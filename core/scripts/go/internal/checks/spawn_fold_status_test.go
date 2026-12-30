@@ -60,7 +60,7 @@ func TestSpawnFoldStatusRead(t *testing.T) {
 			file(good)(t, w, p)
 			spawnUnreadable(t, w, strings.TrimPrefix(p, w.Root+"/"))
 		}, true, "", "the sprint status: <at> cannot be read: open ", ""},
-		"a NUL byte":      {file(good + "x: \x00\n"), true, "", "the sprint status: <at> holds a NUL byte", ""},
+		"a NUL byte":      {file(good + "x: \x00\n"), true, "", "the sprint status: <at>: it holds a NUL byte at line 4", ""},
 		"not UTF-8":       {file(good + "x: \xff\n"), true, "", "the sprint status: <at> is not UTF-8 text", ""},
 		"a broken schema": {file(good), false, "", "the sprint status <at> ", ""},
 	} {

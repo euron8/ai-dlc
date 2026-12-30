@@ -133,8 +133,10 @@ func TestAgentDispatchPrintedRender(t *testing.T) {
 				}
 				agentTestPlant(t, w.Root, map[string]string{settings: agentTestSettings})
 			}
-			if res := printedType(t, w, second.Context, state.SyncAgentsVerb); res.Exit != 0 && res.Exit != 1 {
-				t.Errorf("the render: %+v", res)
+			// Exit 1 is the render's answer in every case: the settings give adversary an effort that is no effort, which it says after
+			// writing the rest.
+			if res := printedType(t, w, second.Context, state.SyncAgentsVerb); res.Exit != 1 || !strings.Contains(string(res.PrintedErr), "adversary(loud)") {
+				t.Errorf("the render: %+v %s", res, res.PrintedErr)
 			}
 			if _, second = agentTestRun(w, call.payload(t, w.Root)); strings.Contains(second.Context, "NOTE") || !strings.Contains(second.Context, "model=sonnet, effort=high") {
 				t.Errorf("after the render: %q", second.Context)

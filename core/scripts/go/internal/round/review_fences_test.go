@@ -74,7 +74,7 @@ func TestMergeReviewCanonFences(t *testing.T) {
 		{"no run", "x\n```\ny\n", "carries no 'Canonical run:' line"},
 	} {
 		a := mergeReviewCanonAsk{File: "r.md", Owner: "serial", Data: []byte(c.text)}
-		if got, claim, bad := mergeReviewCanonClaim(a); got != "" || claim || bad == nil || !strings.Contains(bad.Reason, "r.md") || !strings.Contains(bad.Reason, c.say) {
+		if got, claim, bad := mergeReviewCanonClaim(a, false); got != "" || claim || bad == nil || !strings.Contains(bad.Reason, "r.md") || !strings.Contains(bad.Reason, c.say) {
 			t.Errorf("%s: %q %v %+v", c.name, got, claim, bad)
 		}
 	}

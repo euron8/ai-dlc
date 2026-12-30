@@ -556,7 +556,7 @@ func TestFalsifyRunWindow(t *testing.T) {
 		{"a sprint with a wide blank, the same one behind a lone carriage return", window(early), "5", "sprint:\u00a07\nname: x\rsprint: 7\nplanned_close: " + close + "\n", "", 2, "which sprint this is cannot be told"},
 		{"a second view whose sprint is too large to hold", window(early), "5", "sprint: 7\nplanned_close: " + close + "\n", "sprint: 99999999999999999999\n", 2, "too large to read"},
 		{"a view that is not text", window(early), "5", "sprint: 7\nplanned_close: " + close + "\nx: \xff\n", "", 2, "it is not UTF-8 text"},
-		{"a view with a NUL byte", window(early), "5", "sprint: 7\nplanned_close: " + close + "\nx: \x00\n", "", 2, "it holds a NUL byte at line 3"},
+		{"a view with a NUL byte", window(early), "5", "sprint: 7\nplanned_close: " + close + "\nx: \x00\n", "", 2, "DISARMED — VIEW could not be read: it holds a NUL byte at line 3\n"},
 		{"a second view that is not text", window(early), "5", "sprint: 7\nplanned_close: " + close + "\n", "\xff", 2, "it is not UTF-8 text"},
 		{"no window, no status file", falsifyStory("- **AC1 (x).** ok"), "5", "", "", 0, "PASS"},
 		{"a malformed window is not compared", window("soon"), "5", "", "", 1, "REFUSED run-window-malformed"},
@@ -587,7 +587,8 @@ func TestFalsifyRunWindow(t *testing.T) {
 		if c.exit != 0 {
 			text = errOut
 		}
-		if res.Exit != c.exit || !strings.Contains(text, c.says) || (c.exit != 0) == strings.Contains(out, "PASS") {
+		says := strings.ReplaceAll(c.says, "VIEW", record.SprintViewPath(w.Root, record.SprintImplementation))
+		if res.Exit != c.exit || !strings.Contains(text, says) || (c.exit != 0) == strings.Contains(out, "PASS") {
 			t.Errorf("%s: exit %d, want %d and %q in:\n%s\n%s", c.name, res.Exit, c.exit, c.says, out, errOut)
 		}
 	}

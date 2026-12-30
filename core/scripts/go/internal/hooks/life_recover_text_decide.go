@@ -194,7 +194,7 @@ func lifeRecoverGateText(f lifeRecoverFacts) string {
 	case g.LeftTo != "":
 		return "## A gate left open was closed -- do not resume it\n\nGate `" + g.Nonce + "` was left at a whole Read of `" + g.LeftTo +
 			".md` without a close, and closed. If it is unfinished, `" + put(record.CheckpointPutVerb) + " <id> <verdict>` or `" +
-			f.Program + " " + record.CheckpointDoneVerb + "` at that nonce re-opens it.\n\n"
+			put(record.CheckpointDoneVerb) + "` re-opens it.\n\n"
 	}
 	return "## The cut landed inside a gate -- RESUME it, do not restart it\n\nIts `gate_nonce` is `" + g.Nonce +
 		"`. At that gate's `gate-validation.md` Read, skip the checks already settled at it:\n\n`" +
