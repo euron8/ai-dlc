@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/prov"
 )
 
 // The readers of a pass's and a record's text. Letters and blanks are matched byte for byte: a blank is one
@@ -151,14 +152,13 @@ func convBadBytes(data []byte, opens, closes string) (head, body string) {
 			break
 		}
 	}
-	in, key := false, ""
+	scan, key := prov.Scan{Open: opens, Close: closes}, ""
 	for i, l := range lines {
-		switch {
-		case strings.Contains(l, opens):
-			in, key = true, ""
-		case strings.Contains(l, closes):
-			in, key = false, ""
+		place := scan.Next(l)
+		if place == prov.Opening || place == prov.Closing {
+			key = ""
 		}
+		in := place == prov.Opening || place == prov.Inside
 		if k := strings.IndexByte(l, ':'); in && k > 0 && convKeep(l[:k], convKeyByte) == l[:k] {
 			key = l[:k]
 		}
@@ -240,17 +240,10 @@ type convHeader struct {
 // convHeaderRead reads the count lines of a pass's block.
 func convHeaderRead(data []byte) convHeader {
 	h := convHeader{Paired: "0"}
-	in := false
+	scan := prov.BlockScan()
 	var seenU, seenM, seenP bool
 	for _, l := range mergeAdvLines(data) {
-		if strings.Contains(l, mergeAdvBlockOpen) {
-			in = true
-			continue
-		}
-		if strings.Contains(l, mergeAdvBlockClose) {
-			in = false
-		}
-		if !in {
+		if scan.Next(l) != prov.Inside {
 			continue
 		}
 		if v, ok := strings.CutPrefix(l, "findings_major_underived:"); ok && !seenU {

@@ -22,6 +22,12 @@ type joinTestScene struct {
 func joinTestNew(t *testing.T, opts ...basetest.Option) *joinTestScene {
 	t.Helper()
 	w, c := basetest.World(t, opts...)
+	return joinTestOver(t, w, c)
+}
+
+// joinTestOver is the scene in a project that is there.
+func joinTestOver(t *testing.T, w base.World, c *basetest.Control) *joinTestScene {
+	t.Helper()
 	s := &joinTestScene{t: t, w: w, c: c, slot: record.OutputPath(w, "planning-artifacts/s7")}
 	s.dir = s.slot + "/shards/stories-repair-p1"
 	at := w.Now().UTC()

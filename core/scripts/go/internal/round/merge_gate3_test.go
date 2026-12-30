@@ -37,7 +37,7 @@ func (f *mergeFreezeFx) head() string { return mergeRecordGit(f.t, f.w, f.tree, 
 // Must-not 38, 39: who is owed a gate 3.
 func TestMergeNextGate3(t *testing.T) {
 	basetest.Beside(t)
-	f := newMergeFreezeFx(t, "dev tree")
+	f := newMergeFreezeFx(t, "dev tree", basetest.BetweenRuns)
 	want := func(name, out string) {
 		t.Helper()
 		res, got := f.run(MergeNextGate3, "3")
@@ -213,7 +213,7 @@ func TestMergeGate3Set(t *testing.T) {
 
 // Must-not 35, 37, 38: what is not committed and not started.
 func TestMergeGate3PersistRefuses(t *testing.T) {
-	f := newMergeFreezeFx(t, "dev")
+	f := newMergeFreezeFx(t, "dev", basetest.BetweenRuns)
 	basetest.Stub(t, MergeGateTransitionVerb, func(base.World, []string) base.Result {
 		t.Error("gate 3 was started")
 		return base.Result{}
@@ -419,9 +419,7 @@ func TestMergeGate3StartLock(t *testing.T) {
 
 // Must-not 38, 40: a start lock that cannot be made starts nothing, and is no gate in flight.
 func TestMergeGate3NoLock(t *testing.T) {
-	f := newMergeFreezeFx(t, "dev")
-	f.passed()
-	f.commit()
+	f := mergeFreezeFxOf(t, mergeFreezeMovedOn, "dev")
 	basetest.Stub(t, MergeGateTransitionVerb, func(base.World, []string) base.Result {
 		t.Error("gate 3 was started")
 		return base.Result{}
@@ -522,7 +520,7 @@ func TestMergeNextGate3Refuses(t *testing.T) {
 
 // Must-not 37 to 39: a plan of the story that is there and cannot be read refuses before anything is written.
 func TestMergeGate3PlanClosed(t *testing.T) {
-	f := newMergeFreezeFx(t, "dev")
+	f := newMergeFreezeFx(t, "dev", basetest.BetweenRuns)
 	f.passed()
 	f.plan("1-1-g3-p1", f.pin, "3")
 	started := 0

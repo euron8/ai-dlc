@@ -206,7 +206,7 @@ func spawnReadPasses(w base.World, dir string, rows []record.SpawnRow) (spawnPas
 			p.Notes = append(p.Notes, fmt.Sprintf("WARN: %s cannot be read, so its shard_tool_use_ids: were not joined", n))
 			continue
 		}
-		for _, id := range spawnCredited(prov.LooseBlocks(schema, text)) {
+		for _, id := range spawnCredited(schema, prov.LooseBlocks(schema, text)) {
 			if known[id] {
 				p.Joined++
 				continue
@@ -219,14 +219,10 @@ func spawnReadPasses(w base.World, dir string, rows []record.SpawnRow) (spawnPas
 }
 
 // spawnCredited is every id the blocks' shard_tool_use_ids fields name, each without its `<label>=`.
-func spawnCredited(blocks []prov.Block) []string {
+func spawnCredited(schema prov.Schema, blocks []prov.Block) []string {
 	var ids []string
 	for _, b := range blocks {
-		for _, line := range strings.Split(b.Body, "\n") {
-			list, ok := strings.CutPrefix(line, "shard_tool_use_ids:")
-			if !ok {
-				continue
-			}
+		for _, list := range prov.FieldAll(schema, b.Body, "shard_tool_use_ids") {
 			for _, item := range strings.FieldsFunc(list, func(r rune) bool { return r == ' ' || r == '\t' }) {
 				ids = append(ids, item[strings.IndexByte(item, '=')+1:])
 			}

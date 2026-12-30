@@ -19,9 +19,9 @@ func sessionTestTreeMarker(t *testing.T, w, v base.World) string {
 
 // Check 1 over the real budget rule.
 func TestSessionBudgetRule(t *testing.T) {
-	for _, opts := range [][]basetest.Option{nil, {basetest.Installed()}} {
+	for _, made := range []*basetest.Prepared{sessionTestSeven, sessionTestSevenInstalled} {
 		rule := sessionArtifactBudget
-		w, c := sessionTestPreflight(t, opts...)
+		w, c := sessionTestPreflight(t, made)
 		sessionArtifactBudget = rule
 		ok := sessionTestSnapshot(sessionTestStepLine+"- branch: work/seven\n"+sessionTestGateLine, "")
 		long := strings.Repeat("- a line of the snapshot that is too much\n", 800)
@@ -80,7 +80,7 @@ func TestSessionBudgetRule(t *testing.T) {
 
 // Rows the budget rule passed without judging them are named, and the other checks still run.
 func TestSessionPreflightUnjudged(t *testing.T) {
-	w, c := sessionTestPreflight(t)
+	w, c := sessionTestPreflight(t, sessionTestSeven)
 	syncTestPut(t, w, record.OutputName+"/"+record.SnapshotName, sessionTestSnapshot(sessionTestStepLine+"- branch: work/seven\n"+sessionTestGateLine, ""))
 	for name, x := range map[string]struct {
 		count, said string
@@ -117,7 +117,7 @@ func TestSessionPreflightUnjudged(t *testing.T) {
 // leaves everything as it was.
 func TestSessionPathRule(t *testing.T) {
 	rule := sessionArtifactPaths
-	w, c, _ := sessionTestRemedyWorld(t)
+	w, c, _ := sessionTestRemedyWorldToChange(t, sessionTestMisplaced, basetest.BetweenRuns)
 	sessionArtifactPaths = rule
 	for _, taken := range []bool{true, false} {
 		if r := sessionArtifactPaths(w); r.Exit != 1 || r.Values["blocking"] != "2" {
@@ -152,13 +152,8 @@ func TestSessionPathRule(t *testing.T) {
 // A second work tree has its own marker: what it does leaves the first one's stopped remedy, and the refusal
 // under it, as they are. A marker beside the push record is taken by the tree that stands on its commit.
 func TestSessionRemedyOtherTree(t *testing.T) {
-	w, _, _ := sessionTestRemedyWorld(t)
-	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
-	first := sessionTestGit(t, w, "rev-parse", "HEAD")
-	v := w
-	v.Root = t.TempDir() + "/second"
-	v.Cwd = v.Root
-	sessionTestGit(t, w, "worktree", "add", "-q", "--detach", v.Root)
+	w, _, linked := sessionTestTreesToChange(t, sessionTestThreeTrees, "second", "third")
+	first, v, u := sessionTestGit(t, w, "rev-parse", "HEAD"), linked[0], linked[1]
 	sessionTestRecord(t, w, record.PrepushKindBlocked)
 	syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
 	sessionTestStop(t, w, true)
@@ -173,10 +168,7 @@ func TestSessionRemedyOtherTree(t *testing.T) {
 	}
 	sessionTestWaiver(t, "after", w)
 
-	u := w
-	u.Root = t.TempDir() + "/third"
-	u.Cwd = u.Root
-	sessionTestGit(t, w, "worktree", "add", "-q", "--detach", u.Root, "HEAD")
+	sessionTestGit(t, u, "checkout", "-q", "--detach", sessionTestGit(t, w, "rev-parse", "HEAD"))
 	hook := record.PrepushStateFor(u, u.Root, "")
 	r, err := sessionRemedyFor(u, hook)
 	if err != nil {
@@ -190,7 +182,7 @@ func TestSessionRemedyOtherTree(t *testing.T) {
 // A pushed commit that holds the moves itself is somebody's finished work: the marker alone goes, whatever else is
 // changed in the state directory.
 func TestSessionRemedyLandedDone(t *testing.T) {
-	w, _, _ := sessionTestRemedyWorld(t)
+	w, _, _ := sessionTestRemedyWorldToChange(t, sessionTestMisplaced, basetest.OnlyThisTest)
 	sessionTestRecord(t, w, record.PrepushKindBlocked)
 	sessionTestStop(t, w, false)
 	sessionTestGit(t, w, "add", "-A", "-f", "--", record.OutputName)
@@ -208,15 +200,10 @@ func TestSessionRemedyLandedDone(t *testing.T) {
 // A linked work tree whose remedy was cut off after its commit keeps the refusal, gone or not, for another tree that stands on
 // its commit, until that one takes the commit back.
 func TestSessionRemedyTreeGone(t *testing.T) {
-	w, _, _ := sessionTestRemedyWorld(t)
-	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
-	sessionTestRecord(t, w, record.PrepushKindBlocked)
-	x := sessionTestGit(t, w, "rev-parse", "HEAD")
 	for _, gone := range []bool{true, false} {
-		v := w
-		v.Root = t.TempDir() + "/second"
-		v.Cwd = v.Root
-		sessionTestGit(t, w, "worktree", "add", "-q", "--detach", v.Root)
+		w, _, linked := sessionTestTreesToChange(t, sessionTestTwoTrees, "second")
+		sessionTestRecord(t, w, record.PrepushKindBlocked)
+		x, v := sessionTestGit(t, w, "rev-parse", "HEAD"), linked[0]
 		syncTestPut(t, v, record.OutputName+"/log.md", "x\n")
 		sessionTestGit(t, v, "add", "-A", "-f", "--", record.OutputName)
 		sessionTestGit(t, v, "commit", "-q", "-m", SessionHandoffSubject)
@@ -250,26 +237,21 @@ func TestSessionRemedyTreeGone(t *testing.T) {
 
 // A run at the refused commit takes another tree's marker away, and the handoff there goes on without a second round.
 func TestSessionRemedyLiveMarker(t *testing.T) {
-	w, c, _ := sessionTestRemedyWorld(t)
-	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+	w, c, linked := sessionTestTreesToChange(t, sessionTestTwoTrees, "second")
 	sessionTestRecord(t, w, record.PrepushKindBlocked)
-	x := sessionTestGit(t, w, "rev-parse", "HEAD")
-	v := w
-	v.Root = t.TempDir() + "/second"
-	v.Cwd = v.Root
-	sessionTestGit(t, w, "worktree", "add", "-q", "--detach", v.Root)
+	x, v := sessionTestGit(t, w, "rev-parse", "HEAD"), linked[0]
 	syncTestPut(t, v, record.OutputName+"/log.md", "x\n")
 	sessionTestGit(t, v, "add", "-A", "-f", "--", record.OutputName)
 	sessionTestGit(t, v, "commit", "-q", "-m", SessionHandoffSubject)
 	up := sessionTestGit(t, v, "rev-parse", "HEAD")
-	linked := sessionTestTreeMarker(t, w, v)
+	beside := sessionTestTreeMarker(t, w, v)
 	rule := sessionArtifactPaths
 	sessionArtifactPaths = func(base.World) base.Result { return base.Result{} }
 	for _, one := range []struct {
 		label, marker string
 		stands, runs  base.World
 	}{
-		{"a live linked tree", linked, v, w},
+		{"a live linked tree", beside, v, w},
 		{"the live main tree", sessionTestMarker(w), w, v},
 		{"a tree that is gone", w.Root + "/.git/" + sessionRemedyMarkerTree + "other", v, w},
 	} {
@@ -293,9 +275,9 @@ func TestSessionRemedyLiveMarker(t *testing.T) {
 
 	// Without that run an ordinary handoff commit, of the state directory alone, is taken back once. The one after it
 	// stays, and the push can be waived once the hook has let it through.
-	log := strings.Replace(linked, sessionRemedyMarkerTree, sessionRemedyLogTree, 1)
+	log := strings.Replace(beside, sessionRemedyMarkerTree, sessionRemedyLogTree, 1)
 	for _, blocked := range []bool{true, false} { // the moves want a tree with nothing of an earlier finish in it
-		for at, s := range map[string]string{linked: x + "\n", log: sessionLogOpen + x + "\n"} {
+		for at, s := range map[string]string{beside: x + "\n", log: sessionLogOpen + x + "\n"} {
 			if err := os.WriteFile(at, []byte(s), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -327,7 +309,7 @@ func TestSessionRemedyLiveMarker(t *testing.T) {
 			sessionTestWaiver(t, "the second", w)
 			sessionTestRecord(t, w, record.PrepushKindGreen)
 		}
-		if _, err := os.Lstat(linked); !os.IsNotExist(err) {
+		if _, err := os.Lstat(beside); !os.IsNotExist(err) {
 			t.Errorf("blocked %v: the marker: %v", blocked, err)
 		}
 		if r := SessionHandoffFinish(w, []string{"--unpublished", "offline"}); r.Exit != 0 {
@@ -343,13 +325,9 @@ func TestSessionRemedyLiveMarker(t *testing.T) {
 // has the second tree's own name.
 func TestSessionRemedyOneCommit(t *testing.T) {
 	rule := sessionArtifactPaths
-	w, _, _ := sessionTestRemedyWorld(t)
+	w, _, linked := sessionTestTrees(t, sessionTestTwoTrees, "second")
 	sessionTestRecord(t, w, record.PrepushKindBlocked)
-	x := sessionTestGit(t, w, "rev-parse", "HEAD")
-	v := w
-	v.Root = t.TempDir() + "/second"
-	v.Cwd = v.Root
-	sessionTestGit(t, w, "worktree", "add", "-q", "--detach", v.Root)
+	x, v := sessionTestGit(t, w, "rev-parse", "HEAD"), linked[0]
 	shared := sessionTestMarker(w)
 	if err := os.WriteFile(shared, []byte(x+"\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -374,13 +352,9 @@ func TestSessionRemedyOneCommit(t *testing.T) {
 
 // Both trees were stopped: the second tree's own marker is read first.
 func TestSessionRemedyBothStopped(t *testing.T) {
-	w, _, _ := sessionTestRemedyWorld(t)
+	w, _, linked := sessionTestTrees(t, sessionTestTwoTrees, "second")
 	sessionTestRecord(t, w, record.PrepushKindBlocked)
-	x := sessionTestGit(t, w, "rev-parse", "HEAD")
-	v := w
-	v.Root = t.TempDir() + "/second"
-	v.Cwd = v.Root
-	sessionTestGit(t, w, "worktree", "add", "-q", "--detach", v.Root)
+	x, v := sessionTestGit(t, w, "rev-parse", "HEAD"), linked[0]
 	own := sessionTestTreeMarker(t, w, v)
 	for _, at := range []string{sessionTestMarker(w), own} {
 		if err := os.WriteFile(at, []byte(x+"\n"), 0o644); err != nil {
@@ -399,9 +373,8 @@ func TestSessionRemedyBothStopped(t *testing.T) {
 // The remedy's own commit that a remote has stays. The files alone are put back where the log lists them, and the
 // refusal of the commit below stands before the recovery and after it.
 func TestSessionRemedyLanded(t *testing.T) {
-	w, c, _ := sessionTestRemedyWorldToChange(t, basetest.BetweenRuns)
+	w, c, _ := sessionTestRemedyWorldToChange(t, sessionTestRefusable, basetest.BetweenRuns)
 	sessionTestRecord(t, w, record.PrepushKindBlocked)
-	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
 	x := sessionTestGit(t, w, "rev-parse", "HEAD")
 	syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
 	stopped := sessionTestStopped(t, w)
@@ -493,7 +466,7 @@ func TestSessionPathRulePutBack(t *testing.T) {
 func TestSessionShownNames(t *testing.T) {
 	const forged = "FORGED line"
 	odd := "a\n" + forged
-	w, c, _ := sessionTestRemedyWorld(t)
+	w, c, _ := sessionTestRemedyWorldToChange(t, sessionTestMisplaced, basetest.OnlyThisTest)
 	sessionTestRecord(t, w, record.PrepushKindBlocked)
 	syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
 	sessionTestStop(t, w, true)

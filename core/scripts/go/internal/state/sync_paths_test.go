@@ -2,6 +2,7 @@ package state
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -25,11 +26,44 @@ type syncPathsTree struct {
 	c *basetest.Control
 }
 
+// The states of the path rule: a project that declares its artifact paths, with nothing else in it or with the three files.
+var (
+	syncPathsDeclaredOnly      = basetest.Prepare(syncPathsDeclare)
+	syncPathsDeclaredInstalled = basetest.Prepare(syncPathsDeclare, basetest.Installed())
+	syncPathsThreeMade         = basetest.Prepare(func(m *basetest.Making) error {
+		files := syncPathsTestFiles(m.World.Layout, "")
+		maps.Copy(files, syncPathsThree)
+		return sessionTestCommit(m.World, "x", files)
+	})
+)
+
+func syncPathsDeclare(m *basetest.Making) error {
+	return sessionTestCommit(m.World, "x", syncPathsTestFiles(m.World.Layout, ""))
+}
+
+func syncPathsCopy(t *testing.T, made *basetest.Prepared) syncPathsTree {
+	t.Helper()
+	w, c, _ := made.Copy(t)
+	return syncPathsTree{t, w, c}
+}
+
+// syncPathsToChange is syncPathsCopy for a test that changes the repository with git, and says why.
+func syncPathsToChange(t *testing.T, made *basetest.Prepared, why basetest.WhyChange) syncPathsTree {
+	t.Helper()
+	w, c, _ := made.CopyToChange(t, why)
+	return syncPathsTree{t, w, c}
+}
+
+// syncPathsNew commits files of the test's own on top of the declaration.
 func syncPathsNew(t *testing.T, files map[string]string, opts ...basetest.Option) syncPathsTree {
 	t.Helper()
-	w, c := basetest.World(t, opts...)
+	return syncPathsOn(t, syncPathsDeclaredOnly, files, opts...)
+}
+
+func syncPathsOn(t *testing.T, made *basetest.Prepared, files map[string]string, opts ...basetest.Option) syncPathsTree {
+	t.Helper()
+	w, c, _ := made.CopyToChange(t, basetest.OnlyThisTest, opts...)
 	x := syncPathsTree{t, w, c}
-	x.declare("")
 	for p, text := range files {
 		x.put(p, text)
 	}
@@ -39,14 +73,22 @@ func syncPathsNew(t *testing.T, files map[string]string, opts ...basetest.Option
 
 // declare writes the grammar, the contract and the project's own declaration for the tree's layout.
 func (x syncPathsTree) declare(own string) {
+	for rel, text := range syncPathsTestFiles(x.w.Layout, own) {
+		x.put(rel, text)
+	}
+}
+
+func syncPathsTestFiles(layout base.Layout, own string) map[string]string {
 	skill := "core/skills/ai-dlc/"
-	if x.w.Layout == base.Installed {
+	if layout == base.Installed {
 		skill = ".claude/skills/ai-dlc/"
 	}
 	r := syncPathsTestRules()
-	x.put(skill+"artifact-path-grammar.md", "```\nareas:\n  "+strings.Join(r.Areas, "\n  ")+"\n```\n\n```scan-roots\n"+strings.Join(r.Roots, "\n")+"\n```\n")
-	x.put(skill+"layer-contract.yaml", "consumer_artifact_paths_file: "+syncPathsTestDecl+"\n")
-	x.put(syncPathsTestDecl, own)
+	return map[string]string{
+		skill + "artifact-path-grammar.md": "```\nareas:\n  " + strings.Join(r.Areas, "\n  ") + "\n```\n\n```scan-roots\n" + strings.Join(r.Roots, "\n") + "\n```\n",
+		skill + "layer-contract.yaml":      "consumer_artifact_paths_file: " + syncPathsTestDecl + "\n",
+		syncPathsTestDecl:                  own,
+	}
 }
 
 func (x syncPathsTree) put(p, text string) {
@@ -147,10 +189,10 @@ var syncPathsThree = map[string]string{
 
 // The dry run changes nothing, and what it hands on is what the apply does, in number and order.
 func TestSyncPathsPlanThenApply(t *testing.T) {
-	for name, opts := range map[string][]basetest.Option{"distribution": nil, "installed": {basetest.Installed()}} {
+	for name, made := range map[string]*basetest.Prepared{"distribution": syncPathsDeclaredOnly, "installed": syncPathsDeclaredInstalled} {
 		t.Run(name, func(t *testing.T) {
 			story := syncPathsTestPlan + "/stories/"
-			x := syncPathsNew(t, map[string]string{
+			x := syncPathsOn(t, made, map[string]string{
 				"docs/retro/sprint-299.md":          "r\n",
 				"docs/reviews/s12-caf\u00e9 [x].md": "e\n",
 				"docs/reviews/s13/kept.md":          "k\n",
@@ -158,7 +200,7 @@ func TestSyncPathsPlanThenApply(t *testing.T) {
 				story + "bug-124-x.md":              "**Sprint:** S72\r\n",
 				story + "story-102-1-y.md":          "**Sprint:** 53\n",
 				story + "story-103-1-z.md":          "**Sprint:** TBD\n",
-			}, opts...)
+			})
 			before := x.git("ls-files", "-s")
 			plan := SyncArtifactPaths(x.w, nil)
 			x.want(plan, 0, "planned")
@@ -232,7 +274,7 @@ func TestSyncPathsNothingToMove(t *testing.T) {
 }
 
 func TestSyncPathsCannotRun(t *testing.T) {
-	x := syncPathsNew(t, syncPathsThree)
+	x := syncPathsCopy(t, syncPathsThreeMade)
 	for _, args := range [][]string{{"--root", "."}, {"--grammar"}, {"apply"}} {
 		if r := SyncArtifactPaths(x.w, args); r.Exit != 2 {
 			t.Errorf("%q: %+v", args, r)
@@ -296,7 +338,7 @@ func TestSyncPathsGrammarFromCwd(t *testing.T) {
 
 // A root that is a directory inside the work tree: the index is still given whole paths.
 func TestSyncPathsRootInsideWorkTree(t *testing.T) {
-	x := syncPathsNew(t, nil)
+	x := syncPathsToChange(t, syncPathsDeclaredOnly, basetest.OnlyThisTest)
 	x.w.Root += "/sub"
 	x.declare("")
 	x.put("docs/reviews/s3-a.md", "a\n")
@@ -479,7 +521,7 @@ func TestSyncPathsLetterCasePutBack(t *testing.T) {
 
 // The index entry of the source is carried over: no filter reads the file again.
 func TestSyncPathsKeepsBlobAndMode(t *testing.T) {
-	x := syncPathsNew(t, nil)
+	x := syncPathsToChange(t, syncPathsDeclaredOnly, basetest.OnlyThisTest)
 	x.put("docs/reviews/s3-crlf.md", "a\r\nb\r\n")
 	at := filepath.Join(x.w.Root, "docs/reviews/s3-crlf.md")
 	old := time.Now().Add(-time.Hour)
@@ -505,7 +547,7 @@ func TestSyncPathsKeepsBlobAndMode(t *testing.T) {
 }
 
 func TestSyncPathsVerifiesEachFile(t *testing.T) {
-	x := syncPathsNew(t, syncPathsThree)
+	x := syncPathsCopy(t, syncPathsThreeMade)
 	w := x.w
 	w.FS = syncPathsHook{FS: x.w.FS, renamed: func(_, to string) {
 		if strings.HasSuffix(to, "/s2/b.md") {
@@ -525,7 +567,7 @@ func TestSyncPathsVerifiesEachFile(t *testing.T) {
 }
 
 func TestSyncPathsIndexLocked(t *testing.T) {
-	x := syncPathsNew(t, syncPathsThree)
+	x := syncPathsCopy(t, syncPathsThreeMade)
 	x.put(".git/index.lock", "")
 	r := SyncArtifactPaths(x.w, []string{"--apply"})
 	x.want(r, 1, "failed")
@@ -538,7 +580,7 @@ func TestSyncPathsIndexLocked(t *testing.T) {
 
 // What stands in the way of a move back is left alone, and the file is named.
 func TestSyncPathsPutBackNeverOverwrites(t *testing.T) {
-	x := syncPathsNew(t, syncPathsThree)
+	x := syncPathsCopy(t, syncPathsThreeMade)
 	w := x.w
 	w.Run = func(c base.Cmd) base.Out {
 		if syncPathsIsUpdate(c) {
@@ -568,7 +610,7 @@ func TestSyncPathsPutBackNeverOverwrites(t *testing.T) {
 
 // An index that cannot be read says nothing about what is staged: every file stays and is named.
 func TestSyncPathsPutBackIndexUnread(t *testing.T) {
-	x := syncPathsNew(t, syncPathsThree)
+	x := syncPathsCopy(t, syncPathsThreeMade)
 	w, broken := x.w, false
 	w.Run = func(c base.Cmd) base.Out {
 		if broken = broken || syncPathsIsUpdate(c); broken {
@@ -688,7 +730,7 @@ func syncPathsSignalled(t *testing.T, x syncPathsTree, w base.World, h syncPaths
 
 // A signal between two moves: what was moved goes back and nothing more is moved.
 func TestSyncPathsSignalBetweenMoves(t *testing.T) {
-	x := syncPathsNew(t, syncPathsThree)
+	x := syncPathsCopy(t, syncPathsThreeMade)
 	e, after := base.NewExits(), false
 	w := x.w
 	h := syncPathsHook{read: func(p string) {
@@ -714,7 +756,7 @@ func TestSyncPathsSignalBetweenMoves(t *testing.T) {
 
 // The same with the runner's own way of ending on a signal, where the verb's World stops for good.
 func TestSyncPathsEndOnSignal(t *testing.T) {
-	x := syncPathsNew(t, syncPathsThree)
+	x := syncPathsCopy(t, syncPathsThreeMade)
 	e, after := base.NewExits(), false
 	w := x.w
 	w.Run = base.OSRunExits(w.Cwd, basetest.CleanEnv, e)
@@ -736,7 +778,7 @@ func TestSyncPathsEndOnSignal(t *testing.T) {
 func TestSyncPathsSignalDuringIndexUpdate(t *testing.T) {
 	for _, made := range []bool{false, true} {
 		t.Run(fmt.Sprintf("update made %v", made), func(t *testing.T) {
-			x := syncPathsNew(t, syncPathsThree)
+			x := syncPathsCopy(t, syncPathsThreeMade)
 			e, after := base.NewExits(), false
 			w := x.w
 			w.Run = func(c base.Cmd) base.Out {
@@ -774,7 +816,7 @@ func TestSyncPathsSignalDuringIndexUpdate(t *testing.T) {
 
 // An apply that ended well leaves its exit function nothing to undo.
 func TestSyncPathsExitAfterSuccess(t *testing.T) {
-	x := syncPathsNew(t, syncPathsThree)
+	x := syncPathsCopy(t, syncPathsThreeMade)
 	e := base.NewExits()
 	x.want(SyncArtifactPaths(x.w.WithExits(e), []string{"--apply"}), 0, "applied")
 	if p := e.Run(); len(p) > 0 || x.c.Stderr() != "" || !x.has("docs/reviews/s1/a.md") {
@@ -882,7 +924,7 @@ func TestSyncPathsDestinationHardLink(t *testing.T) {
 
 // An index update that ends well and staged nothing is found by reading the index back.
 func TestSyncPathsIndexReadBack(t *testing.T) {
-	x := syncPathsNew(t, syncPathsThree)
+	x := syncPathsCopy(t, syncPathsThreeMade)
 	w := x.w
 	w.Run = func(c base.Cmd) base.Out {
 		if syncPathsIsUpdate(c) {
@@ -918,7 +960,7 @@ func TestSyncPathsSourceStillThere(t *testing.T) {
 
 // A file that came to the destination after the plan is not overwritten by the move.
 func TestSyncPathsMoveLooksAgain(t *testing.T) {
-	x := syncPathsNew(t, syncPathsThree)
+	x := syncPathsCopy(t, syncPathsThreeMade)
 	a := &syncPathsApply{}
 	taken := syncPathsMoved{syncPathsMove: syncPathsMove{Src: "docs/reviews/s1-a.md", Dest: "docs/reviews/s1/a.md"}}
 	free := syncPathsMoved{syncPathsMove: syncPathsMove{Src: "docs/reviews/s2-b.md", Dest: "docs/reviews/s2/b.md"}}
@@ -936,7 +978,7 @@ func TestSyncPathsMoveLooksAgain(t *testing.T) {
 
 // The last file moved goes back first.
 func TestSyncPathsPutBackOrder(t *testing.T) {
-	x := syncPathsNew(t, syncPathsThree)
+	x := syncPathsCopy(t, syncPathsThreeMade)
 	w := x.w
 	var order []string
 	w.FS = syncPathsHook{FS: x.w.FS, renamed: func(from, _ string) {
@@ -974,7 +1016,7 @@ func TestSyncPathsMadeDirectoriesGo(t *testing.T) {
 
 // What took a made directory's place is not removed: a file, or a link to an empty directory.
 func TestSyncPathsMadeDirectoryReplaced(t *testing.T) {
-	x := syncPathsNew(t, nil)
+	x := syncPathsCopy(t, syncPathsDeclaredOnly)
 	x.put("docs/reviews/s1", "file\n")
 	x.link("../empty", "docs/reviews/s2")
 	for _, d := range []string{"docs/empty", "docs/reviews/s3"} {
@@ -1001,7 +1043,7 @@ func TestSyncPathsPutBackRestoresEntry(t *testing.T) {
 		updates int
 	}{{"the index lost the source", true, 1}, {"the index holds the source", false, 0}} {
 		t.Run(c.label, func(t *testing.T) {
-			x := syncPathsNew(t, syncPathsThree)
+			x := syncPathsToChange(t, syncPathsThreeMade, basetest.OnlyThisTest)
 			at := filepath.Join(x.w.Root, src)
 			if err := os.Chmod(at, 0o755); err != nil {
 				t.Fatal(err)

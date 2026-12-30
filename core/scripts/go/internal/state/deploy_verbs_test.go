@@ -251,7 +251,7 @@ func TestDeploySmokeVerb(t *testing.T) {
 
 func TestDeployLiterals(t *testing.T) {
 	basetest.Beside(t)
-	k := retroNew(t, basetest.In("src"))
+	k := retroNewToChange(t, basetest.OnlyThisTest, basetest.In("src"))
 	k.put("src/a.txt", "alpha.beta\nsecond\n")
 	k.put(retroStateRel("notes.md"), "only-in-state\n")
 	k.put("docs/reviews/r"+".md", "only-in-review\n")
@@ -309,7 +309,7 @@ func retroSnapshot(k *retroKit, step, sprint string) {
 
 func TestDeployRecordMerge(t *testing.T) {
 	basetest.Beside(t)
-	k := retroNew(t, basetest.In("deep"))
+	k := retroNewToChange(t, basetest.BetweenRuns, basetest.In("deep"))
 	k.put("a", "1\n")
 	k.commit("base")
 	bare := k.remote()
@@ -375,7 +375,7 @@ func TestDeployRecordMerge(t *testing.T) {
 // A variable a git hook exports leads no git command of these verbs to another repository.
 func TestRetroGitVariables(t *testing.T) {
 	basetest.Beside(t)
-	k, other := retroNew(t), retroNew(t)
+	k, other := retroNewToChange(t, basetest.OnlyThisTest), retroNewToChange(t, basetest.OnlyThisTest)
 	k.put("a", "here\n")
 	sha := k.commit("one")
 	other.put("a", "there\n")

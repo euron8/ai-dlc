@@ -146,7 +146,7 @@ func TestSessionAdmitLateChild(t *testing.T) {
 // What the project's commit hook prints reaches the caller, of a commit that is made and of one that is refused:
 // the commit writes to the caller's own standard error, not to a copy of it.
 func TestStoryTransitionHookWords(t *testing.T) {
-	f := newStoryTransitionTree(t, basetest.Installed())
+	f := storyTransitionToChange(t, storyTransitionTwoTreesInstalled, basetest.BetweenRuns)
 	hook := f.w.Root + "/.git/hooks/pre-commit"
 	for _, exit := range []string{"1", "0"} { // the refused commit first: what it leaves is put back
 		f.git(f.wt, "checkout", "-q", "--", ".")

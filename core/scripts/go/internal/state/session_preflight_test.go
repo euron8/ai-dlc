@@ -1,6 +1,8 @@
 package state
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -21,36 +23,48 @@ const (
 	sessionTestGateLine = "- last_gate_passed: gate 2 (2030-01-01T00:00:00Z)\n"
 )
 
-func sessionTestPreflight(t *testing.T, opts ...basetest.Option) (base.World, *basetest.Control) {
-	t.Helper()
-	basetest.Alone(t)
-	w, c := sessionTestWorld(t, opts...)
-	kept := sessionArtifactBudget
-	sessionArtifactBudget = func(base.World, string) base.Result { return base.Result{} }
-	t.Cleanup(func() { sessionArtifactBudget = kept })
-	dir := "core/skills/ai-dlc/steps/"
-	schema := "core/schemas/"
-	if w.Layout == base.Installed {
+// The states of the preflight: a project on the branch work/seven with two step files and the shipped schemas, none of them committed.
+var (
+	sessionTestSeven          = basetest.Prepare(sessionTestOnSeven)
+	sessionTestSevenInstalled = basetest.Prepare(sessionTestOnSeven, basetest.Installed())
+)
+
+func sessionTestOnSeven(m *basetest.Making) error {
+	dir, schema := "core/skills/ai-dlc/steps/", "core/schemas/"
+	if m.World.Layout == base.Installed {
 		dir, schema = ".claude/skills/ai-dlc/steps/", ".claude/schemas/"
 	}
-	syncTestPut(t, w, dir+"implementation.md", "x\n")
-	syncTestPut(t, w, dir+sessionStranded, "x\n")
+	files := map[string]string{dir + "implementation.md": "x\n", dir + sessionStranded: "x\n"}
 	names, err := os.ReadDir("../../../../schemas")
 	if err != nil || len(names) == 0 {
-		t.Fatalf("no schema to copy: %v", err)
+		return fmt.Errorf("no schema to copy: %w", err)
 	}
 	for _, n := range names {
 		if data, err := os.ReadFile("../../../../schemas/" + n.Name()); err == nil {
-			syncTestPut(t, w, schema+n.Name(), string(data))
+			files[schema+n.Name()] = string(data)
 		}
 	}
-	sessionTestGit(t, w, "checkout", "-q", "-B", "work/seven")
-	return w, c
+	return errors.Join(sessionTestFirst(m), sessionTestFiles(m.World, files), sessionTestGits(m.World, []string{"checkout", "-q", "-B", "work/seven"}))
+}
+
+func sessionTestPreflight(t *testing.T, made *basetest.Prepared, opts ...basetest.Option) (base.World, *basetest.Control) {
+	t.Helper()
+	sessionTestNoBudget(t)
+	return sessionTestCopy(t, made, opts...)
+}
+
+// sessionTestNoBudget puts a budget rule that finds nothing in the place of the real one.
+func sessionTestNoBudget(t *testing.T) {
+	t.Helper()
+	basetest.Alone(t)
+	kept := sessionArtifactBudget
+	sessionArtifactBudget = func(base.World, string) base.Result { return base.Result{} }
+	t.Cleanup(func() { sessionArtifactBudget = kept })
 }
 
 func TestSessionPreflight(t *testing.T) {
-	dist, distOut := sessionTestPreflight(t)
-	inst, instOut := sessionTestPreflight(t, basetest.Installed())
+	dist, distOut := sessionTestPreflight(t, sessionTestSeven)
+	inst, instOut := sessionTestPreflight(t, sessionTestSevenInstalled)
 	ok := sessionTestSnapshot(sessionTestStepLine+"- branch: work/seven\n"+sessionTestGateLine, "")
 	for _, w := range []base.World{dist, inst} {
 		syncTestPut(t, w, record.OutputName+"/"+record.SnapshotName, ok)
@@ -128,7 +142,7 @@ func TestSessionPreflight(t *testing.T) {
 
 // Check 7 needs both halves: the last step, and a sprint that is closed.
 func TestSessionPreflightStranded(t *testing.T) {
-	w, out := sessionTestPreflight(t)
+	w, out := sessionTestPreflight(t, sessionTestSeven)
 	at := record.OutputName + "/implementation-artifacts/sprint-status.yaml"
 	for name, c := range map[string]struct {
 		step, state string
@@ -184,7 +198,7 @@ func TestSessionPreflightStranded(t *testing.T) {
 }
 
 func TestSessionPreflightBudget(t *testing.T) {
-	w, c := sessionTestPreflight(t)
+	w, c := sessionTestPreflight(t, sessionTestSeven)
 	syncTestPut(t, w, record.OutputName+"/"+record.SnapshotName, "")
 	sessionArtifactBudget = func(w base.World, only string) base.Result {
 		if only != record.SnapshotName {
@@ -208,7 +222,8 @@ func TestSessionPreflightBudget(t *testing.T) {
 }
 
 func TestSessionPreflightArguments(t *testing.T) {
-	w, c := sessionTestPreflight(t, basetest.In("deep"))
+	sessionTestNoBudget(t)
+	w, c := sessionTestWorldToChange(t, sessionTestSeven, basetest.BetweenRuns, basetest.In("deep"))
 	syncTestPut(t, w, record.OutputName+"/"+record.SnapshotName, sessionTestSnapshot(sessionTestStepLine+"- branch: work/seven\n"+sessionTestGateLine, ""))
 	for _, c := range []struct {
 		args []string

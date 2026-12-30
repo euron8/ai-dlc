@@ -231,6 +231,17 @@ func TestSpawnPasses(t *testing.T) {
 	spawnPut(t, w, pass, "x\n"+spawnBlock("skill: bmad-review", "shard_tool_use_ids: a=A cross=nobody"))
 	got := Spawn(w, spawnTestArgs)
 	spawnWant(t, "a merged pass", got, 0, SpawnOutcomePass, "shard-joined", "1", "shard-orphan", "1", "shard-unread", "0")
+	for label, c := range map[string]struct{ body, joined, orphan string }{
+		"an id on a line that goes on": {"shard_tool_use_ids: a=A\n  cross=nobody", "1", "1"},
+		"a comment after the ids":      {"shard_tool_use_ids: a=A # from the ledger", "1", "0"},
+		"a comment on such a line":     {"shard_tool_use_ids: a=nobody\n  b=A # from the ledger", "1", "1"},
+		"the key on two lines":         {"shard_tool_use_ids: a=nobody\nshard_tool_use_ids: b=A", "1", "1"},
+		"past a line that is no field": {"no field\nshard_tool_use_ids: a=nobody", "0", "1"},
+		"another key":                  {"shard_tool_use_idsx: a=nobody", "0", "0"},
+	} {
+		spawnPut(t, w, pass, "x\n"+spawnBlock("skill: bmad-review", c.body))
+		spawnWant(t, label, Spawn(w, spawnTestArgs), 0, SpawnOutcomePass, "shard-joined", c.joined, "shard-orphan", c.orphan, "shard-unread", "0")
+	}
 	spawnUnreadable(t, w, pass)
 	spawnWant(t, "an unreadable pass", Spawn(w, spawnTestArgs), 0, SpawnOutcomePass, "shard-joined", "0", "shard-unread", "1")
 }

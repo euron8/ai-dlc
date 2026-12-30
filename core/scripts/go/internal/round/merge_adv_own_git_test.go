@@ -115,12 +115,13 @@ func TestMergeAdvInheritedGitDirSecondPass(t *testing.T) {
 
 // A git hook of the project exports the project's own GIT_DIR, and the subject may lie in a story's worktree.
 func TestMergeMapOfASubjectInASecondWorktree(t *testing.T) {
-	s := mergeAdvMainTestNew(t, mergeAdvDeriveSubject, "1", 2)
+	tree := filepath.Join(t.TempDir(), "dev")
+	w, ctl := mergeMadeOf(map[string]string{"a": "a\n"}, nil, true).copy(t, tree, []basetest.WhyChange{basetest.OnlyThisTest})
+	s := mergeAdvMainTestOver(t, w, ctl, mergeAdvDeriveSubject, "1", 2)
 	s.save()
-	w, tree := s.w, filepath.Join(t.TempDir(), "dev")
 	convTestGit(t, w, w.Root, "2026-01-01T00:00:00Z", "add", "-A", "-f")
 	convTestGit(t, w, w.Root, "2026-01-01T00:00:00Z", "commit", "-q", "-m", "all")
-	convTestGit(t, w, w.Root, "2026-01-01T00:00:00Z", "worktree", "add", "-q", "--detach", tree)
+	convTestGit(t, w, tree, "", "checkout", "-q", "--detach", strings.TrimSpace(string(mergeGit(w, w.Root, "rev-parse", "HEAD").Stdout)))
 	own, story := w.Root+"/.git", w.Root+"/.git/worktrees/dev"
 	other, _ := basetest.World(t)
 	for _, c := range []struct {

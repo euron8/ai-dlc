@@ -11,6 +11,7 @@ import (
 func MadeByGit(t *testing.T, w base.World, dir string, why WhyMake, args ...string) {
 	t.Helper()
 	owes(t, why.word, why.says)
+	sayOver(t, w).used.Store(true)
 	argv := append([]string{"git"}, args...)
 	if makesRepository(argv) == "" {
 		t.Fatalf("basetest: git %q makes no repository: start it through the World", args)

@@ -183,7 +183,10 @@ func Coverage(w base.World, args []string) base.Result {
 			fmt.Fprintf(out, "        %s\n", u)
 		}
 		fmt.Fprintln(out)
-		fmt.Fprintln(out, "      Either the work is in scope -- in which case the LOCKED block must say so --")
+		fmt.Fprintln(out, "      Each must stand there as the request writes it: a longer identifier that opens with it does not name it.")
+		fmt.Fprintln(out, "      For a range, <first>..<last>, any one identifier of its series is enough.")
+		fmt.Fprintf(out, "      Either the work is in scope -- in which case the head of an LR-S%s- bullet of the LOCKED block must\n", sprint)
+		fmt.Fprintf(out, "      name %s, before its first `:**`, or on its first line when it has none --\n", uncovered[0])
 		fmt.Fprintln(out, "      or it is not, in which case say THAT, inside the block, by name:")
 		fmt.Fprintf(out, "        <!-- NOT-IN-SCOPE: %s — <reason> -->\n", uncovered[0])
 		fmt.Fprintln(out, "      Do NOT resolve this by editing the operator's captured request.")

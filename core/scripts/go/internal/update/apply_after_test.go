@@ -100,7 +100,7 @@ func TestApplyAfterRowsOfEachCheck(t *testing.T) {
 		{"hooks unread", hooks(two), "D hook-registration-unreadable", "Detail: no"},
 		{"no event", hooks(found("hook-unregistered", settingsPath)), "W settings-merge", "settings merge --base b1 --theirs t1`"},
 		{"an old registration", hooks(found("hook-stale", settingsPath)), "W settings-merge", "settings check --base b1 --theirs t1`"},
-		{"no entry file", hooks(found("hook-dangling", entry)), "W hook-entry", "git -C /r show t1:core/hooks/" + base.FrameHookFile + " > " + entry},
+		{"no entry file", hooks(found("hook-dangling", entry)), "W hook-entry", "git -C /r cat-file -e t1:core/hooks/" + base.FrameHookFile + " && git -C /r show t1:core/hooks/" + base.FrameHookFile + " > " + entry},
 		{"an old hook file", hooks(found("hook-stale", ".claude/hooks/ai-dlc-it's")), "W hook-unshipped", `rm -- '.claude/hooks/ai-dlc-it'\''s'`},
 		{"an old one that theirs holds", hooks(found("hook-stale", ".claude/hooks/ai-dlc-kept", "hook-stale", ".claude/hooks/ai-dlc-x")), "W hook-unshipped, D hook-shipped", "rm -- .claude/hooks/ai-dlc-x`"},
 		{"an old one of this machine", hooks(found("hook-stale", applySettingsLocal)), "W settings-local-dangling", "by hand"},

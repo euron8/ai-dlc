@@ -11,14 +11,8 @@ import (
 	"ai-dlc/internal/record"
 )
 
-// The readers a sound run does not come to: each scene leads to one of them.
-func TestMergeUnreadMore(t *testing.T) {
-	type built = func(t *testing.T) (*base.World, func() base.Result)
-	critical := func(t *testing.T, s *mergeAdvMainTestScene) *mergeAdvMainTestScene {
-		s = s.merged().next("2", mergeAdvMainTestSame)
-		s.critical("1")
-		return s
-	}
+// mergeUnreadTestMore is more scenes and rows of TestMergeUnread: the readers a sound run does not come to, and what is asked again.
+func mergeUnreadTestMore() (map[string]mergeUnreadTestScene, []mergeUnreadTest) {
 	later := func(t *testing.T, s *mergeAdvMainTestScene) *mergeAdvMainTestScene {
 		s.rulebook()
 		s = s.merged().next("2", mergeAdvMainTestSame)
@@ -66,7 +60,7 @@ func TestMergeUnreadMore(t *testing.T) {
 			return MergeAdvCheckShard(s.w, s.w.Root+"/"+s.dir()+"/"+one.Name, []byte(one.Text), 2)
 		}
 	}
-	record1 := func(role string, disk bool, more ...string) built {
+	record1 := func(role string, disk bool, more ...string) mergeUnreadTestBuild {
 		return func(t *testing.T) (*base.World, func() base.Result) {
 			f := newMergeRecordFx(t, role)
 			dir := f.shards(f.manifest())
@@ -87,6 +81,7 @@ func TestMergeUnreadMore(t *testing.T) {
 		f.files["cross-1.md"] = f.text("cross-1", "NEEDS_REWORK", pair)
 		f.put()
 		return &f.w, func() base.Result {
+			f.forget()
 			r, _ := f.run(MergeCheckShard, f.dir, "--gate", f.gate, f.dir+"/cross-1.md")
 			return r
 		}
@@ -101,7 +96,7 @@ func TestMergeUnreadMore(t *testing.T) {
 		}
 		mergeRecordPut(t, path, string(data)+"narrow-from\tprior.md\n")
 		mergeRecordPut(t, f.tree+"/prior.md", "x\n")
-		return &f.w, func() base.Result { r, _ := f.merge(); return r }
+		return &f.w, func() base.Result { f.forget(); r, _ := f.merge(); return r }
 	}
 	recorded := func(f *mergeFreezeFx) { // the QA record's commit is past the pin through records alone
 		f.review("1-1-qa-validation", "no sha\n")
@@ -114,13 +109,13 @@ func TestMergeUnreadMore(t *testing.T) {
 	}
 	verdict := func(t *testing.T) (*base.World, func() base.Result) {
 		f, _, _ := mergeReviewSerialFx(t, "qa", mergeReviewMainInstall(), nil)
-		return &f.w, func() base.Result { return MergeReadVerdict(f.w, f.out, "qa") }
+		return &f.w, func() base.Result { f.forget(); return MergeReadVerdict(f.w, f.out, "qa") }
 	}
 	waived := func(t *testing.T) (*base.World, func() base.Result) {
 		f, more := mergeUnreadTestWaived(t)
-		return &f.w, func() base.Result { r, _ := f.merge(more...); return r }
+		return &f.w, func() base.Result { f.forget(); r, _ := f.merge(more...); return r }
 	}
-	series := func(run func(s *mergeAdvMainTestScene) base.Result) built {
+	series := func(run func(s *mergeAdvMainTestScene) base.Result) mergeUnreadTestBuild {
 		return func(t *testing.T) (*base.World, func() base.Result) {
 			s := mergeAdvMainTestNew(t, mergeAdvDeriveFiles, "1", 2).merged().next("2", mergeAdvMainTestSame).merged()
 			s.save()
@@ -129,131 +124,148 @@ func TestMergeUnreadMore(t *testing.T) {
 	}
 	repair := func(s *mergeAdvMainTestScene) base.Result { return MergeRepairIntroduced(s.w, []string{s.out()}) }
 	remerge := func(s *mergeAdvMainTestScene) base.Result { r, _ := s.merge(); return r }
-	mode := func(mode string) built {
+	mode := func(mode string) mergeUnreadTestBuild {
 		return func(t *testing.T) (*base.World, func() base.Result) {
 			s := mergeAdvMainTestNew(t, mode, "1", 0)
 			s.save()
 			return &s.w, func() base.Result { r, _ := s.merge(); return r }
 		}
 	}
-	moved := func(verb func(f *mergeFreezeFx) base.Result) built {
-		return mergeUnreadTestFreeze(func(f *mergeFreezeFx) {
-			f.passed()
-			f.put(mergeFreezeTestStory, "status: done\n## Acceptance Criteria\n1. one\n")
-			f.commit()
-		}, verb)
-	}
-	check := func(f *mergeFreezeFx) base.Result { r, _ := f.run(MergeFreezeCheck, f.tree, f.pin); return r }
 	serial := func(t *testing.T) (*base.World, func() base.Result) {
 		f, rec, run := mergeReviewSerialFx(t, "qa", mergeReviewMainInstall(), nil)
 		mergeRecordPut(t, rec, run+"dispatch: "+f.base+"\n")
 		return &f.w, func() base.Result {
+			f.forget()
 			r, _ := f.run(MergeCheckSerial, f.out, "--gate", "qa", "--lead-range", "-", f.sha)
 			return r
 		}
 	}
-	mergeUnreadTestAll(t, []mergeUnreadTest{
-		{Name: "merge, the passes beside it", Op: "list", Path: "/s9", In: "divergence", Build: mergeUnreadTestAdv(critical), Wrote: "stories-adversarial-p2.md"},
-		{Name: "merge, whether an earlier pass is a file", Op: "stat", Path: "/stories-adversarial-p1.md", After: 2, Build: mergeUnreadTestAdv(critical), Wrote: "stories-adversarial-p2.md"},
-		{Name: "merge, the divergence two shards name", Op: "lstat", Path: "/s9", In: "mergeAdvSubjSameRecord", Build: mergeUnreadTestAdv(resolves), Wrote: "stories-adversarial-p1.md"},
-		{Name: "shard check, the document's parts", Op: "read", Path: ".md", In: "mergeAdvCSSplits", Build: document},
-		{Name: "check-keys, the first pass's shards", Op: "stat", Path: "/stories-p1", Build: keys},
-		{Name: "record-partition, an entry and its commit", Git: " ls-tree | rev-parse -q ", After: 2, Build: record1(mergeRecordOldRole, false)},
-		{Name: "record-partition, the role file on disk", Op: "read", Path: "/dev/" + mergeRecordRole, Build: record1("", true)},
-		{Name: "record-dispatch, the commit", Git: " rev-parse -q ", Build: sent},
-		{Name: "review shard check, a shard beside it", Op: "read", Path: "/cross-3.md", Build: beside},
-		{Name: "review merge, what the manifest is narrowed from", Op: "stat", Path: "/prior.md", Readable: 1, Build: narrowed},
-		{Name: "QA merge, the role file at the frozen sha", Git: " ls-tree ", After: 2, Readable: 1, Again: []int{2}, Build: mergeUnreadTestReview("qa", "merge", func(*mergeReviewMainFx) {})},
-		{Name: "QA merge of a waiver, the project", Op: "stat", Path: "/skills/ai-dlc/SKILL.md", Again: []int{0}, Build: waived},
-		{Name: "QA merge of a waiver, the project of its range", Op: "stat", Path: "/skills/ai-dlc/SKILL.md", After: 1, Again: []int{0}, Build: waived},
-		{Name: "freeze of a story, the commit QA reviewed", Git: " rev-parse -q ", Build: mergeUnreadTestFreeze(recorded, mergeUnreadTestStory)},
-		{Name: "freeze of a story, that commit's past", Git: " merge-base ", After: 1, Build: mergeUnreadTestFreeze(recorded, mergeUnreadTestStory)},
-		{Name: "freeze of a story, the QA record in the root", Op: "stat", Path: "/1-1-qa-validation.md", After: 1, Again: []int{0}, Build: mergeUnreadTestFreeze(atRoot, mergeUnreadTestStory)},
+	counts := func(s *mergeAdvMainTestScene) base.Result {
+		if _, err := MergeAdvBodyCounts(s.w, []string{s.out()}); err != nil {
+			return base.Result{Exit: 2}
+		}
+		return base.Result{}
+	}
+	return map[string]mergeUnreadTestScene{
+		"merge of a second pass under a rulebook":     {0, mergeUnreadTestAdv(later)},
+		"merge of shards that name one divergence":    {0, mergeUnreadTestAdv(resolves)},
+		"merge of marked shards":                      {0, mergeUnreadTestAdv(marked)},
+		"merge again":                                 {0, series(remerge)},
+		"merge --document":                            {0, mode(mergeAdvDeriveDocument)},
+		"merge of a subject":                          {0, mode(mergeAdvDeriveSubject)},
+		"merge --document of a subject's file":        {1, inside},
+		"shard check of a document":                   {0, document},
+		"shard check of two stories":                  {0, two},
+		"check-keys of a second pass":                 {0, keys},
+		"body counts":                                 {0, series(counts)},
+		"repair-introduced":                           {0, series(repair)},
+		"record-partition of an old role":             {0, record1(mergeRecordOldRole, false)},
+		"record-partition of a role on disk":          {0, record1("", true)},
+		"record-dispatch":                             {0, sent},
+		"review shard check of a cross shard":         {0, beside},
+		"review merge of a narrowed manifest":         {1, narrowed},
+		"QA merge of a waiver":                        {0, waived},
+		"the verdict of a file":                       {0, verdict},
+		"serial check":                                {0, serial},
+		"freeze of a story with records past the pin": {0, mergeUnreadTestFreeze(mergeFreezePinned, recorded, mergeUnreadTestStory, basetest.OnlyThisTest)},
+		"freeze of a story judged in the root":        {0, mergeUnreadTestFreeze(mergeFreezePinned, atRoot, mergeUnreadTestStory)},
+	}, []mergeUnreadTest{
+		{Name: "merge, the passes beside it", Scene: "merge of a pass that diverges", Op: "list", Path: "/s9", In: "divergence", Wrote: "stories-adversarial-p2.md"},
+		{Name: "merge, whether an earlier pass is a file", Scene: "merge of a pass that diverges", Op: "stat", Path: "/stories-adversarial-p1.md", After: 2, Wrote: "stories-adversarial-p2.md"},
+		{Name: "merge, the divergence two shards name", Scene: "merge of shards that name one divergence", Op: "lstat", Path: "/s9", In: "mergeAdvSubjSameRecord", Wrote: "stories-adversarial-p1.md"},
+		{Name: "shard check, the document's parts", Scene: "shard check of a document", Op: "read", Path: ".md", In: "mergeAdvCSSplits"},
+		{Name: "check-keys, the first pass's shards", Scene: "check-keys of a second pass", Op: "stat", Path: "/stories-p1"},
+		{Name: "record-partition, an entry and its commit", Scene: "record-partition of an old role", Git: " ls-tree | rev-parse -q ", After: 2},
+		{Name: "record-partition, the role file on disk", Scene: "record-partition of a role on disk", Op: "read", Path: "/dev/" + mergeRecordRole},
+		{Name: "record-dispatch, the commit", Scene: "record-dispatch", Git: " rev-parse -q "},
+		{Name: "review shard check, a shard beside it", Scene: "review shard check of a cross shard", Op: "read", Path: "/cross-3.md"},
+		{Name: "review merge, what the manifest is narrowed from", Scene: "review merge of a narrowed manifest", Op: "stat", Path: "/prior.md"},
+		{Name: "QA merge, the role file at the frozen sha", Scene: "QA merge", Git: " ls-tree ", After: 2, Again: []int{2}},
+		{Name: "QA merge of a waiver, the project", Scene: "QA merge of a waiver", Op: "stat", Path: "/skills/ai-dlc/SKILL.md", Again: []int{0}},
+		{Name: "QA merge of a waiver, the project of its range", Scene: "QA merge of a waiver", Op: "stat", Path: "/skills/ai-dlc/SKILL.md", After: 1, Again: []int{0}},
+		{Name: "freeze of a story, the commit QA reviewed", Scene: "freeze of a story with records past the pin", Git: " rev-parse -q "},
+		{Name: "freeze of a story, that commit's past", Scene: "freeze of a story with records past the pin", Git: " merge-base ", After: 1},
+		{Name: "freeze of a story, the QA record in the root", Scene: "freeze of a story judged in the root", Op: "stat", Path: "/1-1-qa-validation.md", After: 1, Again: []int{0}},
 
-		{Name: "shard check, the place of the shard", Op: "lstat", Path: "/stories-p1", Again: []int{1}, Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
-		{Name: "shard check, the names beside it", Op: "list", Path: "/stories-p1", Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
-		{Name: "shard check, the directory of the stories", Op: "stat", Path: "/s9/stories", Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
-		{Name: "shard check, a story's place", Op: "lstat", Path: "/stories", Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
-		{Name: "body counts, the file's place", Op: "lstat", Path: "/s9", Build: series(func(s *mergeAdvMainTestScene) base.Result {
-			if _, err := MergeAdvBodyCounts(s.w, []string{s.out()}); err != nil {
-				return base.Result{Exit: 2}
-			}
-			return base.Result{}
-		})},
-		{Name: "repair-introduced, the pass's place", Op: "lstat", Path: "/s9", Build: series(repair)},
-		{Name: "repair-introduced, a snapshot", Op: "read", Path: "/" + record.MergeSnapshotDir + "/", Again: []int{0}, Build: series(repair)},
-		{Name: "repair-introduced, the pass", Op: "stat", Path: "/stories-adversarial-p2.md", Build: series(repair)},
-		{Name: "check-keys, the pass's place", Op: "lstat", Path: "/s9", Build: keys},
-		{Name: "check-keys, its place for the era", Op: "lstat", Path: "/s9", After: 1, Build: keys},
-		{Name: "merge, the place of the shards", Op: "lstat", Path: "/stories-p1", Again: []int{0}, Build: mergeUnreadTestAdv(nil)},
-		{Name: "merge, the names of the shards", Op: "list", Path: "/stories-p1", Build: mergeUnreadTestAdv(nil)},
-		{Name: "merge, the stat of a reviewed file", Op: "stat", Path: "/stories/S01.md", After: 3, Build: mergeUnreadTestAdv(nil)},
-		{Name: "merge, the directory of the stories", Op: "stat", Path: "/s9/stories", Build: mergeUnreadTestAdv(nil)},
-		{Name: "merge, the names of the stories", Op: "list", Path: "/s9/stories", Build: mergeUnreadTestAdv(nil)},
-		{Name: "merge, a story's place", Op: "lstat", Path: "/stories", Build: mergeUnreadTestAdv(nil)},
-		{Name: "merge, a shard's place", Op: "lstat", Path: "/stories-p1", Build: mergeUnreadTestAdv(nil)},
-		{Name: "merge --document, the document's place", Op: "lstat", Path: "/" + filepath.Dir(mergeAdvMainTestDoc), Build: mode(mergeAdvDeriveDocument)},
-		{Name: "merge --document, its place for its hash", Op: "lstat", Path: "/" + filepath.Dir(mergeAdvMainTestDoc), After: 1, Build: mode(mergeAdvDeriveDocument)},
-		{Name: "merge of a subject, its manifest's stat", Op: "stat", Path: "/requirements-subject.md", Build: mode(mergeAdvDeriveSubject)},
-		{Name: "merge of a subject, its manifest again", Op: "read", Path: "/requirements-subject.md", After: 1, Build: mode(mergeAdvDeriveSubject)},
-		{Name: "merge of a subject, one of its files", Op: "lstat", Path: "/s9", After: 1, Build: mode(mergeAdvDeriveSubject)},
-		{Name: "freeze-check, the pin", Git: " rev-parse -q ", After: 1, Build: moved(check)},
-		{Name: "freeze-check, the commits' order", Git: " merge-base ", Build: moved(check)},
-		{Name: "freeze-check, what changed", Git: " diff ", Build: moved(check)},
-		{Name: "freeze of a story, the commits' order", Git: " merge-base ", Build: moved(mergeUnreadTestStory)},
-		{Name: "record-partition, the manifest", Op: "read", Path: "/.manifest", Build: record1(mergeRecordOldRole, false)},
-		{Name: "record-partition, the shard directory", Op: "stat", Path: "/shards/", Build: record1(mergeRecordOldRole, false)},
-		{Name: "record-partition, the sha", Git: " rev-parse -q ", Build: record1(mergeRecordOldRole, false)},
-		{Name: "record-run, its target", Op: "stat", Path: "/shards/", Build: mergeUnreadTestRecord(MergeRecordRun, "--", "./pytest")},
-		{Name: "review merge, the manifest", Op: "stat", Path: "/.manifest", Build: mergeUnreadTestReview("code-review", "merge", func(*mergeReviewMainFx) {})},
-		{Name: "serial check, the file", Op: "stat", Path: "/1-1-qa-validation.md", Build: serial},
-		{Name: "serial check, the role file at the base", Git: " ls-tree ", Build: serial},
-		{Name: "serial check, the order of its range", Git: " merge-base ", Build: serial},
-		{Name: "serial check, the conventions", Op: "stat", Path: "/" + mergeReviewCanonConv, Build: serial},
+		{Name: "shard check, the place of the shard", Scene: "shard check", Op: "lstat", Path: "/stories-p1", Again: []int{1}},
+		{Name: "shard check, the names beside it", Scene: "shard check", Op: "list", Path: "/stories-p1"},
+		{Name: "shard check, the directory of the stories", Scene: "shard check", Op: "stat", Path: "/s9/stories"},
+		{Name: "shard check, a story's place", Scene: "shard check", Op: "lstat", Path: "/stories"},
+		{Name: "body counts, the file's place", Scene: "body counts", Op: "lstat", Path: "/s9"},
+		{Name: "repair-introduced, the pass's place", Scene: "repair-introduced", Op: "lstat", Path: "/s9"},
+		{Name: "repair-introduced, a snapshot", Scene: "repair-introduced", Op: "read", Path: "/" + record.MergeSnapshotDir + "/", Again: []int{0}},
+		{Name: "repair-introduced, the pass", Scene: "repair-introduced", Op: "stat", Path: "/stories-adversarial-p2.md"},
+		{Name: "check-keys, the pass's place", Scene: "check-keys of a second pass", Op: "lstat", Path: "/s9"},
+		{Name: "check-keys, its place for the era", Scene: "check-keys of a second pass", Op: "lstat", Path: "/s9", After: 1},
+		{Name: "merge, the place of the shards", Scene: "merge", Op: "lstat", Path: "/stories-p1", Again: []int{0}},
+		{Name: "merge, the names of the shards", Scene: "merge", Op: "list", Path: "/stories-p1"},
+		{Name: "merge, the stat of a reviewed file", Scene: "merge", Op: "stat", Path: "/stories/S01.md", After: 3},
+		{Name: "merge, the directory of the stories", Scene: "merge", Op: "stat", Path: "/s9/stories"},
+		{Name: "merge, the names of the stories", Scene: "merge", Op: "list", Path: "/s9/stories"},
+		{Name: "merge, a story's place", Scene: "merge", Op: "lstat", Path: "/stories"},
+		{Name: "merge, a shard's place", Scene: "merge", Op: "lstat", Path: "/stories-p1"},
+		{Name: "merge --document, the document's place", Scene: "merge --document", Op: "lstat", Path: "/" + filepath.Dir(mergeAdvMainTestDoc)},
+		{Name: "merge --document, its place for its hash", Scene: "merge --document", Op: "lstat", Path: "/" + filepath.Dir(mergeAdvMainTestDoc), After: 1},
+		{Name: "merge of a subject, its manifest's stat", Scene: "merge of a subject", Op: "stat", Path: "/requirements-subject.md"},
+		{Name: "merge of a subject, its manifest again", Scene: "merge of a subject", Op: "read", Path: "/requirements-subject.md", After: 1},
+		{Name: "merge of a subject, one of its files", Scene: "merge of a subject", Op: "lstat", Path: "/s9", After: 1},
+		{Name: "freeze-check, the pin", Scene: "freeze-check of a story that moved on", Git: " rev-parse -q ", After: 1},
+		{Name: "freeze-check, the commits' order", Scene: "freeze-check of a story that moved on", Git: " merge-base "},
+		{Name: "freeze-check, what changed", Scene: "freeze-check of a story that moved on", Git: " diff "},
+		{Name: "freeze of a story, the commits' order", Scene: "freeze of a story that moved on", Git: " merge-base "},
+		{Name: "record-partition, the manifest", Scene: "record-partition of an old role", Op: "read", Path: "/.manifest"},
+		{Name: "record-partition, the shard directory", Scene: "record-partition of an old role", Op: "stat", Path: "/shards/"},
+		{Name: "record-partition, the sha", Scene: "record-partition of an old role", Git: " rev-parse -q "},
+		{Name: "record-run, its target", Scene: "record-run", Op: "stat", Path: "/shards/"},
+		{Name: "review merge, the manifest", Scene: "review merge", Op: "stat", Path: "/.manifest"},
+		{Name: "serial check, the file", Scene: "serial check", Op: "stat", Path: "/1-1-qa-validation.md"},
+		{Name: "serial check, the role file at the base", Scene: "serial check", Git: " ls-tree "},
+		{Name: "serial check, the order of its range", Scene: "serial check", Git: " merge-base "},
+		{Name: "serial check, the conventions", Scene: "serial check", Op: "stat", Path: "/" + mergeReviewCanonConv},
 
-		{Name: "check-keys, the first pass", Op: "stat", Path: "/stories-adversarial-p1.md", Build: keys},
-		{Name: "merge, a place of the rulebook above the series", Op: "stat", Path: "/" + convEraRulebook, In: "convEraResolveIn", Build: mergeUnreadTestAdv(later), Wrote: "stories-adversarial-p2.md"},
-		{Name: "shard check, one of two stories counted", Op: "stat", Path: "/S02.md", In: "mergeAdvCSHasStories", Build: two},
-		{Name: "merge --document of a subject's file, the document as held", Op: "lstat", Path: "/d", In: "mergeAdvMapFile", Once: true, Readable: 1, Build: inside},
-		{Name: "merge --document of a subject's file, the document as asked for", Op: "lstat", Path: "/d", In: "mergeAdvMapFile", Once: true, Readable: 1, After: 1, Build: inside},
-		{Name: "merge --document of a subject's file, that file as held", Op: "lstat", Path: "/d", In: "mergeAdvMapFile", Once: true, Readable: 1, After: 2, Build: inside},
-		{Name: "merge --document of a subject's file, that file as asked for", Op: "lstat", Path: "/d", In: "mergeAdvMapFile", Once: true, Readable: 1, After: 3, Build: inside},
-		{Name: "check-keys, whether the first pass has shards, again", Op: "stat", Path: "/stories-p1", After: 1, Build: keys},
-		{Name: "merge --document, the document again", Op: "lstat", Path: "/" + filepath.Dir(mergeAdvMainTestDoc), After: 3, Build: mode(mergeAdvDeriveDocument)},
-		{Name: "merge, a reviewed file for its shard", Op: "read", Path: "/stories/S02.md", After: 1, Build: mergeUnreadTestAdv(nil), Wrote: "stories-adversarial-p1.md"},
-		{Name: "merge, the pass before, again", Op: "read", Path: "/stories-adversarial-p1.md", After: 1, Build: series(remerge)},
-		{Name: "merge, a story of a later pass", Op: "lstat", Path: "/planning-artifacts", In: "mergeAdvKeysSha", Once: true, Build: mergeUnreadTestAdv(later)},
-		{Name: "merge, a story of a later pass, for the record", After: 3, Op: "lstat", Path: "/planning-artifacts", In: "mergeAdvKeysSha", Once: true, Build: mergeUnreadTestAdv(later)},
-		{Name: "merge, a subagent's meta file", Op: "stat", Path: ".meta.json", Build: mergeUnreadTestAdv(nil)},
-		{Name: "merge of a subject, a file of the subject", Op: "lstat", Path: "/d", In: "mergeAdvSubjStems", Build: mode(mergeAdvDeriveSubject)},
-		{Name: "merge --document, the document for its hash", Op: "lstat", Path: "/" + filepath.Dir(mergeAdvMainTestDoc), In: "mergeAdvKeysSha", Once: true, Build: mode(mergeAdvDeriveDocument)},
-		{Name: "merge of a subject, a file again", Op: "lstat", Path: "/d", In: "mergeAdvKeysSha", Once: true, Again: []int{2}, Build: mode(mergeAdvDeriveSubject)},
-		{Name: "shard check, the marker of a shard beside it", Op: "read", Path: "-p1/2.md", After: 2, Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
-		{Name: "shard check, a sealed shard beside it", Op: "read", Path: "-p1/2.md", After: 1, Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
-		{Name: "merge, a shard its content seal reads", Op: "read", Path: "-p1/2.md", In: "sealed", Build: mergeUnreadTestAdv(nil)},
-		{Name: "merge, a shard its marker admission reads", Op: "read", Path: "-p1/2.md", In: "AdmitMarker", Build: mergeUnreadTestAdv(marked)},
-		{Name: "shard check, a story again", Op: "read", Path: "/S01.md", After: 1, Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
-		{Name: "shard check, the place of the shard for its era", Op: "lstat", Path: "/stories-p1", After: 1, Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
-		{Name: "shard check, the sprint again", Op: "list", Path: "/s9", In: "mergeAdvCSHasStories", Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
-		{Name: "record-partition, whether the manifest is there", Op: "stat", Path: "/.manifest", Build: record1(mergeRecordOldRole, false)},
-		{Name: "record-run, HEAD after the run", Git: " HEAD^{commit} ", After: 1, Build: mergeUnreadTestRecord(MergeRecordRun, "--", "./pytest")},
-		{Name: "record-run, the run directory", Op: "stat", Path: "/dev", After: 1, Build: mergeUnreadTestRecord(MergeRecordRun, "--", "./pytest")},
-		{Name: "review merge, whether --out is below the shards", Op: "list", Path: "/docs/reviews", After: 2, Again: []int{2}, Build: mergeUnreadTestReview("code-review", "merge", func(*mergeReviewMainFx) {})},
-		{Name: "review merge, the worktree of a narrowed manifest", Git: " rev-parse --show-toplevel ", Readable: 1, Build: narrowed},
-		{Name: "QA merge, the role file of the run's era", Git: " ls-tree ", After: 3, Readable: 1, Build: mergeUnreadTestReview("qa", "merge", func(*mergeReviewMainFx) {})},
-		{Name: "QA merge, the severity the frozen sha holds", Git: " ls-tree ", After: 1, Readable: 1, Again: []int{2}, Build: mergeUnreadTestReview("qa", "merge", func(*mergeReviewMainFx) {})},
-		{Name: "QA merge, the lead record", Op: "read", Path: "/s1-1-1", After: 4, Readable: 1, Build: mergeUnreadTestReview("qa", "merge", func(*mergeReviewMainFx) {})},
-		{Name: "serial check, its commits", Git: " rev-parse -q ", Build: serial},
-		{Name: "serial check, its worktree", Git: " rev-parse --show-toplevel ", Build: serial},
-		{Name: "freeze-check, the worktree", Op: "stat", Path: "/dev", Again: []int{1}, Build: moved(check)},
-		{Name: "freeze of a story, the plan's worktree", Op: "stat", Path: "/dev", After: 1, Again: []int{1}, Build: moved(mergeUnreadTestStory)},
-		{Name: "freeze of a story, no commit answered", Git: " rev-parse ", Build: moved(mergeUnreadTestStory)},
-		{Name: "freeze of a story, the story file's entry", Git: " show | ls-tree ", Build: moved(mergeUnreadTestStory)},
-		{Name: "next-gate3, a plan's worktree", Op: "stat", Path: "/dev", Build: moved(mergeUnreadTestNext)},
-		{Name: "record-partition, the lead record's place", Git: " --git-common-dir ", After: 1, Build: record1(mergeRecordOldRole, false)},
-		{Name: "freeze-check, the worktree entered", Op: "stat", Path: "/dev", After: 1, Build: moved(check)},
-		{Name: "the verdict of a file", Op: "stat", Path: "/1-1-qa-validation.md", Build: verdict},
-	})
+		{Name: "check-keys, the first pass", Scene: "check-keys of a second pass", Op: "stat", Path: "/stories-adversarial-p1.md"},
+		{Name: "merge, a place of the rulebook above the series", Scene: "merge of a second pass under a rulebook", Op: "stat", Path: "/" + convEraRulebook, In: "convEraResolveIn", Wrote: "stories-adversarial-p2.md"},
+		{Name: "shard check, one of two stories counted", Scene: "shard check of two stories", Op: "stat", Path: "/S02.md", In: "mergeAdvCSHasStories"},
+		{Name: "merge --document of a subject's file, the document as held", Scene: "merge --document of a subject's file", Op: "lstat", Path: "/d", In: "mergeAdvMapFile", Once: true},
+		{Name: "merge --document of a subject's file, the document as asked for", Scene: "merge --document of a subject's file", Op: "lstat", Path: "/d", In: "mergeAdvMapFile", Once: true, After: 1},
+		{Name: "merge --document of a subject's file, that file as held", Scene: "merge --document of a subject's file", Op: "lstat", Path: "/d", In: "mergeAdvMapFile", Once: true, After: 2},
+		{Name: "merge --document of a subject's file, that file as asked for", Scene: "merge --document of a subject's file", Op: "lstat", Path: "/d", In: "mergeAdvMapFile", Once: true, After: 3},
+		{Name: "check-keys, whether the first pass has shards, again", Scene: "check-keys of a second pass", Op: "stat", Path: "/stories-p1", After: 1},
+		{Name: "merge --document, the document again", Scene: "merge --document", Op: "lstat", Path: "/" + filepath.Dir(mergeAdvMainTestDoc), After: 3},
+		{Name: "merge, a reviewed file for its shard", Scene: "merge", Op: "read", Path: "/stories/S02.md", After: 1, Wrote: "stories-adversarial-p1.md"},
+		{Name: "merge, the pass before, again", Scene: "merge again", Op: "read", Path: "/stories-adversarial-p1.md", After: 1},
+		{Name: "merge, a story of a later pass", Scene: "merge of a second pass under a rulebook", Op: "lstat", Path: "/planning-artifacts", In: "mergeAdvKeysSha", Once: true},
+		{Name: "merge, a story of a later pass, for the record", Scene: "merge of a second pass under a rulebook", After: 3, Op: "lstat", Path: "/planning-artifacts", In: "mergeAdvKeysSha", Once: true},
+		{Name: "merge, a subagent's meta file", Scene: "merge", Op: "stat", Path: ".meta.json"},
+		{Name: "merge of a subject, a file of the subject", Scene: "merge of a subject", Op: "lstat", Path: "/d", In: "mergeAdvSubjStems"},
+		{Name: "merge --document, the document for its hash", Scene: "merge --document", Op: "lstat", Path: "/" + filepath.Dir(mergeAdvMainTestDoc), In: "mergeAdvKeysSha", Once: true},
+		{Name: "merge of a subject, a file again", Scene: "merge of a subject", Op: "lstat", Path: "/d", In: "mergeAdvKeysSha", Once: true, Again: []int{2}},
+		{Name: "shard check, the marker of a shard beside it", Scene: "shard check", Op: "read", Path: "-p1/2.md", After: 2},
+		{Name: "shard check, a sealed shard beside it", Scene: "shard check", Op: "read", Path: "-p1/2.md", After: 1},
+		{Name: "merge, a shard its content seal reads", Scene: "merge", Op: "read", Path: "-p1/2.md", In: "sealed"},
+		{Name: "merge, a shard its marker admission reads", Scene: "merge of marked shards", Op: "read", Path: "-p1/2.md", In: "AdmitMarker"},
+		{Name: "shard check, a story again", Scene: "shard check", Op: "read", Path: "/S01.md", After: 1},
+		{Name: "shard check, the place of the shard for its era", Scene: "shard check", Op: "lstat", Path: "/stories-p1", After: 1},
+		{Name: "shard check, the sprint again", Scene: "shard check", Op: "list", Path: "/s9", In: "mergeAdvCSHasStories"},
+		{Name: "record-partition, whether the manifest is there", Scene: "record-partition of an old role", Op: "stat", Path: "/.manifest"},
+		{Name: "record-run, HEAD after the run", Scene: "record-run", Git: " HEAD^{commit} ", After: 1},
+		{Name: "record-run, the run directory", Scene: "record-run", Op: "stat", Path: "/dev", After: 1},
+		{Name: "review merge, whether --out is below the shards", Scene: "review merge", Op: "list", Path: "/docs/reviews", After: 2, Again: []int{2}},
+		{Name: "review merge, the worktree of a narrowed manifest", Scene: "review merge of a narrowed manifest", Git: " rev-parse --show-toplevel "},
+		{Name: "QA merge, the role file of the run's era", Scene: "QA merge", Git: " ls-tree ", After: 3},
+		{Name: "QA merge, the severity the frozen sha holds", Scene: "QA merge", Git: " ls-tree ", After: 1, Again: []int{2}},
+		{Name: "QA merge, the lead record", Scene: "QA merge", Op: "read", Path: "/s1-1-1", After: 4},
+		{Name: "serial check, its commits", Scene: "serial check", Git: " rev-parse -q "},
+		{Name: "serial check, its worktree", Scene: "serial check", Git: " rev-parse --show-toplevel "},
+		{Name: "freeze-check, the worktree", Scene: "freeze-check of a story that moved on", Op: "stat", Path: "/dev", Again: []int{1}},
+		{Name: "freeze of a story, the plan's worktree", Scene: "freeze of a story that moved on", Op: "stat", Path: "/dev", After: 1, Again: []int{1}},
+		{Name: "freeze of a story, no commit answered", Scene: "freeze of a story that moved on", Git: " rev-parse "},
+		{Name: "freeze of a story, the story file's entry", Scene: "freeze of a story that moved on", Git: " show | ls-tree "},
+		{Name: "next-gate3, a plan's worktree", Scene: "next-gate3 of a story that moved on", Op: "stat", Path: "/dev"},
+		{Name: "record-partition, the lead record's place", Scene: "record-partition of an old role", Git: " --git-common-dir ", After: 1},
+		{Name: "freeze-check, the worktree entered", Scene: "freeze-check of a story that moved on", Op: "stat", Path: "/dev", After: 1},
+		{Name: "the verdict of a file", Scene: "the verdict of a file", Op: "stat", Path: "/1-1-qa-validation.md"},
+	}
 }
 
 // mergeUnreadTestWaived is a QA merge whose canonical run the story waives, run with an entry directory set.

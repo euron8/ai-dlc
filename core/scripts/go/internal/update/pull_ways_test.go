@@ -330,7 +330,7 @@ func TestPullWaysAreFollowed(t *testing.T) {
 			} else {
 				must(t, os.Remove(filepath.Join(k.gitDir, reportRecordName)))
 				text := k.types("again", []string{PullApplyVerb, k.drops, k.drops}, 1)
-				k.printed("told", text, []string{typedBare, "pull deliver"})
+				k.printed("told", text, []string{"pull deliver"})
 				deliver[1] = shown(k, text)
 			}
 			if deliver[1] != k.th {
@@ -369,7 +369,7 @@ func TestPullWaysAreFollowed(t *testing.T) {
 			if from == "its branch, no record" {
 				must(t, os.Remove(filepath.Join(k.gitDir, reportRecordName)))
 				text = k.types("the next, no record", []string{PullApplyVerb, k.th, k.drops}, 1)
-				k.printed("the next", text, []string{typedBare, "pull deliver"}, []string{PullApplyVerb, k.th, k.drops})
+				k.printed("the next", text, []string{"pull deliver"}, []string{PullApplyVerb, k.th, k.drops})
 				c = [][]string{{PullDeliverVerb, shown(k, text), k.th}}
 				if c[0][1] != k.b {
 					t.Errorf("the base is %s, want %s", c[0][1], k.b)
@@ -545,7 +545,7 @@ func TestDeliverAgentsNoteIsFollowed(t *testing.T) {
 	put(t, g.w.Root, at, "one\n")
 	g.git("add", "-f", "--", at)
 	g.git("commit", "-q", "-m", "agent", "--", at)
-	put(t, g.w.Root, at, "two "+pullAgentStart+"\n")
+	put(t, g.w.Root, at, "two\n"+pullAgentStart+"\n")
 	p, gitDir, err := pullProject(g.w)
 	must(t, err)
 	file := filepath.Join(gitDir, "ai-dlc-pull/dirty-snapshot")
@@ -561,7 +561,7 @@ func TestDeliverAgentsNoteIsFollowed(t *testing.T) {
 		}
 	}
 	must(t, os.WriteFile(file, pullSnapshotFormat(snap), 0o644))
-	put(t, g.w.Root, at, "three "+pullAgentStart+"\n")
+	put(t, g.w.Root, at, "three\n"+pullAgentStart+"\n")
 	r, out, errOut := g.deliver()
 	_, note, found := strings.Cut(out, "NOTE deliver-agents-uncommitted ")
 	if !found {
@@ -570,7 +570,7 @@ func TestDeliverAgentsNoteIsFollowed(t *testing.T) {
 	typedProject{t: t, w: g.w}.line(lineOf(t, note, "git --literal-pathspecs add -- "), "index:"+at)
 	g.typed("the note", note, []string{PullDeliverVerb, "--whole", at, g.base, g.ships})
 	r, out, errOut = g.deliver(at)
-	if got := g.git("show", "HEAD:"+at); r.Exit != 0 || got != "three "+pullAgentStart {
+	if got := g.git("show", "HEAD:"+at); r.Exit != 0 || got != "three\n"+pullAgentStart {
 		t.Errorf("deliver again: %d, the commit holds %q\n%s%s", r.Exit, got, out, errOut)
 	}
 }

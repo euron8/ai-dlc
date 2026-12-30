@@ -210,7 +210,7 @@ func classifyBatchParse(out []byte, n int) (texts [][]byte, ok bool) {
 
 // classifyShowTo is the command that writes one release's copy of a file over the project's.
 func classifyShowTo(r ClassifyRefs, core, project string) string {
-	return "git -C " + nextQuote(r.Dist.Dir()) + " show " + nextQuote(r.Theirs+":"+core) + " > " + nextQuote(project)
+	return nextShowTo("git -C "+nextQuote(r.Dist.Dir()), nextQuote(r.Theirs+":"+core), nextQuote(project))
 }
 
 // classifyRevertCost is what a remedy that writes a release's copy over the project's takes with it, for a file that

@@ -21,9 +21,7 @@ func mergeSpelledTestClose(t *testing.T, dir string) {
 
 func TestMergeSpelledFreezeTwo(t *testing.T) {
 	for _, c := range []struct{ tree, old, new string }{{"dev", "TestMerge", "testmerge"}, {"d\u00e9v", "d\u00e9v", "de\u0301v"}} {
-		f := newMergeFreezeFx(t, c.tree)
-		f.review("1-1-qa-validation", "reviewed-sha: "+f.pin+"\n## Verdict\nPASS\n")
-		f.commit()
+		f := mergeFreezeFxOf(t, mergeFreezeJudged, c.tree)
 		mergeFreezeStubReads(t, base.Result{Values: map[string]string{"reads": "x.md"}}, "")
 		alt := mergeSpelledTestAlt(t, f.tree, c.old, c.new)
 		mergeRecordPut(t, record.MergePlanDir(f.w, "4")+"/9-g1-p1.plan", "worktree: "+alt+"\n")
@@ -63,9 +61,7 @@ func TestMergeSpelledCheckShard(t *testing.T) {
 
 func TestMergeSpelledClosed(t *testing.T) {
 	// freeze-check: another sprint's plan reaches the tree through a directory that cannot be listed
-	f := newMergeFreezeFx(t, "dev")
-	f.review("1-1-qa-validation", "reviewed-sha: "+f.pin+"\n## Verdict\nPASS\n")
-	f.commit()
+	f := mergeFreezeFxOf(t, mergeFreezeJudged, "dev")
 	mergeFreezeStubReads(t, base.Result{Values: map[string]string{"reads": "x.md"}}, "")
 	closed := f.w.Root + "/closed"
 	if err := os.MkdirAll(closed+"/inner", 0o755); err != nil {

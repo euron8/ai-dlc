@@ -24,40 +24,51 @@ type mergeRecordFx struct {
 
 func mergeRecordGit(t *testing.T, w base.World, dir string, args ...string) string {
 	t.Helper()
-	out := w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git", "-c", "user.name=t", "-c", "user.email=t@t"}, args...)})
-	if out.Err != nil || out.Exit != 0 {
-		t.Fatalf("git %v in %s: %v %s", args, dir, out.Err, out.Stderr)
+	out, err := mergeMadeGit(w, dir, args...)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return strings.TrimRight(string(out.Stdout), "\n")
+	return out
 }
 
 func mergeRecordPut(t *testing.T, path, text string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+	if err := mergeMadePut(path, text); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func newMergeRecordFx(t *testing.T, role string) *mergeRecordFx {
+// newMergeRecordFx is a project with a role file, if one is given, and its dev worktree on the same commit. A test that changes either with git says why.
+func newMergeRecordFx(t *testing.T, role string, why ...basetest.WhyChange) *mergeRecordFx {
 	t.Helper()
-	w, c := basetest.World(t)
+	files := map[string]string{"a": "a\n"}
 	if role != "" {
-		mergeRecordPut(t, filepath.Join(w.Root, mergeRecordRole), role)
+		files[mergeRecordRole] = role
 	}
-	mergeRecordPut(t, filepath.Join(w.Root, "a"), "a\n")
-	mergeRecordGit(t, w, "", "add", "-A")
-	mergeRecordGit(t, w, "", "commit", "-q", "-m", "one")
+	return mergeRecordFxOf(t, mergeMadeOf(files, nil, false), why)
+}
+
+// mergeRecordOddTree has a second worktree, whose path ends in a line break.
+var mergeRecordOddTree = mergeMade(map[string]string{"a": "a\n"}, nil, func(m *basetest.Making) error {
+	_, err := mergeMadeGit(m.World, "", "worktree", "add", "-q", "--detach", m.Place("odd\r"))
+	return err
+})
+
+// mergeRecordFxOf puts the dev worktree, and any other, into the TMPDIR of the test.
+func mergeRecordFxOf(t *testing.T, made *mergeMadeTest, why []basetest.WhyChange) *mergeRecordFx {
+	t.Helper()
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	tree := filepath.Join(tmp, "dev")
+	var beside []basetest.Option
+	if made == mergeRecordOddTree {
+		beside = append(beside, basetest.At("odd\r", filepath.Join(tmp, "odd\r")))
+	}
+	w, c := made.copy(t, tree, why, beside...)
 	c.SetEnv("TMPDIR", tmp)
-	f := &mergeRecordFx{t: t, w: w, c: c, tree: filepath.Join(tmp, "dev"), sha: mergeRecordGit(t, w, "", "rev-parse", "HEAD")}
-	mergeRecordGit(t, w, "", "worktree", "add", "-q", "--detach", f.tree)
-	return f
+	return &mergeRecordFx{t: t, w: w, c: c, tree: tree, sha: made.base}
 }
 
 // shards makes the QA shard directory of story 1-1 with a manifest of the given fields.
@@ -100,7 +111,7 @@ func (f *mergeRecordFx) refused(name string, exit int, want string, verb func(ba
 // Must-not 30, 32
 func TestMergeRecordDispatch(t *testing.T) {
 	basetest.Beside(t)
-	f := newMergeRecordFx(t, "")
+	f := newMergeRecordFx(t, "", basetest.BetweenRuns)
 	path := filepath.Join(f.w.Root, ".git", "ai-dlc", "stories", "s1-1-1")
 	res, out := f.run(MergeRecordDispatch, "s1-1-1", "HEAD")
 	if res.Exit != 0 || out != "RECORDED: "+path+" dispatch: "+f.sha+"\n" || res.Values["result"] != "recorded" || res.Values["record"] != path || res.Values["dispatch"] != f.sha {
@@ -212,7 +223,7 @@ func TestMergeRecordPartition(t *testing.T) {
 // Must-not 19, 25, 32, 41
 func TestMergeRecordPartitionRefuses(t *testing.T) {
 	basetest.Beside(t)
-	f := newMergeRecordFx(t, "")
+	f := newMergeRecordFx(t, "", basetest.BetweenRuns)
 	good := f.manifest()
 	dir := f.shards(good)
 	for _, c := range []struct{ name, manifest, want string }{
@@ -259,7 +270,6 @@ func TestMergeRecordPartitionRefuses(t *testing.T) {
 
 	// The same directory in another repository.
 	there, _ := basetest.World(t)
-	mergeRecordGit(t, there, "", "commit", "-q", "--allow-empty", "-m", "x")
 	foreign := filepath.Join(there.Root, mergePathReviews+"s1", "shards", filepath.Base(dir))
 	mergeRecordPut(t, record.PartDiffManifestPath(foreign), good)
 	f.refused("another repository", 1, "keeps its git common dir at "+there.Root+"/.git", MergeRecordPartition, foreign)
@@ -351,7 +361,7 @@ func TestMergeRecordRun(t *testing.T) {
 // Must-not 32, 34
 func TestMergeRecordRunRefuses(t *testing.T) {
 	basetest.Beside(t)
-	f := newMergeRecordFx(t, "")
+	f := newMergeRecordFx(t, "", basetest.BetweenRuns)
 	dir := f.shards(f.manifest())
 	ran := filepath.Join(f.tree, "ran")
 	f.script("pytest", "echo ran >> ran\necho 1 passed\n")
@@ -434,7 +444,7 @@ func TestMergeEraReads(t *testing.T) {
 // An argument that would put a line break into the record is refused before anything is written. Must-not 31, 34
 func TestMergeRecordLineBreak(t *testing.T) {
 	basetest.Beside(t)
-	f := newMergeRecordFx(t, "")
+	f := mergeRecordFxOf(t, mergeRecordOddTree, nil)
 	dir := f.shards(f.manifest())
 	f.script("pytest", "echo ran >> ran\necho 1 passed\n")
 	const want = " holds a line break"
@@ -448,7 +458,6 @@ func TestMergeRecordLineBreak(t *testing.T) {
 	f.refused("--dir", 1, `"a\nb"`+want, MergeRecordRun, dir, "--dir", "a\nb", "--", "./pytest")
 	f.refused("a carriage return in the command", 1, `"-q\r"`+want, MergeRecordRun, dir, "--", "./pytest", "-q\r")
 	odd := filepath.Join(filepath.Dir(f.tree), "odd\r")
-	mergeRecordGit(t, f.w, "", "worktree", "add", "-q", "--detach", odd)
 	mergeRecordPut(t, record.PartDiffManifestPath(dir), strings.Replace(f.manifest(), f.tree, odd, 1))
 	f.refused("the manifest's worktree", 1, "the directory ", MergeRecordRun, dir, "--", "./pytest")
 	mergeRecordPut(t, record.PartDiffManifestPath(dir), f.manifest())
@@ -465,7 +474,7 @@ func TestMergeRecordLineBreak(t *testing.T) {
 // HEAD moved during the run: nothing is recorded. Must-not 34
 func TestMergeRecordRunHeadMoved(t *testing.T) {
 	basetest.Beside(t)
-	f := newMergeRecordFx(t, "")
+	f := newMergeRecordFx(t, "", basetest.BetweenRuns)
 	dir := f.shards(f.manifest())
 	f.script("pytest", "git -c user.name=t -c user.email=t@t commit -q --allow-empty -m moved\necho 1 passed\n")
 	f.refused("HEAD moved", 1, "moved during the run, from "+f.sha+" to ", MergeRecordRun, dir, "--", "./pytest")

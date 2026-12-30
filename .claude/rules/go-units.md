@@ -46,6 +46,13 @@ pass for the same inputs.
   that has stopped offending, a new test that calls a helper counted in `startsPastTheWorld`, `submodule update`, which clones, or what a `Prepare` makes: one that
   a single test takes is right for a shape only (a clone, a linked worktree, a second repository), and any other state of one test is degree 4.
   `TestTheProgramsMakers` holds `programMakers` to the source.
+- **A test that changes a repository with git says why** (`docs/go-unit-standards.md` 5.10, degree 4). In the packages of `wordsHeldIn`
+  (`internal/basetest/write_check.go`) `basetest.World` refuses a git command that a test starts and that `readsOnly` does not know, unless the World came
+  from `WorldToChange` or `CopyToChange`, or a word was said for it by `EmptyAtToChange`, `EmptyBareAtToChange` or `MadeByGit`. What the program under test
+  writes needs no word. `AI_DLC_LIST_REPOSITORY_MAKERS=<file>` writes down, as lines `writes` and `unused`, every write with no word and every World that took a word and in which it saw no write of the
+  test's. Not seen: git inside a shell's text, a start that passes no World, one over a World whose `Run` the test replaced, a file written into `.git`, a
+  write in a test's function that the program calls (its word can be right though it is listed `unused`), one handed to a function that `passOn` does not name,
+  or a second repository under a World whose word was said for another.
 - **A decision function takes no World.** A `_decide.go` file writes neither the type name `World` nor `FS`, bare or
   qualified by package base (`TestDecideTakesNoWorld`). It does not see a World whose type the file does not write
   (a field of another type, a function's result, an alias declared in another file), or a type name written inside

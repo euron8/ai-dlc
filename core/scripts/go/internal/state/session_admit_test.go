@@ -23,6 +23,12 @@ const sessionTestProbe = "AI_DLC_SUITE_ADMISSION_PROBE"
 func sessionTestAdmit(t *testing.T, opts ...basetest.Option) (w base.World, c *basetest.Control, state string, probe func(exit int)) {
 	t.Helper()
 	w, c = sessionTestWorld(t, opts...)
+	state, probe = sessionTestAdmission(t, c)
+	return w, c, state, probe
+}
+
+func sessionTestAdmission(t *testing.T, c *basetest.Control) (state string, probe func(exit int)) {
+	t.Helper()
 	state = t.TempDir()
 	c.SetEnv("AI_DLC_SUITE_ADMISSION_DIR", state)
 	answer := filepath.Join(t.TempDir(), "answer")
@@ -32,7 +38,7 @@ func sessionTestAdmit(t *testing.T, opts ...basetest.Option) (w base.World, c *b
 		}
 		c.SetEnv(sessionTestProbe, "exit $(cat '"+answer+"')")
 	}
-	return w, c, state, probe
+	return state, probe
 }
 
 func sessionTestDirs(t *testing.T, dir string) string {
@@ -352,9 +358,11 @@ func TestSessionProbeNoTrace(t *testing.T) {
 
 // The capture: the seat's own worktree and commit, the tree as it was before the run, the log outside it.
 func TestSessionAdmitCapture(t *testing.T) {
-	w, c, state, _ := sessionTestAdmit(t)
-	tree := filepath.Join(t.TempDir(), "story")
-	sessionTestGit(t, w, "worktree", "add", "-q", "-b", "story", tree)
+	sessionTestHome(t)
+	w, c, places := sessionTestStory.CopyToChange(t, basetest.OnlyThisTest)
+	w = sessionTestNamed(w)
+	state, _ := sessionTestAdmission(t, c)
+	tree := places["story"]
 	seat := w
 	seat.Root = tree
 	syncTestPut(t, seat, "story.txt", "x\n")

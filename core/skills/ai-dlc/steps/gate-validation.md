@@ -172,8 +172,8 @@ SKILL.md Rule 32 touchpoint G1 applies here, before the script arms run.
 
 **At a `sprint-review` gate**, before dispatching the adjudicator, run
 `scripts/ai-dlc/go/ai-dlc review verdicts` over every review file the sprint's stories and the
-sprint adversary cite (Check 1; `--gate 1` for a code-review file, `--gate 2` for a QA file, `--gate both`
-for a file cited for both). A `FAIL` line goes to Gate Failure now and is repaired before any shard runs, so
+sprint adversary cite (Check 1; `--gate 1` for a code-review file, `--gate 2` for a QA file, and a
+file cited for both once with each). A `FAIL` line goes to Gate Failure now and is repaired before any shard runs, so
 the shards run once.
 
 **Held stories at a `sprint-review` or `retro` gate.** Before dispatching the adjudicator at a `sprint-review` or
@@ -236,7 +236,7 @@ H1/H2 stay with the lead — a self-test is never escalated into the mechanism i
 - For implementation artifacts: Code Review approved? QA approved?
   Story Validation passed?
 - **Read each verdict from its review file, do not assert it.** Before the adjudicator is
-  dispatched, run `scripts/ai-dlc/go/ai-dlc review verdicts [--gate 1|2|both] <review-file>...`
+  dispatched, run `scripts/ai-dlc/go/ai-dlc review verdicts [--gate 1|2] <review-file>...`
   (`--gate 1` is the default; the gate comes from the story's Gate-status citation, below). The
   program owns the verdict-line grammar — the line it matches, how the value is read, that a
   suffixed value such as `PASS-pending-PVC` is its whole token and outside every set, and the
@@ -251,8 +251,9 @@ H1/H2 stay with the lead — a self-test is never escalated into the mechanism i
 - **The gate comes from the citation, not the filename.** A file the story's
   Gate-status line cites for gate 1 is read against `code-reviewer.md`'s set; a
   file cited for gate 2 is read against `qa.md`'s. A value from the other
-  gate's set is outside the set and fails. A file cited for BOTH gates is read
-  against both sets and fails unless its value is in both.
+  gate's set is outside the set and fails. Run a file cited for BOTH gates
+  once with `--gate 1` and once with `--gate 2`: no value passes both sets, so one of the two
+  prints `FAIL` and this check fails. Each gate needs a review file of its own.
 - **Code-review verdict values (`code-reviewer.md`)** — the set it declares under `## Verdict`: `APPROVED` passes this check; `NEEDS_REWORK` and `BLOCKED` fail it.
 - **QA verdict values (`qa.md`)** — the set it declares under `## Verdict`: `PASS` passes this check; `NEEDS_REWORK` fails it.
 - **A re-review supersedes the pass before it.** The program reads the `-p<M>` sibling with the

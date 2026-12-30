@@ -68,10 +68,12 @@ func TestPullDeliverBranches(t *testing.T) {
 }
 
 func TestPullPRList(t *testing.T) {
+	id := strings.Repeat("a1", 20)
 	for text, want := range map[string]int{"": 0, "7\thttps://a\n": 1, "7\thttps://a\r\n\n8\thttps://b": 2,
-		"7 https://a\n": -1, "x\thttps://a\n": -1, "\thttps://a\n": -1, "7\t\n": -1, "7\thttps://a b\n": -1, "7\thttps://a\nwarning\n": -1} {
-		got, err := pullPRList([]byte(text))
-		if (err != nil) != (want < 0) || err == nil && len(got) != want {
+		"7 https://a\n": -1, "x\thttps://a\n": -1, "\thttps://a\n": -1, "7\t\n": -1, "7\thttps://a b\n": -1, "7\thttps://a\nwarning\n": -1,
+		"6\thttps://a\t" + id + "\n7\thttps://b\n": 1, "6\thttps://a\tmain\n": -1, "6\thttps://a\t\n": -1} {
+		got, merged, err := pullPRList([]byte(text))
+		if (err != nil) != (want < 0) || err == nil && len(got) != want || err == nil && len(merged) != strings.Count(text, id) {
 			t.Errorf("%q: %v %v", text, got, err)
 		}
 	}

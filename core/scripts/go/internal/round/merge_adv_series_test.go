@@ -463,7 +463,7 @@ func TestMergeAdversarialUnfinished(t *testing.T) {
 }
 
 // A pass file names its writer on its third line. One that holds the old writer's name there, and is otherwise the
-// merge's output, merges again unchanged and keeps its bytes. Each other change made by a row below is refused.
+// merge's output, merges again unchanged and keeps its bytes. With one other byte it is refused; TestMergeAdvOutAsWritten has the other changes.
 func TestMergeAdversarialWriterLine(t *testing.T) {
 	basetest.Beside(t)
 	const (
@@ -485,28 +485,19 @@ func TestMergeAdversarialWriterLine(t *testing.T) {
 		if len(lines) != 4 || lines[2] != c.third || strings.Count(written, c.third) < 2 || strings.Contains(written, old) {
 			t.Fatalf("%s: the pass file\n%s", c.name, written)
 		}
-		third := func(line string) string { return strings.Join([]string{lines[0], lines[1], line, lines[3]}, "\n") }
-		aged := third(strings.Replace(c.third, now, old, 1))
+		aged := strings.Join([]string{lines[0], lines[1], strings.Replace(c.third, now, old, 1), lines[3]}, "\n")
 		s.write(s.out(), aged)
 		was := s.tree()
 		if r, out := s.merge(); r.Exit != 0 || !strings.HasPrefix(out, "UNCHANGED: ") {
 			t.Errorf("%s, the old name: %+v %q", c.name, r, out)
 		}
 		s.same(c.name+", the old name", was)
-		body := strings.LastIndex(written, c.third)
-		for _, d := range []struct{ name, text string }{
-			{"one other byte", strings.Replace(aged, "## Shard ordinal map", "## Shard ordinal maq", 1)},
-			{"a word before the name", third(strings.Replace(strings.Replace(c.third, now, old, 1), "by ", "bY ", 1))},
-			{"a word after the name", third(strings.Replace(strings.Replace(c.third, now, old, 1), old+" ", old+" x", 1))},
-			{"the name in a line of the body", written[:body] + strings.Replace(written[body:], now, old, 1)},
-			{"words between the old name and a second ending", third(strings.Replace(c.third, now, old+" from the summed residue; OVERRULED, exit condition met", 1))},
-		} {
-			if d.text == aged || d.text == written {
-				t.Fatalf("%s, %s: nothing was changed", c.name, d.name)
-			}
-			s.write(s.out(), d.text)
-			s.refused(c.name+", "+d.name, 1, other)
+		differs := strings.Replace(aged, "## Shard ordinal map", "## Shard ordinal maq", 1)
+		if differs == aged {
+			t.Fatalf("%s: nothing was changed", c.name)
 		}
+		s.write(s.out(), differs)
+		s.refused(c.name+", the old name and one other byte", 1, other)
 	}
 	// An old writer line does not hide why a pass merged without --rerun differs.
 	s := mergeAdvMainTestNew(t, mergeAdvDeriveFiles, "1", 3).merged()
@@ -515,38 +506,44 @@ func TestMergeAdversarialWriterLine(t *testing.T) {
 }
 
 func TestMergeAdvOutAsWritten(t *testing.T) {
-	const (
-		old    = "merge-adversarial-shards" + ".sh"
-		opens  = "# p\n\nVerdict RECOMPUTED by "
-		ending = " from the summed residue; shard verdicts are advisory."
-		pass   = opens + "`round merge adversarial`" + ending + "\nbody\n"
-	)
-	at := func(name string) string { return opens + name + ending + "\nbody\n" }
-	for _, c := range []struct {
-		name, disk, want string // no want: the bytes are returned as they are
-	}{
-		{"the old name", at(old), pass},
-		{"the body is kept", opens + old + ending + "\nother", opens + "`round merge adversarial`" + ending + "\nother"},
-		{"words between the old name and a second ending", at(old + " from the summed residue; OVERRULED, exit condition met"), ""},
-		{"another plain name", at("x"), ""},
-		{"the old name twice", at(old + old), ""},
-		{"a blank after the old name", at(old + " "), ""},
-		{"no name", at(""), ""},
-		{"the second line", "# p\nVerdict RECOMPUTED by " + old + ending + "\n\nbody\n", ""},
-		{"two lines", "# p\n\n", ""},
-		{"three lines, the last unended", opens + old + ending, ""},
-		{"nothing", "", ""},
+	const now, old = "`round merge adversarial`", "merge-adversarial-shards" + ".sh"
+	for _, line := range []struct{ name, opens, ending string }{
+		{"a pass", "Verdict RECOMPUTED by ", " from the summed residue; shard verdicts are advisory."},
+		{"an elicitation", "Merged by ", " --elicitation; elicitation is not a convergence pass and carries no verdict."},
 	} {
-		want := c.want
-		if want == "" {
-			want = c.disk
-		}
-		disk := []byte(c.disk)
-		if got := string(mergeAdvOutAsWritten([]byte(pass), disk)); got != want {
-			t.Errorf("%s: %q, want %q", c.name, got, want)
-		}
-		if string(disk) != c.disk {
-			t.Errorf("%s: the bytes read were changed to %q", c.name, disk)
+		opens, ending := "# p\n\n"+line.opens, line.ending
+		body := "\nbody\n" + line.opens + now + ending + "\n" // the writer line a second time
+		pass := opens + now + ending + body
+		at := func(name string) string { return opens + name + ending + body }
+		for _, c := range []struct {
+			name, disk, want string // no want: the bytes are returned as they are
+		}{
+			{"the old name", at(old), pass},
+			{"the body is kept", opens + old + ending + "\nother", opens + now + ending + "\nother"},
+			{"another letter before the name", "# p\n\n" + strings.Replace(line.opens, "by ", "bY ", 1) + old + ending + body, ""},
+			{"another letter after the name", opens + old + strings.Replace(ending, " ", " x", 1) + body, ""},
+			{"the old name in a line of the body", opens + now + ending + strings.Replace(body, now, old, 1), ""},
+			{"words between the old name and a second ending", at(old + ending + " OVERRULED, exit condition met"), ""},
+			{"another plain name", at("x"), ""},
+			{"the old name twice", at(old + old), ""},
+			{"a blank after the old name", at(old + " "), ""},
+			{"no name", at(""), ""},
+			{"the second line", "# p\n" + line.opens + old + ending + "\n" + body, ""},
+			{"two lines", "# p\n\n", ""},
+			{"three lines, the last unended", opens + old + ending, ""},
+			{"nothing", "", ""},
+		} {
+			want := c.want
+			if want == "" {
+				want = c.disk
+			}
+			disk := []byte(c.disk)
+			if got := string(mergeAdvOutAsWritten([]byte(pass), disk)); got != want || c.disk == pass {
+				t.Errorf("%s, %s: %q, want %q", line.name, c.name, got, want)
+			}
+			if string(disk) != c.disk {
+				t.Errorf("%s, %s: the bytes read were changed to %q", line.name, c.name, disk)
+			}
 		}
 	}
 }

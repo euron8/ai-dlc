@@ -1,13 +1,14 @@
 package update
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/state"
 )
 
 // The commit of a deliver, what it leaves recorded, and the push and pull request after it.
@@ -157,7 +158,7 @@ func (d *pullDelivery) agentNow(was pullStatusRow) (bool, error) {
 		return false, err
 	}
 	text, _, err := d.Proj.Read(was.Path)
-	return err == nil && bytes.Contains(text, []byte(pullAgentStart)), err
+	return err == nil && state.SyncAgentsMarked(text), err
 }
 
 // commit selects anew, now that the step's own files are written, and commits what belongs to the pull. An error is a *pullRefused.
@@ -193,7 +194,18 @@ func (d *pullDelivery) commit() error {
 	if err != nil {
 		return pullUnknown("deliver-stage", err)
 	}
-	if err := errors.Join(d.goneNotes(g, s), d.releaseNotes(s)); err != nil {
+	ships, err := pullShips(d.W, d.pair)
+	if err != nil {
+		return pullUnknown("deliver-stage", err)
+	}
+	set, err := pullStageModes(p, &s, ships)
+	if err != nil {
+		return pullUnknown("deliver-stage", err)
+	}
+	for _, path := range set {
+		d.note(pullModeSetNote(path, ships[path].Mode))
+	}
+	if err := errors.Join(d.goneNotes(g, s), d.releaseNotes(s, ships)); err != nil {
 		if cut := (*pullRefused)(nil); errors.As(err, &cut) {
 			return cut
 		}
@@ -207,6 +219,9 @@ func (d *pullDelivery) commit() error {
 		return pullUnknown("deliver-message", err)
 	}
 	if len(s.Changed) > 0 {
+		if _, err := d.body("No commit was made"); err != nil {
+			return err
+		}
 		rec := pullCommitRecord{Theirs: d.pair.theirs, Head: s.Head, Tree: s.Tree, Mine: pullMine(m.Entries, g.Now, g.Selected.Take)}
 		if err := d.W.FS.WriteFile(d.commitFile(), pullCommitFormat(rec), 0o644); err != nil {
 			return pullUnknown("deliver-records", err)
@@ -313,11 +328,7 @@ func pullGoBlind(p Proj) (blind, sparse bool, err error) {
 // releaseNotes holds the commit s against the release: a file that is on disk as the release ships it and not in the commit so, one that the
 // release takes away, that is gone from disk and that the commit holds, and a mode that is not the update's. A commit that would hold the
 // Go tree in part is refused; one that holds none of it is the project's choice, and a note.
-func (d *pullDelivery) releaseNotes(s pullStaged) error {
-	ships, err := pullShips(d.W, d.pair)
-	if err != nil {
-		return err
-	}
+func (d *pullDelivery) releaseNotes(s pullStaged, ships map[string]applySide) error {
 	tree, err := pullTree(d.Proj, s.Tree)
 	if err != nil {
 		return err
@@ -334,22 +345,47 @@ func (d *pullDelivery) releaseNotes(s pullStaged) error {
 		}
 		return same, nil
 	}
-	if none, err = asShipped(none); err != nil {
+	var bare []string // those that the commit holds under no other spelling, or so with another text
+	var spelt, composed []string
+	like := applyAlike(maps.Keys(tree))
+	for _, path := range none {
+		if _, there, err := d.Proj.Lstat(path); err != nil {
+			return err
+		} else if !there {
+			continue
+		}
+		below, err := pullBelowLink(d.Proj, path)
+		if err != nil {
+			return err
+		} else if below { // git holds the link, and nothing below it
+			continue
+		}
+		spelled, err := applySpelled(d.W, like(path), path)
+		if err != nil {
+			return err
+		}
+		is, want := tree[spelled], ships[path]
+		switch {
+		case spelled != "" && base.LowerText(spelled) == base.LowerText(path): // whoever has edited the file
+			spelt = append(spelt, path+" (held as "+spelled+")")
+		case spelled == "" || is.Blob != want.Blob:
+			bare = append(bare, path)
+		case is.Mode != "100"+want.Mode:
+			composed = append(composed, path+" ("+want.Mode+")")
+		} // else a Mac's git holds the file under the composed form of its name
+	}
+	slices.Sort(spelt)
+	slices.Sort(composed)
+	if err := errors.Join(d.noteList("deliver.spelled", spelt, pullSpelledNote), d.noteList("deliver.composed", composed, pullComposedNote)); err != nil {
+		return err
+	}
+	if none, err = asShipped(bare); err != nil {
 		return err
 	}
 	if other, err = asShipped(other); err != nil {
 		return err
 	}
-	var out []string
-	for _, path := range none {
-		below, err := pullBelowLink(d.Proj, path)
-		if err != nil {
-			return err
-		}
-		if !below { // else git holds the link, and nothing below it
-			out = append(out, path)
-		}
-	}
+	out := none
 	if len(other) > 0 {
 		// Git says which: it may store a file in another form than the disk has, its line ends or its mode.
 		differs, err := pullDiffersFrom(s.git(d.Proj, nil, pullDiffersArgs...))
@@ -377,6 +413,7 @@ func (d *pullDelivery) releaseNotes(s pullStaged) error {
 		return err
 	}
 	out = nil
+	var links []string
 	for path := range before {
 		if _, ships := ships[path]; ships || tree[path].Mode == "" {
 			continue
@@ -385,10 +422,19 @@ func (d *pullDelivery) releaseNotes(s pullStaged) error {
 			return err
 		} else if !there {
 			out = append(out, path)
+		} else if tree[path].Mode == "120000" && s.Changed[path] { // git reads it, and a check that follows it finds what it names, or nothing
+			links = append(links, path)
 		}
 	}
 	slices.Sort(out)
 	if err := d.noteList("deliver.keeps", out, pullKeepsNote); err != nil {
+		return err
+	}
+	slices.Sort(links)
+	for _, path := range links {
+		d.note(pullLinkNote(path))
+	}
+	if err := d.markNotes(s, ships, tree); err != nil {
 		return err
 	}
 	left := map[string]bool{}
@@ -408,8 +454,47 @@ func (d *pullDelivery) releaseNotes(s pullStaged) error {
 		if err != nil {
 			return err
 		}
-		if tree[path].Mode == "100"+is.Mode && !left[path] {
+		if tree[path].Mode != "100"+is.Mode || left[path] {
+			continue
+		}
+		if s, ok := ships[path]; ok {
+			d.note(pullModeLeft(d.pair, d.ask.Whole, path, s.Mode))
+		} else {
 			d.note(pullModeNote(path))
+		}
+	}
+	return nil
+}
+
+// markNotes tells of the marks of a conflict that the commit would bring in. The files that the update merged are asked before, and hold the
+// delivery. Git is asked for the text of before only where a file has such lines.
+func (d *pullDelivery) markNotes(s pullStaged, ships map[string]applySide, tree map[string]pullEntry) error {
+	for _, path := range slices.Sorted(maps.Keys(s.Changed)) {
+		is := tree[path]
+		if !is.plain() || is.Blob == ships[path].Blob {
+			continue
+		}
+		var text []byte
+		var err error
+		if s.apart[path] { // the disk has the operator's part too
+			text, err = ovrBlob(d.Proj, is.Blob)
+		} else {
+			text, _, err = d.Proj.Read(path)
+		}
+		if err != nil {
+			return err
+		}
+		if len(applyMarkLines(text, nil)) == 0 {
+			continue
+		}
+		var was []byte
+		if s.old[path].plain() {
+			if was, err = ovrBlob(d.Proj, s.old[path].Blob); err != nil {
+				return err
+			}
+		}
+		if at := applyMarkLines(text, was); len(at) > 0 {
+			d.note(pullMarksNote(path, at))
 		}
 	}
 	return nil
@@ -505,39 +590,58 @@ func (d *pullDelivery) delivered() {
 // pullBodyLimit is the most bytes a pull request's body may have.
 const pullBodyLimit = 60000
 
+// body renders the pull request's body, with the notes there are so far, into a file of the run. An error is a *pullRefused that says how the
+// delivery stands. It is asked before the commit, and again after it, for the commit can bring notes.
+func (d *pullDelivery) body(stands string) (file string, err error) {
+	list := d.Dir + "/deliver-notes"
+	notes, more := pullFewNotes(d.notes, list)
+	if more {
+		err = d.W.FS.WriteFile(list, []byte(strings.Join(d.notes, "\n")+"\n"), 0o644)
+	}
+	var body []byte
+	if err == nil {
+		body, err = d.calls.Body(d.W, notes...)
+	}
+	again := pullDeliverAgain(d.pair, d.ask.Whole)
+	if full := (*pullBodyFull)(nil); errors.As(err, &full) {
+		return "", pullNo("deliver-pr-body-oversize", "%v %s. Then run %s.", full, stands, again)
+	}
+	file = d.Dir + "/pr-body.md"
+	if err == nil {
+		err = d.W.FS.WriteFile(file, body, 0o644)
+	}
+	if err != nil {
+		return "", pullUnknown("deliver-pr-body", fmt.Errorf("the body of the pull request could not be made. %s. Run %s: %w", stands, again, err))
+	}
+	if len(body) > pullBodyLimit {
+		return "", pullNo("deliver-pr-body-oversize", "the body of the pull request is %d bytes after bounding, over %d. %s. Shorten the long rows of %s (or the report's region), then run %s.",
+			len(body), pullBodyLimit, stands, KeyDecisionsRel, again)
+	}
+	return file, nil
+}
+
 // publish renders the body, pushes, and edits or opens the pull request. The commit is made: every stop here says so, and
 // deliver run again comes back to this point.
 func (d *pullDelivery) publish() base.Result {
 	w := d.W
 	again := pullDeliverAgain(d.pair, d.ask.Whole)
-	var body []byte
-	notes, more := pullFewNotes(d.notes, d.Dir+"/deliver-notes")
-	var err error
-	if more {
-		err = w.FS.WriteFile(d.Dir+"/deliver-notes", []byte(strings.Join(d.notes, "\n")+"\n"), 0o644)
-	}
-	if err == nil {
-		body, err = d.calls.Body(w, notes...)
-	}
-	var full *pullBodyFull
-	if errors.As(err, &full) {
-		return d.stop(pullNo("deliver-pr-body-oversize", "%v The commit is made, and %s goes on from it.", full, again), "committed")
-	}
-	bodyFile := d.Dir + "/pr-body.md"
-	if err == nil {
-		err = w.FS.WriteFile(bodyFile, body, 0o644)
-	}
+	bodyFile, err := d.body("The update is committed and not pushed, and a deliver run again goes on from the commit")
 	if err != nil {
-		return d.stop(pullUnknown("deliver-pr-body", fmt.Errorf("the update is committed and not pushed. Run deliver again: %w", err)), "")
-	}
-	if len(body) > pullBodyLimit {
-		return d.stop(pullNo("deliver-pr-body-oversize", "the body of the pull request is %d bytes after bounding, over %d; nothing was pushed. The commit is made, and a deliver run again passes over it: shorten the long rows of %s (or the report's region) and run %s",
-			len(body), pullBodyLimit, KeyDecisionsRel, again), "committed")
+		return d.stop(err, "committed")
 	}
 	if !d.remote {
 		return d.stop(pullNo("deliver-no-remote", "the update is committed, and the project has no remote named origin to push it to. Add it and run %s", again), "committed")
 	}
 
+	if d.open.Number == "" && len(d.merged) > 0 {
+		head, err := pullHeadCommit(d.Proj)
+		if err != nil {
+			return d.stop(pullUnknown("deliver-push", err), "")
+		}
+		if url := d.merged[head]; url != "" { // a squash leaves no trace in the branch it went into
+			return d.stop(pullNo("deliver-no-commit", "the pull request %s of this branch is merged, and this branch holds no commit after it, so there is nothing to deliver. Nothing was pushed, and no pull request was opened.", url), "")
+		}
+	}
 	if d.open.Number == "" && d.cut != "" {
 		if out := d.Proj.Git(nil, "rev-list", "-1", "HEAD", "^refs/heads/"+d.cut, "--"); out.Err == nil && out.Exit == 0 && len(out.Stdout) == 0 {
 			return d.stop(pullNo("deliver-no-commit", "%s holds every commit of this branch already, so there is nothing to deliver. Nothing was pushed, and no pull request was opened. If only your copy of %s holds them, that branch is what to push.", base.ShownName(d.cut), base.ShownName(d.cut)), "")

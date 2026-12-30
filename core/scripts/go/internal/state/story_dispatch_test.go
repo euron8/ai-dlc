@@ -1,6 +1,7 @@
 package state
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,16 +22,65 @@ type storyDispatchFx struct {
 
 const storyDispatchTestBranch = "dev/sprint-3/story-1-1"
 
+// The states of a lead checkout: a snapshot, and the file a in two commits.
+var (
+	storyDispatchTwo          = basetest.Prepare(storyDispatchFirst)
+	storyDispatchTwoInstalled = basetest.Prepare(storyDispatchFirst, basetest.Installed())
+	// storyDispatchOddTrees has linked worktrees too, each in the place of its name.
+	storyDispatchOddTrees = basetest.Prepare(func(m *basetest.Making) error {
+		err := storyDispatchFirst(m)
+		for _, name := range storyDispatchOddNames {
+			err = errors.Join(err, sessionTestGits(m.World, []string{"worktree", "add", "-q", "--detach", m.Place(name)}))
+		}
+		return err
+	})
+	storyDispatchOddNames = []string{"a\nb", "a\x1bb"} // neither can be printed as it is
+)
+
+func storyDispatchFirst(m *basetest.Making) error {
+	for _, text := range []string{"one", "two"} {
+		if err := errors.Join(os.WriteFile(m.World.Root+"/a", []byte(text+"\n"), 0o644),
+			sessionTestGits(m.World, []string{"add", "a"}, []string{"commit", "-q", "-m", text})); err != nil {
+			return err
+		}
+	}
+	return storyTransitionSnapshot(m.World) // never committed
+}
+
+func storyDispatchOdd(t *testing.T) (*storyDispatchFx, basetest.Places) {
+	t.Helper()
+	f := storyTransitionAlone(t)
+	w, c, places := storyDispatchOddTrees.Copy(t)
+	f.over(w, c)
+	return f.lead(), places
+}
+
 func newStoryDispatchFx(t *testing.T, opts ...basetest.Option) *storyDispatchFx {
 	t.Helper()
-	f := &storyDispatchFx{storyTransitionFx: newStoryTransitionFx(t, opts...)}
-	f.put(f.w.Root+"/a", "one\n")
-	f.git(f.w.Root, "add", "a")
-	f.git(f.w.Root, "commit", "-q", "-m", "one")
-	f.one = f.git(f.w.Root, "rev-parse", "HEAD")
-	f.put(f.w.Root+"/a", "two\n")
-	f.git(f.w.Root, "commit", "-q", "-am", "two")
-	f.two = f.git(f.w.Root, "rev-parse", "HEAD")
+	return storyDispatchCopy(t, storyDispatchTwo, opts...)
+}
+
+func storyDispatchCopy(t *testing.T, made *basetest.Prepared, opts ...basetest.Option) *storyDispatchFx {
+	t.Helper()
+	f := storyTransitionAlone(t)
+	w, c, _ := made.Copy(t, opts...)
+	f.over(w, c)
+	return f.lead()
+}
+
+// storyDispatchToChange is storyDispatchCopy for a test that changes the repository with git, and says why.
+func storyDispatchToChange(t *testing.T, made *basetest.Prepared, why basetest.WhyChange, opts ...basetest.Option) *storyDispatchFx {
+	t.Helper()
+	f := storyTransitionAlone(t)
+	w, c, _ := made.CopyToChange(t, why, opts...)
+	f.over(w, c)
+	return f.lead()
+}
+
+func (own *storyTransitionFx) lead() *storyDispatchFx {
+	own.t.Helper()
+	f := &storyDispatchFx{storyTransitionFx: own}
+	f.one, f.two, _ = strings.Cut(f.git(f.w.Root, "rev-parse", "HEAD~", "HEAD"), "\n")
 	f.wt = f.w.Root + "-s3-story-1-1"
 	f.rec = filepath.Join(f.w.Root, ".git", "ai-dlc", "stories", "s3-1-1")
 	f.deliverable = f.wt + "/" + record.OutputName + "/implementation-artifacts/s3/dev-1-1.md"
@@ -72,8 +122,11 @@ func (f *storyDispatchFx) untouched(name string, exit int, want string, args ...
 
 // Must-not 3, 4, 5, 7
 func TestStoryDispatch(t *testing.T) {
-	for _, opts := range [][]basetest.Option{nil, {basetest.Installed()}, {basetest.In("sub")}} {
-		f := newStoryDispatchFx(t, opts...)
+	for _, from := range []struct {
+		made *basetest.Prepared
+		opts []basetest.Option
+	}{{storyDispatchTwo, nil}, {storyDispatchTwoInstalled, nil}, {storyDispatchTwo, []basetest.Option{basetest.In("sub")}}} {
+		f := storyDispatchToChange(t, from.made, basetest.BetweenRuns, from.opts...)
 		f.settings(storyTransitionFires)
 		f.git(f.w.Root, "branch", "pred", f.one)
 		// A replaced commit never stands in for the one <base> names.
@@ -112,7 +165,7 @@ func TestStoryDispatch(t *testing.T) {
 
 // Must-not 3: a tag names its own commit, not the one of a tag that replaces it.
 func TestStoryDispatchReplacedTag(t *testing.T) {
-	f := newStoryDispatchFx(t)
+	f := storyDispatchToChange(t, storyDispatchTwo, basetest.OnlyThisTest)
 	f.git(f.w.Root, "tag", "-a", "-m", "t1", "t1", f.one)
 	f.git(f.w.Root, "tag", "-a", "-m", "t2", "t2", f.two)
 	f.git(f.w.Root, "replace", f.git(f.w.Root, "rev-parse", "t1"), f.git(f.w.Root, "rev-parse", "t2"))
@@ -160,7 +213,7 @@ func TestStoryDispatchInheritedGit(t *testing.T) {
 
 // Must-not 1, 34
 func TestStoryDispatchRefusesBeforeCreating(t *testing.T) {
-	f := newStoryDispatchFx(t)
+	f := storyDispatchToChange(t, storyDispatchTwo, basetest.BetweenRuns)
 	f.gh = 1
 	f.untouched("not authenticated", 2, "HARD_BLOCK: gh auth status failed", "s3-1-1", "HEAD")
 	f.gh = 0
@@ -199,10 +252,11 @@ func TestStoryDispatchRefusesBeforeCreating(t *testing.T) {
 	f.w.FS = storyTransitionBrokenFS{FS: seen, look: f.wt}
 	f.untouched("the worktree's place cannot be looked at", 2, "cannot look at "+f.wt+": made to fail; nothing created", "s3-1-1", "HEAD")
 	f.w.FS = seen
-	broken := f.w.Root + "-a\nb"
-	f.git(f.w.Root, "worktree", "add", "-q", "--detach", broken)
-	f.w.Cwd = broken
+	was := f
+	f, places := storyDispatchOdd(t)
+	f.w.Cwd = places[storyDispatchOddNames[0]]
 	f.untouched("a checkout whose path holds a line break", 2, "holds a character that cannot be printed as it is; nothing created", "s3-1-1", "HEAD")
+	f = was
 	f.w.Cwd = t.TempDir()
 	if res, _, _ := f.run(StoryDispatch, "s3-1-1", f.two); res.Exit != 2 {
 		t.Errorf("outside a repository: %+v", res)

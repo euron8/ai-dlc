@@ -1,6 +1,7 @@
 package round
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,33 +20,65 @@ type mergeFreezeFx struct {
 	pin string
 }
 
-func newMergeFreezeFx(t *testing.T, tree string) *mergeFreezeFx {
+// The states that the tests of a freeze begin from. In all of them the project's own copies of our files are not committed.
+var (
+	mergeFreezePinned = mergeFreezeMade(nil)                                 // nothing is past the pin
+	mergeFreezeJudged = mergeFreezeMade(func(pin string) map[string]string { // the QA record is
+		return map[string]string{mergePathReviews + "s3/" + mergeGate3TestQA + ".md": "reviewed-sha: " + pin + "\n## Verdict\nPASS\n"}
+	})
+	mergeFreezeMovedOn = mergeFreezeMade(func(pin string) map[string]string { // both records are, and the story's status
+		return map[string]string{
+			mergePathReviews + "s3/" + mergeGate3TestCode + ".md": "## Verdict\nAPPROVED\n",
+			mergePathReviews + "s3/" + mergeGate3TestQA + ".md":   "reviewed-sha: " + pin + "\n## Verdict\nPASS\n",
+			mergeFreezeTestStory: "status: done\n## Acceptance Criteria\n1. one\n",
+		}
+	})
+	// nothing is past the pin, and a second worktree stands at else/dev
+	mergeFreezeTwoTrees = mergeFreezeMade(nil, func(m *basetest.Making) error {
+		_, err := mergeMadeGit(m.World, "", "worktree", "add", "-q", "--detach", m.Place("else"))
+		return err
+	})
+)
+
+func mergeFreezeMade(dev func(pin string) map[string]string, more ...func(m *basetest.Making) error) *mergeMadeTest {
+	return mergeMade(map[string]string{
+		mergeFreezeTestStory: "status: dev\n## Acceptance Criteria\n1. one\n",
+		"src/a.go":           "a\n", "src/a.py": "a = 1 # x\n", "src/a.bash": "a=1 # x\n", "src/a." + "sh": "a=1 # x\n",
+		"notes.md": "n\n",
+	}, dev, func(m *basetest.Making) error {
+		root := m.World.Root
+		for _, add := range more {
+			if err := add(m); err != nil {
+				return err
+			}
+		}
+		config, err := os.ReadFile(filepath.Join(root, ".git", "config"))
+		return errors.Join(err,
+			mergeMadePut(filepath.Join(root, ".git", "config"), string(config)+"[user]\n\tname = t\n\temail = t@t\n"),
+			mergeMadePut(filepath.Join(root, mergeReviewPlaces(mergeReviewGateFile)[0]), mergeReviewTestDirective+"\n"),
+			mergeMadePut(filepath.Join(root, mergeReviewPlaces(mergeReviewRoleDir + "code-reviewer.md")[0]), "## Verdict\nAPPROVED | NEEDS_REWORK | BLOCKED\n"))
+	}, basetest.Installed())
+}
+
+// newMergeFreezeFx is the fixture with nothing past the pin. A test that changes a repository with git says why.
+func newMergeFreezeFx(t *testing.T, tree string, why ...basetest.WhyChange) *mergeFreezeFx {
 	t.Helper()
-	w, c := basetest.World(t, basetest.Installed())
+	return mergeFreezeFxOf(t, mergeFreezePinned, tree, why...)
+}
+
+func mergeFreezeFxOf(t *testing.T, made *mergeMadeTest, tree string, why ...basetest.WhyChange) *mergeFreezeFx {
+	t.Helper()
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &mergeFreezeFx{mergeRecordFx: &mergeRecordFx{t: t, w: w, c: c, tree: filepath.Join(tmp, tree)}}
-	config, err := os.ReadFile(filepath.Join(w.Root, ".git", "config"))
-	if err != nil {
-		t.Fatal(err)
+	f := &mergeFreezeFx{mergeRecordFx: &mergeRecordFx{t: t, tree: filepath.Join(tmp, tree)}}
+	var beside []basetest.Option
+	if made == mergeFreezeTwoTrees {
+		beside = append(beside, basetest.At("else", tmp+"/else/dev"))
 	}
-	mergeRecordPut(t, filepath.Join(w.Root, ".git", "config"), string(config)+"[user]\n\tname = t\n\temail = t@t\n")
-	for path, text := range map[string]string{
-		mergeFreezeTestStory: "status: dev\n## Acceptance Criteria\n1. one\n",
-		"src/a.go":           "a\n", "src/a.py": "a = 1 # x\n", "src/a.bash": "a=1 # x\n", "src/a." + "sh": "a=1 # x\n",
-		"notes.md": "n\n",
-	} {
-		mergeRecordPut(t, filepath.Join(w.Root, path), text)
-	}
-	mergeRecordGit(t, w, "", "add", "-A")
-	mergeRecordGit(t, w, "", "commit", "-q", "-m", "one")
-	f.pin = mergeRecordGit(t, w, "", "rev-parse", "HEAD")
-	f.sha = f.pin
-	mergeRecordGit(t, w, "", "worktree", "add", "-q", "--detach", f.tree)
-	mergeRecordPut(t, filepath.Join(w.Root, mergeReviewPlaces(mergeReviewGateFile)[0]), mergeReviewTestDirective+"\n")
-	mergeRecordPut(t, filepath.Join(w.Root, mergeReviewPlaces(mergeReviewRoleDir + "code-reviewer.md")[0]), "## Verdict\nAPPROVED | NEEDS_REWORK | BLOCKED\n")
+	f.w, f.c = made.copy(t, f.tree, why, beside...)
+	f.pin, f.sha = made.base, made.base
 	f.plan("1-1-g1-p1", f.pin, "1")
 	f.plan("1-1-g2-p1", f.pin, "2")
 	return f
@@ -97,10 +130,9 @@ func mergeFreezeStubReads(t *testing.T, res base.Result, says string) *[]string 
 
 // Must-not 35, 36, 40: one frozen worktree, moved past its pin in every way, asked by both readers.
 func TestMergeFreezeMoves(t *testing.T) {
-	f := newMergeFreezeFx(t, "dev")
+	f := mergeFreezeFxOf(t, mergeFreezeJudged, "dev", basetest.BetweenRuns)
 	args := mergeFreezeStubReads(t, base.Result{Values: map[string]string{"reads": "x.md\nnotes.md"}}, "")
-	f.review("1-1-qa-validation", "reviewed-sha: "+f.pin+"\n## Verdict\nPASS\n")
-	first := f.commit()
+	first := mergeFreezeJudged.sha
 	for _, c := range []struct {
 		name string
 		make func()
@@ -156,7 +188,7 @@ func TestMergeFreezeMoves(t *testing.T) {
 
 // Must-not 40: Check 7's read set asked of a verb that refuses, fails, says nothing, or is not built.
 func TestMergeFreezeReadsUnknown(t *testing.T) {
-	f := newMergeFreezeFx(t, "dev")
+	f := newMergeFreezeFx(t, "dev", basetest.OnlyThisTest)
 	f.put("notes.md", "m\n")
 	f.commit()
 	for _, c := range []struct {
@@ -180,7 +212,7 @@ func TestMergeFreezeReadsUnknown(t *testing.T) {
 // Must-not 35, 36: what freeze-check refuses before it reads a diff.
 func TestMergeFreezeCheckRefuses(t *testing.T) {
 	basetest.Beside(t)
-	f := newMergeFreezeFx(t, "dev")
+	f := newMergeFreezeFx(t, "dev", basetest.BetweenRuns)
 	want := func(name string, exit int, text string, args ...string) {
 		t.Helper()
 		if res, line := f.run(MergeFreezeCheck, args...); res.Exit != exit || !strings.Contains(line, text) || exit == 1 && res.Values["freeze"] != "void" {
@@ -207,7 +239,7 @@ func TestMergeFreezeCheckRefuses(t *testing.T) {
 // Must-not 35, 36, 38: a story's own answers.
 func TestMergeFreezeStory(t *testing.T) {
 	basetest.Beside(t)
-	f := newMergeFreezeFx(t, "dev")
+	f := newMergeFreezeFx(t, "dev", basetest.BetweenRuns)
 	want := func(name, freeze string, exit int, texts ...string) base.Result {
 		t.Helper()
 		res, out := f.story(f.tree)
@@ -281,9 +313,7 @@ func TestMergeFreezeStory(t *testing.T) {
 // Must-not 35: plans and records that cannot be read hold no freeze.
 func TestMergeFreezeClosed(t *testing.T) {
 	basetest.Beside(t)
-	f := newMergeFreezeFx(t, "dev")
-	f.review("1-1-qa-validation", "reviewed-sha: "+f.pin+"\n")
-	f.commit()
+	f := mergeFreezeFxOf(t, mergeFreezeJudged, "dev")
 	open := f.w.FS
 	for _, at := range []string{mergeFreezePlansRoot(f.w), record.MergePlanDir(f.w, "3")} {
 		f.w.FS = mergeFreezeClosedFS{open, at}
@@ -330,9 +360,7 @@ func (f *mergeFreezeFx) eachPlan(path string, ask func(state string)) {
 // Must-not 35, 36: a plan that is there and cannot be read is no plan without values.
 func TestMergeFreezePlanClosed(t *testing.T) {
 	basetest.Beside(t)
-	f := newMergeFreezeFx(t, "dev")
-	f.review("1-1-qa-validation", "reviewed-sha: "+f.pin+"\n")
-	f.commit()
+	f := mergeFreezeFxOf(t, mergeFreezeJudged, "dev")
 	ask := func(name, path string, run func() (base.Result, string), want map[string]string) {
 		f.eachPlan(path, func(state string) {
 			res, out := run()

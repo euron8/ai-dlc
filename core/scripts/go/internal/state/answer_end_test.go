@@ -33,7 +33,7 @@ func answerEndAfter(w *base.World, word string, do func()) {
 // that branch, nothing is pushed, and finish does not say that the sprint is closed.
 func TestRetroFinishBranchSwitched(t *testing.T) {
 	basetest.Beside(t)
-	k, _ := finishNew(t)
+	k, _ := finishNew(t, basetest.OtherChange("another process switches the branch while the verb runs"))
 	args, pushed := []string{"3", "7", "--commentary-file", "words.txt"}, k.git("rev-parse", "origin/main")
 	answerEndAfter(&k.w, "commit", func() { k.git("checkout", "-q", "-b", "elsewhere") })
 	out := k.want("switched", 1, "not-on-main", RetroFinish, args, "left main while finish ran")
@@ -47,7 +47,7 @@ func TestRetroFinishBranchSwitched(t *testing.T) {
 // What the push hook runs commits: the decision is about the commit that was pushed.
 func TestRetroFinishAsksAboutThePushedCommit(t *testing.T) {
 	basetest.Beside(t)
-	k, _ := finishNew(t)
+	k, _ := finishNew(t, basetest.OtherChange("the push hook makes a commit while the verb runs"))
 	run := k.w.Run
 	k.w.Run = func(c base.Cmd) base.Out {
 		if len(c.Argv) < 2 || c.Argv[1] != "push" {
@@ -66,7 +66,7 @@ func TestRetroFinishAsksAboutThePushedCommit(t *testing.T) {
 // Another process switches the branch while the bookkeeping is staged: it is not committed there.
 func TestRetroOpenBranchSwitched(t *testing.T) {
 	basetest.Beside(t)
-	x := openNew(t, false)
+	x := openNew(t, false, basetest.OtherChange("another process switches the branch while the verb runs"))
 	x.put(retroStateRel("log"), "two\n")
 	answerEndAfter(&x.w, "add", func() { x.git("checkout", "-q", "-b", "elsewhere") })
 	out := x.open("switched", 1, "landing", "no retro branch was cut", "the checkout left sprint while")
@@ -81,7 +81,7 @@ func TestRetroOpenBranchSwitched(t *testing.T) {
 // at the commit it was cut at.
 func TestRetroOpenTrunkMoves(t *testing.T) {
 	basetest.Beside(t)
-	x := openNew(t, false)
+	x := openNew(t, false, basetest.OnlyThisTest)
 	x.put("work", "2\n")
 	x.commit("late")
 	x.git("checkout", "-q", "-b", "theirs", "origin/main")
@@ -106,9 +106,7 @@ func TestStoryIntegrateHeadMoved(t *testing.T) {
 		{"another branch", func(f *storyIntegrateWorldT) { f.git("checkout", "-q", "-b", "elsewhere") }},
 		{"another commit", func(f *storyIntegrateWorldT) { f.git("commit", "-q", "--allow-empty", "-m", "theirs") }},
 	} {
-		f := storyIntegrateWorld(t)
-		f.branch("s1", "main", "one.txt", "1\n")
-		f.branch("s2", "main", "two.txt", "2\n")
+		f := storyIntegrateToChange(t, storyIntegrateTwoStories, basetest.OtherChange("another process moves HEAD between two merges of one run"))
 		moved := ""
 		// Git is asked for the second story once the first is merged.
 		answerEndAfter(&f.w, "s2^{commit}", func() { c.move(f); moved = f.git("rev-parse", "HEAD") })
@@ -175,7 +173,7 @@ func TestSyncIgnoreGitFails(t *testing.T) {
 
 // Finish says why git names no upstream, and does not take a git that failed for a branch never pushed.
 func TestSessionHandoffFinishUpstreamUnread(t *testing.T) {
-	w, c := sessionTestWorld(t)
+	w, c := sessionTestWorldToChange(t, sessionTestOne, basetest.OnlyThisTest)
 	sessionTestGit(t, w, "remote", "add", "origin", t.TempDir())
 	run := w.Run
 	w.Run = func(k base.Cmd) base.Out {

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/prov"
 )
 
 // mergeAdvOutProgram is the program the pass file's row in the write ledger is written under.
@@ -95,14 +96,11 @@ func mergeAdvOutRender(p mergeAdvOutPass) []byte {
 // mergeAdvOutLess is a pass file without the lines of its provenance block that open with one of keys.
 func mergeAdvOutLess(pass []byte, keys ...string) []byte {
 	var b bytes.Buffer
-	in := false
+	scan := prov.BlockScan()
+	scan.CloseWins = true
 	for _, line := range mergeAdvLines(pass) {
-		if strings.Contains(line, mergeAdvBlockOpen) {
-			in = true
-		}
-		if strings.Contains(line, mergeAdvBlockClose) {
-			in = false
-		}
+		place := scan.Next(line)
+		in := place == prov.Opening || place == prov.Inside
 		drop := false
 		for _, k := range keys {
 			drop = drop || in && strings.HasPrefix(line, k+":")

@@ -1,7 +1,6 @@
 package update
 
 import (
-	"bytes"
 	"fmt"
 	"strings"
 
@@ -177,9 +176,6 @@ func pullBelowLink(p Proj, path string) (bool, error) {
 	return false, nil
 }
 
-// pullAgentStart is how the marker of a rendered agent definition starts, whatever program rendered it.
-const pullAgentStart = "<!-- " + state.SyncAgentsMarker
-
 // pullAgentMade: an agent definition that the program renders, new or taken away. was is the entry of the project's commit. A row of finish
 // asks for the rendering, after the last step. One that changed is named like any edited file.
 func pullAgentMade(p Proj, e pullEdited, was pullEntry) (bool, error) {
@@ -192,7 +188,7 @@ func pullAgentMade(p Proj, e pullEdited, was pullEntry) (bool, error) {
 	}
 	if there {
 		text, _, err := p.Read(e.Path)
-		return err == nil && bytes.Contains(text, []byte(pullAgentStart)), err
+		return err == nil && state.SyncAgentsMarked(text), err
 	}
 	if was.Mode == "" {
 		return false, nil
@@ -201,7 +197,7 @@ func pullAgentMade(p Proj, e pullEdited, was pullEntry) (bool, error) {
 	if out.Err != nil || out.Exit != 0 {
 		return false, pullGitFailed("cat-file", out)
 	}
-	return bytes.Contains(out.Stdout, []byte(pullAgentStart)), nil
+	return state.SyncAgentsMarked(out.Stdout), nil
 }
 
 // pullWritesSave writes the record whole. A new one is of a pull that is not delivered yet. named is what a person gave by name:

@@ -70,11 +70,18 @@ type guard struct {
 	test   string   // the top-level test: a subtest runs on a goroutine of its own, so the stack does not name it
 	listTo string
 	errorf func(format string, args ...any)
+
+	words bool // the package holds its tests to a word for each repository they change (write_check.go)
+	word  *word
 }
 
-func guardOf(t *testing.T) guard {
+func guardOf(t *testing.T) guard { return guardIn(t, makersDir) }
+
+// guardIn is the guard of a test whose package stands in dir.
+func guardIn(t *testing.T, dir string) guard {
 	test, _, _ := strings.Cut(t.Name(), "/")
-	return guard{list: makers(), makers: programMakers, test: test, listTo: os.Getenv(base.ListMakersEnv), errorf: t.Errorf}
+	return guard{list: makers(), makers: programMakers, test: test, listTo: os.Getenv(base.ListMakersEnv), errorf: t.Errorf,
+		words: holdsWords(dir), word: &word{}}
 }
 
 // leave marks a start of MadeByGit. It is taken out before the command starts, and no test can spell it.
@@ -88,6 +95,10 @@ func (g guard) run(run func(base.Cmd) base.Out) func(base.Cmd) base.Out {
 		}
 		if what := makesRepository(c.Argv); what != "" {
 			if err := g.refuse(what); err != nil {
+				return base.Out{Exit: -1, Err: err}
+			}
+		} else if what := changesRepository(c.Argv); what != "" {
+			if err := g.refuseWrite(what); err != nil {
 				return base.Out{Exit: -1, Err: err}
 			}
 		}
@@ -126,18 +137,7 @@ func appendLine(path, line string) error {
 
 // makesRepository is the part of a git command that makes a repository or a linked worktree, or "".
 func makesRepository(argv []string) string {
-	if len(argv) == 0 || filepath.Base(argv[0]) != "git" {
-		return ""
-	}
-	words := argv[1:]
-	for len(words) > 0 && strings.HasPrefix(words[0], "-") {
-		skip := 1
-		switch words[0] {
-		case "-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix", "--attr-source":
-			skip = min(2, len(words))
-		}
-		words = words[skip:]
-	}
+	words, _ := gitWords(argv)
 	if len(words) == 0 {
 		return ""
 	}
@@ -157,6 +157,23 @@ func makesRepository(argv []string) string {
 	return ""
 }
 
+// gitWords is the command and the arguments of a start of git, less git's own options before them.
+func gitWords(argv []string) (words []string, git bool) {
+	if len(argv) == 0 || filepath.Base(argv[0]) != "git" {
+		return nil, false
+	}
+	words = argv[1:]
+	for len(words) > 0 && strings.HasPrefix(words[0], "-") {
+		skip := 1
+		switch words[0] {
+		case "-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix", "--attr-source":
+			skip = min(2, len(words))
+		}
+		words = words[skip:]
+	}
+	return words, true
+}
+
 // programMakers is every function of the program that has git make a repository, by the name the runtime gives it. A start below one of them is the
 // program's, and every other is laid on the test: a test may hand its own words to a function of the program that runs git.
 var programMakers = []string{
@@ -173,7 +190,13 @@ var programMakers = []string{
 type starter struct {
 	program bool     // one of the program's makers is on the stack
 	kit     bool     // a listed kit is
+	writer  bool     // any function of the program is, but those in passOn
 	names   []string // the functions of this module on it, the innermost first: of a test file bare, of the program with their package
+}
+
+// oneOf says whether function is one of names, or a closure that one of them made.
+func oneOf(names []string, function string) bool {
+	return slices.ContainsFunc(names, func(name string) bool { return function == name || strings.HasPrefix(function, name+".") })
 }
 
 // startedBy reads the whole stack, by the names of functions: -trimpath changes the names of files.
@@ -184,10 +207,6 @@ func startedBy(programs, kits []string) (s starter) {
 		pc = make([]uintptr, 2*len(pc))
 		n = runtime.Callers(2, pc)
 	}
-	// a function itself, or a closure it made
-	in := func(names []string, function string) bool {
-		return slices.ContainsFunc(names, func(name string) bool { return function == name || strings.HasPrefix(function, name+".") })
-	}
 	frames := runtime.CallersFrames(pc[:n])
 	for {
 		f, more := frames.Next()
@@ -195,9 +214,10 @@ func startedBy(programs, kits []string) (s starter) {
 		pkg, function, _ := strings.Cut(f.Function[slash:], ".")
 		pkg = f.Function[:slash] + pkg
 		if strings.HasSuffix(f.File, "_test.go") {
-			s.names, s.kit = append(s.names, function), s.kit || in(kits, function)
-		} else if strings.HasPrefix(pkg, "ai-dlc/") && pkg != "ai-dlc/internal/base" && pkg != "ai-dlc/internal/basetest" {
-			s.names, s.program = append(s.names, f.Function), s.program || in(programs, f.Function)
+			s.names, s.kit = append(s.names, function), s.kit || oneOf(kits, function)
+		} else if strings.HasPrefix(pkg, "ai-dlc/") && pkg != "ai-dlc/internal/base" && pkg != "ai-dlc/internal/basetest" && !strings.HasPrefix(pkg, "ai-dlc/internal/basetest/") {
+			s.names, s.program = append(s.names, f.Function), s.program || oneOf(programs, f.Function)
+			s.writer = s.writer || writesItself(f.Function)
 		}
 		if !more {
 			return s

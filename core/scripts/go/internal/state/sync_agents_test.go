@@ -651,6 +651,23 @@ func TestSyncAgentsLinesAndMarker(t *testing.T) {
 			t.Errorf("%q: generated %v, want %v", text, got, want)
 		}
 	}
+	for text, want := range map[string]bool{
+		SyncAgentsPrefix + " from x -->\n":                            true,
+		"---\n<!-- " + SyncAgentsMarker + " by a later program -->\n": true,
+		"<!-- " + SyncAgentsMarker:                                    true,
+		"---\r\n<!-- " + SyncAgentsMarker + " x -->\r\n":              true,
+		"a\x00\n<!-- " + SyncAgentsMarker + "\n":                      true,
+		"\x00<!-- " + SyncAgentsMarker + "\n":                         false,
+		"\ufeff<!-- " + SyncAgentsMarker + "\n":                       false,
+		"x <!-- " + SyncAgentsMarker + " by a later program -->\n":    false,
+		" <!-- " + SyncAgentsMarker + "\n":                            false,
+		SyncAgentsMarker + "\n":                                       false,
+		"":                                                            false,
+	} {
+		if got := SyncAgentsMarked([]byte(text)); got != want {
+			t.Errorf("%q: marked %v, want %v", text, got, want)
+		}
+	}
 	for role, want := range map[string]string{"dev-escalated": "dev", "dev": "", "-escalated": "", "a-b-escalated": "a-b"} {
 		own := []byte("x\nRead `.claude/team-roles/" + strings.TrimSuffix(role, "-escalated") + ".md` unless your task prompt opens with the line `base-contract-current: " + strings.TrimSuffix(role, "-escalated") + "` and more\n")
 		if got := syncAgentsBaseRole(role, own, true); got != want {

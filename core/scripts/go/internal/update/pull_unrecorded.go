@@ -1,6 +1,7 @@
 package update
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -55,7 +56,10 @@ func (d *pullDelivery) unproven() error {
 		return &pullRefused{What: "deliver-not-whole", Exit: 1, Rows: pullLeftRows(told.Left),
 			Told: pullNotWholeWords(d.pair, len(told.Left), d.recordedAt(), was, staged)}
 	}
-	d.unsure = append(d.unsure, pullBothRows(told.Both, told.Marked)...)
+	d.unsure = append(append(d.unsure, pullBothRows(told.Both, told.Marked)...), pullOwedRows(told.Owed)...)
+	for _, path := range told.Kept {
+		d.unsure = append(d.unsure, "NOTE deliver-kept "+base.ShownName(path)+" the release takes this file away and the project had changed it, so it stays: look that you want to keep it")
+	}
 	for _, core := range told.Unsaid {
 		d.unsure = append(d.unsure, pullUnplaced(core))
 	}
@@ -84,7 +88,7 @@ func (d *pullDelivery) stillWhole() error {
 	}
 	req := ApplyRequest{Dist: d.pair.release(d.W), Base: d.pair.from, Theirs: d.pair.theirs}
 	var left []pullNotIn
-	_, stamp, err := pullBaseStamp(d.Proj, d.pair.theirs)
+	was, stamp, err := pullBaseStamp(d.Proj, d.pair.theirs)
 	if err != nil {
 		return unknown(err)
 	}
@@ -99,6 +103,17 @@ func (d *pullDelivery) stillWhole() error {
 		told, err = applyTell(d.W, req)
 		left = told.Left
 		d.modes = told.Modes
+		d.unsure = append(d.unsure, pullOwedRows(told.Owed)...)
+		for _, path := range told.Both {
+			as, no := d.asBefore(was, path)
+			if err = errors.Join(err, no); as {
+				as, no = told.holds(d.W, req, path)
+				err, as = errors.Join(err, no), !as && no == nil
+			}
+			if as {
+				d.unsure = append(d.unsure, pullAsBeforeNote(path))
+			}
+		}
 	} else {
 		d.unsure = append(d.unsure, pullBaseUnsure(d.pair, from))
 		left, err = ApplyStanding(d.W, req)
@@ -159,8 +174,7 @@ func (d *pullDelivery) midway() error {
 	if err != nil {
 		return pullUnknown("deliver-midway", err)
 	}
-	staged := slices.ContainsFunc(rows, func(r pullStatusRow) bool { return r.XY[0] != ' ' && r.XY[0] != '?' || r.XY[1] == 'A' })
-	return pullNo("deliver-midway", "%s", pullMidwayWords(d.pair, d.ask.Whole, what, staged))
+	return pullNo("deliver-midway", "%s", pullMidwayWords(d.pair, d.ask.Whole, what, pullAnyStaged(rows)))
 }
 
 // places is every place in the project where the release changes something.

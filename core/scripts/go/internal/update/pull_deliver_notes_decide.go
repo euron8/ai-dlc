@@ -98,7 +98,7 @@ func pullFewNotes(notes []string, list string) (few []string, more bool) {
 		}
 		if seen[k] == pullNotesOfAKind && all[k] > seen[k] {
 			more = true
-			few = append(few, fmt.Sprintf("NOTE %s +%d more of these; %s in the project's git directory holds all", k, all[k]-seen[k], list))
+			few = append(few, fmt.Sprintf("NOTE %s +%d more of these, in %s in the project's git directory and, those told before the commit was made, in its message", k, all[k]-seen[k], list))
 		}
 	}
 	return few, more
@@ -194,6 +194,17 @@ func pullGoCutWords(cut []string, blind, sparse bool, again string) string {
 	return fmt.Sprintf("the update's commit would hold %s without %d of its files as the release ships them, because they were staged, taken out of git's index, ignored or hidden from it, so no other checkout could build the programs: %s. No commit was made. From the project's root run %s`%s`, then run %s.", applyGoTreeRel, len(cut), pullSomeNames(cut), first, add, again)
 }
 
+// pullSpelledNote: how the old name comes to stay is a directory that is spelled another way, or a version of the project's under it.
+func pullSpelledNote(files []string, list string) string {
+	return fmt.Sprintf("NOTE deliver-old-spelling the update's commit holds %d file(s) of the release under another spelling of the name, and this volume takes the two names for one: %s (full list: %s). "+
+		"Where a volume tells them apart, the release's files are missing. Look that git has the text you want under the old names, rename them in git, by way of a third name, commit that on this branch, and run the deliver again, which pushes it", len(files), pullSomeNames(files), list)
+}
+
+// pullComposedNote: git on a Mac takes a name of its command line and of the disk in the composed form alone.
+func pullComposedNote(files []string, list string) string {
+	return fmt.Sprintf("NOTE deliver-composed-mode git holds the names of %d file(s) of the release in the composed form, and not in the mode of the release that stands beside each: %s (full list: %s). Give git's entries those modes, commit that on this branch, and run the deliver again, which pushes it", len(files), pullSomeNames(files), list)
+}
+
 func pullLacksNote(files []string, list string) string {
 	return fmt.Sprintf("NOTE deliver-not-in-commit %d file(s) are on disk as the release ships them, and the update's commit does not hold them so, because they were staged, taken out of git's index or ignored: %s (full list: %s). `git --literal-pathspecs add -f -- <path>` and then `git --literal-pathspecs commit -- <path>` on this branch put one in; then run the deliver again, which pushes it", len(files), pullSomeNames(files), list)
 }
@@ -213,8 +224,20 @@ func pullModeLeft(pair pullPair, whole []string, path, mode string) string {
 		"`, then run " + pullDeliverAgain(pair, whole)
 }
 
+func pullModeSetNote(path, mode string) string {
+	return "NOTE deliver-mode-set " + base.ShownName(path) + ": the update's commit gives it the release's mode, " + mode + ", which the disk has"
+}
+
+func pullLinkNote(path string) string {
+	return "NOTE deliver-link " + base.ShownName(path) + ": the release takes this file away, and the update's commit holds a link in its place that no release put there: look whether it belongs in it"
+}
+
+func pullMarksNote(path string, at []int) string {
+	return fmt.Sprintf("NOTE deliver-conflict-marks %s: line(s) %s look like the marks of a conflict of git's, and the project's last commit did not have them. A text of the project's own that shows such marks is named here too: look whether they belong in it", base.ShownName(path), strings.Trim(fmt.Sprint(at), "[]"))
+}
+
 func pullModeNote(path string) string {
-	return "NOTE deliver-mode " + base.ShownName(path) + ": the update's commit gives it a mode that no release asked for"
+	return "NOTE deliver-mode " + base.ShownName(path) + ": the update's commit gives it a mode that no release asked for. The release has no such file, so which mode is right is the project's to say"
 }
 
 func pullDroppedNote(d pullDropped) string {

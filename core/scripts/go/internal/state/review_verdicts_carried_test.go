@@ -1,10 +1,13 @@
 package state
 
 import (
+	"errors"
+	"maps"
 	"strings"
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 )
 
 const (
@@ -80,11 +83,27 @@ func TestReviewVerdictsCarriedReal(t *testing.T) {
 	}
 }
 
+var (
+	reviewVerdictsPassed = map[string]string{"r/s.md": reviewVerdictsPrior, "r/s-p2.md": "Verdict: APPROVED\n"}
+	reviewVerdictsRuled  = map[string]string{"core/scripts/go/go.mod": "module x\n"}
+	// reviewVerdictsCut has the rule and then the pass, and the place "cut" is a clone of the last commit alone.
+	reviewVerdictsCut = basetest.Prepare(func(m *basetest.Making) error {
+		files := maps.Clone(reviewVerdictsRuled)
+		for _, name := range reviewVerdictsShipped {
+			to, text, err := retroShipped(m.World.Layout, name)
+			if err != nil {
+				return err
+			}
+			files[to] = text
+		}
+		return errors.Join(sessionTestCommit(m.World, "x", files), sessionTestCommit(m.World, "x", reviewVerdictsPassed),
+			sessionTestGits(m.World, []string{"clone", "-q", "--depth", "1", "file://" + m.World.Root, m.Place("cut")}))
+	})
+)
+
 // A pass committed before the carried-findings rule came is not held to it; one committed after it is. A history cut
 // short cannot say which, and then no line is printed.
 func TestReviewVerdictsCarriedEpoch(t *testing.T) {
-	const module = "core/scripts/go/go.mod"
-	reviews := map[string]string{"r/s.md": reviewVerdictsPrior, "r/s-p2.md": "Verdict: APPROVED\n"}
 	ask := func(t *testing.T, w base.World, exit int, says string, args ...string) {
 		t.Helper()
 		res := base.Call(w, ReviewVerdictsVerb, args...)
@@ -97,19 +116,15 @@ func TestReviewVerdictsCarriedEpoch(t *testing.T) {
 		sessionTestGit(t, w, "add", "-A")
 		sessionTestGit(t, w, "commit", "-q", "-m", "x")
 	}
-	rule := map[string]string{module: "module x\n"}
 
-	w, _ := reviewVerdictsWorld(t)
-	commit(w, reviews)
+	w, _ := basetest.WorldToChange(t, basetest.BetweenRuns)
+	reviewVerdictsShip(t, w)
+	commit(w, reviewVerdictsPassed)
 	ask(t, w, 0, "PASS r/s.md -> r/s-p2.md APPROVED\n", "r/s.md")
-	commit(w, rule)
+	commit(w, reviewVerdictsRuled)
 	ask(t, w, 0, "PASS r/s.md -> r/s-p2.md APPROVED\n", "r/s.md")
 
-	w, _ = reviewVerdictsWorld(t)
-	commit(w, rule)
-	commit(w, reviews)
+	w, _, places := reviewVerdictsCut.Copy(t)
 	ask(t, w, 1, "FAIL r/s.md -> r/s-p2.md carried findings: FAIL: prior Critical finding", "r/s.md")
-	cut := t.TempDir() + "/cut"
-	sessionTestGit(t, w, "clone", "-q", "--depth", "1", "file://"+w.Root, cut)
-	ask(t, w, 2, "is a shallow repository", cut+"/r/s.md")
+	ask(t, w, 2, "is a shallow repository", places["cut"]+"/r/s.md")
 }

@@ -161,7 +161,7 @@ func TestPullSnapshotTake(t *testing.T) {
 	_, err = take(t3, "")
 	var stop *pullRefused
 	if !errors.As(err, &stop) || stop.What != "apply-pull-unfinished" || stop.Exit != 1 || !reflect.DeepEqual(stop.Rows, []string{"NOTE pull-writes-unfinished remedy theirs " + t2}) ||
-		!strings.Contains(stop.Told, "holds no record of its base") || strings.Contains(stop.Told, NextProgram) {
+		!strings.Contains(stop.Told, "holds no record of its base") || !strings.Contains(stop.Told, applyRun(PullFinishVerb)+" and then "+applyRun(PullDeliverVerb)+", with its base and its theirs after it") {
 		t.Errorf("unfinished: %+v %v", stop, err)
 	}
 	pullTestFiles(t, w, w.Root, map[string]string{".git/" + reportRecordName: reportRecordText(ReportRecord{BaseCommit: t1, TheirsCommit: t2, Region: "r"})})
@@ -169,7 +169,7 @@ func TestPullSnapshotTake(t *testing.T) {
 		t.Errorf("unfinished, its base known: %v", err)
 	}
 	pullTestFiles(t, w, w.Root, map[string]string{".git/" + reportRecordName: reportRecordText(ReportRecord{BaseCommit: t1, TheirsCommit: t1, Region: "r"})})
-	if _, err = take(t3, ""); !errors.As(err, &stop) || strings.Contains(stop.Told, NextProgram) {
+	if _, err = take(t3, ""); !errors.As(err, &stop) || !strings.Contains(stop.Told, applyRun(PullFinishVerb)+" and then "+applyRun(PullDeliverVerb)+", with") {
 		t.Errorf("unfinished, and the record is another pull's: %v", err)
 	}
 	holds(t2, "later", "remedy")

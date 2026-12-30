@@ -7,6 +7,7 @@ import (
 
 	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/prov"
 	"ai-dlc/internal/record"
 )
 
@@ -33,8 +34,10 @@ func convHMissing(record []byte) []string {
 // convHOwes says whether a pass was provably repaired before the next one: it had a CRITICAL or a MAJOR, and
 // the next pass counts fewer of either. A next pass that answers a resolution, a pass that hard-blocked and a
 // pass without counts are not judged here.
+// A next pass that left the taught placeholder in names no resolution. Only this arm asks that: elsewhere the value
+// stands as written, for a record is found by the name at its end.
 func convHOwes(p, next convPass) bool {
-	if next.Resolves != "" || p.Verdict == convVerdictDivergent {
+	if next.Resolves != "" && !prov.Unfilled(next.Resolves) || p.Verdict == convVerdictDivergent {
 		return false
 	}
 	if p.Crit == "" || p.Major == "" || next.Crit == "" || next.Major == "" {

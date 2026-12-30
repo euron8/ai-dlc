@@ -439,7 +439,9 @@ func (k *Prepared) Copy(t *testing.T, opts ...Option) (base.World, *Control, Pla
 func (k *Prepared) CopyToChange(t *testing.T, why WhyChange, opts ...Option) (base.World, *Control, Places) {
 	t.Helper()
 	owes(t, why.word, why.says)
-	return k.Copy(t, opts...)
+	w, c, places := k.Copy(t, opts...)
+	sayOver(t, w)
+	return w, c, places
 }
 
 // forCopy is the settings of a copy: the reader's, with the layout the preparation has.

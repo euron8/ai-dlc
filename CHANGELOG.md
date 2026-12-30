@@ -19,6 +19,74 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1551.0] - 2026-12-30
+
+### An update's delivery loses no renamed file, commits the release's modes and tells what was changed by hand (BL-1508)
+
+- A release that spells the name of a core file another way, by letter case or by the Unicode form of a letter, no longer costs a project that file. On a volume that takes the two names for one, the apply renames the file and then writes it; it used to write it and then delete it. Where the release spells a directory another way, or you have edited the file or staged a version of it, the commit keeps the old spelling, and a note says so.
+- The printed commands that put a file of the release, or the stamp, back ask git for the file first. A command that failed used to leave the file empty.
+- `pull deliver` measures the body of the pull request before it commits. A body that is too long now stops the step with no commit made.
+- Where git does not look at file modes (`core.fileMode` false), the update's commit has the release's modes all the same, and a note names each file. A hook program that the release makes executable used to go in without the bit, and could not be started in another clone.
+- After the pull request is merged, by a squash too, a `pull deliver` from the old branch stops. It used to open a second pull request.
+- `pull finish` is refused in the middle of a merge, a rebase, a cherry-pick, a revert or a `git am`, as the apply and the delivery are.
+- New notes of a delivery, none of which holds it: a file that both sides changed, that lacks the release's change and that is as it was before the update; lines like conflict marks that the commit would bring in; a link at the place of a file that the release takes away; settings, or a list of skills, that are not as the finish left them. The first is printed for a merge that was settled wholly to the project's own side too, and the second for a text of the project's own about conflicts. Both notes say so.
+- Programs of the Go tree whose mode alone is wrong are named with the `chmod` that mends them, not with a command that writes the whole tree again.
+- The text of a delivery that is refused in the middle of a merge says what to do first, that a new file needs `-u` to be stashed, and that a merge settled to the project's own side can be finished.
+
+### An update no longer takes a project's own agent definition for a rendered one because it quotes the marker (BL-1425)
+
+- `ai-dlc-update pull deliver` looked for `<!-- AI/DLC GENERATED:` anywhere in a file under `.claude/agents/`. A definition of the project's own that only quotes the marker inside a line, and that was added or deleted after the update's last step, went into the update's commit: an added one was not named at all, and of a deleted one only a note said that the commit removes it. The marker now counts only at the start of a line, in the words of any release. Such a file is named, and `pull deliver` stops until it is settled, as for any other file that changed since that step.
+- A definition like that which the project had changed before the update began, and changed again since, is still left out of the commit, but the note `deliver-agents-uncommitted` no longer names it. That note asks for definitions that the update rendered.
+- `ai-dlc-update replaced` asks the program that renders the definitions whether a file is one, in place of a search of its own. One answer can move: a definition with the marker on its very first line is now counted as rendered. No release writes one like that.
+
+### A test that changes its repository with git says why, and the tests of the state commands share theirs (BL-1585)
+
+- In package `state` a test's World refuses a git write that the test starts in a repository it gave no reason for. The reasons are the closed words of `docs/go-unit-standards.md` 5.10. What the program under test writes needs none.
+- The starting states of that package are made once in a test process and copied: projects with branches, linked worktrees, clones, submodules and remotes. No test of the package has git make a repository of its own any more.
+- With `AI_DLC_LIST_REPOSITORY_MAKERS` set, a run of any package lists each write that has no reason, and each repository with a reason in which it saw the test write nothing.
+
+For work on ai-dlc itself; nothing changes for a project that uses it.
+
+### A Go test run that is stopped leaves no temporary directory of go (BL-1598)
+
+- For work on ai-dlc itself; nothing changes in a project that uses it.
+- go makes a directory `go-build*` for each run and removes it when it ends, but not when TERM or KILL ends it. A signal to `core/scripts/go/ai-dlc-release release go-test`, or to the push hook's `release go-gate`, reaches go as TERM, so each stopped package left its directory in the system's temporary directory.
+- Both verbs now give the go of each package a `TMPDIR` of its own, in the place that `AI_DLC_GO_CACHE` names, and remove it with all that is in it when the package has ended or the run was stopped. They remove a path of their own run only, and follow no link. Tests that use the test kit `basetest` keep their directories where they were. With go's flag `-work` go's directory lies where it did, and stays.
+- Not covered: a verb that is itself ended by KILL, the hook's `go vet`, a `go test` that a receipt of the backlog starts, the build of these programs by `launch`, and a go typed by hand. The directories that are there already stay.
+
+### The tests of the review and join commands start git less often (BL-1585)
+
+For work on ai-dlc itself; nothing changes for a project that uses it.
+
+- The tests of package `round` copy repositories that were prepared once. Before, 104 of them had git make new ones; now one does, and it says why.
+- The 160 rows that make one read fail begin from 49 starting scenes. A scene is made once, and again only after a row that writes. Each row gives the answer it gave before.
+- A test of names spelled another way fails when there is nothing to respell. Before, it was passed over.
+
+### A provenance field left at its taught placeholder is refused, optional fields too (BL-1401)
+
+- `provenance check` refused a `<...>` placeholder only in a required field. It now refuses one in every field the schema knows. Newly refused are `lens`, `artifact`, `repair_share_measure`, `repair_introduced_keys` and `resolves_divergence`, which have no list and no pattern.
+- The check of one review shard and the merge of the shards refuse a shard whose `artifact` or `resolves_divergence` still holds its placeholder.
+- What a project does about one: fill the line in. An optional line that has no value in this pass is deleted; `artifact` of a shard is filled in with the path the shard reviewed.
+- `round converge` took a placeholder in `resolves_divergence` for a resolution record, so arm H did not ask for the repair record of the pass before it. Arm H now takes such a line for no record; every other arm reads it as before. **A series under way can newly fail arm H** where a pass left the placeholder in: write the repair record the finding names.
+
+### One package says where a provenance block begins and ends (BL-1409)
+
+- Eleven places in package `round` looked for a block by marker text of their own. They now ask package `prov`, which holds the two marker words, and a test holds those equal to the schema that ships. What each place reads out of a block is unchanged.
+- `check spawn-ledger` reads the shard ids of a merged pass as `provenance check` reads a field. Two answers change: an id on an indented line that goes on with `shard_tool_use_ids` is now joined with the ledger, where it was passed over; and the words of a comment after the ids are no longer reported as shards that nobody dispatched.
+
+### A request's identifier is covered only by itself, not by a longer one (BL-1597)
+
+- `check request-coverage` passed a request for `CAP-1` when this sprint's bullets held only `CAP-12`, and the same for `LR-S`, `CO-S` and `Epic-` identifiers. It now fails there.
+- **A request that shortens an identifier now FAILS**: `CO-S6-ALPHA` in the request is not covered by `CO-S6-ALPHA-BETA` in the scope. The remedy: the head of an `LR-S<sprint>-` bullet of the LOCKED block (up to its first `:**`, or its first line when it has none), or a `<!-- NOT-IN-SCOPE: <id> — <reason> -->` comment in the block, names the identifier as the request writes it. The refusal says so and names the identifier. The captured request is not edited.
+- `CAP-1a` is a capability of its own, in the request and in the scope: `CAP-1a` in a bullet no longer covers `CAP-1`, nor `CAP-1` a request for `CAP-1a`. `CAP-1s` is still read as `CAP-1`.
+- An identifier that the request writes in underscores, `_CAP-1_` or `__CAP-1__`, was not looked for, and nothing said so. It is now, so a request that passed or was skipped can newly FAIL where the scope does not cover it. The remedy is the same. With a letter outside ASCII directly after its number, as in `_CAP-1é_`, the check cannot judge the request and exits 2.
+- Ranges, and `LR-S9-9a` read as `LR-S9-9`, count as before. In a bullet, so does an identifier in emphasis or code (`**CAP-1**`, `_CAP-1_`).
+
+### `review verdicts --gate both` is gone (BL-1596)
+
+- It could pass no file: gate 1 passes on `APPROVED` alone and gate 2 on `PASS` alone. `--gate` takes 1 or 2, and `both` is now a wrong call, exit 2.
+- `gate-validation.md` says what to do with a file cited for both gates: run it once with `--gate 1` and once with `--gate 2`. One of the two prints `FAIL`, so Check 1 fails as before. Each gate needs a review file of its own.
+
 ## [0.1550.0] - 2026-12-30
 
 ### The tests of package shard share their repositories (BL-1585)

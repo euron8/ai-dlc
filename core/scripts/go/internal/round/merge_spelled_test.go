@@ -15,9 +15,12 @@ import (
 func mergeSpelledTestAlt(t *testing.T, p, old, new string) string {
 	t.Helper()
 	q := strings.Replace(p, old, new, 1)
+	if q == p {
+		t.Fatalf("%q holds no %q to spell another way", p, old)
+	}
 	a, aerr := os.Stat(p)
 	b, berr := os.Stat(q)
-	if q == p || aerr != nil || berr != nil || !os.SameFile(a, b) {
+	if aerr != nil || berr != nil || !os.SameFile(a, b) {
 		t.Skipf("%q and %q are not two names of one file here", p, q)
 	}
 	return q
@@ -26,7 +29,10 @@ func mergeSpelledTestAlt(t *testing.T, p, old, new string) string {
 // mergeSpelledTestAbove respells a part of the temporary directory's name, above every root and worktree.
 func mergeSpelledTestAbove(t *testing.T, p string) string {
 	t.Helper()
-	return mergeSpelledTestAlt(t, p, "TestMerge", "testmerge")
+	if strings.Contains(p, "TestMerge") {
+		return mergeSpelledTestAlt(t, p, "TestMerge", "testmerge")
+	}
+	return mergeSpelledTestAlt(t, p, "/copy", "/Copy") // the directory of a prepared copy
 }
 
 func mergeSpelledTestIn(w base.World, cwd string) base.World {
@@ -94,9 +100,7 @@ func TestMergeSpelledReview(t *testing.T) {
 
 func TestMergeSpelledFreeze(t *testing.T) {
 	for _, c := range []struct{ tree, old, new string }{{"dev", "TestMerge", "testmerge"}, {"d\u00e9v", "d\u00e9v", "de\u0301v"}} {
-		f := newMergeFreezeFx(t, c.tree)
-		f.review("1-1-qa-validation", "reviewed-sha: "+f.pin+"\n## Verdict\nPASS\n")
-		f.commit()
+		f := mergeFreezeFxOf(t, mergeFreezeJudged, c.tree)
 		mergeFreezeStubReads(t, base.Result{Values: map[string]string{"reads": "x.md"}}, "")
 		alt := mergeSpelledTestAlt(t, f.tree, c.old, c.new)
 		res, out := f.story(alt)
@@ -170,9 +174,7 @@ func TestMergeSpelledAdv(t *testing.T) {
 // the path put gives.
 func mergeSpelledTestStale(t *testing.T, kind string, want int, put func(dir string) string) {
 	t.Helper()
-	f := newMergeFreezeFx(t, "dev")
-	f.review("1-1-qa-validation", "reviewed-sha: "+f.pin+"\n## Verdict\nPASS\n")
-	f.commit()
+	f := mergeFreezeFxOf(t, mergeFreezeJudged, "dev")
 	mergeFreezeStubReads(t, base.Result{Values: map[string]string{"reads": "x.md"}}, "")
 	gone := put(filepath.Dir(f.tree))
 	mergeRecordPut(t, record.MergePlanDir(f.w, "4")+"/9-g1-p1.plan", "worktree: "+gone+"/dev\n")

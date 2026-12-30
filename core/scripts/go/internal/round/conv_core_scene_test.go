@@ -31,6 +31,12 @@ func convSceneSha(d string) string { return strings.Repeat(d, 64) }
 func convSceneNew(t *testing.T, opts ...basetest.Option) *convScene {
 	t.Helper()
 	w, c := basetest.World(t, opts...)
+	return convSceneOver(t, w, c)
+}
+
+// convSceneOver is the scene in a project that is there.
+func convSceneOver(t *testing.T, w base.World, c *basetest.Control) *convScene {
+	t.Helper()
 	s := &convScene{t: t, w: w, c: c, dir: w.Root + "/" + record.OutputName + "/planning-artifacts/s7", talk: t.TempDir()}
 	c.SetEnv("TZ", "UTC")
 	c.SetEnv("HOME", t.TempDir())

@@ -692,18 +692,12 @@ type tWaitMain struct {
 
 func newTWaitMain(t *testing.T, rel string) *tWaitMain {
 	t.Helper()
-	w, c := basetest.World(t, basetest.Installed())
-	for p, text := range mergeReviewMainInstall() {
-		mergeRecordPut(t, w.Root+"/"+p, text)
-	}
-	mergeRecordGit(t, w, w.Root, "add", "-A")
-	mergeRecordGit(t, w, w.Root, "commit", "-q", "-m", "one")
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	w, c := mergeMadeOf(mergeReviewMainInstall(), nil, true).copy(t, tmp+"/dev", nil)
 	f := &tWaitMain{w: w, c: c, tree: tmp + "/dev", in: w}
-	mergeRecordGit(t, w, w.Root, "worktree", "add", "-q", "--detach", f.tree)
 	f.in.Root, f.in.Cwd, f.in.FS = f.tree, f.tree, base.OSFS(f.tree)
 	f.main, f.own = record.ArtifactLedgerPath(f.w), record.ArtifactLedgerPath(f.in)
 	f.name(rel)
@@ -1213,23 +1207,41 @@ func TestWaitMarkBelowADirectoryThatCannotBeListed(t *testing.T) {
 	}
 }
 
+// tWaitBareMade is a project with its dev worktree, and two places with a bare clone of it, each under another name and with two worktrees beside it.
+var tWaitBareMade = mergeMade(mergeReviewMainInstall(), nil, func(m *basetest.Making) error {
+	for place, git := range map[string]string{"bare": "repo.git", "dot": ".bare"} {
+		dir := m.Place(place)
+		if _, err := mergeMadeGit(m.World, "", "clone", "-q", "--bare", m.World.Root, dir+"/"+git); err != nil {
+			return err
+		}
+		for _, tree := range []string{"lead", "dev"} {
+			if _, err := mergeMadeGit(m.World, dir+"/"+git, "worktree", "add", "-q", "--detach", dir+"/"+tree); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}, basetest.Installed())
+
 // The main checkout is found for a project that is a directory of its repository; a repository without one is said.
 func TestWaitMarkMainCheckoutOfAProjectBelowTheTop(t *testing.T) {
 	const text = "### F-1\ntext\n"
-	f := newMergeReviewMainFx(t, "code-review", 2, mergeReviewMainInstall(), nil)
-	dirs := map[string]string{}
-	for _, git := range []string{"repo.git", ".bare", ".git", ""} {
-		dir, _ := filepath.EvalSymlinks(t.TempDir())
-		dirs[git] = dir
-		if git == "" {
-			continue // a directory in no repository
-		}
-		mergeRecordGit(t, f.w, f.w.Root, "clone", "-q", "--bare", f.w.Root, dir+"/"+git)
-		for _, tree := range []string{"lead", "dev"} {
-			mergeRecordGit(t, f.w, dir+"/"+git, "worktree", "add", "-q", "--detach", dir+"/"+tree)
-		}
+	w, c, places := tWaitBareMade.state.Copy(t)
+	f := &tWaitMain{w: w, c: c, tree: places["dev"]}
+	none, err := filepath.EvalSymlinks(t.TempDir()) // a directory in no repository
+	if err != nil {
+		t.Fatal(err)
 	}
-	bare, dot, in, none := dirs["repo.git"], dirs[".bare"], dirs[".git"], dirs[""]
+	in, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	why := basetest.OtherMake("a preparation cannot hold a bare repository named .git: the kit takes it for one with a working tree")
+	basetest.MadeByGit(t, w, "", why, "clone", "-q", "--bare", w.Root, in+"/.git")
+	for _, tree := range []string{"lead", "dev"} {
+		basetest.MadeByGit(t, w, in+"/.git", why, "worktree", "add", "-q", "--detach", in+"/"+tree)
+	}
+	bare, dot := places["bare"], places["dot"]
 	mergeRecordPut(t, dot+"/.git", "gitdir: ./.bare\n")
 	at := func(root string) base.World {
 		w := f.w

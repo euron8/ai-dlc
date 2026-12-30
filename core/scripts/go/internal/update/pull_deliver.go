@@ -38,15 +38,16 @@ type pullDelivery struct {
 	always []string
 	branch string
 
-	record  pullCommitRecord // of the last commit that is not known to be whole and settled
-	hooked  pullHooked       // what a commit hook of the project added to the commit; no Paths, nothing
-	settled []string         // notes of an index an earlier run left
-	unsure  []string         // notes of what the tree cannot tell of an update without records
-	modes   []pullNotIn      // core files that are on disk in another mode than the release's
-	made    []string         // files made from a template that such an update changes
-	remote  bool             // there is an origin
-	open    pullPR           // the branch's pull request, Number "" for none
-	cut     string           // the branch it goes into when none is open, "" for not known
+	record  pullCommitRecord  // of the last commit that is not known to be whole and settled
+	hooked  pullHooked        // what a commit hook of the project added to the commit; no Paths, nothing
+	settled []string          // notes of an index an earlier run left
+	unsure  []string          // notes of what the tree cannot tell of an update without records
+	modes   []pullNotIn       // core files that are on disk in another mode than the release's
+	made    []string          // files made from a template that such an update changes
+	remote  bool              // there is an origin
+	open    pullPR            // the branch's pull request, Number "" for none
+	merged  map[string]string // the address of each merged one, by the last commit that it took
+	cut     string            // the branch it goes into when none is open, "" for not known
 	subject string
 
 	rendered  []ApplyDecision
@@ -432,16 +433,17 @@ func (d *pullDelivery) pullRequest() error {
 	}
 	var open []pullPR
 	if d.remote {
-		out := d.gh("pr", "list", "--head", d.branch, "--state", "open", "--json", "number,url,baseRefName", "--jq", `.[] | "\(.number)\t\(.url)"`)
+		out := d.gh("pr", "list", "--head", d.branch, "--state", "all", "--limit", "100", "--json", "number,url,state,headRefOid", "--jq",
+			`.[] | if .state == "OPEN" then "\(.number)\t\(.url)" elif .state == "MERGED" then "\(.number)\t\(.url)\t\(.headRefOid)" else empty end`)
 		err := out.Err
 		if err == nil && out.Exit != 0 {
 			err = fmt.Errorf("gh pr list ended with exit %d%s", out.Exit, distSaid(out))
 		}
 		if err == nil {
-			open, err = pullPRList(out.Stdout)
+			open, d.merged, err = pullPRList(out.Stdout)
 		}
 		if err != nil {
-			return pullUnknown("deliver-gh-pr-lookup", fmt.Errorf("the branch's open pull requests could not be listed, and nothing was written: origin must be a GitHub remote that gh can find and sign in to. Mend that and run deliver again. %w", err))
+			return pullUnknown("deliver-gh-pr-lookup", fmt.Errorf("the branch's pull requests could not be listed, and nothing was written: origin must be a GitHub remote that gh can find and sign in to. Mend that and run deliver again. %w", err))
 		}
 	}
 	switch len(open) {

@@ -1,9 +1,14 @@
 package round
 
 import (
+	"maps"
+	"math/rand"
 	"os"
+	"reflect"
 	"runtime"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"ai-dlc/internal/base"
@@ -11,17 +16,25 @@ import (
 	"ai-dlc/internal/record"
 )
 
-// mergeUnreadTest is one thing that fails: a file or directory whose path ends in Path, for one operation, or
+// mergeUnreadTest is one thing that fails in a scene: a file or directory whose path ends in Path, for one operation, or
 // each git whose words hold one of the texts of Git, parted by "|". A Path that ends in / or . fails wherever a path holds it.
 type mergeUnreadTest struct {
-	Name, Op, Path, Git string
-	Readable            int    // the exit when nothing fails
-	After               int    // how many times it is answered before it fails
-	In                  string // the function it fails in, "" for any: only what that one asks is counted
-	Once                bool   // only that one time, and it is answered after it again
-	Again               []int  // and more runs of the same: each fails once, after so many answers
-	Build               func(t *testing.T) (*base.World, func() base.Result)
-	Wrote               string // a path below the root that a refusal leaves unmade
+	Name, Scene   string
+	Op, Path, Git string
+	After         int    // how many times it is answered before it fails
+	In            string // the function it fails in, "" for any: only what that one asks is counted
+	Once          bool   // only that one time, and it is answered after it again
+	Again         []int  // and more runs of the same: each fails once, after so many answers
+	Wrote         string // a path below the root that a refusal leaves unmade
+}
+
+// mergeUnreadTestBuild makes a project and says what is run in it.
+type mergeUnreadTestBuild = func(t *testing.T) (*base.World, func() base.Result)
+
+// mergeUnreadTestScene is where rows take turns: the exit when nothing fails, and the build.
+type mergeUnreadTestScene struct {
+	Readable int
+	Build    mergeUnreadTestBuild
 }
 
 type mergeUnreadTestFS struct {
@@ -72,7 +85,7 @@ func (x mergeUnreadTestFS) ReadDir(path string) ([]string, error) {
 	return x.FS.ReadDir(path)
 }
 
-func mergeUnreadTestAdv(change func(t *testing.T, s *mergeAdvMainTestScene) *mergeAdvMainTestScene) func(t *testing.T) (*base.World, func() base.Result) {
+func mergeUnreadTestAdv(change func(t *testing.T, s *mergeAdvMainTestScene) *mergeAdvMainTestScene) mergeUnreadTestBuild {
 	return func(t *testing.T) (*base.World, func() base.Result) {
 		s := mergeAdvMainTestNew(t, mergeAdvDeriveFiles, "1", 3)
 		if change != nil {
@@ -83,7 +96,7 @@ func mergeUnreadTestAdv(change func(t *testing.T, s *mergeAdvMainTestScene) *mer
 	}
 }
 
-func mergeUnreadTestShard(mode string, count int) func(t *testing.T) (*base.World, func() base.Result) {
+func mergeUnreadTestShard(mode string, count int) mergeUnreadTestBuild {
 	return func(t *testing.T) (*base.World, func() base.Result) {
 		s := mergeAdvMainTestNew(t, mode, "1", 3)
 		if mode == mergeAdvDeriveSubject {
@@ -98,12 +111,13 @@ func mergeUnreadTestShard(mode string, count int) func(t *testing.T) (*base.Worl
 	}
 }
 
-func mergeUnreadTestReview(gate string, verb string, change func(f *mergeReviewMainFx)) func(t *testing.T) (*base.World, func() base.Result) {
+func mergeUnreadTestReview(gate string, verb string, change func(f *mergeReviewMainFx)) mergeUnreadTestBuild {
 	return func(t *testing.T) (*base.World, func() base.Result) {
 		f := newMergeReviewMainFx(t, gate, 3, mergeReviewMainInstall(), nil)
 		change(f)
 		f.put()
 		return &f.w, func() base.Result {
+			f.forget()
 			if verb == "check" {
 				r, _ := f.run(MergeCheckShard, f.dir, "--gate", gate, f.dir+"/"+f.parts[0]+".md")
 				return r
@@ -114,7 +128,7 @@ func mergeUnreadTestReview(gate string, verb string, change func(f *mergeReviewM
 	}
 }
 
-func mergeUnreadTestRecord(verb func(base.World, []string) base.Result, more ...string) func(t *testing.T) (*base.World, func() base.Result) {
+func mergeUnreadTestRecord(verb func(base.World, []string) base.Result, more ...string) mergeUnreadTestBuild {
 	return func(t *testing.T) (*base.World, func() base.Result) {
 		f := newMergeRecordFx(t, mergeReviewCanonSentinel+"\n"+strings.Join(mergeEraRunSentinels, "\n")+"\n")
 		dir := f.shards(f.manifest())
@@ -125,10 +139,12 @@ func mergeUnreadTestRecord(verb func(base.World, []string) base.Result, more ...
 	}
 }
 
-func mergeUnreadTestFreeze(change func(f *mergeFreezeFx), verb func(f *mergeFreezeFx) base.Result) func(t *testing.T) (*base.World, func() base.Result) {
+func mergeUnreadTestFreeze(made *mergeMadeTest, change func(f *mergeFreezeFx), verb func(f *mergeFreezeFx) base.Result, why ...basetest.WhyChange) mergeUnreadTestBuild {
 	return func(t *testing.T) (*base.World, func() base.Result) {
-		f := newMergeFreezeFx(t, "dev")
-		change(f)
+		f := mergeFreezeFxOf(t, made, "dev", why...)
+		if change != nil {
+			change(f)
+		}
 		return &f.w, func() base.Result { return verb(f) }
 	}
 }
@@ -185,11 +201,6 @@ func TestMergeUnread(t *testing.T) {
 		f.plan("1-1-g3-p1", f.pin, "3")
 		f.plan("1-1-g2-p1", f.commit(), "2")
 	}
-	status := func(f *mergeFreezeFx) { // the story file moved on where QA judged nothing
-		f.passed()
-		f.put(mergeFreezeTestStory, "status: done\n## Acceptance Criteria\n1. one\n")
-		f.commit()
-	}
 	again := func(t *testing.T) (*base.World, func() base.Result) {
 		w, run := mergeUnreadTestReview("code-review", "merge", same)(t)
 		if r := run(); r.Exit != 0 {
@@ -205,37 +216,26 @@ func TestMergeUnread(t *testing.T) {
 		}
 		return &f.w, func() base.Result { return MergeSprintDispatched(f.w, "1") }
 	}
-	mergeUnreadTestAll(t, []mergeUnreadTest{
-		{Name: "check-keys, the era file", Op: "read", Path: "/.era", Readable: 1, Build: keys},
-		{Name: "check-keys, the era file's stat", Op: "stat", Path: "/.era", Readable: 1, Build: keys},
-		{Name: "check-keys, the shard directories", Op: "list", Path: "/shards", Readable: 1, Build: keys},
-		{Name: "shard check, a story", Op: "read", Path: "/S01.md", Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
-		{Name: "shard check, a story's stat", Op: "stat", Path: "/S02.md", Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
-		{Name: "shard check, the stories", Op: "list", Path: "/s9/stories", Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
-		{Name: "shard check, the sprint", Op: "list", Path: "/s9", Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
-		{Name: "shard check, a shard beside it", Op: "read", Path: "-p1/2.md", Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
-		{Name: "shard check, the stat of one", Op: "stat", Path: "-p1/2.md", Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
-		{Name: "shard check, the subject manifest", Op: "read", Path: "/requirements-subject.md", Build: mergeUnreadTestShard(mergeAdvDeriveSubject, 0)},
-		{Name: "shard check, the manifest's stat", Op: "stat", Path: "/requirements-subject.md", Build: mergeUnreadTestShard(mergeAdvDeriveSubject, 0)},
-		{Name: "merge, a story's stat", Op: "stat", Path: "/stories/S03.md", Build: mergeUnreadTestAdv(nil), Wrote: "stories-adversarial-p1.md"},
-		{Name: "merge, an entry of the shard directory", Op: "stat", Path: "-p1/09.md", Readable: 1, Wrote: "stories-adversarial-p1.md",
-			Build: mergeUnreadTestAdv(func(t *testing.T, s *mergeAdvMainTestScene) *mergeAdvMainTestScene {
-				s.write(s.dir()+"/09.md", "x\n")
-				return s
-			})},
-		{Name: "merge, the era file", Op: "read", Path: "-p1/.era", Wrote: "stories-adversarial-p1.md",
-			Build: mergeUnreadTestAdv(func(t *testing.T, s *mergeAdvMainTestScene) *mergeAdvMainTestScene {
-				s.write(s.dir()+"/.era", base.EraToken+"\n")
-				return s
-			})},
-		{Name: "merge, the pass before", Op: "stat", Path: "/stories-adversarial-p1.md", Build: mergeUnreadTestAdv(second), Wrote: "stories-adversarial-p2.md"},
-		{Name: "merge, the pass before it diverges from", Op: "stat", Path: "/stories-adversarial-p1.md", Build: mergeUnreadTestAdv(critical), Wrote: "stories-adversarial-p2.md"},
-		{Name: "merge, a shard its content seal reads", Op: "read", Path: "-p1/2.md", After: 1, Build: mergeUnreadTestAdv(nil), Wrote: "stories-adversarial-p1.md"},
-		{Name: "merge, a reviewed file", Op: "read", Path: "/stories/S02.md", Build: mergeUnreadTestAdv(nil), Wrote: "stories-adversarial-p1.md"},
-		{Name: "merge, the text of the pass before", Op: "read", Path: "/stories-adversarial-p1.md", Build: mergeUnreadTestAdv(second), Wrote: "stories-adversarial-p2.md"},
-		{Name: "merge, a snapshot", Op: "read", Path: "/" + record.MergeSnapshotDir + "/", Build: mergeUnreadTestAdv(second), Wrote: "stories-adversarial-p2.md"},
-		{Name: "merge, a snapshot's stat", Op: "stat", Path: "/" + record.MergeSnapshotDir + "/", Build: mergeUnreadTestAdv(second), Wrote: "stories-adversarial-p2.md"},
-		{Name: "merge --document, the subject manifest's stat", Op: "stat", Path: "/requirements-subject.md", Readable: 1, Build: func(t *testing.T) (*base.World, func() base.Result) {
+	check := func(f *mergeFreezeFx) base.Result {
+		r, _ := f.run(MergeFreezeCheck, f.tree, f.pin)
+		return r
+	}
+	scenes := map[string]mergeUnreadTestScene{
+		"check-keys":               {1, keys},
+		"shard check":              {0, mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
+		"shard check of a subject": {0, mergeUnreadTestShard(mergeAdvDeriveSubject, 0)},
+		"merge":                    {0, mergeUnreadTestAdv(nil)},
+		"merge beside a file that is no shard": {1, mergeUnreadTestAdv(func(t *testing.T, s *mergeAdvMainTestScene) *mergeAdvMainTestScene {
+			s.write(s.dir()+"/09.md", "x\n")
+			return s
+		})},
+		"merge with an era file": {0, mergeUnreadTestAdv(func(t *testing.T, s *mergeAdvMainTestScene) *mergeAdvMainTestScene {
+			s.write(s.dir()+"/.era", base.EraToken+"\n")
+			return s
+		})},
+		"merge of a second pass":        {0, mergeUnreadTestAdv(second)},
+		"merge of a pass that diverges": {0, mergeUnreadTestAdv(critical)},
+		"merge --document of a sprint with a subject": {1, func(t *testing.T) (*base.World, func() base.Result) {
 			s := mergeSpelledTestScene(t, mergeAdvDeriveDocument, func(s *mergeAdvMainTestScene) {
 				s.Files[mergeAdvMainTestSubject] = string(record.PartSubjectManifestEncode(record.PartSubjectManifest{Sprint: "9", Trunk: "main", Base: strings.Repeat("1", 40),
 					Files: []record.PartSubjectFile{{Stem: "SPEC", Path: mergeAdvMainTestDoc}, {Stem: "prd", Path: "docs/" + "p.md"}}}))
@@ -244,89 +244,256 @@ func TestMergeUnread(t *testing.T) {
 				return MergeAdversarial(s.w, []string{"--document", mergeAdvMainTestDoc, s.dir()})
 			}
 		}},
-		{Name: "review merge, a second shard of a part", Op: "stat", Path: "/01.md", Readable: 1, Build: mergeUnreadTestReview("code-review", "merge", dup)},
-		{Name: "review merge, the frozen sha", Git: " rev-parse ", Build: mergeUnreadTestReview("code-review", "merge", same)},
-		{Name: "review merge, the directory of --out", Op: "stat", Path: "/docs/reviews/s1", Build: mergeUnreadTestReview("code-review", "merge", same)},
-		{Name: "review merge, whether --out is in the shard directory", Op: "list", Path: "/docs/reviews", After: 1, Build: mergeUnreadTestReview("code-review", "merge", same)},
-		{Name: "review merge, what stands at --out", Op: "lstat", Path: "/1-1-code-review.md", Build: mergeUnreadTestReview("code-review", "merge", same)},
-		{Name: "review merge, the file at --out", Op: "read", Path: "/1-1-code-review.md", Build: again},
-		{Name: "review merge, a shard its content seal reads", Op: "read", Path: "/1.md", After: 1, Build: mergeUnreadTestReview("code-review", "merge", same)},
-		{Name: "review merge, the frozen sha for the era", Git: " rev-parse -q ", Build: mergeUnreadTestReview("code-review", "merge", same)},
-		{Name: "review merge, the entry the era is read from", Git: " ls-tree ", Build: mergeUnreadTestReview("code-review", "merge", same)},
-		{Name: "review merge, the text the era is read from", Git: " show ", Build: mergeUnreadTestReview("code-review", "merge", same)},
-		{Name: "review merge, the gate step file", Op: "stat", Path: "/gate-validation.md", Build: mergeUnreadTestReview("code-review", "merge", same)},
-		{Name: "QA merge, the sprint its directory names", Op: "stat", Path: "/docs/reviews/s1", Readable: 1, Build: mergeUnreadTestReview("qa", "merge", same)},
-		{Name: "QA merge, the role file at the sha", Git: "/qa.md ", Readable: 1, Again: []int{4}, Build: mergeUnreadTestReview("qa", "merge", same)},
-		{Name: "QA merge, the conventions", Op: "read", Path: "/" + mergeReviewCanonConv, Readable: 1, Build: mergeUnreadTestReview("qa", "merge", func(f *mergeReviewMainFx) {
+		"review merge":                   {0, mergeUnreadTestReview("code-review", "merge", same)},
+		"review merge of a part twice":   {1, mergeUnreadTestReview("code-review", "merge", dup)},
+		"review merge over its own file": {0, again},
+		"review shard check":             {0, mergeUnreadTestReview("code-review", "check", same)},
+		"QA merge":                       {1, mergeUnreadTestReview("qa", "merge", same)},
+		"QA merge with conventions": {1, mergeUnreadTestReview("qa", "merge", func(f *mergeReviewMainFx) {
 			mergeRecordPut(f.t, f.tree+"/"+mergeReviewCanonConv, "words\n")
 		})},
-		{Name: "review shard check, the target", Op: "stat", Path: "/1.md", Build: mergeUnreadTestReview("code-review", "check", same)},
-		{Name: "record-partition, the role file", Git: " show ", Build: mergeUnreadTestRecord(MergeRecordPartition)},
-		{Name: "record-partition, its entry", Git: " ls-tree ", Build: mergeUnreadTestRecord(MergeRecordPartition)},
-		{Name: "record-run, the conventions", Op: "read", Path: "/" + mergeReviewCanonConv, Build: mergeUnreadTestRecord(MergeRecordRun, "--", "./pytest")},
-		{Name: "record-run, the place of its capture", Op: "lstat", Path: "/record-run.", Build: mergeUnreadTestRecord(MergeRecordRun, "--", "./pytest")},
-		{Name: "record-run, HEAD", Git: " HEAD^{commit} ", Build: mergeUnreadTestRecord(MergeRecordRun, "--", "./pytest")},
-		{Name: "a sprint's dispatch", Op: "stat", Path: "/s1-1-1", Build: sent},
-		{Name: "freeze of a story, a later gate 1", Git: " merge-base ", Readable: 1, Build: mergeUnreadTestFreeze(mergeUnreadTestLater, mergeUnreadTestStory)},
-		{Name: "freeze of a story, two plans of one pass", Git: " merge-base ", Readable: 1, Build: mergeUnreadTestFreeze(func(f *mergeFreezeFx) {
+		"record-partition":                      {0, mergeUnreadTestRecord(MergeRecordPartition)},
+		"record-run":                            {0, mergeUnreadTestRecord(MergeRecordRun, "--", "./pytest")},
+		"a sprint's dispatch":                   {0, sent},
+		"freeze of a story":                     {0, mergeUnreadTestFreeze(mergeFreezePinned, (*mergeFreezeFx).passed, mergeUnreadTestStory)},
+		"freeze of a story whose code moved on": {1, mergeUnreadTestFreeze(mergeFreezePinned, mergeUnreadTestLater, mergeUnreadTestStory, basetest.OnlyThisTest)},
+		"freeze of a story with two plans of one pass": {1, mergeUnreadTestFreeze(mergeFreezePinned, func(f *mergeFreezeFx) {
 			f.passed()
 			f.put("code.txt", "changed\n")
 			f.plan("1.1-g2-p1", f.commit(), "2")
 			f.back(f.pin)
-		}, mergeUnreadTestStory)},
-		{Name: "freeze of a story, the QA record", Op: "stat", Path: "/1-1-qa-validation.md", Again: []int{0}, Build: mergeUnreadTestFreeze((*mergeFreezeFx).passed, mergeUnreadTestStory)},
-		{Name: "next-gate3, the commits' order", Git: " merge-base ", Build: mergeUnreadTestFreeze(three, mergeUnreadTestNext)},
-		{Name: "next-gate3, the QA record", Op: "stat", Path: "/1-1-qa-validation.md", Build: mergeUnreadTestFreeze((*mergeFreezeFx).passed, mergeUnreadTestNext)},
-		{Name: "freeze of a story, both commits at once", Git: " rev-parse HEAD^{commit} ", Build: mergeUnreadTestFreeze((*mergeFreezeFx).passed, mergeUnreadTestStory)},
-		{Name: "freeze of a story, the story file", Git: " show ", Build: mergeUnreadTestFreeze(status, mergeUnreadTestStory)},
-		{Name: "freeze-check, the worktree a plan names", Op: "stat", Path: "/dev", After: 3, Again: []int{1}, Build: mergeUnreadTestFreeze(status, func(f *mergeFreezeFx) base.Result {
-			r, _ := f.run(MergeFreezeCheck, f.tree, f.pin)
-			return r
-		})},
-		{Name: "freeze-check, HEAD", Git: " HEAD^{commit} ", Build: mergeUnreadTestFreeze((*mergeFreezeFx).passed, func(f *mergeFreezeFx) base.Result {
-			r, _ := f.run(MergeFreezeCheck, f.tree, f.pin)
-			return r
-		})},
-	})
+		}, mergeUnreadTestStory, basetest.OnlyThisTest)},
+		"freeze of a story that moved on":       {0, mergeUnreadTestFreeze(mergeFreezeMovedOn, nil, mergeUnreadTestStory)},
+		"freeze-check":                          {0, mergeUnreadTestFreeze(mergeFreezePinned, (*mergeFreezeFx).passed, check)},
+		"freeze-check of a story that moved on": {0, mergeUnreadTestFreeze(mergeFreezeMovedOn, nil, check)},
+		"next-gate3":                            {0, mergeUnreadTestFreeze(mergeFreezePinned, (*mergeFreezeFx).passed, mergeUnreadTestNext)},
+		"next-gate3 of three plans":             {0, mergeUnreadTestFreeze(mergeFreezePinned, three, mergeUnreadTestNext, basetest.OnlyThisTest)},
+		"next-gate3 of a story that moved on":   {0, mergeUnreadTestFreeze(mergeFreezeMovedOn, nil, mergeUnreadTestNext)},
+	}
+	more, rows := mergeUnreadTestMore()
+	maps.Copy(scenes, more)
+	mergeUnreadTestAll(t, scenes, append(rows, []mergeUnreadTest{
+		{Name: "check-keys, the era file", Scene: "check-keys", Op: "read", Path: "/.era"},
+		{Name: "check-keys, the era file's stat", Scene: "check-keys", Op: "stat", Path: "/.era"},
+		{Name: "check-keys, the shard directories", Scene: "check-keys", Op: "list", Path: "/shards"},
+		{Name: "shard check, a story", Scene: "shard check", Op: "read", Path: "/S01.md"},
+		{Name: "shard check, a story's stat", Scene: "shard check", Op: "stat", Path: "/S02.md"},
+		{Name: "shard check, the stories", Scene: "shard check", Op: "list", Path: "/s9/stories"},
+		{Name: "shard check, the sprint", Scene: "shard check", Op: "list", Path: "/s9"},
+		{Name: "shard check, a shard beside it", Scene: "shard check", Op: "read", Path: "-p1/2.md"},
+		{Name: "shard check, the stat of one", Scene: "shard check", Op: "stat", Path: "-p1/2.md"},
+		{Name: "shard check, the subject manifest", Scene: "shard check of a subject", Op: "read", Path: "/requirements-subject.md"},
+		{Name: "shard check, the manifest's stat", Scene: "shard check of a subject", Op: "stat", Path: "/requirements-subject.md"},
+		{Name: "merge, a story's stat", Scene: "merge", Op: "stat", Path: "/stories/S03.md", Wrote: "stories-adversarial-p1.md"},
+		{Name: "merge, an entry of the shard directory", Scene: "merge beside a file that is no shard", Op: "stat", Path: "-p1/09.md", Wrote: "stories-adversarial-p1.md"},
+		{Name: "merge, the era file", Scene: "merge with an era file", Op: "read", Path: "-p1/.era", Wrote: "stories-adversarial-p1.md"},
+		{Name: "merge, the pass before", Scene: "merge of a second pass", Op: "stat", Path: "/stories-adversarial-p1.md", Wrote: "stories-adversarial-p2.md"},
+		{Name: "merge, the pass before it diverges from", Scene: "merge of a pass that diverges", Op: "stat", Path: "/stories-adversarial-p1.md", Wrote: "stories-adversarial-p2.md"},
+		{Name: "merge, a shard its content seal reads", Scene: "merge", Op: "read", Path: "-p1/2.md", After: 1, Wrote: "stories-adversarial-p1.md"},
+		{Name: "merge, a reviewed file", Scene: "merge", Op: "read", Path: "/stories/S02.md", Wrote: "stories-adversarial-p1.md"},
+		{Name: "merge, the text of the pass before", Scene: "merge of a second pass", Op: "read", Path: "/stories-adversarial-p1.md", Wrote: "stories-adversarial-p2.md"},
+		{Name: "merge, a snapshot", Scene: "merge of a second pass", Op: "read", Path: "/" + record.MergeSnapshotDir + "/", Wrote: "stories-adversarial-p2.md"},
+		{Name: "merge, a snapshot's stat", Scene: "merge of a second pass", Op: "stat", Path: "/" + record.MergeSnapshotDir + "/", Wrote: "stories-adversarial-p2.md"},
+		{Name: "merge --document, the subject manifest's stat", Scene: "merge --document of a sprint with a subject", Op: "stat", Path: "/requirements-subject.md"},
+		{Name: "review merge, a second shard of a part", Scene: "review merge of a part twice", Op: "stat", Path: "/01.md"},
+		{Name: "review merge, the frozen sha", Scene: "review merge", Git: " rev-parse "},
+		{Name: "review merge, the directory of --out", Scene: "review merge", Op: "stat", Path: "/docs/reviews/s1"},
+		{Name: "review merge, whether --out is in the shard directory", Scene: "review merge", Op: "list", Path: "/docs/reviews", After: 1},
+		{Name: "review merge, what stands at --out", Scene: "review merge", Op: "lstat", Path: "/1-1-code-review.md"},
+		{Name: "review merge, the file at --out", Scene: "review merge over its own file", Op: "read", Path: "/1-1-code-review.md"},
+		{Name: "review merge, a shard its content seal reads", Scene: "review merge", Op: "read", Path: "/1.md", After: 1},
+		{Name: "review merge, the frozen sha for the era", Scene: "review merge", Git: " rev-parse -q "},
+		{Name: "review merge, the entry the era is read from", Scene: "review merge", Git: " ls-tree "},
+		{Name: "review merge, the text the era is read from", Scene: "review merge", Git: " show "},
+		{Name: "review merge, the gate step file", Scene: "review merge", Op: "stat", Path: "/gate-validation.md"},
+		{Name: "QA merge, the sprint its directory names", Scene: "QA merge", Op: "stat", Path: "/docs/reviews/s1"},
+		{Name: "QA merge, the role file at the sha", Scene: "QA merge", Git: "/qa.md ", Again: []int{4}},
+		{Name: "QA merge, the conventions", Scene: "QA merge with conventions", Op: "read", Path: "/" + mergeReviewCanonConv},
+		{Name: "review shard check, the target", Scene: "review shard check", Op: "stat", Path: "/1.md"},
+		{Name: "record-partition, the role file", Scene: "record-partition", Git: " show "},
+		{Name: "record-partition, its entry", Scene: "record-partition", Git: " ls-tree "},
+		{Name: "record-run, the conventions", Scene: "record-run", Op: "read", Path: "/" + mergeReviewCanonConv},
+		{Name: "record-run, the place of its capture", Scene: "record-run", Op: "lstat", Path: "/record-run."},
+		{Name: "record-run, HEAD", Scene: "record-run", Git: " HEAD^{commit} "},
+		{Name: "a sprint's dispatch", Scene: "a sprint's dispatch", Op: "stat", Path: "/s1-1-1"},
+		{Name: "freeze of a story, a later gate 1", Scene: "freeze of a story whose code moved on", Git: " merge-base "},
+		{Name: "freeze of a story, two plans of one pass", Scene: "freeze of a story with two plans of one pass", Git: " merge-base "},
+		{Name: "freeze of a story, the QA record", Scene: "freeze of a story", Op: "stat", Path: "/1-1-qa-validation.md", Again: []int{0}},
+		{Name: "next-gate3, the commits' order", Scene: "next-gate3 of three plans", Git: " merge-base "},
+		{Name: "next-gate3, the QA record", Scene: "next-gate3", Op: "stat", Path: "/1-1-qa-validation.md"},
+		{Name: "freeze of a story, both commits at once", Scene: "freeze of a story", Git: " rev-parse HEAD^{commit} "},
+		{Name: "freeze of a story, the story file", Scene: "freeze of a story that moved on", Git: " show "},
+		{Name: "freeze-check, the worktree a plan names", Scene: "freeze-check of a story that moved on", Op: "stat", Path: "/dev", After: 3, Again: []int{1}},
+		{Name: "freeze-check, HEAD", Scene: "freeze-check", Git: " HEAD^{commit} "},
+	}...))
 }
 
-// mergeUnreadTestAll runs each case twice: readable, and with the one thing failing.
-func mergeUnreadTestAll(t *testing.T, cases []mergeUnreadTest) {
+// mergeUnreadTestAll runs each scene readable, and then once for each of its rows, with the row's one thing failing. The rows take
+// turns in one project, in any order, and get a new one as soon as a run wrote anything: none begins from what another left.
+func mergeUnreadTestAll(t *testing.T, scenes map[string]mergeUnreadTestScene, cases []mergeUnreadTest) {
+	rows := map[string][]mergeUnreadTest{}
 	for _, c := range cases {
+		if _, there := scenes[c.Scene]; !there {
+			t.Errorf("%s: there is no scene %q", c.Name, c.Scene)
+		}
+		rows[c.Scene] = append(rows[c.Scene], c)
 		for _, n := range c.Again {
-			c.Name, c.After, c.Once, c.Again = c.Name+", once", n, true, nil
-			cases = append(cases, c)
+			c.Name, c.After, c.Once = c.Name+", once", n, true
+			rows[c.Scene] = append(rows[c.Scene], c)
 		}
 	}
-	for _, c := range cases {
-		t.Run(c.Name, func(t *testing.T) {
+	for name, scene := range scenes {
+		if len(rows[name]) == 0 {
+			t.Errorf("no row fails in the scene %q", name)
+		}
+		t.Run(name, func(t *testing.T) {
 			basetest.Beside(t)
-			if _, run := c.Build(t); true {
-				if r := run(); r.Exit != c.Readable {
-					t.Errorf("readable: %+v", r)
-				}
+			w, run := scene.Build(t)
+			wrote := mergeUnreadTestWatch(w)
+			if r := run(); r.Exit != scene.Readable {
+				t.Errorf("readable: %+v", r)
 			}
-			w, run := c.Build(t)
-			hit := 0
-			w.FS = mergeUnreadTestFS{w.FS, c.Op, c.Path, c.After, &hit, c.In, c.Once}
-			git := w.Run
-			w.Run = func(cmd base.Cmd) base.Out {
-				if mergeUnreadTestGit(c.Git, cmd) {
-					if hit++; hit == c.After+1 || hit > c.After && !c.Once {
-						return base.Out{Exit: 128}
-					}
+			for _, i := range rand.Perm(len(rows[name])) {
+				if wrote.Load() {
+					w, run = scene.Build(t)
+					wrote = mergeUnreadTestWatch(w)
 				}
-				return git(cmd)
-			}
-			if r := run(); r.Exit != 2 || hit <= c.After {
-				t.Errorf("not readable: %d failed, %+v", hit, r)
-			}
-			if c.Wrote != "" {
-				if _, err := os.Stat(w.Root + "/" + mergeAdvMainTestSprint + "/" + c.Wrote); err == nil {
-					t.Error("a pass was written")
-				}
+				rows[name][i].fails(t, w, run)
 			}
 		})
+	}
+}
+
+// fails runs a scene with the row's one thing failing, and leaves its World as it was.
+func (c mergeUnreadTest) fails(t *testing.T, w *base.World, run func() base.Result) {
+	t.Helper()
+	hit, files, git := 0, w.FS, w.Run
+	defer func() { w.FS, w.Run = files, git }()
+	w.FS = mergeUnreadTestFS{files, c.Op, c.Path, c.After, &hit, c.In, c.Once}
+	w.Run = func(cmd base.Cmd) base.Out {
+		if mergeUnreadTestGit(c.Git, cmd) {
+			if hit++; hit == c.After+1 || hit > c.After && !c.Once {
+				return base.Out{Exit: 128}
+			}
+		}
+		return git(cmd)
+	}
+	if r := run(); r.Exit != 2 || hit <= c.After {
+		t.Errorf("%s, not readable: %d failed, %+v", c.Name, hit, r)
+	}
+	if c.Wrote != "" {
+		if _, err := os.Stat(w.Root + "/" + mergeAdvMainTestSprint + "/" + c.Wrote); err == nil {
+			t.Errorf("%s: a pass was written", c.Name)
+		}
+	}
+}
+
+// mergeUnreadTestWatch says, from here on, whether anything was written through the World: a call that writes is one, whatever it
+// changes, and so are a lock and every command but a git that only reads.
+func mergeUnreadTestWatch(w *base.World) *atomic.Bool {
+	wrote := &atomic.Bool{}
+	run, lock := w.Run, w.Lock
+	w.FS = mergeUnreadTestWrites{w.FS, wrote}
+	w.Run = func(cmd base.Cmd) base.Out {
+		if cmd.OutputFile != "" || !mergeReviewMainOnlyReads(cmd.Argv) {
+			wrote.Store(true)
+		}
+		return run(cmd)
+	}
+	w.Lock = func(l base.LockSpec) (func(), error) {
+		wrote.Store(true)
+		return lock(l)
+	}
+	return wrote
+}
+
+type mergeUnreadTestWrites struct {
+	base.FS
+	wrote *atomic.Bool
+}
+
+func (x mergeUnreadTestWrites) WriteFile(path string, data []byte, mode uint32) error {
+	x.wrote.Store(true)
+	return x.FS.WriteFile(path, data, mode)
+}
+
+func (x mergeUnreadTestWrites) Append(path string, data []byte, mode uint32) error {
+	x.wrote.Store(true)
+	return x.FS.Append(path, data, mode)
+}
+
+func (x mergeUnreadTestWrites) Remove(path string) error {
+	x.wrote.Store(true)
+	return x.FS.Remove(path)
+}
+
+func (x mergeUnreadTestWrites) Mkdir(path string, mode uint32) error {
+	x.wrote.Store(true)
+	return x.FS.Mkdir(path, mode)
+}
+
+func (x mergeUnreadTestWrites) Rename(from, to string) error {
+	x.wrote.Store(true)
+	return x.FS.Rename(from, to)
+}
+
+// Whatever writes is seen, and what only reads is not: a scene is built anew after the first, and shared after the second.
+func TestMergeUnreadWatch(t *testing.T) {
+	w, _ := basetest.WorldToChange(t, basetest.OtherChange("git add is one of the calls that are told apart"))
+	mergeRecordPut(t, w.Root+"/a", "a\n")
+	git := func(args ...string) func() error {
+		return func() error { return w.Run(base.Cmd{Argv: append([]string{"git"}, args...)}).Err }
+	}
+	reads := map[string]func() error{
+		"ReadFile": func() error { _, err := w.FS.ReadFile(w.Root + "/a"); return err },
+		"ReadTail": func() error { _, err := w.FS.ReadTail(w.Root+"/a", 1); return err },
+		"Stat":     func() error { _, err := w.FS.Stat(w.Root + "/a"); return err },
+		"Lstat":    func() error { _, err := w.FS.Lstat(w.Root + "/a"); return err },
+		"Readlink": func() error { _, _ = w.FS.Readlink(w.Root + "/a"); return nil },
+		"ReadDir":  func() error { _, err := w.FS.ReadDir(w.Root); return err },
+		"Glob":     func() error { _, err := w.FS.Glob(w.Root + "/*"); return err },
+		"SameFile": func() error { _, err := w.FS.SameFile(w.Root+"/a", w.Root+"/a"); return err },
+	}
+	writes := map[string]func() error{
+		"WriteFile": func() error { return w.FS.WriteFile(w.Root+"/b", nil, 0o644) },
+		"Append":    func() error { return w.FS.Append(w.Root+"/b", nil, 0o644) },
+		"Remove":    func() error { return w.FS.Remove(w.Root + "/b") },
+		"Mkdir":     func() error { return w.FS.Mkdir(w.Root+"/d", 0o755) },
+		"Rename":    func() error { return w.FS.Rename(w.Root+"/d", w.Root+"/e") },
+	}
+	if n := reflect.TypeFor[base.FS]().NumMethod(); n != len(reads)+len(writes) {
+		t.Errorf("base.FS has %d methods, and %d are told apart here", n, len(reads)+len(writes))
+	}
+	reads["git rev-parse"] = git("rev-parse", "--git-dir")
+	reads["git show with settings"] = git("-c", "a.b=c", "show", "HEAD:a")
+	reads["git diff of two commits"] = git("diff", "--name-only", "HEAD..HEAD")
+	writes["git status, which refreshes the index"] = git("status")
+	writes["git diff of the tree"] = git("diff")
+	writes["git add"] = git("add", "a")
+	writes["another program"] = func() error { return w.Run(base.Cmd{Argv: []string{"true"}}).Err }
+	writes["a git whose output goes to a file"] = func() error {
+		return w.Run(base.Cmd{Argv: []string{"git", "rev-parse", "--git-dir"}, OutputFile: w.Root + "/out"}).Err
+	}
+	writes["Lock"] = func() error {
+		unlock, err := w.Lock(record.MergeGate3Lock(w.Root))
+		if err == nil {
+			unlock()
+		}
+		return err
+	}
+	plain := w
+	for want, calls := range map[bool]map[string]func() error{false: reads, true: writes} {
+		for _, name := range slices.Sorted(maps.Keys(calls)) { // Append, Remove and Rename need what stands before them
+			w = plain
+			wrote := mergeUnreadTestWatch(&w)
+			if name == "Remove" || name == "Rename" {
+				_ = os.WriteFile(w.Root+"/b", nil, 0o644)
+				_ = os.Mkdir(w.Root+"/d", 0o755)
+			}
+			if err := calls[name](); err != nil || wrote.Load() != want {
+				t.Errorf("%s: seen as a write: %v, want %v; %v", name, wrote.Load(), want, err)
+			}
+		}
 	}
 }
 
@@ -390,8 +557,10 @@ func TestMergeUnreadBeside(t *testing.T) {
 // Gate 3 is not started on a commit git cannot name, and a step list that cannot be made says so.
 func TestMergeUnreadGate3(t *testing.T) {
 	t.Parallel()
+	p := newMergeReviewPersistFx(t, basetest.BetweenRuns)
+	plain := p.w
 	for after, says := range []string{"PERSIST-REFUSED: git did not answer", "PERSIST-REFUSED: the records are committed after "} {
-		p := newMergeReviewPersistFx(t)
+		p.w = plain
 		p.ready()
 		git, added := p.w.Run, false
 		p.w.Run = func(cmd base.Cmd) base.Out {
@@ -415,25 +584,27 @@ func TestMergeUnreadGate3(t *testing.T) {
 	for _, c := range paths {
 		t.Run(strings.TrimSpace(c.op+c.path+c.git), func(t *testing.T) {
 			basetest.Beside(t)
-			p := newMergeReviewPersistFx(t)
+			p := newMergeReviewPersistFx(t, basetest.BetweenRuns)
 			w := p.w
-			for run := 0; run < 12; run++ {
-				after, once := run%6, run > 5 // it fails from there on, or that one time
-				p.w = w
-				p.ready() // one project for the rows: this puts back all that a row changes
-				hit, git := 0, p.w.Run
-				p.w.FS = mergeUnreadTestFS{p.w.FS, c.op, c.path, after, &hit, "", once}
-				p.w.Run = func(cmd base.Cmd) base.Out {
-					if mergeUnreadTestGit(c.git, cmd) {
-						if hit++; hit == after+1 || hit > after && !once {
-							return base.Out{Exit: 128}
+			for _, once := range []bool{false, true} { // it fails from there on, or that one time
+				for after, failed := 0, true; failed && after < 6; after++ { // past the last question nothing fails, and more runs would ask the same
+					p.w = w
+					p.ready() // one project for the rows: this puts back all that a row changes
+					hit, git := 0, p.w.Run
+					p.w.FS = mergeUnreadTestFS{p.w.FS, c.op, c.path, after, &hit, "", once}
+					p.w.Run = func(cmd base.Cmd) base.Out {
+						if mergeUnreadTestGit(c.git, cmd) {
+							if hit++; hit == after+1 || hit > after && !once {
+								return base.Out{Exit: 128}
+							}
 						}
+						return git(cmd)
 					}
-					return git(cmd)
-				}
-				r, out := p.run(MergeNextGate3, "1", "--transcript-dir", "t")
-				if hit > after && (strings.Contains(out, "PERSISTED") || strings.Contains(out, "GATE3-STARTED")) || hit == 0 {
-					t.Errorf("%+v, after %d, once %v: %d asked, %+v %q", c, after, once, hit, r, out)
+					r, out := p.run(MergeNextGate3, "1", "--transcript-dir", "t")
+					if hit > after && (strings.Contains(out, "PERSISTED") || strings.Contains(out, "GATE3-STARTED")) || hit == 0 {
+						t.Errorf("%+v, after %d, once %v: %d asked, %+v %q", c, after, once, hit, r, out)
+					}
+					failed = hit > after
 				}
 			}
 		})

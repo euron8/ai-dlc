@@ -105,7 +105,7 @@ func TestArchPrenonce(t *testing.T) {
 // What the last arm says of the snapshot: the counts its rule gives, and only those.
 func TestArchPrenonceSnapshot(t *testing.T) {
 	basetest.Beside(t)
-	k := retroNew(t)
+	k := retroNewToChange(t, basetest.BetweenRuns)
 	k.schema("pipeline-state-paths.json")
 	text := "# Snapshot\n"
 	for i := range 60 {
@@ -200,7 +200,7 @@ func TestArchWorklist(t *testing.T) {
 
 func TestArchFanout(t *testing.T) {
 	basetest.Beside(t)
-	k := retroNew(t)
+	k := retroNewToChange(t, basetest.BetweenRuns)
 	k.schema("sprint-status.json")
 	k.put("docs/a b.md", strings.Repeat("l\n", 20))
 	k.put("docs/long"+".md", strings.Repeat("a line of the document\n", 1000))
@@ -229,7 +229,7 @@ func TestArchFanout(t *testing.T) {
 
 func TestArchFanoutUnread(t *testing.T) {
 	basetest.Beside(t)
-	k := retroNew(t)
+	k := retroNewToChange(t, basetest.OnlyThisTest)
 	k.put("docs/a"+".md", "x\n")
 	k.put(retroStateRel(retroPlanning, "s3", "new.md"), "x\n")
 	k.commit("base")

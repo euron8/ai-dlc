@@ -40,14 +40,8 @@ func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result
 		return pullStop(w, "apply stamp", err)
 	}
 	// A checkout ends a merge without a word, and leaves a series half done.
-	if what, err := pullOpen(w, gitDir); err != nil {
-		return pullStop(w, "apply", pullUnknown("apply-midway", err))
-	} else if what != "" {
-		state, way := "in progress", "Finish it or abort it first. "+pullAbort
-		if what == pullSeries {
-			state, way = "not ended", pullSeriesEnd()
-		}
-		return pullStop(w, "apply", pullNo("apply-midway", "a %s is %s in the project, and an apply would end it or write into the middle of it. Nothing was written. %s Then run %s.", what, state, way, command(PullApplyVerb)))
+	if err := pullMidway(w, pair, "apply", "an apply would end it or write into the middle of it", carried); err != nil {
+		return pullStop(w, "apply", err)
 	}
 	r, err := pullBegin(w, pair, true)
 	if err != nil {
@@ -492,4 +486,24 @@ func pullDecided(w base.World, made []ApplyDecision) {
 	for _, m := range made {
 		fmt.Fprintln(w.Stdout, pullDecideLine(m.Kind, m.Path, m.Verdict))
 	}
+}
+
+// pullMidway refuses a step in the middle of an operation of git. would is what the step would do there.
+func pullMidway(w base.World, pair pullPair, step, would string, carried bool) error {
+	what, err := pullOpen(w, pair.gitDir)
+	if err != nil {
+		return pullUnknown(step+"-midway", err)
+	}
+	if what == "" {
+		return nil
+	}
+	state, way := "in progress", "Finish it or abort it first. "+pullAbort
+	if what == pullSeries {
+		state, way = "not ended", pullSeriesEnd()
+	}
+	args := []string{pair.from, pair.theirs}
+	if carried {
+		args = append([]string{pullCarriedFlag}, args...)
+	}
+	return pullNo(step+"-midway", "a %s is %s in the project, and %s. Nothing was written. %s Then run %s.", what, state, would, way, applyRun("pull "+step, args...))
 }

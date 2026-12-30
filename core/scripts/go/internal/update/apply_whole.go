@@ -14,14 +14,17 @@ type applyTold struct {
 	Left   []pullNotIn // files that are not as the update leaves them
 	Modes  []pullNotIn // whose mode alone is not the release's
 	Both   []string    // files that both sides changed: whether they were merged cannot be told
+	both   []applyFile // those, for holds
+	Kept   []string    // files that the release takes away and the project changed, which stay
+	Owed   []pullNotIn // settings and a list of skills that the finish left as the release wants them, and that are not so
 	Marked []string    // the ones of those that hold the marks of a merge
 	Unsaid []string    // files of the release that the update cannot place
 	Made   []string    // files made from a template that the release changes
 }
 
 // applyTell looks at each file that the release changes, by the checks of the finish that need no mark of a pull: what is to be written, to be
-// taken away, missing, or in another mode, and the Go tree. It writes nothing. A list of skills to be refiled and settings to be merged are
-// not looked at: the finish that set the stamp did.
+// taken away, missing, or in another mode, and the Go tree. It writes nothing. Settings to be merged and skills to be refiled hold nothing: a
+// person can have kept them so, and the mark that said it is gone.
 func applyTell(w base.World, r ApplyRequest) (out applyTold, err error) {
 	a, err := applyOpen(w, r)
 	if err != nil {
@@ -88,10 +91,17 @@ func applyTell(w base.World, r ApplyRequest) (out applyTold, err error) {
 			if err != nil {
 				return out, err
 			}
-			if there && bytes.Contains(text, []byte("<<<<<<< ")) && bytes.Contains(text, []byte("\n>>>>>>> ")) {
+			if there && f.Theirs.Blob == "" {
+				if one, err := a.shippedAs(applyShips(files), f.Project); err != nil {
+					return out, err
+				} else if !one { // else it is the release's file under the new spelling of this name
+					out.Kept = append(out.Kept, f.Project)
+				}
+			} else if there && bytes.Contains(text, []byte("<<<<<<< ")) && bytes.Contains(text, []byte("\n>>>>>>> ")) {
 				out.Marked = append(out.Marked, f.Project)
 			} else {
 				out.Both = append(out.Both, f.Project)
+				out.both = append(out.both, f)
 			}
 		}
 	}
@@ -104,7 +114,73 @@ func applyTell(w base.World, r ApplyRequest) (out applyTold, err error) {
 			out.Modes = append(out.Modes, pullNotIn{f.Project, applyModeStep(f)})
 		}
 	}
+	out.Owed = a.owed()
 	return out, nil
+}
+
+// holds says whether the project's copy of a file that both sides changed has all that the release changed in it: a merge would change nothing.
+func (t applyTold) holds(w base.World, r ApplyRequest, rel string) (bool, error) {
+	at := slices.IndexFunc(t.both, func(f applyFile) bool { return f.Project == rel })
+	if at < 0 {
+		return false, nil
+	}
+	a, err := applyOpen(w, r)
+	if err != nil {
+		return false, err
+	}
+	x := t.both[at]
+	ours, there, err := a.refs.Proj.Read(rel)
+	if err != nil || !there {
+		return false, err
+	}
+	was, _, err := a.refs.Dist.Show(a.refs.Base, x.Core)
+	if err != nil {
+		return false, err
+	}
+	theirs, _, err := a.refs.Dist.Show(a.refs.Theirs, x.Core)
+	if err != nil {
+		return false, err
+	}
+	if classifyNoText(ours, was, theirs) { // git merges no such file
+		return bytes.Equal(ours, theirs), nil
+	}
+	merged, conflict, err := OvrMergeText(a.refs.Proj, ours, was, theirs, [3]string{})
+	if err != nil || !conflict && bytes.Equal(merged, ours) {
+		return err == nil, err
+	}
+	// The release may have changed only what setup's values write over.
+	if x.Sited = slices.Contains(ClassifySited(), x.Core); !x.Sited {
+		return false, nil
+	}
+	files, err := applyRelease(a.refs.Dist, a.refs.Base)
+	if err != nil {
+		return false, err
+	}
+	x.Base = applyReleaseSide(files, x.Core)
+	if x.Ours, err = applyProjectSide(a.refs.Proj, rel); err != nil {
+		return false, err
+	}
+	err = a.mergeFacts(&x)
+	return x.Site == applySiteSame, err
+}
+
+// owed is what the finish asks of the settings and of the list of skills. What cannot be told is said, and holds nothing either.
+func (a *applyPull) owed() (out []pullNotIn) {
+	switch is, err := applySettingsOwed(a.refs); {
+	case err != nil:
+		out = append(out, pullNotIn{settingsPath, "whether the release's settings are all in it could not be told: " + applyOneLine(err.Error())})
+	case is:
+		out = append(out, pullNotIn{settingsPath, "the release's settings are not all in it. If you did not leave them out on purpose, run `" +
+			NextStep(SettingsMergeVerb, "--base", a.refs.Base, "--theirs", a.refs.Theirs) + "` and deliver again"})
+	}
+	rel, _ := base.MapToInstalled(applySkillSchema)
+	switch skills, err := a.refileOwed(); {
+	case err != nil:
+		out = append(out, pullNotIn{rel, "whether the project added skills to it could not be told: " + applyOneLine(err.Error())})
+	case len(skills) > 0:
+		out = append(out, pullNotIn{rel, "skills the project added to this file of the release are not in " + applySkillsRel + ", where they belong: " + strings.Join(skills, " ")})
+	}
+	return out
 }
 
 // madeChanged is the files of the project made from a template that the release changes.
@@ -129,12 +205,17 @@ func (a *applyPull) madeChanged() (out []string, err error) {
 func (a *applyPull) goTreeLeft(left func(path, why string)) error {
 	tree, why, err := a.goTreeOwed()
 	if err == nil && tree != "" {
-		if len(why) > 0 {
-			tree += ". " + applyGoMend(why, applyGoPut(a.refs.Dist.real, a.refs.Theirs, applyGoTreeRel), applyGoTreeRel)
-		}
-		left(applyGoTreeRel, "it is not, whole, the release's: "+tree)
+		left(applyGoTreeRel, "it is not, whole, the release's: "+a.goTreeWay(tree, why))
 	}
 	return err
+}
+
+// goTreeWay is goTreeOwed's answer with what a person does where no apply puts the tree in place.
+func (a *applyPull) goTreeWay(tree string, why map[string]string) string {
+	if len(why) == 0 {
+		return tree + ". Look that nothing of yours is in there, and take it away"
+	}
+	return tree + ". " + applyGoMend(why, applyGoPut(a.refs.Dist.real, a.refs.Theirs, applyGoTreeRel), applyGoTreeRel)
 }
 
 // ApplyStanding is each file that the release takes away and that still stands in the project as the engine's own copy, and the Go tree

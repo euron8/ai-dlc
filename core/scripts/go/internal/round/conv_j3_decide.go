@@ -7,6 +7,7 @@ import (
 
 	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/prov"
 	"ai-dlc/internal/record"
 )
 
@@ -91,7 +92,7 @@ func convJ3Keys(name string, data []byte, critical bool) (keys []string, heads i
 		upto = p.Shards[0].Line - 1
 	}
 	for i, l := range lines[:upto] {
-		if l != open && strings.HasPrefix(l, open) && !strings.Contains(l, mergeAdvBlockOpen) && !strings.Contains(l, mergeAdvBlockClose) {
+		if l != open && strings.HasPrefix(l, open) && !strings.Contains(l, prov.Marker) && !strings.Contains(l, prov.MarkerEnd) {
 			lines[i], changed = open, true
 		}
 	}

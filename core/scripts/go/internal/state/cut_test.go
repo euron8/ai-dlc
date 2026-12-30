@@ -52,7 +52,7 @@ func TestCommitCut(t *testing.T) {
 		}
 	}
 
-	f := newStoryTransitionTree(t)
+	f := storyTransitionToChange(t, storyTransitionTwoTrees, basetest.BetweenRuns)
 	rel := func(p string) string { return strings.TrimPrefix(p, f.wt+"/") }
 	look := "the views are changed; look at them with: git -C '" + f.wt + "' diff HEAD -- " + rel(f.impl) + " " + rel(f.plan) + "\n"
 	check("story transition", f.w, f.c, look, func(w base.World) base.Result {

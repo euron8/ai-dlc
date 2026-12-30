@@ -3,6 +3,7 @@ package update
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -212,4 +213,75 @@ func (a *applyPull) remove(s applyStep) ([]ApplyRow, error) {
 		a.rep.Decisions = append(a.rep.Decisions, *s.Decision)
 	}
 	return []ApplyRow{s.Row}, nil
+}
+
+// respell gives a file that the release drops and ships under another spelling its new name, where the volume takes the two for one: written
+// and then deleted, it would be gone. It comes before the writes, which find the text they were decided on. steps are given back without
+// its deletion. A run cut short between any two of these does the same again.
+func (a *applyPull) respell(ships map[string]bool, steps []applyStep) (rest []applyStep, err error) {
+	for _, s := range steps {
+		to := ""
+		if s.Kind == applyStepDelete {
+			if to, err = a.shippedName(ships, s.Project); err != nil {
+				return nil, err
+			}
+		}
+		if to == "" {
+			rest = append(rest, s)
+			continue
+		}
+		if _, err := a.place(s.Project, s.Was); err != nil {
+			return nil, err
+		}
+		a.rep.Wrote = true
+		root, dir := a.refs.Proj.Root()+"/", s.Project[:strings.LastIndex(s.Project, "/")+1]
+		if strings.HasPrefix(to, dir) { // else a directory is spelled another way, and its other files keep it as it is
+			// Git's entry of the old name goes, or git keeps that spelling. Exit 1 is one that it will not drop, for it holds a staged version of
+			// the operator's: the delivery tells of the name.
+			if out := a.refs.Proj.Git(nil, "-c", "core.precomposeunicode=false", "--no-optional-locks", "--literal-pathspecs", "rm", "-q", "--cached", "--ignore-unmatch", "--", s.Project); out.Err != nil || out.Exit != 0 && out.Exit != 1 {
+				return nil, fmt.Errorf("the old name %s was not taken out of the index%s", base.ShownName(s.Project), distSaid(out))
+			}
+			if err := a.w.FS.Rename(root+s.Project, root+to); err != nil {
+				return nil, fmt.Errorf("%s was not renamed to %s: %w", base.ShownName(s.Project), base.ShownName(to), err)
+			}
+		}
+		a.rep.Rows = append(a.rep.Rows, applyRowOf(ApplyResolved, "respelled", s.Core, "the release spells its name %s, and this volume takes the two for one file", base.ShownName(to)))
+	}
+	return rest, nil
+}
+
+// respelledFacts: a file that the release ships under the new spelling of a dropped one is there already, with the dropped one's text. The
+// classifier takes it for one that the project added too. Where that text is the engine's own, the release's goes over it. Once it has, the old
+// name reads as a dropped file that the project changed: that one is left out.
+func (a *applyPull) respelledFacts(files []applyFile, now map[string]DistFile) ([]applyFile, error) {
+	ships, blobs, written := applyShips(now), map[string]string{}, map[string]bool{}
+	for core := range now {
+		if at, ok := base.MapToInstalled(core); ok && strings.HasPrefix(core, "core/") {
+			blobs[at] = applyReleaseSide(now, core).Blob
+		}
+	}
+	for _, old := range files {
+		gone := applyActOf(old.Core, old.Bucket) == applyActDelete && applyMayDelete(old.Bucket, old.Ours.Blob, old.Base.Blob, old.Theirs.Blob)
+		kept := applyActOf(old.Core, old.Bucket) == applyActMerge && old.Theirs.Blob == "" && old.Ours.Blob != ""
+		if !gone && !kept {
+			continue
+		}
+		to, err := a.shippedName(ships, old.Project)
+		if err != nil {
+			return nil, err
+		}
+		if to == "" {
+			continue
+		}
+		if kept {
+			written[old.Core] = blobs[to] == old.Ours.Blob
+			continue
+		}
+		for i, x := range files {
+			if x.Project == to && x.Bucket == ClassifyBothAdded && x.Ours == old.Ours && !x.Sited {
+				files[i].Bucket = ClassifyUpstreamAdd
+			}
+		}
+	}
+	return slices.DeleteFunc(files, func(f applyFile) bool { return written[f.Core] }), nil
 }

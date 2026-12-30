@@ -113,6 +113,15 @@ func convNTestRun(t *testing.T, w base.World, at, ids, from string) *convRun {
 	return convTestOpen(t, w, convModeFull, "--series", dir+"/stories-adversarial-p")
 }
 
+// convNMade is a project whose rulebook holds the sentence that dates a round, and convNMadeNone one whose rulebook does not.
+var convNMade, convNMadeNone = convNTestMade(ConvEraToken), convNTestMade("none")
+
+func convNTestMade(book string) *basetest.Prepared {
+	return basetest.Prepare(func(m *basetest.Making) error {
+		return convMadeCommit(m.World, m.World.Root, "2028-01-01T00:00:00Z", convEraRulebook, book+"\n")
+	}, basetest.Installed())
+}
+
 // convNTestBook installs the rulebook with a text and commits it.
 func convNTestBook(t *testing.T, w base.World, text string) {
 	t.Helper()
@@ -138,8 +147,11 @@ func TestConvArmN(t *testing.T) {
 		{"a rulebook without the rule", "none", after, "1=toolu_a", "", "", ""},
 		{"no shard ids", ConvEraToken, after, "none", "", "", ""},
 	} {
-		w, _ := basetest.World(t, basetest.Installed(), basetest.In("sub/dir"))
-		convNTestBook(t, w, c.book)
+		made := convNMade
+		if c.book != ConvEraToken {
+			made = convNMadeNone
+		}
+		w, _, _ := made.Copy(t, basetest.In("sub/dir"))
 		r := convNTestRun(t, w, c.at, c.ids, c.from)
 		if res := r.convArmN(); res != nil {
 			t.Errorf("%s: %+v", c.name, *res)
@@ -167,7 +179,11 @@ func TestConvArmNThroughALink(t *testing.T) {
 		w, _ := basetest.World(t, basetest.Installed())
 		for _, d := range []string{"proj", "real"} {
 			convTestPut(t, w, d+"/st/s1/x", "x\n")
-			convTestGit(t, w, w.Root+"/"+d, "", "init", "-q")
+			if d == c.book {
+				basetest.EmptyAtToChange(t, w, w.Root+"/"+d, basetest.OnlyThisTest)
+			} else {
+				basetest.EmptyAt(t, w, w.Root+"/"+d)
+			}
 		}
 		if err := errors.Join(os.RemoveAll(w.Root+"/proj/st"), os.Symlink("../real/st", w.Root+"/proj/st")); err != nil {
 			t.Fatal(err)
@@ -205,8 +221,7 @@ func (f convNTestFS) ReadDir(p string) ([]string, error) {
 
 func TestConvArmNEdges(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t, basetest.Installed())
-	convNTestBook(t, w, ConvEraToken)
+	w, _, _ := convNMade.Copy(t)
 	open := func() *convRun {
 		return convNTestRun(t, w, "2029-01-01T00:00:00Z", "1=toolu_a", "stories-adversarial-p1.md")
 	}
@@ -259,9 +274,7 @@ func TestConvArmNEdges(t *testing.T) {
 // plain name, and never reads the name as one with no rule.
 func TestConvArmNParentStep(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t, basetest.Installed())
-	convTestGit(t, w, w.Root, "", "init", "-q")
-	convNTestBook(t, w, ConvEraToken)
+	w, _, _ := convNMade.Copy(t)
 	plain := convNTestRun(t, w, "2029-01-01T00:00:00Z", "1=toolu_a 2=toolu_b", "stories-adversarial-p1.md")
 	stepped := convTestOpen(t, w, convModeFull, "--series", w.Root+"/st/s1/../s1/stories-adversarial-p")
 	for name, r := range map[string]*convRun{"plain": plain, "a parent step": stepped} {

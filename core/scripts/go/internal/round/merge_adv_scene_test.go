@@ -76,6 +76,12 @@ func mergeAdvMainTestJSON(t *testing.T, rows ...mergeAdvMainTestObject) string {
 func mergeAdvMainTestNew(t *testing.T, mode, pass string, k int) *mergeAdvMainTestScene {
 	t.Helper()
 	w, ctl := basetest.World(t, basetest.Installed())
+	return mergeAdvMainTestOver(t, w, ctl, mode, pass, k)
+}
+
+// mergeAdvMainTestOver is the scene in a project that is there.
+func mergeAdvMainTestOver(t *testing.T, w base.World, ctl *basetest.Control, mode, pass string, k int) *mergeAdvMainTestScene {
+	t.Helper()
 	storiesTestSchema(t, w, "")
 	s := &mergeAdvMainTestScene{t: t, w: w, ctl: ctl, Mode: mode, Files: map[string]string{}, Raw: map[string]string{}}
 	switch mode {

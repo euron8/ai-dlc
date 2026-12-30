@@ -151,7 +151,7 @@ func TestJoinSpecCheckRepository(t *testing.T) {
 	r.memlog(joinSpecTestRender)
 	r.ledger("")
 	r.want("from a subdirectory", r.records("x"), "", 1, "1 uncorrected")
-	r.git("init", "-q", record.OutputName)
+	basetest.EmptyAt(t, r.w, r.w.Root+"/"+record.OutputName)
 	r.want("a repository of its own", r.records("x"), "skip", 0, "SPEC-RENDER: SKIP write -- R/"+joinSpecTestOwn+" is not in a repository whose top is the project root, so its last commit (the floor) cannot be read")
 }
 

@@ -2,6 +2,8 @@ package update
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -129,6 +131,9 @@ func applyGoPut(dist, ref, place string) string {
 
 // applyGoMend says how a tree that differs from a release so becomes it. put is applyGoPut's line.
 func applyGoMend(why map[string]string, put, place string) string {
+	if modes := applyGoModes(why, place); modes != "" {
+		return "Run `" + modes + "`"
+	}
 	with := ""
 	for _, w := range why {
 		if w != incomingExtra && put != "" {
@@ -138,16 +143,41 @@ func applyGoMend(why map[string]string, put, place string) string {
 	return "Put each edited or missing file back as that release has it" + with + ", move each file that is not the release's out of " + place
 }
 
+// applyGoModes is the line that sets the modes, "" where something else is wrong too or there are too many for a line.
+func applyGoModes(why map[string]string, place string) string {
+	if len(why) > applyGoMost {
+		return ""
+	}
+	signs := map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(why)) {
+		switch why[name] {
+		case incomingNoX:
+			signs["+x"] += " " + nextQuote(place+"/"+name)
+		case incomingIsX:
+			signs["-x"] += " " + nextQuote(place+"/"+name)
+		default:
+			return ""
+		}
+	}
+	var lines []string
+	for _, sign := range slices.Sorted(maps.Keys(signs)) {
+		lines = append(lines, "chmod "+sign+signs[sign])
+	}
+	return strings.Join(lines, " && ")
+}
+
+// applyGoMost is how many files a row names.
+const applyGoMost = 20
+
 // applyGoLines is what is wrong in a place, for a row. A long list is cut, and says so.
 func applyGoLines(place string, f applyGoFound) string {
-	const most = 20
 	if len(f.names) == 0 {
 		return "it holds no file"
 	}
 	var lines []string
 	for i, n := range f.names {
-		if i == most {
-			lines = append(lines, fmt.Sprintf("and %d more", len(f.names)-most))
+		if i == applyGoMost {
+			lines = append(lines, fmt.Sprintf("and %d more", len(f.names)-applyGoMost))
 			break
 		}
 		lines = append(lines, base.ShownName(place+"/"+n)+" "+f.why[n])

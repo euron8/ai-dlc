@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/prov"
 	"ai-dlc/internal/record"
 )
 
@@ -46,7 +47,7 @@ const (
 	briefRegionBegin = "<!-- BEGIN GENERATED: " + "provenance-block/"
 	briefRegionEnd   = "<!-- END GENERATED: " + "provenance-block"
 	briefRegionEndOf = "<!-- END GENERATED"
-	briefRegionBlock = "SKILL_INVOCATION_" + "PROVENANCE v1"
+	briefRegionBlock = prov.Marker
 )
 
 // briefPairSep stands between a stem and its hash in the notarization line a brief gives its reader. It is

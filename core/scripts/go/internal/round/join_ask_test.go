@@ -122,7 +122,7 @@ func TestJoinSeatGitHistory(t *testing.T) {
 	}
 	s.faults("the environment names a repository git cannot open")
 	s.w.Env = env
-	s.git(900, "init", "-q")
+	basetest.EmptyAtToChange(t, s.w, s.w.Root, basetest.BetweenRuns)
 	s.want("no commit yet", undated, nil, "")
 	s.commit(1000)
 	s.want("committed", []string{joinSeatSkipLegacy("p")}, nil, "")
@@ -278,10 +278,11 @@ func TestJoinRoundCommitOtherRepository(t *testing.T) {
 		if err := os.Symlink(other.Root+"/kept/state", state); err != nil {
 			t.Fatal(err)
 		}
-		git := &joinSeatScene{t: t, w: other}
-		git.git(900, "init", "-q")
 		if c.commit {
-			git.commit(1000)
+			basetest.EmptyAtToChange(t, other, other.Root, basetest.OnlyThisTest)
+			(&joinSeatScene{t: t, w: other}).commit(1000)
+		} else {
+			basetest.EmptyAt(t, other, other.Root)
 		}
 		if res := run(); res.Exit != c.exit {
 			t.Errorf("%s: exit %d, want %d", c.label, res.Exit, c.exit)

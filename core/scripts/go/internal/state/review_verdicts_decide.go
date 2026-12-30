@@ -22,16 +22,12 @@ type reviewVerdictsRule struct {
 	round.MergeVerdictRules
 }
 
-// reviewVerdictsGates is the gates a call asks for, each with the name package round has for it.
-func reviewVerdictsGates(gate string) [][2]string {
-	one, two := [2]string{"1", "code-review"}, [2]string{"2", "qa"}
-	switch gate {
-	case "1":
-		return [][2]string{one}
-	case "2":
-		return [][2]string{two}
+// reviewVerdictsGateName is the name package round has for a gate, 1 or 2.
+func reviewVerdictsGateName(gate string) string {
+	if gate == "2" {
+		return "qa"
 	}
-	return [][2]string{one, two}
+	return "code-review"
 }
 
 // reviewVerdictsArgs reads a call. problem says what is wrong with it.
@@ -42,7 +38,7 @@ options:
 		switch a := args[0]; {
 		case a == "--gate":
 			if len(args) == 1 {
-				return "", nil, "--gate takes 1, 2 or both"
+				return "", nil, "--gate takes 1 or 2"
 			}
 			gate, args = args[1], args[2:]
 		case a == "--":
@@ -54,8 +50,8 @@ options:
 			break options
 		}
 	}
-	if gate != "1" && gate != "2" && gate != "both" {
-		return "", nil, "--gate takes 1, 2 or both"
+	if gate != "1" && gate != "2" {
+		return "", nil, "--gate takes 1 or 2"
 	}
 	if len(args) == 0 {
 		return "", nil, "no review file given"
@@ -70,15 +66,13 @@ options:
 // such a path is refused.
 func reviewVerdictsSpaced(path string) bool { return strings.ContainsAny(path, base.SpacesC) }
 
-// reviewVerdictsJudge reads a review file's one verdict and holds it to every rule given. reason is empty when it passes.
-func reviewVerdictsJudge(rules []reviewVerdictsRule, data []byte, path string) (value, reason string) {
-	for _, r := range rules {
-		if value, reason = r.Read(data, path); reason != "" {
-			return "", reason
-		}
-		if !r.Passes(value) {
-			return "", fmt.Sprintf("value '%s' does not pass gate %s", value, r.Gate)
-		}
+// reviewVerdictsJudge reads a review file's one verdict and holds it to the gate's rules. reason is empty when it passes.
+func reviewVerdictsJudge(rule reviewVerdictsRule, data []byte, path string) (value, reason string) {
+	if value, reason = rule.Read(data, path); reason != "" {
+		return "", reason
+	}
+	if !rule.Passes(value) {
+		return "", fmt.Sprintf("value '%s' does not pass gate %s", value, rule.Gate)
 	}
 	return value, ""
 }

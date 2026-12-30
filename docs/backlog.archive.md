@@ -63290,3 +63290,101 @@ Provenance: batch 286, found by the readings of STEPPROSE, RETROSUPP and LEFTOVE
 
 verify: manual
 
+## BL-1409 — the provenance block of a story in Go: check it, stamp it, find a stray one
+
+**LANDED (v0.1551.0).** Batch 286. Items 1 to 6, 8 and 9 are built by Go unit L2 (v0.1434.0), item 7 by BL-1478 (v0.1475.0), item 10 by cluster PROVREADER (v0.1548.0) and item 11 by cluster PROVREADER2. The old scripts are deleted and nothing calls them.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/prov/`, `core/scripts/go/internal/base/installroot_l2.go` and `core/scripts/go/internal/jointest/prov_schema_test.go`.
+
+Goal, one done condition: every provenance block is checked, every story stamped and every out-of-place party-mode block found through package `prov`, and the two shell scripts have no caller.
+
+Work list:
+
+1. BUILT. The schema loader: `core/schemas/provenance-block.json` is found under the project root in either layout, then under the tree the programs were started from, and parsed into the envelope, patterns, known skills, renames, lens pins, stray-scan lists, fields and profiles. There is no built-in copy: a schema that is absent, unparseable or holds a pattern that does not compile is exit 2 in every verb.
+2. BUILT. The two readers of a block, exported for the later units that read pass files: the strict one (the exact opening and closing text, with offsets and line numbers) and the loose one (opened by any line holding the marker, closed by the END word, or never). One tokenizer for fields. The body hash a stamp writes as `artifact_sha`.
+3. BUILT. `ai-dlc provenance check <artifact> [--require-skill S | --allow-missing]`, with the rules of `validate-provenance-block.sh`: malformed is not absent, required fields, enums, patterns, placeholder ids, the counts a verdict and a known skill need, the pin through a rename in both directions, the lens pin, the retired pin, the retro's party-mode block.
+4. BUILT. `ai-dlc provenance strays`: the walk of the whole tree under the root for a party-mode block in a file that is no home for one.
+5. BUILT. `ai-dlc provenance stamp (--terminal F | --series P) [--profile N] [--tool-use-id T] [--check] <story>...`: the terminal pass's block written onto each story, or with `--check` compared and nothing written.
+6. BUILT. The rows of what replaces each form of the two scripts, in `replaced_l2.go`, with a test that each names a verb the package registers; three forms have no command and are Go functions (`AcceptedSkills`, `AcceptsAtPair`, `SchemaPath`). One join test runs the three verbs on the schema that ships.
+7. BUILT by BL-1478 (0.1475.0): every caller: the gate, the retro gate, the round's merge, the push program and the CI template.
+8. BUILT. The stray walk opens only plain files, by the base package's own answer about what kind of file a path is: a pipe, a socket or a device is passed over whatever size it reports and is not counted as unread; one at the top of the root is not counted as walked either, so a root with nothing else to walk gets no verdict. An empty plain file is read like any other, so one that cannot be read is counted as unread, as the shell's grep counts it.
+9. BUILT. One file per path. The stamp, the check, the `--series` directory, the extension file the variable names and the story a one-shot names in its block each resolve the path given once, links followed as the system follows them, and that one resolved path is what is read, judged and written. Before, a pass or story was read by its path as text and written through its links, so a path that steps back out of a linked directory (`work/ln/../one.md`) was read beside the link and written beside the link's target: the stamp replaced another file or made a new one, exit 0, and the check judged a file the caller's other tools do not open. A path through a plain file (`a.md/../b.md`) is refused with the other refusals, before the first write. The package no longer makes a path absolute by rewriting its text. A retro or a fold residue is known by the name the caller wrote (empty and `.` steps dropped, each `..` step taken as the system takes it: out of a link, from where the link leads) or by the name the file really has. Not covered, where the shell still holds the file to the retro rule: a path that steps back out of the retro's own linked directory and in again. An extension path or a one-shot's named story that leads nowhere or through a plain file is no refusal: it counts as no extension, or as not the story being stamped.
+10. BUILT. The reader of the fold rule, which refuses a block that could be read in two ways, is package `prov`'s (`PlainText`, `PlainBlocks`, `PlainField`), its answers unchanged; `checks/spawn_fold_decide.go` holds no parser. `round/merge_adv_header_decide.go` asks `prov.Unfilled` whether a field is still its taught placeholder, the same test `provenance check` and `provenance stamp` make (BL-1401 item 10). Its test of `invoked_at` stays its own: it is narrower than the schema's.
+11. BUILT. Every reader that looks for a block by its marker takes the block's beginning and end from package `prov` (`prov.Scan`, with the words `prov.Marker` and `prov.MarkerEnd`; `LooseBlocks` uses it too). In package `round`: `MergeAdvFindings`, `ConvBlockField`, `mergeAdvOutLess`, `convHeaderRead`, `convBadBytes`, `convKFirstArtifact`, `MergeAdvFenceLines`, `mergeAdvLoopAdd` and `joinCoeKeys`; `convJ3Keys` and `briefRegion` read no block and only look for the words. Each keeps its own rule for a value: a convergence reader takes the first line of a key and keeps a comment, where `prov.Fields` takes the last and cuts it (BL-1401 item 13). A line that holds both words opens a block, but for `joinCoeKeys` and `mergeAdvOutLess`, where it closes one. In package `checks`, `spawnCredited` reads its ids by `prov.FieldAll`. The words are constants, not read from the schema: a project that changes the marker in its own schema is followed by package `prov` and not by `round`, as before. Not moved, each with its reason: `PlainBlocks`, inside package `prov`, has stricter rules of its own for what a block is and refuses a text that can be read in two ways; `strayIn`, inside package `prov` too, cuts the generated regions of a text out first and stops at the first party-mode block; `checks/attest_decide.go` writes a block as a probe's text and reads none; `checks/writefmt_decide.go` holds the marker as a row of its table of formats and reads no field; `transitionNamesStory` of package `gate` takes an `artifact:` line anywhere in a review, on purpose, for a match only asks for one check more; `archField` of package `state` reads a pass by the last line of a key and looks for no marker (BL-1401 item 15). Tests: `TestOnlyProvSpellsTheMarker`, which names the two files of package `checks`, and `TestProvenanceMarkersAndPlaceholdersOnTheShippedSchema`.
+
+Result: on nine story shapes (newlines, carriage returns with and without a newline, no final newline, a no-break space or a unit separator at the end, a block mid-file, two blocks, a fenced envelope) the Go stamp and the shell stamp wrote byte-equal stories, each program's `--check` passed the other's stories, and on sixteen check inputs and five trees the two gave the same exit.
+
+What differs from the shell, on purpose: a refused stamp leaves the pass untouched (the shell had already written the id into it before a one-shot's bind refused or a later story could not be read); the id is written into the block that was read, the last, not into the first envelope of the pass; a required field whose whole value is a comment is not copied onto stories; `artifact:` is the story's path from the root, and a story stamped under another spelling of its path is current; `--terminal` with `--series`, and a profile no story is stamped under, are exit 2; a broken extension file, an artifact, pass or story that exists and cannot be read or is not UTF-8, and a schema that cannot be found are exit 2 (the shell: 1); a retro is known by its path from the root however the caller names it, so `retro.md` named from inside its directory is held to the retro rule and a path that merely ends like one under another directory name is not; the stray scan takes no path arguments; a link under another name that leads to a retro or a fold residue is held to that file's rule (the shell goes by the written name alone); a stamp given a path through a plain file after other stories is exit 2 with nothing written (the shell: 1, the earlier stories stamped).
+
+Limits: the pipeline runs on these since 0.1475.0 (BL-1478). The stray walk reads every plain file it reaches whole, where the shell asked grep for the files holding the marker; its cost on a push is not measured. A party-mode block between a hand-written `BEGIN GENERATED: provenance-block/` line and its END line is cut out and never judged, as in the shell. An envelope quoted inside a code fence is read as a block by both readers, as in the shell (BL-1390's item; one test per reader pins it). The schema's patterns are compiled by Go's matcher with the whitespace escape widened to the shell's set and `\d` taking the ASCII digits only; a pattern using a construct Go lacks is exit 2 at load. The extension file named by `AI_DLC_KNOWN_SKILLS_EXT` set to empty cannot be told from unset by a verb; a Go caller says "no extension" with an option.
+
+Step: n/a
+
+Provenance: batch 286, Go unit L2, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1598 — a Go test run that is stopped leaves go's temporary directory behind
+
+**DEFECT.** On 2026-12-30, about 04:12, the system's temporary directory of the machine where ai-dlc is built held 299 directories named `go-build*`. 264 of them had last changed more than an hour before.
+
+Cause, read in the source of go 1.27.5: go makes such a directory for each run (`cmd/go/internal/work/action.go`) and removes it in its own exit functions. It catches INT and QUIT only (`cmd/go/internal/base/signal_unix.go`), so a go that TERM or KILL ends leaves the directory. `release go-test` and `release go-gate` pass every signal they get on to go as TERM. A package stopped for its silence gets QUIT first, and TERM only when it has not ended 30 seconds later.
+
+Not shown: that the 264 come from such stops. None was traced to the run that made it, and a go typed by hand leaves the same name. What they hold on disk was not measured.
+
+Goal, one done condition: a run of `release go-test` or `release go-gate` that a signal stops leaves no temporary directory of go.
+
+Work list:
+
+1. BUILT. The verb makes a directory for the go of each package, `run-<pid>-<package>.work` in the place that `AI_DLC_GO_CACHE` names, and hands it to go as `TMPDIR`, which is no input of a pass (BL-1591). go's own directory lies in it, and so does what a test makes whose package does not use `basetest`; that kit gives its test processes a directory elsewhere, as before. `GOTMPDIR` does not serve: package testing makes every `t.TempDir()` below it, so the directories of all tests would move. Where that place is not there, the directory cannot be made, or what stood at its name cannot be removed, go has the caller's, as before. With go's flag `-work`, which asks for go's directory to stay, it has the caller's too.
+2. BUILT. The verb removes it with all that is in it when the package has ended, and after a signal once the commands' process groups are gone. That holds for a run with a flag of go test too. It removes only such a directory of its own run, says in a line when it refuses a path or cannot remove one, goes on past what cannot be removed, and removes a link as a link. What another run left at the name goes before go starts.
+
+Limits:
+
+- A verb that is itself ended by KILL leaves the directory, now in the place that `AI_DLC_GO_CACHE` names. The push hook removes that whole place at its own end.
+- Not covered: the push hook's `go vet`, the `go test` of a `verify:` line of this backlog, the `go build` of `core/scripts/go/launch`, and a go typed by hand.
+- What a test program that does not link `basetest` leaves in the temporary place goes with the directory. Seven packages have such tests. Those of `internal/base/lazyre`, `internal/basetest/routine` and `internal/basetest/share` make no file. The four shares of package `update` (`apply`, `finish`, `half`, `pull`) start a go of their own, whose directory lies in the same place and goes with it; the tests that this go runs link `basetest`.
+- The variables that only name a place (`HOME`, `TMPDIR` and the build caches) are no input of a pass (BL-1591). So a change of what the verb gives go in one of them, here `TMPDIR`, voids no recorded pass, and neither a session's run nor the gate runs a package again for that reason. `internal/update` and `internal/update/apply` were run for this change by hand, with a flag of go test; that `finish`, `half` and `pull`, which start their go by the same `share.go`, are not moved is read, not run.
+- The directories that stood there on 2026-12-30 are not removed by this change.
+
+Step: n/a
+
+Provenance: batch 286, cluster GOBUILDDIRS, from a reading of cluster CHECKSGIT2; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1551.0).** Batch 286, cluster GOBUILDDIRS. Items 1 and 2.
+
+verify: sh cd core/scripts/go || exit 9; grep -q "^func goTestStoppedLeavesNothing(" internal/release/gotest_ending_test.go || exit 9; n="$(go test -count=1 -v -run "^(TestGoTestStoppedLeavesNoCommand|TestGoTestTemporaryDirectoryFollowsNoLink|TestGoTestRemovesItsOwnDirectoryAlone|TestGoTestLeavesTheDirectoryAskedFor)$" ./internal/release | grep -cE "^--- PASS: TestGoTest(StoppedLeavesNoCommand|TemporaryDirectoryFollowsNoLink|RemovesItsOwnDirectoryAlone|LeavesTheDirectoryAskedFor) ")"; [ "$n" = 4 ] || exit 1
+
+## BL-1596 — `review verdicts --gate both` could pass no file
+
+**DEFECT.** Gate 1 passes on `APPROVED` alone and gate 2 on `PASS` alone, and a review file with two different verdicts is refused. So the answer of `--gate both` was always `FAIL`, or exit 2, whatever the review said, while two places of `gate-validation.md` offered it as the call for a file that both gates cite.
+
+1. BUILT. `--gate` takes 1 or 2; `both` is a wrong call, exit 2, with no verdict line. The other way, letting `both` take either word, is not taken: one review would then answer for two gates.
+2. BUILT. `gate-validation.md` has a file cited for both gates read once at each gate. One of the two prints `FAIL`, as `--gate both` did, and the step says that each gate needs a review file of its own.
+
+Not known: whether a project ever cited one file for both gates.
+
+Done when: no form of the call has an answer that is fixed before the file is read, and a file cited for both gates still fails Check 1.
+
+**LANDED (v0.1551.0).** Batch 286, cluster VERDICTSBOTH. Both items are built.
+
+verify: sh cd core/scripts/go || exit 9; grep -qF '{[]string{"--gate", "both", "a"}, "", nil}' internal/state/review_verdicts_decide_test.go || exit 1; n="$(go test -count=1 -v -run "^(TestReviewVerdictsArgs|TestReviewVerdictsCannotRun)$" ./internal/state | grep -cE "^--- PASS: (TestReviewVerdictsArgs|TestReviewVerdictsCannotRun) ")"; [ "$n" = 2 ] || exit 3
+
+## BL-1597 — `check request-coverage` counted an identifier as covered when the scope held only a longer one
+
+**DEFECT.** The check looked for an identifier of the operator's request anywhere in the text of this sprint's bullets. In a project installed from 0.1548.0, a request for `LR-S9-1` passed on a bullet `LR-S9-12`, `CAP-1` on `CAP-12`, `CO-S6-ALPHA` on `CO-S6-ALPHABET` and `Epic-QR` on `Epic-QRS`. What the operator asked for could be left out with the check reading PASS.
+
+1. BUILT. The bullets are read for identifiers by the reader that reads the request, and an identifier is covered by the same one alone. One wrapped in markdown emphasis or code, as in `_CAP-1_`, covers; `xCAP-1` and `x_CAP-1` do not.
+2. BUILT. The request is read the same way. An identifier written there as `_CAP-1_`, `__CAP-1__` or `_Epic-QR_` was not read, with no word said: alone, the check said that it examined nothing and gave SKIP, exit 0.
+3. BUILT. The refusal says that a longer identifier does not name the one asked for, which part of a bullet counts, and that any identifier of its series covers a range.
+4. BUILT. `CAP-1a` is a capability of its own (`gate-validation.md`): it does not cover `CAP-1`, nor `CAP-1` or `CAP-1b` it. `CAP-1s` is read as the plural of `CAP-1`.
+
+As before: a range in the request is covered by its series prefix; a range in a bullet covers the identifier it opens with; `LR-S9-9a` is read as `LR-S9-9` (`requirements.md`); a `NOT-IN-SCOPE` comment names its identifier whole.
+
+The change can turn a PASS or a SKIP into a FAIL; a SKIP into a PASS where the scope covers the identifier; and any answer into exit 2 where a character outside ASCII touches an identifier in underscores. It turns a FAIL into a PASS in one case: the request names `CAP-1a` and a `NOT-IN-SCOPE` comment names `CAP-1a`, which was compared with `CAP-1` before. Not measured: how many briefs of a project shorten an identifier.
+
+Done when: a single identifier of the request, as the check reads it, is covered only by itself, by a range that opens with it, or by its own `NOT-IN-SCOPE` comment, and a range by any identifier of its series or its own comment.
+
+**LANDED (v0.1551.0).** Batch 286, cluster VERDICTSBOTH. All four items are built.
+
+verify: sh cd core/scripts/go || exit 9; grep -qF '{"a longer number", "LR-S9-1", "- **LR-S9-12 (x):**", false}' internal/checks/coverage_test.go || exit 1; n="$(go test -count=1 -v -run "^(TestCoverageIdentifiers|TestCoverageJudge|TestCoverageJudgeWholeIdentifiers)$" ./internal/checks | grep -cE "^--- PASS: (TestCoverageIdentifiers|TestCoverageJudge|TestCoverageJudgeWholeIdentifiers) ")"; [ "$n" = 3 ] || exit 3

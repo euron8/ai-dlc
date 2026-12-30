@@ -15,7 +15,7 @@ import (
 )
 
 // typedPrints are the functions that make a command of this program out of words.
-var typedPrints = map[string]bool{"NextStep": true, "applyRun": true, "next": true, "restore": true, "pullDeliverAgain": true, "pullFinishThat": true, "applyReadoptStep": true, "command": true, "pullBaseShown": true, "applyDeriveOwedCheck": true}
+var typedPrints = map[string]bool{"NextStep": true, "applyRun": true, "next": true, "restore": true, "pullDeliverAgain": true, "pullFinishThat": true, "applyReadoptStep": true, "command": true, "pullBaseShown": true, "applyDeriveOwedCheck": true, "nextShowTo": true}
 
 // typedNames are the constants that hold a program's place: a function that uses one makes a command by itself.
 var typedNames = map[string]bool{"NextProgram": true, "applyDeriveProgram": true}
@@ -115,7 +115,7 @@ var typedJoin = map[string][]string{
 	"sameOrigin `git --git-dir":                               {"TestCloneOriginIsFollowed"},
 	"pullOnce `git reset":                                     {"TestDeliverWithoutRecords"},
 	"pullOpen `git am":                                        {"the name of what is in progress"},
-	"pullSeriesEnd `git cherry-pick":                          {"TestDeliverInASeries"},
+	"pullSeriesEnd `git cherry-pick":                          {"TestDeliverInASeriesOfReverts"},
 	"pullModeLeft pullDeliverAgain":                           {"TestDeliverIsNotHeld"},
 	"pullModeLeft `git update-index":                          {"TestDeliverIsNotHeld"},
 	"pullMidwayWords `git reset":                              {"TestDeliverInTheMiddle"},
@@ -131,7 +131,14 @@ var typedJoin = map[string][]string{
 	"pullForeignWords pullDeliverAgain":                       {"TestDeliverWithoutRecords"},
 	"pullLeftoverTests applyRun":                              {"TestPullResolveNamesLeftoverTests"},
 	"pullNotWholeWords `git checkout":                         {"TestDeliverWithoutRecords"},
-	"pullNotWholeWords `git show":                             {"TestDeliverWithoutRecords"},
+	"pullNotWholeWords nextShowTo":                            {"TestDeliverWithoutRecords"},
+	"restore nextShowTo":                                      {"TestApplyPlacedIsFollowed"},
+	"classifyShowTo nextShowTo":                               {"TestCoreDriftIsFollowed"},
+	"applyAfterHooks nextShowTo":                              {"TestAfterWriteWaysAreFollowed"},
+	"finishRefile nextShowTo":                                 {"TestFinishWaysAreFollowed"},
+	"stampBack nextShowTo":                                    {"TestFinishStampedAndMarkedIsFollowed"},
+	"owed NextStep":                                           {"TestDeliverTellsOfOwedSettings"},
+	"body pullDeliverAgain":                                   {"TestPullDeliver"},
 	"ApplyReadoptMerge applyRun":                              {"TestOverrideWaysAreFollowed"},
 	"ClassifyRegister applyRun":                               {"TestRegisterIsFollowed"},
 	"applyDeriveJoined applyDeriveProgram":                    {"TestUnreadRecordIsFollowed"},
@@ -206,7 +213,7 @@ var typedJoin = map[string][]string{
 	"leftNotes pullDeliverAgain":                              {"TestDeliverAgentsNoteIsFollowed"},
 	"markerStays `rm -":                                       {"TestMarkThatStaysIsFollowed"},
 	"next NextStep":                                           {"makes the words for its callers"},
-	"next next":                                               {"TestFinishStampedAndMarkedIsFollowed"},
+	"next next":                                               {"TestFinishStampedAndMarkedIsFollowed", "TestFinishStampedAndMarkedIsFollowed"},
 	"notApplied applyRun":                                     {"TestRefusalsAreFollowed", "TestRefusalsAreFollowed"},
 	"notOurs `git checkout":                                   {"TestPullWaysAreFollowed"},
 	"notOurs `git log":                                        {"TestPullDeliver"},
@@ -221,13 +228,14 @@ var typedJoin = map[string][]string{
 	"pullAgentsNote `git add":                                 {"TestDeliverAgentsNoteIsFollowed"},
 	"pullApply NextStep":                                      {"TestPullWaysAreFollowed"},
 	"pullApply applyRun":                                      {"makes the words for its callers"},
-	"pullApply command":                                       {"pullApplyAfterStop", "TestApplyInTheMiddle", "TestPullWaysAreFollowed"},
+	"pullApply command":                                       {"pullApplyAfterStop", "TestPullWaysAreFollowed"},
+	"pullMidway applyRun":                                     {"TestApplyInTheMiddle"},
 	"pullArm applyRun":                                        {"TestApplyUnrecordedGoesOn", "TestRefusalsAreFollowed"},
 	"pullAskedNotes `git diff":                                {"TestDeliverNotesAreTyped"},
 	"pullBaseShown `git show":                                 {"TestPullWaysAreFollowed"},
 	"pullCommits applyRun":                                    {"TestPullWaysAreFollowed", "TestPullWaysAreFollowed"},
 	"pullDeliverAgain applyRun":                               {"makes the words for its callers"},
-	"pullFinishThat applyRun":                                 {"makes the words for its callers"},
+	"pullFinishThat applyRun":                                 {"TestPullWaysAreFollowed", "makes the words for its callers"},
 	"pullFinishThat pullBaseShown":                            {"TestPullWaysAreFollowed"},
 	"pullHookedWords `git reset":                              {"TestDeliveryWaysAreFollowed"},
 	"pullHookedWords applyRun":                                {"TestDeliveryWaysAreFollowed"},
@@ -255,7 +263,7 @@ var typedJoin = map[string][]string{
 	"pullSnapshotTake `git stash":                             {"TestRefusalsAreFollowed"},
 	"pullSnapshotTake `rm -":                                  {"TestRefusalsAreFollowed"},
 	"pullSnapshotTake pullFinishThat":                         {"TestPullWaysAreFollowed", "TestPullWaysAreFollowed"},
-	"pullStampGate applyRun":                                  {"TestPullWaysAreFollowed", "TestRefusalsAreFollowed", "TestRefusalsAreFollowed"},
+	"pullStampGate applyRun":                                  {"TestPullWaysAreFollowed", "TestPullWaysAreFollowed", "TestRefusalsAreFollowed", "TestRefusalsAreFollowed"},
 	"pullStampGate pullBaseShown":                             {"TestPullWaysAreFollowed"},
 	"pullUntangleWords `gh pr create":                         {"TestPullDeliver"},
 	"pullUntangleWords `git add":                              {"TestPullLinesAreTyped"},
@@ -288,7 +296,6 @@ var typedJoin = map[string][]string{
 	"sh `git -C":                                              {"an example for the user who writes a receipt"},
 	"staged `git diff":                                        {"says how a command of its own ended"},
 	"stampBack `git checkout":                                 {"TestFinishStampedAndMarkedIsFollowed"},
-	"stampBack `git show":                                     {"TestFinishStampedAndMarkedIsFollowed"},
 	"step NextStep":                                           {"made for a step that writes, which prints it nowhere"},
 	"then applyRun":                                           {"TestGatesAreFollowed", "TestGatesAreFollowed"},
 	"unhidden `git update-index":                              {"TestSelfupHiddenIsFollowed", "TestSelfupHiddenIsFollowed"},

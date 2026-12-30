@@ -229,7 +229,7 @@ func TestSyncIgnoreDeclaration(t *testing.T) {
 // Must-not 17: a tracked path under a pattern is named after a write and stays tracked; nothing is staged.
 // Outside a repository nothing is said. Must-not 31: the root is the World's, with no layout marker in it.
 func TestSyncIgnoreTracked(t *testing.T) {
-	w, c := basetest.World(t, basetest.Installed())
+	w, c := basetest.WorldToChange(t, basetest.OnlyThisTest, basetest.Installed())
 	syncTestStateSchema(t, w, syncTestStatePaths)
 	syncTestPut(t, w, "zz-state/scratch/a.txt", "a\n")
 	syncTestPut(t, w, "zz-state/scratch/b.txt", "b\n")
@@ -383,7 +383,7 @@ func TestSyncIgnoreKeyCase(t *testing.T) {
 // Must-not 17: git that cannot list what is tracked is never "nothing is tracked". The block is in place by
 // then, and the refusal says so.
 func TestSyncIgnoreGitCannotList(t *testing.T) {
-	w, c := basetest.World(t, basetest.Installed())
+	w, c := basetest.WorldToChange(t, basetest.OnlyThisTest, basetest.Installed())
 	syncTestStateSchema(t, w, syncTestStatePaths)
 	syncTestPut(t, w, "zz-state/scratch/a.txt", "a\n")
 	if out := base.Git(w, w.Root, "add", "zz-state/scratch"); out.Err != nil || out.Exit != 0 {

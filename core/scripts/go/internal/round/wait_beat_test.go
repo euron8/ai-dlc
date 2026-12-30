@@ -30,8 +30,14 @@ type waitBeatTest struct {
 
 func waitBeatNew(t *testing.T, opts ...basetest.Option) *waitBeatTest {
 	t.Helper()
-	b := &waitBeatTest{t: t}
-	b.w, b.c = basetest.World(t, opts...)
+	w, c := basetest.World(t, opts...)
+	return waitBeatIn(t, w, c)
+}
+
+// waitBeatIn is the session in a project that is there.
+func waitBeatIn(t *testing.T, w base.World, c *basetest.Control) *waitBeatTest {
+	t.Helper()
+	b := &waitBeatTest{t: t, w: w, c: c}
 	b.c.SetNow(time.Now())
 	home := t.TempDir()
 	b.c.SetEnv("HOME", home)

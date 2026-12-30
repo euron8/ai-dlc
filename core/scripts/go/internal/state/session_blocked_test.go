@@ -2,6 +2,7 @@ package state
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -129,32 +130,96 @@ const (
 	sessionTestOld2 = "_bmad" + "-output/implementation-artifacts/sprint-7-two.md"
 )
 
-func sessionTestRemedyWorld(t *testing.T) (base.World, *basetest.Control, *int) {
-	t.Helper()
-	basetest.Alone(t)
-	w, c := sessionTestWorld(t, basetest.Installed())
-	return w, c, sessionTestMisplaced(t, w, c)
+var (
+	sessionTestMisplaced = basetest.Prepare(sessionTestMisplace, basetest.Installed())
+
+	// sessionTestRefusable names a remote too, so that a push of it can be refused.
+	sessionTestRefusable = basetest.Prepare(func(m *basetest.Making) error {
+		return errors.Join(sessionTestMisplace(m), sessionTestRemote(m))
+	}, basetest.Installed())
+
+	// sessionTestTwoTrees has a linked worktree at the same commit, and sessionTestThreeTrees two.
+	sessionTestTwoTrees   = basetest.Prepare(sessionTestLinked("second"), basetest.Installed())
+	sessionTestThreeTrees = basetest.Prepare(sessionTestLinked("second", "third"), basetest.Installed())
+
+	// sessionTestStoppedRemedy is what a remedy leaves that was stopped after its moves, over a handoff commit of its own: the
+	// commit below was refused.
+	sessionTestStoppedRemedy = basetest.Prepare(func(m *basetest.Making) error {
+		w := m.World
+		return errors.Join(sessionTestMisplace(m), record.PrepushAppend(w, w.Root, record.PrepushKindRefused, ""),
+			sessionTestFiles(w, map[string]string{record.OutputName + "/log.md": "x\n"}), sessionTestStopIn(w, true))
+	}, basetest.Installed())
+)
+
+func sessionTestMisplace(m *basetest.Making) error {
+	files := syncPathsTestFiles(m.World.Layout, "")
+	files[sessionTestOld1], files[sessionTestOld2] = "one\n", "two\n"
+	return errors.Join(sessionTestFirst(m), sessionTestCommit(m.World, "misplaced", files))
 }
 
-// sessionTestRemedyWorldToChange is the same for a test that changes the repository with git, and says why.
-func sessionTestRemedyWorldToChange(t *testing.T, why basetest.WhyChange) (base.World, *basetest.Control, *int) {
+func sessionTestLinked(names ...string) func(m *basetest.Making) error {
+	return func(m *basetest.Making) error {
+		err := errors.Join(sessionTestMisplace(m), sessionTestRemote(m))
+		for _, name := range names {
+			err = errors.Join(err, sessionTestGits(m.World, []string{"worktree", "add", "-q", "--detach", m.Place(name)}))
+		}
+		return err
+	}
+}
+
+func sessionTestRemedyWorld(t *testing.T) (base.World, *basetest.Control, *int) {
+	t.Helper()
+	return sessionTestRemedyCopy(t, sessionTestMisplaced)
+}
+
+func sessionTestRemedyCopy(t *testing.T, made *basetest.Prepared) (base.World, *basetest.Control, *int) {
+	t.Helper()
+	basetest.Alone(t)
+	w, c := sessionTestCopy(t, made)
+	return w, c, sessionTestPathRule(t)
+}
+
+// sessionTestTrees is a World over the main tree of a copy, and one over each linked worktree.
+func sessionTestTrees(t *testing.T, made *basetest.Prepared, names ...string) (w base.World, c *basetest.Control, linked []base.World) {
+	t.Helper()
+	return sessionTestOver(t, names, func() (base.World, *basetest.Control, basetest.Places) { return made.Copy(t) })
+}
+
+// sessionTestTreesToChange is the same for a test that changes them with git between runs.
+func sessionTestTreesToChange(t *testing.T, made *basetest.Prepared, names ...string) (w base.World, c *basetest.Control, linked []base.World) {
+	t.Helper()
+	return sessionTestOver(t, names, func() (base.World, *basetest.Control, basetest.Places) {
+		return made.CopyToChange(t, basetest.BetweenRuns)
+	})
+}
+
+func sessionTestOver(t *testing.T, names []string, copied func() (base.World, *basetest.Control, basetest.Places)) (w base.World, c *basetest.Control, linked []base.World) {
 	t.Helper()
 	basetest.Alone(t)
 	sessionTestHome(t)
-	w, c := basetest.WorldToChange(t, why, basetest.Installed())
-	w = sessionTestFirst(t, w)
-	return w, c, sessionTestMisplaced(t, w, c)
+	w, c, places := copied()
+	w = sessionTestNamed(w)
+	for _, name := range names {
+		v := w
+		v.Root, v.Cwd = places[name], places[name]
+		linked = append(linked, v)
+	}
+	sessionTestPathRule(t)
+	return w, c, linked
 }
 
-// sessionTestMisplaced commits the two files and puts the stand-in in the rule's place. What it gives is a number the
-// stand-in adds to its count.
-func sessionTestMisplaced(t *testing.T, w base.World, c *basetest.Control) *int {
+// sessionTestRemedyWorldToChange is the same for a test that changes the repository with git, and says why.
+func sessionTestRemedyWorldToChange(t *testing.T, made *basetest.Prepared, why basetest.WhyChange) (base.World, *basetest.Control, *int) {
 	t.Helper()
-	syncPathsTree{t, w, c}.declare("")
-	syncTestPut(t, w, sessionTestOld1, "one\n")
-	syncTestPut(t, w, sessionTestOld2, "two\n")
-	sessionTestGit(t, w, "add", "-A", "-f")
-	sessionTestGit(t, w, "commit", "-q", "-m", "misplaced")
+	basetest.Alone(t)
+	sessionTestHome(t)
+	w, c, _ := made.CopyToChange(t, why)
+	return sessionTestNamed(w), c, sessionTestPathRule(t)
+}
+
+// sessionTestPathRule puts the stand-in in the rule's place. What it gives is a number the stand-in adds to its count.
+func sessionTestPathRule(t *testing.T) *int {
+	t.Helper()
 	extra := 0
 	kept := sessionArtifactPaths
 	sessionArtifactPaths = func(w base.World) base.Result {
@@ -386,29 +451,41 @@ func TestSessionRemedyRestored(t *testing.T) {
 func sessionTestStop(t *testing.T, w base.World, commit bool) (before string) {
 	t.Helper()
 	before = sessionTestTree(t, w)
-	head := sessionTestGit(t, w, "rev-parse", "HEAD")
-	if commit {
-		sessionTestGit(t, w, "add", "-A", "--", record.OutputName)
-		sessionTestGit(t, w, "commit", "-q", "-m", SessionHandoffSubject)
-	}
-	plan := SyncArtifactPaths(w, nil)
-	pairs, ok := sessionPlannedPairs(plan.Exit, plan.Status, plan.Values, "2")
-	if !ok {
-		t.Fatalf("no plan: %+v", plan)
-	}
-	for at, text := range map[string]string{sessionRemedyMarkerName: head + "\n", sessionRemedyLogName: sessionPairsText(head, pairs)} {
-		if err := os.WriteFile(filepath.Join(w.Root, ".git", at), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if r := SyncArtifactPaths(w, []string{"--apply"}); r.Exit != 0 {
-		t.Fatalf("apply: %+v", r)
+	if err := sessionTestStopIn(w, commit); err != nil {
+		t.Fatal(err)
 	}
 	return before
 }
 
+func sessionTestStopIn(w base.World, commit bool) error {
+	out := base.Git(w, w.Root, "rev-parse", "HEAD")
+	head := strings.TrimSpace(string(out.Stdout))
+	if out.Err != nil || out.Exit != 0 {
+		return fmt.Errorf("no HEAD: %v exit %d", out.Err, out.Exit)
+	}
+	if commit {
+		if err := sessionTestGits(w, []string{"add", "-A", "--", record.OutputName}, []string{"commit", "-q", "-m", SessionHandoffSubject}); err != nil {
+			return err
+		}
+	}
+	plan := SyncArtifactPaths(w, nil)
+	pairs, ok := sessionPlannedPairs(plan.Exit, plan.Status, plan.Values, "2")
+	if !ok {
+		return fmt.Errorf("no plan: %+v", plan)
+	}
+	for at, text := range map[string]string{sessionRemedyMarkerName: head + "\n", sessionRemedyLogName: sessionPairsText(head, pairs)} {
+		if err := os.WriteFile(filepath.Join(w.Root, ".git", at), []byte(text), 0o644); err != nil {
+			return err
+		}
+	}
+	if r := SyncArtifactPaths(w, []string{"--apply"}); r.Exit != 0 {
+		return fmt.Errorf("apply: %+v", r)
+	}
+	return nil
+}
+
 func TestSessionRemedyRecovery(t *testing.T) {
-	w, c, _ := sessionTestRemedyWorld(t)
+	w, c, _ := sessionTestRemedyWorldToChange(t, sessionTestMisplaced, basetest.BetweenRuns)
 	sessionTestRecord(t, w, record.PrepushKindRefused) // so that nothing follows the recovery
 	for _, name := range []string{"every move made", "one move made", "a commit below the moves"} {
 		commit, errs := name == "a commit below the moves", len(c.Stderr())
@@ -453,7 +530,7 @@ func TestSessionRemedyRecoveryKept(t *testing.T) {
 			}
 		},
 	} {
-		w, _, _ := sessionTestRemedyWorld(t)
+		w, _, _ := sessionTestRemedyWorldToChange(t, sessionTestMisplaced, basetest.OnlyThisTest) // for the row that commits
 		sessionTestRecord(t, w, record.PrepushKindRefused)
 		sessionTestStop(t, w, false)
 		set(w)
@@ -517,7 +594,7 @@ func sessionTestLeft(t *testing.T, w base.World, marker, log string) {
 
 // Moves no log of this package lists, a log that cannot be read, work written at an end of a move, and a
 // link above a destination: the marker stays, nothing is changed, and the reason is said. Since nothing is changed, the
-// rows share two repositories, and each row takes its own change back.
+// rows share two repositories; before each row all that any row changes is put as it was, so they pass in any order.
 func TestSessionRemedyNothingPutBack(t *testing.T) {
 	const old3, new3 = record.OutputName + "/alone/a.md", record.OutputName + "/new.md"
 	must := func(errs ...error) {
@@ -529,13 +606,15 @@ func TestSessionRemedyNothingPutBack(t *testing.T) {
 		}
 	}
 	type row struct {
-		set, undo func()
-		says      string
+		set  func()
+		says string
 	}
-	run := func(w base.World, out *basetest.Control, rows map[string]row) {
+	run := func(w base.World, out *basetest.Control, stopped func(), rows map[string]row) {
 		t.Helper()
-		start := sessionTestTree(t, w)
+		start := syncTestTree(t, w, ".")
 		for name, c := range rows {
+			stopped()
+			sessionTestSame(t, "before "+name, start, syncTestTree(t, w, "."))
 			c.set()
 			before, from := sessionTestTree(t, w), len(out.Stdout())
 			sessionTestWant(t, name, SessionHandoffBlocked(w, nil), 1, sessionPushAgain)
@@ -544,9 +623,7 @@ func TestSessionRemedyNothingPutBack(t *testing.T) {
 			if _, err := os.Lstat(sessionTestMarker(w)); err != nil {
 				t.Errorf("%s: the marker is gone", name)
 			}
-			c.undo()
 		}
-		sessionTestSame(t, "the tree in the end", start, sessionTestTree(t, w))
 	}
 
 	w, out, _ := sessionTestRemedyWorld(t)
@@ -563,22 +640,25 @@ func TestSessionRemedyNothingPutBack(t *testing.T) {
 	}
 	dest := w.Root + "/" + pairs[0].Dest
 	dir, away, held := filepath.Dir(dest), filepath.Join(t.TempDir(), "away"), syncTestMust(t, w, pairs[0].Dest)
-	relog := func() { must(os.RemoveAll(log), os.WriteFile(log, listed, 0o644)) }
-	unsource := func() { must(os.RemoveAll(w.Root + "/" + sessionTestOld1)) }
-	run(w, out, map[string]row{
-		"a log in another form": {func() { must(os.WriteFile(log, []byte("Planned moves, in full:\n"), 0o644)) }, relog,
+	run(w, out, func() {
+		must(os.RemoveAll(log), os.WriteFile(log, listed, 0o644), os.RemoveAll(w.Root+"/"+sessionTestOld1))
+		if st, err := os.Lstat(dir); err != nil || !st.IsDir() {
+			must(err, os.Remove(dir), os.Rename(away, dir))
+		}
+		syncTestPut(t, w, pairs[0].Dest, held)
+	}, map[string]row{
+		"a log in another form": {func() { must(os.WriteFile(log, []byte("Planned moves, in full:\n"), 0o644)) },
 			"does not say which files were moved"},
-		"no log":                    {func() { must(os.Remove(log)) }, relog, "does not say which files were moved"},
-		"a log that is a directory": {func() { must(os.Remove(log), os.Mkdir(log, 0o755)) }, relog, "cannot be read"},
-		"an edit at a destination": {func() { syncTestPut(t, w, pairs[0].Dest, "edited since\n") },
-			func() { syncTestPut(t, w, pairs[0].Dest, held) }, "work was written at "},
-		"a new file at a source":     {func() { syncTestPut(t, w, sessionTestOld1, "edited since\n") }, unsource, "work was written at "},
-		"a directory at a source":    {func() { syncTestPut(t, w, sessionTestOld1+"/x", "edited since\n") }, unsource, "work was written at "},
-		"a link above a destination": {func() { must(os.Rename(dir, away), os.Symlink(away, dir)) }, func() { must(os.Remove(dir), os.Rename(away, dir)) }, "is no directory now"},
+		"no log":                     {func() { must(os.Remove(log)) }, "does not say which files were moved"},
+		"a log that is a directory":  {func() { must(os.Remove(log), os.Mkdir(log, 0o755)) }, "cannot be read"},
+		"an edit at a destination":   {func() { syncTestPut(t, w, pairs[0].Dest, "edited since\n") }, "work was written at "},
+		"a new file at a source":     {func() { syncTestPut(t, w, sessionTestOld1, "edited since\n") }, "work was written at "},
+		"a directory at a source":    {func() { syncTestPut(t, w, sessionTestOld1+"/x", "edited since\n") }, "work was written at "},
+		"a link above a destination": {func() { must(os.Rename(dir, away), os.Symlink(away, dir)) }, "is no directory now"},
 	})
 
 	// One move whose source was alone in its directory.
-	w, out, _ = sessionTestRemedyWorldToChange(t, basetest.OnlyThisTest)
+	w, out, _ = sessionTestRemedyWorldToChange(t, sessionTestMisplaced, basetest.OnlyThisTest)
 	syncTestPut(t, w, old3, "three\n")
 	sessionTestGit(t, w, "add", "-A", "-f")
 	sessionTestGit(t, w, "commit", "-q", "-m", "x")
@@ -588,10 +668,9 @@ func TestSessionRemedyNothingPutBack(t *testing.T) {
 	must(os.MkdirAll(above, 0o755))
 	sessionTestLeft(t, w, head, sessionPairsText(head, []sessionPair{{old3, new3}}))
 	sessionTestRecord(t, w, record.PrepushKindRefused)
-	again := func() { must(os.Remove(above), os.Mkdir(above, 0o755)) }
-	run(w, out, map[string]row{
-		"a file above a source": {func() { must(os.Remove(above), os.WriteFile(above, []byte("mine\n"), 0o644)) }, again, "is no directory now"},
-		"a link above a source": {func() { must(os.Remove(above), os.Symlink(elsewhere, above)) }, again, "is no directory now"},
+	run(w, out, func() { must(os.Remove(above), os.Mkdir(above, 0o755)) }, map[string]row{
+		"a file above a source": {func() { must(os.Remove(above), os.WriteFile(above, []byte("mine\n"), 0o644)) }, "is no directory now"},
+		"a link above a source": {func() { must(os.Remove(above), os.Symlink(elsewhere, above)) }, "is no directory now"},
 	})
 }
 
@@ -641,12 +720,15 @@ func TestSessionStateOnly(t *testing.T) {
 // A recovery git stops halfway does not answer that nothing was touched.
 func TestSessionRemedyRecoveryHalfway(t *testing.T) {
 	for _, verb := range []string{"checkout", "--mixed"} {
-		w, _, _ := sessionTestRemedyWorld(t)
-		sessionTestRecord(t, w, record.PrepushKindRefused)
+		made := sessionTestMisplaced
 		if verb == "--mixed" {
-			syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+			made = sessionTestStoppedRemedy
 		}
-		sessionTestStop(t, w, verb == "--mixed")
+		w, _, _ := sessionTestRemedyCopy(t, made)
+		if verb != "--mixed" {
+			sessionTestRecord(t, w, record.PrepushKindRefused)
+			sessionTestStop(t, w, false)
+		}
 		run := w.Run
 		w.Run = func(c base.Cmd) base.Out {
 			for _, a := range c.Argv {
@@ -728,8 +810,7 @@ func sessionTestWaiver(t *testing.T, label string, w base.World) {
 // A recovery that puts nothing back still takes HEAD off the remedy's own commit, touching no file and
 // nothing staged; the refusal is seen again, so the handoff pauses and the push cannot be waived.
 func TestSessionRemedyKeptGoesBack(t *testing.T) {
-	w, out, _ := sessionTestRemedyWorldToChange(t, basetest.BetweenRuns)
-	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+	w, out, _ := sessionTestRemedyWorldToChange(t, sessionTestRefusable, basetest.BetweenRuns)
 	sessionTestRecord(t, w, record.PrepushKindBlocked)
 	x := sessionTestGit(t, w, "rev-parse", "HEAD")
 	syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
@@ -796,8 +877,7 @@ func TestSessionWaiverOverAMarker(t *testing.T) {
 		"let through, no marker":   {record.PrepushKindGreen, false, 0},
 		"work on top":              {record.PrepushKindBlocked, true, 1},
 	} {
-		w, _ := sessionTestWorld(t)
-		sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+		w, _ := sessionTestCopy(t, sessionTestOneRemote)
 		sessionTestRecord(t, w, c.kind)
 		head := sessionTestGit(t, w, "rev-parse", "HEAD")
 		syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
@@ -812,8 +892,7 @@ func TestSessionWaiverOverAMarker(t *testing.T) {
 			t.Errorf("%s: %+v", name, r)
 		}
 	}
-	w, _ := sessionTestWorld(t)
-	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+	w, _ := sessionTestCopy(t, sessionTestOneRemote)
 	if err := os.Mkdir(sessionTestMarker(w), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -822,8 +901,7 @@ func TestSessionWaiverOverAMarker(t *testing.T) {
 	}
 
 	// The hook's own record gives no answer: the finish takes the waiver, and so offers it.
-	w, c := sessionTestWorld(t)
-	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+	w, c := sessionTestCopy(t, sessionTestOneRemote)
 	if err := os.Mkdir(w.Root+"/.git/ai-dlc-prepush-refusals", 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -837,8 +915,7 @@ func TestSessionWaiverOverAMarker(t *testing.T) {
 
 // A file that reads as HEAD's text under the attributes of either end of its move was not edited.
 func TestSessionRemedyAttributes(t *testing.T) {
-	w, _, _ := sessionTestRemedyWorld(t)
-	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+	w, _, _ := sessionTestRemedyWorldToChange(t, sessionTestRefusable, basetest.OnlyThisTest)
 	syncTestPut(t, w, filepath.Dir(sessionTestOld2)+"/.gitattributes", "/sprint-7-two.md text eol=crlf\n")
 	syncTestPut(t, w, sessionTestOld2, "two\r\n")
 	sessionTestGit(t, w, "add", "-A", "-f")
@@ -872,8 +949,7 @@ func TestSessionRemedyAttributes(t *testing.T) {
 // and what a pause or a finish of the row before left is taken away.
 func TestSessionRemedyCallersCommit(t *testing.T) {
 	const b, g = record.PrepushKindBlocked, record.PrepushKindGreen
-	w, _, _ := sessionTestRemedyWorldToChange(t, basetest.BetweenRuns)
-	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+	w, _, _ := sessionTestRemedyWorldToChange(t, sessionTestRefusable, basetest.BetweenRuns)
 	x := sessionTestGit(t, w, "rev-parse", "HEAD")
 	sessionTestStop(t, w, false)
 	moves, err := os.ReadFile(w.Root + "/.git/" + sessionRemedyLogName)
@@ -950,8 +1026,7 @@ func TestSessionRemedyCallersCommit(t *testing.T) {
 // recovery runs once for each answer the record gives; every way to that answer is asked before it.
 func TestSessionRemedyOwnCommitLines(t *testing.T) {
 	const b, g, once = record.PrepushKindBlocked, record.PrepushKindGreen, record.PrepushKindRefused
-	w, _, _ := sessionTestRemedyWorldToChange(t, basetest.BetweenRuns)
-	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+	w, _, _ := sessionTestRemedyWorldToChange(t, sessionTestRefusable, basetest.BetweenRuns)
 	x := sessionTestGit(t, w, "rev-parse", "HEAD")
 	syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
 	stopped := sessionTestStopped(t, w)
@@ -1029,14 +1104,13 @@ func TestSessionRemedyMeanwhile(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 
-	w, _, _ = sessionTestRemedyWorld(t)
+	w, _, _ = sessionTestRemedyCopy(t, sessionTestRefusable)
 	sessionTestRecord(t, w, record.PrepushKindBlocked)
 	plan := SyncArtifactPaths(w, nil)
 	pairs, ok := sessionPlannedPairs(plan.Exit, plan.Status, plan.Values, "2")
 	if !ok {
 		t.Fatalf("no plan: %+v", plan)
 	}
-	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
 	syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
 	head := sessionTestGit(t, w, "rev-parse", "HEAD")
 	fs, run := w.FS, w.Run
@@ -1094,7 +1168,7 @@ func (f sessionTestMarked) WriteFile(p string, data []byte, mode uint32) error {
 
 // The log of an earlier remedy beside a new marker lists nothing for it.
 func TestSessionRemedyOldLog(t *testing.T) {
-	w, _, _ := sessionTestRemedyWorld(t)
+	w, _, _ := sessionTestRemedyWorldToChange(t, sessionTestMisplaced, basetest.OnlyThisTest)
 	sessionTestRecord(t, w, record.PrepushKindRefused)
 	syncTestPut(t, w, "notes.md", "mine\n")
 	sessionTestGit(t, w, "add", "-A")
@@ -1170,8 +1244,7 @@ func TestSessionRemedySignal(t *testing.T) {
 // repository: what differs between them is the commit on top, the record and the log.
 func TestSessionRefusedBelowNoMarker(t *testing.T) {
 	const b, r, g = record.PrepushKindBlocked, record.PrepushKindRefused, record.PrepushKindGreen
-	w, out, _ := sessionTestRemedyWorldToChange(t, basetest.BetweenRuns)
-	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+	w, out, _ := sessionTestRemedyWorldToChange(t, sessionTestRefusable, basetest.BetweenRuns)
 	x := sessionTestGit(t, w, "rev-parse", "HEAD")
 	own := w.Root + "/.git/" + sessionRemedyLogName
 	other := w.Root + "/.git/" + sessionRemedyLogTree + "other"
@@ -1457,7 +1530,7 @@ func TestSessionRemedyPlaceAfterAWrite(t *testing.T) {
 
 // The commits below HEAD are looked up in the record the hook's answer was read from: git is not asked where it lies again.
 func TestSessionRefusedBelowReadsTheRecordItWasGiven(t *testing.T) {
-	w, _ := sessionTestWorld(t)
+	w, _ := sessionTestWorldToChange(t, sessionTestOne, basetest.OnlyThisTest)
 	sessionTestRecord(t, w, record.PrepushKindBlocked)
 	refused := sessionTestGit(t, w, "rev-parse", "HEAD")
 	syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
@@ -1498,7 +1571,11 @@ func TestSessionRemedyPlaceAfterEachWrite(t *testing.T) {
 		{"a recovery's return to the commit below", "--mixed", "its own", true, false, record.PrepushKindRefused, 1, sessionPushAgain, false},
 		{"the return after moves that were put back", "--mixed", "", true, true, record.PrepushKindBlocked, 0, sessionPausedOutcome, false},
 	} {
-		w, ctl, _ := sessionTestRemedyWorld(t)
+		made, below := sessionTestMisplaced, c.stopped != "" && c.dirty
+		if below {
+			made = sessionTestStoppedRemedy
+		}
+		w, ctl, _ := sessionTestRemedyCopy(t, made)
 		if count := sessionArtifactPaths; c.fails {
 			sessionArtifactPaths = func(w base.World) base.Result {
 				if r := count(w); r.Exit != 0 {
@@ -1507,12 +1584,14 @@ func TestSessionRemedyPlaceAfterEachWrite(t *testing.T) {
 				return base.Result{Exit: 1, Values: map[string]string{"blocking": "1"}}
 			}
 		}
-		sessionTestRecord(t, w, c.kind)
-		if c.dirty {
+		if !below {
+			sessionTestRecord(t, w, c.kind)
+		}
+		if c.dirty && !below {
 			syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
 		}
-		if c.stopped != "" {
-			sessionTestStop(t, w, c.dirty)
+		if c.stopped != "" && !below {
+			sessionTestStop(t, w, false)
 		}
 		if c.stopped == "another tree's" {
 			marker, log := sessionRemedyNames("other")

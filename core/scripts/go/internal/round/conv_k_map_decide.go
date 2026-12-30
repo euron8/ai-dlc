@@ -6,6 +6,7 @@ import (
 
 	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/prov"
 	"ai-dlc/internal/record"
 )
 
@@ -230,17 +231,10 @@ func convKCarryOverLater(name string) bool {
 
 // convKFirstArtifact is the first artifact a pass's block names, passing over lines that name none.
 func convKFirstArtifact(data []byte) string {
-	in := false
+	scan := prov.BlockScan()
 	for _, l := range mergeAdvLines(data) {
-		if strings.Contains(l, mergeAdvBlockOpen) {
-			in = true
-			continue
-		}
-		if strings.Contains(l, mergeAdvBlockClose) {
-			in = false
-			continue
-		}
-		if v, ok := strings.CutPrefix(l, "artifact:"); ok && in {
+		place := scan.Next(l)
+		if v, ok := strings.CutPrefix(l, "artifact:"); ok && place == prov.Inside {
 			if v = convKToken(strings.TrimLeft(v, " \t")); v != "" {
 				return v
 			}

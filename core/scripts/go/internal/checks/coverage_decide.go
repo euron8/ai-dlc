@@ -10,7 +10,7 @@ import (
 // The decisions of `check request-coverage`: every identifier the operator named in the sprint's request
 // reaches the sprint's declared scope, or is dispositioned by name.
 //
-// The identifiers: `CO-S<n>-<DESCRIPTOR>`, `LR-S<n>-<m>` and `CAP-<m>` (each of the last two may be a range,
+// The identifiers: `CO-S<n>-<DESCRIPTOR>`, `LR-S<n>-<m>` and `CAP-<m>` or `CAP-<m><letter>` (any letter but `s`, the plural; `LR-` and a bare `CAP-` may be a range,
 // `<m>..<k>`, which any member of its series satisfies), and `Epic-<CAPITALS>`. An identifier begins where
 // no word character stands before it. Digits are 0 to 9. A character outside ASCII that is no listed blank
 // (anchorIsBlank) and no listed mark (anchorIsMark), standing where it would decide whether an identifier
@@ -213,6 +213,12 @@ func coverageNumber(s string, i int) (end int, ranged, doubt bool) {
 	return i, false, false
 }
 
+// coverageSuffix says whether one lowercase letter that ends its word stands at s[i:]: CAP-1a is a capability of its
+// own (gate-validation.md). An `s` there is the plural of the number.
+func coverageSuffix(s string, i int) bool {
+	return i < len(s) && s[i] >= 'a' && s[i] <= 'z' && s[i] != 's' && anchorEdge(s[i+1:]) == anchorYes
+}
+
 // coverageAt tries one kind of identifier at s[p:]. end is 0 for none.
 func coverageAt(kind int, s string, p int) (end int, needle string, doubt bool) {
 	switch kind {
@@ -249,7 +255,7 @@ func coverageAt(kind int, s string, p int) (end int, needle string, doubt bool) 
 			return end, s[p : i+1], false
 		}
 		return end, "", false
-	case 2: // CAP-<m>, CAP-<m>..<k>
+	case 2: // CAP-<m>, CAP-<m><letter>, CAP-<m>..<k>
 		i := p + len("CAP-")
 		end, ranged, doubt := coverageNumber(s, i)
 		if end == 0 || doubt {
@@ -257,6 +263,9 @@ func coverageAt(kind int, s string, p int) (end int, needle string, doubt bool) 
 		}
 		if ranged {
 			return end, s[p:i], false
+		}
+		if coverageSuffix(s, end) {
+			end++
 		}
 		return end, "", false
 	}
@@ -278,9 +287,11 @@ func coverageAt(kind int, s string, p int) (end int, needle string, doubt bool) 
 	return 0, "", false
 }
 
-// CoverageIdentifiers lists the identifiers a request names, each once, kind by kind in the order written.
+// CoverageIdentifiers lists the identifiers a request names, each once, kind by kind in the order written. One
+// in markdown emphasis is read without it.
 // doubt lists the lines of the request, from 1, that could not be judged.
 func CoverageIdentifiers(ask string) (wanted []CoverageWanted, doubt []int) {
+	ask = coverageUnwrap(ask)
 	seen := map[string]bool{}
 	lineOf := func(p int) int { return strings.Count(ask[:p], "\n") + 1 }
 	for kind, prefix := range []string{"CO-S", "LR-S", "CAP-", "Epic-"} {
@@ -422,12 +433,71 @@ func CoverageDispositions(text string) map[string]bool {
 	}
 }
 
-// CoverageJudge splits the identifiers into covered and uncovered.
+// coverageUnwrap blanks the underscores of markdown emphasis: a run of them where a word may begin after what stands
+// before the run, or may end at what stands after it. A run between two word characters stays.
+func coverageUnwrap(s string) string {
+	b := []byte(s)
+	for i := 0; i < len(s); {
+		if s[i] != '_' {
+			i++
+			continue
+		}
+		end := i
+		for end < len(s) && s[end] == '_' {
+			end++
+		}
+		if specShapeBefore(s[:i]) == anchorYes || anchorEdge(s[end:]) == anchorYes {
+			for ; i < end; i++ {
+				b[i] = ' '
+			}
+		}
+		i = end
+	}
+	return string(b)
+}
+
+// coverageDashed says whether the dash that ends id is the text's and not the identifier's: two or more of them, or one
+// before a lowercase letter. At a line's end, or before a blank or a sign, a longer identifier may go on.
+func coverageDashed(text, id string) bool {
+	if strings.HasSuffix(id, "--") {
+		return true
+	}
+	for p := 0; ; {
+		i := strings.Index(text[p:], id)
+		if i < 0 {
+			return false
+		}
+		at, end := p+i, p+i+len(id)
+		if end < len(text) && text[end] >= 'a' && text[end] <= 'z' && specShapeBefore(text[:at]) == anchorYes {
+			return true
+		}
+		p = end
+	}
+}
+
+// coverageHeld lists the identifiers the scope holds, read as the request's are, the one a range opens with, and a
+// CO- one without a dash that is not its own.
+func coverageHeld(scope string) map[string]bool {
+	out := map[string]bool{}
+	held, _ := CoverageIdentifiers(scope)
+	for _, h := range held {
+		first, _, _ := strings.Cut(h.Raw, "..")
+		out[h.Raw], out[first] = true, true
+		if bare := strings.TrimRight(h.Raw, "-"); bare != h.Raw && coverageDashed(coverageUnwrap(scope), h.Raw) {
+			out[bare] = true
+		}
+	}
+	return out
+}
+
+// CoverageJudge splits the identifiers into covered and uncovered. A single identifier is covered by the same one in
+// the scope, never by a longer one that opens with it; a range by any text with its series prefix.
 func CoverageJudge(wanted []CoverageWanted, own []string, blocks []string) (covered, uncovered []string) {
 	scope := strings.Join(own, "\n")
+	held := coverageHeld(scope)
 	dispositioned := CoverageDispositions(strings.Join(blocks, "\n"))
 	for _, w := range wanted {
-		if strings.Contains(scope, w.Needle) || strings.Contains(scope, w.Raw) || dispositioned[w.Raw] {
+		if held[w.Raw] || w.Needle != w.Raw && strings.Contains(scope, w.Needle) || dispositioned[w.Raw] {
 			covered = append(covered, w.Raw)
 		} else {
 			uncovered = append(uncovered, w.Raw)

@@ -37,8 +37,8 @@ func TestJoinCoeKeys(t *testing.T) {
 		{"bytes of no character in an info string", top + "```\xff\n### F-1 MAJOR\n```\n### F-2 MAJOR\n", "F-2"},
 		{"a line ends at a zero byte: a closer", top + "~~~\n~~~\x00x\n### F-1 MAJOR\n", "F-1"},
 		{"the section opened inside a fence", "```\n" + top + "```\n### F-1 MAJOR\n", ""},
-		{"the provenance block", top + "<!-- " + joinCoeProvenance + "\n### F-1 MAJOR\n```\n" + joinCoeProvenanceEnd + " -->\n### F-2 MAJOR\n", "F-2"},
-		{"a block that opens and ends on one line hides nothing", top + "<!-- " + joinCoeProvenance + " " + joinCoeProvenanceEnd + " -->\n### F-1 MAJOR\n", "F-1"},
+		{"the provenance block", top + "<!-- " + mergeAdvBlockOpen + "\n### F-1 MAJOR\n```\n" + mergeAdvBlockClose + " -->\n### F-2 MAJOR\n", "F-2"},
+		{"a block that opens and ends on one line hides nothing", top + "<!-- " + mergeAdvBlockOpen + " " + mergeAdvBlockClose + " -->\n### F-1 MAJOR\n", "F-1"},
 		{"nothing", "", ""},
 	} {
 		if got := strings.Join(joinCoeKeys([]byte(c.text)), " "); got != c.want {

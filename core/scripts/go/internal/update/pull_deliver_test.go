@@ -440,7 +440,21 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		}
 	})
 
-	row("the body cannot be made after the commit", func(t *testing.T) {
+	row("after the merge, by a squash too", func(t *testing.T) { // the old branch opens no second pull request
+		g.ends("the delivery", 0, opened)
+		put(t, g.gh, "open", "7\thttps://example.invalid/pull/7\t"+g.head()+"\n")
+		if asked := g.asked(); !strings.Contains(asked, "[pr][list][--head]["+pullDeliverBranch+"][--state][all]") || !strings.Contains(asked, "headRefOid") {
+			t.Error(asked)
+		}
+		_, errOut := g.ends("merged", 1, "REFUSED deliver-no-commit rc=1")
+		if made, err := os.ReadFile(filepath.Join(g.gh, "made")); err != nil || string(made) != "x\n" || !strings.Contains(errOut, "https://example.invalid/pull/7 of this branch is merged") {
+			t.Errorf("%q %v %s", made, err, errOut)
+		}
+		put(t, g.gh, "open", "7\thttps://example.invalid/pull/7\t"+strings.Repeat("a1", 20)+"\n")
+		g.ends("a later commit", 0, opened)
+	})
+	row("the body cannot be made", func(t *testing.T) {
+		before := g.head()
 		g.seam = func(c *pullDeliverCalls) {
 			c.Body = func(base.World, ...string) ([]byte, error) { return nil, errors.New("no") }
 		}
@@ -450,6 +464,24 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		}
 		_, errOut := g.ends("60001", 1, "REFUSED deliver-pr-body-oversize rc=1")
 		g.typed("60001", errOut, []string{PullDeliverVerb, g.base, g.ships})
+		g.seam = func(c *pullDeliverCalls) {
+			c.Body = func(base.World, ...string) ([]byte, error) { return nil, &pullBodyFull{50000} }
+		}
+		_, errOut = g.ends("rows that do not fit", 1, "REFUSED deliver-pr-body-oversize rc=1")
+		g.typed("rows that do not fit", errOut, []string{PullDeliverVerb, g.base, g.ships})
+		if g.head() != before || !strings.Contains(errOut, "No commit was made") {
+			t.Errorf("it is committed: %s", errOut)
+		}
+		// Notes that the commit itself brings can be too much after it.
+		asked := 0
+		g.seam = func(c *pullDeliverCalls) {
+			c.Body = func(base.World, ...string) ([]byte, error) { asked++; return make([]byte, 60000*asked), nil }
+		}
+		_, errOut = g.ends("after the commit", 1, "REFUSED deliver-pr-body-oversize rc=1")
+		g.typed("after the commit", errOut, []string{PullDeliverVerb, g.base, g.ships})
+		if g.head() == before || !strings.Contains(errOut, "is committed and not pushed") {
+			t.Errorf("not committed: %s", errOut)
+		}
 		if g.pushed() != "" {
 			t.Error("pushed with a body that is too long")
 		}
@@ -463,10 +495,6 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 			g.ends(fmt.Sprint(s.n), 0, s.last)
 		}
 		delivered(t)
-		g.seam = func(c *pullDeliverCalls) {
-			c.Body = func(base.World, ...string) ([]byte, error) { return nil, &pullBodyFull{50000} }
-		}
-		g.ends("rows that do not fit", 1, "REFUSED deliver-pr-body-oversize rc=1")
 	})
 
 	row("a hook adds the operator's edit", func(t *testing.T) {
@@ -779,7 +807,7 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		// What the update's own rows ask for after its last step is not the operator's.
 		put(t, g.w.Root, ledgerDir+"reconcile-log-1.md", "the log\n")
 		put(t, g.w.Root, applyAgentsAt+"made.md", "---\n<!-- AI/DLC GENERATED: by a later program -->\n")
-		put(t, g.w.Root, applyAgentsAt+"mine.md", "---\n")
+		put(t, g.w.Root, applyAgentsAt+"mine.md", "---\nLeave a file with "+pullAgentStart+" alone.\n")
 		defer os.RemoveAll(filepath.Join(g.w.Root, ".claude/agents"))
 		names := []string{applyAgentsAt + "mine.md", "another", "mine.md", "notes of mine.txt"}
 		out, errOut := g.refuses("not named", 1, "REFUSED deliver-pull-writes-moved rc=1")
