@@ -398,7 +398,7 @@ recorded predicate — never a silent pass.
 
 The owed ACs are listed per story in `sprint-status.yaml` as
 `deferred_acs: [AC5, AC6]`, in both canonical views (written by the
-closing writer, a code-reviewer dispatched after gate 3, at `done`). Clear
+closing writer, a code-reviewer dispatched after gate 3, with the closing writes). Clear
 each id, in BOTH views, only by one of:
 
 1. **Discharged GREEN** — its predicate ran against production and returned
@@ -449,7 +449,7 @@ Rows are appended, never edited; while the id is still owed, the latest row for 
 
 **Read each owed predicate from the story file.** The lead reads each owed
 AC's predicate from the story file's `## Deferred ACs` section, which the
-closing writer writes at `done` (`.claude/team-roles/appendix/code-reviewer-closing-writer.md`): each entry
+closing writer writes among its closing writes (`.claude/team-roles/appendix/code-reviewer-closing-writer.md`): each entry
 opens with `- **<id>**` and cites the QA verdict it was copied from.
 
 **An entry matches its id with qualifiers after it.** An entry whose bold

@@ -32,33 +32,59 @@ func bareName(p string) string {
 	return p
 }
 
-// matchOld finds which old file a name means. olds are the distinct Old paths of the table. A name matches
-// by the path from the distribution's root, by the installed path, or by its bare file name where exactly
-// one old file outside the old tests has that name. ok is false for no match and for a shared bare name.
-func matchOld(olds []string, name string) (old string, ok bool) {
+// oldIndex answers which old file a name means, for the old files added to it, each by its path from the
+// distribution's root. A name matches by that path, by the installed path, or by its bare file name where exactly
+// one old file outside the old tests has that name.
+type oldIndex struct {
+	path map[string]string // a path of either layout, and the first old file added that has it
+	bare map[string]oldBare
+}
+
+// oldBare is the first old file of one bare name, and how many have it.
+type oldBare struct {
+	old string
+	n   int
+}
+
+func newOldIndex() oldIndex {
+	return oldIndex{path: map[string]string{}, bare: map[string]oldBare{}}
+}
+
+func (x oldIndex) add(old string) {
+	x.addPath(old, old)
+	if at, ok := MapToInstalled(old); ok {
+		x.addPath(at, old)
+	}
+	if underOldTests(old) {
+		return
+	}
+	b := x.bare[bareName(old)]
+	if b.n == 0 {
+		b.old = old
+	}
+	b.n++
+	x.bare[bareName(old)] = b
+}
+
+func (x oldIndex) addPath(at, old string) {
+	if _, taken := x.path[at]; !taken {
+		x.path[at] = old
+	}
+}
+
+// match is the old file a name means. ok is false for no match and for a shared bare name.
+func (x oldIndex) match(name string) (old string, ok bool) {
 	name = strings.TrimPrefix(name, "./")
 	if name == "" {
 		return "", false
 	}
-	for _, o := range olds {
-		if name == o {
-			return o, true
-		}
-		if inst, mapped := MapToInstalled(o); mapped && name == inst {
-			return o, true
-		}
+	if old, ok = x.path[name]; ok {
+		return old, true
 	}
-	if strings.Contains(name, "/") {
-		return "", false
+	if b := x.bare[name]; b.n == 1 {
+		return b.old, true
 	}
-	n := 0
-	for _, o := range olds {
-		if !underOldTests(o) && bareName(o) == name {
-			old = o
-			n++
-		}
-	}
-	return old, n == 1
+	return "", false
 }
 
 // PickReplacement is what a reader does with the rows of one old file when it must RUN the value. args is

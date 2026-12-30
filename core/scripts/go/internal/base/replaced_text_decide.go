@@ -14,23 +14,19 @@ const oldLibrary = "ai_dlc/"
 
 // OldFinder finds the names of old files in text, by the one rule Replaced uses for a single name.
 type OldFinder struct {
-	olds  []string
-	bare  map[string]bool // the last path component of each old file outside the old tests
+	olds  oldIndex
 	tests map[string]string
 }
 
 // NewOldFinder takes the old files by path from the distribution's root. A directory of the old tests is
 // given with a closing slash: core/fixtures/<test>/.
 func NewOldFinder(olds []string) *OldFinder {
-	f := &OldFinder{olds: olds, bare: map[string]bool{}, tests: map[string]string{}}
+	f := &OldFinder{olds: newOldIndex(), tests: map[string]string{}}
 	for _, o := range olds {
-		if test, under := oldTestOf(o); under {
-			if test != "" && strings.HasSuffix(o, "/") {
-				f.tests[test] = o
-			}
-			continue
+		f.olds.add(o)
+		if test, _ := oldTestOf(o); test != "" && strings.HasSuffix(o, "/") {
+			f.tests[test] = o
 		}
-		f.bare[bareName(o)] = true
 	}
 	return f
 }
@@ -83,11 +79,11 @@ func (f *OldFinder) word(word string) (string, bool) {
 	if old, ok := f.shortTest(word); ok {
 		return old, true
 	}
-	if !f.bare[bareName(strings.TrimLeft(word, "-"))] {
+	if f.olds.bare[bareName(strings.TrimLeft(word, "-"))].n == 0 {
 		return "", false
 	}
 	for rest := strings.TrimLeft(word, "-"); ; {
-		if old, ok := matchOld(f.olds, rest); ok {
+		if old, ok := f.olds.match(rest); ok {
 			inLibrary := strings.HasPrefix(old, "core/scripts/"+oldLibrary)
 			return old, !inLibrary || strings.Contains("/"+word, "/"+oldLibrary)
 		}

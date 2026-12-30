@@ -19,6 +19,17 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1534.0] - 2026-12-29
+
+### A question about a replaced script is one look-up (BL-1585)
+
+- The table that says which verb replaced an old script now finds the script by one look-up. Before, each question could go through every old name and make its installed path anew. The search for old names in a text uses the same look-up. The answers are the same.
+
+### A test of the diff splitter holds the real refusal of a foreign `GIT_DIR` (BL-1585)
+
+- For work on ai-dlc itself: the recorded case `map-inherited-git-dir` now hands `GIT_DIR` over as a caller does, so it holds the refusal that `part diff map` gives, "GIT_DIR names". No program changes.
+- For a project: the texts of `.claude/schemas/sprint-status.json` say that `deferred_acs` belongs to every closed story. Its comment also names the closing statuses that a project declares, and what `ai-dlc sprint check` prints about the field. The deploy step and the QA role no longer say that the field is written only at `done`. No key, pattern or answer changes.
+
 ## [0.1533.0] - 2026-12-29
 
 ### The test verb keeps Go's build cache small, and worktrees share what is compiled (BL-1590)

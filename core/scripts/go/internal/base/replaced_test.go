@@ -5,13 +5,20 @@ import (
 	"testing"
 )
 
-func TestMatchOld(t *testing.T) {
-	olds := []string{
+func TestOldIndex(t *testing.T) {
+	x := newOldIndex()
+	for _, old := range []string{
 		"core/scripts/sprint-status.sh",
 		"core/scripts/look.sh",
 		"core/skills/ai-dlc-update/reconcile/look.sh", // a bare name two files share
 		"core/hooks/ai-dlc-core-guard.sh",
 		"core/fixtures/gate-adjudication/run.sh",
+		"core/hooks/zz-one.sh",
+		".claude/hooks/zz-one.sh", // the installed path of the one before
+		".claude/hooks/zz-two.sh",
+		"core/hooks/zz-two.sh", // its installed path is the one before
+	} {
+		x.add(old)
 	}
 	cases := []struct {
 		name, want string
@@ -26,16 +33,34 @@ func TestMatchOld(t *testing.T) {
 		{"core/scripts/look.sh", "core/scripts/look.sh", true}, // the shared name, by path
 		{"run.sh", "", false},                                  // an old test is never matched by bare name
 		{"tests/fixtures/gate-adjudication/run.sh", "core/fixtures/gate-adjudication/run.sh", true},
-		{"gate-adjudication", "", false},      // nor by its directory's name
-		{"other/sprint-status.sh", "", false}, // a path that is neither layout's
-		{"sprint-status", "", false},          // not the file's name
+		{"gate-adjudication", "", false},                             // nor by its directory's name
+		{"other/sprint-status.sh", "", false},                        // a path that is neither layout's
+		{"sprint-status", "", false},                                 // not the file's name
+		{".claude/hooks/zz-one.sh", "core/hooks/zz-one.sh", true},    // two have the path: the first added,
+		{".claude/hooks/zz-two.sh", ".claude/hooks/zz-two.sh", true}, // whichever layout it is written in
 		{"", "", false},
 	}
 	for _, c := range cases {
-		got, ok := matchOld(olds, c.name)
+		got, ok := x.match(c.name)
 		if ok != c.ok || (ok && got != c.want) {
-			t.Errorf("matchOld(%q) = %q, %v; want %q, %v", c.name, got, ok, c.want, c.ok)
+			t.Errorf("match(%q) = %q, %v; want %q, %v", c.name, got, ok, c.want, c.ok)
 		}
+	}
+}
+
+// A bare name that one old file has means it until a second file with that name is added.
+func TestOldIndexGrows(t *testing.T) {
+	x := newOldIndex()
+	x.add("core/scripts/zz-one.sh")
+	if got, ok := x.match("zz-one.sh"); !ok || got != "core/scripts/zz-one.sh" {
+		t.Fatalf("one file has the name: %q, %v", got, ok)
+	}
+	x.add("core/hooks/zz-one.sh")
+	if got, ok := x.match("zz-one.sh"); ok {
+		t.Errorf("two files have the name: %q, want no answer", got)
+	}
+	if got, ok := x.match("core/scripts/zz-one.sh"); !ok || got != "core/scripts/zz-one.sh" {
+		t.Errorf("the first, by its path: %q, %v", got, ok)
 	}
 }
 
