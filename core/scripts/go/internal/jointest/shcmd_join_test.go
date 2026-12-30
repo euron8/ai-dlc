@@ -39,6 +39,7 @@ func shcmdJoinPayload(t *testing.T, recorded []byte, command string, timeout int
 // units attached: for each check one call that is refused, with that check's own reason, and its nearest
 // call that passes with nothing said.
 func TestShcmdJoinBuiltProgram(t *testing.T) {
+	basetest.Beside(t)
 	fp := newFrameProject(t, false, false)
 	// The frame's own join empties the attached rows of the copy it builds; this one builds the rows as
 	// they are attached.

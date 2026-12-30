@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"ai-dlc/internal/basetest"
 )
 
 // moduleRoot is the directory that holds go.mod, found by walking up from this package.
@@ -197,6 +199,7 @@ func (tr *tree) makeNewer(path, program string) {
 }
 
 func TestLaunchBuildsOnceAndRebuildsWhenTheSourceMoves(t *testing.T) {
+	basetest.Beside(t)
 	tr := newTree(t)
 	first := tr.run(true, "", "ai-dlc", "verbs")
 	if first.exit != 0 || !strings.Contains(first.stdout, "version\n") {
@@ -268,6 +271,7 @@ func TestLaunchBuildsOnceAndRebuildsWhenTheSourceMoves(t *testing.T) {
 }
 
 func TestLaunchTwoCallsAtOnceBuildOnce(t *testing.T) {
+	basetest.Beside(t)
 	tr := newTree(t)
 	var wg sync.WaitGroup
 	results := make([]ran, 6)
@@ -296,6 +300,7 @@ func TestLaunchTwoCallsAtOnceBuildOnce(t *testing.T) {
 }
 
 func TestLaunchABuildThatFails(t *testing.T) {
+	basetest.Beside(t)
 	tr := newTree(t)
 	if r := tr.run(true, "", "ai-dlc", "verbs"); r.exit != 0 {
 		t.Fatalf("%+v", r)
@@ -326,6 +331,7 @@ func TestLaunchABuildThatFails(t *testing.T) {
 }
 
 func TestLaunchWithoutGo(t *testing.T) {
+	basetest.Beside(t)
 	if _, err := os.Stat("/usr/bin/go"); err == nil {
 		t.Skip("go is in /usr/bin here, so a path without it cannot be made this way")
 	}
@@ -351,6 +357,7 @@ func TestLaunchWithoutGo(t *testing.T) {
 }
 
 func TestLaunchRefusesWhatIsNoProgram(t *testing.T) {
+	basetest.Beside(t)
 	tr := newTree(t)
 	for _, argv := range [][]string{{"launch"}, {"launch", "sprint-status"}, {"launch", "--build"}, {"launch", "../x"}} {
 		if r := tr.run(true, "", argv...); r.exit != 2 || tr.builds() != 0 {
@@ -362,6 +369,7 @@ func TestLaunchRefusesWhatIsNoProgram(t *testing.T) {
 // The hook program's entry, under the operator's choice A: with no program to run, a PreToolUse call is
 // refused (exit 2) and any other event exits 1; an earlier build answers while the source is ahead of it.
 func TestLaunchHookMode(t *testing.T) {
+	basetest.Beside(t)
 	if _, err := os.Stat("/usr/bin/go"); err == nil {
 		t.Skip("go is in /usr/bin here")
 	}
@@ -424,11 +432,28 @@ func TestLaunchHookMode(t *testing.T) {
 	}
 	// The source is ahead, go is there, the event is not SessionStart: the build goes to the background and
 	// this call is refused with "building; retry". `launch --build` then waits for that build (or does it),
-	// and the next call runs the program.
+	// and the next call runs the program. The build waits while the file `hold` is there, so it cannot end before the
+	// refused call has looked for the program; it does not outlive this process.
+	hold := filepath.Join(filepath.Dir(tr.gobin), "hold")
+	if err := os.WriteFile(hold, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Remove(hold) }) // a test that failed leaves no build waiting
+	stub, err := os.ReadFile(filepath.Join(tr.gobin, "go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait := "#!/bin/sh\nwhile [ \"$1\" = build ] && [ -e '" + hold + "' ] && kill -0 " + strconv.Itoa(os.Getpid()) + " 2>/dev/null; do sleep 0.05; done\n"
+	if err := os.WriteFile(filepath.Join(tr.gobin, "go"), []byte(strings.Replace(string(stub), "#!/bin/sh\n", wait, 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	os.Remove(failed)
 	r = tr.run(true, "P5", "launch", "ai-dlc-hook", "PreToolUse")
 	if r.exit != 2 || !strings.Contains(r.stderr, "ai-dlc hooks are building; retry") {
 		t.Fatalf("no program, build started behind: %+v", r)
+	}
+	if err := os.Remove(hold); err != nil {
+		t.Fatal(err)
 	}
 	if r := tr.run(true, "", "launch", "--build", "ai-dlc-hook"); r.exit != 0 {
 		t.Fatalf("launch --build: %+v", r)
@@ -442,6 +467,7 @@ func TestLaunchHookMode(t *testing.T) {
 // A test ends only when the build a call left behind has ended: here one that takes a second and then writes a
 // file outside the tree.
 func TestLaunchTreeWaitsForWhatACallLeavesBehind(t *testing.T) {
+	basetest.Beside(t)
 	ended := filepath.Join(t.TempDir(), "ended")
 	t.Run("the call", func(t *testing.T) {
 		tr := newTree(t)
@@ -468,6 +494,7 @@ func (tr *tree) cacheNamed(source string) string {
 // of ours only when its name is the sha256 of the path its `source` file holds: any other directory under
 // the cache root is left alone, whatever it holds.
 func TestLaunchSweepsCachesOfDeletedSources(t *testing.T) {
+	basetest.Beside(t)
 	tr := newTree(t)
 	missing := filepath.Join(tr.cache, "no-such-source-dir")
 	gone := tr.cacheNamed(missing)                 // ours, its source is gone
@@ -502,6 +529,7 @@ func TestLaunchSweepsCachesOfDeletedSources(t *testing.T) {
 // With no place for the cache (neither variable set) nothing can be built or found. A PreToolUse hook call
 // is still refused with exit 2, another event exits 1, and a plain program exits 2.
 func TestLaunchWithNoHomeAndNoCacheDirectory(t *testing.T) {
+	basetest.Beside(t)
 	tr := newTree(t)
 	env := []string{"PATH=" + tr.gobin + ":" + filepath.Dir(tr.realGo) + ":/usr/bin:/bin"}
 	for _, c := range []struct {
@@ -526,6 +554,7 @@ func TestLaunchWithNoHomeAndNoCacheDirectory(t *testing.T) {
 // A program that is in place and current but cannot be started (here: not executable) is this file's
 // failure, with this file's exits: never the shell's 126, which would let a PreToolUse call through.
 func TestLaunchProgramThatCannotBeStarted(t *testing.T) {
+	basetest.Beside(t)
 	tr := newTree(t)
 	for _, p := range []string{"ai-dlc", "ai-dlc-hook"} {
 		if r := tr.run(true, "", "launch", "--build", p); r.exit != 0 {
@@ -553,6 +582,7 @@ func TestLaunchProgramThatCannotBeStarted(t *testing.T) {
 // A go older than go.mod asks for is not a fault of the source: the call is refused, nothing is recorded
 // as a failed build, and the first call after Go is upgraded builds.
 func TestLaunchGoTooOld(t *testing.T) {
+	basetest.Beside(t)
 	tr := newTree(t)
 	os.WriteFile(tr.gover, []byte("go1.26.4\n"), 0o644)
 	r := tr.run(true, "", "ai-dlc", "verbs")
@@ -594,6 +624,7 @@ func deadPid(t *testing.T) string {
 // A .building file whose process id now belongs to some other live process (this test's) is a dead
 // builder's: the start time beside the id says so, and the call builds instead of waiting for it.
 func TestLaunchBuildingFileOfAnIdGivenToAnotherProcess(t *testing.T) {
+	basetest.Beside(t)
 	tr := newTree(t)
 	os.MkdirAll(filepath.Dir(tr.bin("ai-dlc")), 0o755)
 	os.WriteFile(tr.bin("ai-dlc")+".building", []byte(strconv.Itoa(os.Getpid())+" Thu Jan  1 00:00:00 1970\n"), 0o644)
@@ -608,6 +639,7 @@ func TestLaunchBuildingFileOfAnIdGivenToAnotherProcess(t *testing.T) {
 // Many calls at once on a .building file a dead builder left: exactly one of them builds. Each sees the
 // dead builder; only one takes its file away, and a new builder's file is never the one removed.
 func TestLaunchManyCallsOnADeadBuildersFile(t *testing.T) {
+	basetest.Beside(t)
 	tr := newTree(t)
 	os.MkdirAll(filepath.Dir(tr.bin("ai-dlc")), 0o755)
 	os.WriteFile(tr.bin("ai-dlc")+".building", []byte(deadPid(t)+" Thu Jan  1 00:00:00 1970\n"), 0o644)
@@ -640,6 +672,7 @@ func TestLaunchManyCallsOnADeadBuildersFile(t *testing.T) {
 // A relative cache directory would put the build under the source, where nothing built may go: refused,
 // with the hook's exits, and nothing is written.
 func TestLaunchRelativeCacheDirectory(t *testing.T) {
+	basetest.Beside(t)
 	tr := newTree(t)
 	env := []string{"AI_DLC_GO_CACHE=rel-cache"}
 	for _, kv := range tr.env(true) {

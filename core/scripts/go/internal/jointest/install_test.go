@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 )
 
 // TestInstallDiff: each difference the join refuses fires, and the nearest tree without it stays quiet.
@@ -45,6 +46,7 @@ func TestInstallDiff(t *testing.T) {
 // and runs the program there, in a fresh clone of it and in a second worktree, nothing built lands in any
 // source tree, and the uninstaller takes the Go tree away and leaves a neighbour's file alone.
 func TestInstallJoin(t *testing.T) {
+	basetest.Beside(t)
 	dist := installDistRoot(t)
 	const goDir = "core/scripts/go"
 	goInstalled, ok := base.MapToInstalled(goDir)

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 )
 
 // pullJoin is a release repository and a project one release behind it. Every step is started through the project's own launch,
@@ -208,6 +209,7 @@ func (j *pullJoin) stopped(on string, args ...string) {
 // A pull from its first step to its pull request, by the project's own programs. TERM stops the first apply while the incoming
 // release's program is being built, and the second one when it has written the release's files; the third goes on from there.
 func TestPullJoin(t *testing.T) {
+	basetest.Beside(t)
 	j := newPullJoin(t)
 	pair := []string{j.git(j.dist, "rev-parse", "HEAD~1"), j.git(j.dist, "rev-parse", "HEAD")}
 	step := func(name string) (string, string) {

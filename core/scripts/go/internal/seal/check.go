@@ -613,11 +613,12 @@ func runCheck(w base.World, args []string) base.Result {
 	answers := make([]FileSeal, len(args))
 	var inState []int
 	var stateFiles []string
+	var asked ReviewAsked
 	for i, f := range args {
 		if f == "" {
 			return refused(w, fault(CauseUsage, "an empty file name was given"))
 		}
-		fs, review, err := checkReview(w, f)
+		fs, review, err := checkReview(w, f, &asked)
 		if err != nil {
 			return refused(w, err)
 		}
@@ -655,7 +656,7 @@ func runCheck(w base.World, args []string) base.Result {
 
 // checkReview answers for a file that is a review shard, compared the review way and never as legacy.
 // review is false for any other file, which the state directory's comparison then answers.
-func checkReview(w base.World, file string) (fs FileSeal, review bool, err error) {
+func checkReview(w base.World, file string, asked *ReviewAsked) (fs FileSeal, review bool, err error) {
 	phys, named, perr := physicalNamed(w, file)
 	if perr != nil && !base.NothingThere(perr) {
 		return fs, false, fault(CauseEnvironment, "%s cannot be placed: %v", file, perr)
@@ -663,7 +664,7 @@ func checkReview(w base.World, file string) (fs FileSeal, review bool, err error
 	if perr != nil || !looksReview(phys) && !looksReview(named) {
 		return fs, false, nil
 	}
-	loc, err := ReviewLocate(w, file)
+	loc, _, err := reviewLocate(kept(w), file, asked)
 	if err != nil {
 		return fs, false, err
 	}

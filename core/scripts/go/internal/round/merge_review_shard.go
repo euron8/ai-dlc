@@ -43,7 +43,8 @@ type mergeReviewShardRun struct {
 	advisor *mergeReviewAdvisorEra
 	severe  *mergeReviewSeverityEra
 	engine  *mergeReviewEngine
-	advised bool // the advisor line's legacy line was printed
+	advised bool             // the advisor line's legacy line was printed
+	places  seal.ReviewAsked // where the shards lie: nothing between two of them can move a repository
 
 	// owned gives the shard of a cross key when it is there to compare with.
 	owned func(key string) (data []byte, there bool)
@@ -150,7 +151,7 @@ func (c *mergeReviewShardRun) complete(f mergeReviewShardFile) *mergeReviewRefus
 		}
 	}
 	if c.sealed {
-		ans, err := seal.ReviewShard(c.w, f.Path, legacySeal)
+		ans, err := c.places.Shard(c.w, f.Path, legacySeal)
 		if bad := mergeReviewShardSealed(f, ans, err, legacySeal); bad != nil {
 			return bad
 		}

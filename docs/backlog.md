@@ -5683,7 +5683,7 @@ Work list:
 1. BUILT. The steps of an update share one opening of the project, which keeps where the git directory is until a command starts that may run a hook or is not known to only read. The end of a step asks anew.
 2. BUILT. An override's stored versions are read from git once for each opening of the project.
 3. BUILT. Random names are made in Go, not by starting `head`.
-4. `base.OwnGitDir` asks its second question only when `GIT_DIR` is set (BUILT). These programs outside package update asked git for the same place several times in one command and now hand the answer on (BUILT): the shell guard of a commit (`hooks/shcmd_commit.go`), the map and the digests of a sprint's requirements files (`shard/part_doc.go`, `part_subject.go`), the handoff that repairs a refused push (`state/session_remedy.go`, `session_blocked.go`), `decision` (`record/dec_verify.go`, `dec_verbs.go`), the dating of two rules in one merge (`round/conv_era.go`, `merge_adv_*.go`) and `architecture prenonce` (`state/arch_prenonce.go`). The repair broke 3.6: it kept where the project lies across its own `reset` and `commit`, so a hook that moved the git directory made it fail. It asks again after each of its writes. OPEN: the seal asks where the shared git directory is once for each shard of a merged review (`seal/review.go`); 351 starts of the count below (249 in round, 95 in seal, 7 in hooks), not all of them repeats.
+4. `base.OwnGitDir` asks its second question only when `GIT_DIR` is set (BUILT). These programs outside package update asked git for the same place several times in one command and now hand the answer on (BUILT): the shell guard of a commit (`hooks/shcmd_commit.go`), the map and the digests of a sprint's requirements files (`shard/part_doc.go`, `part_subject.go`), the handoff that repairs a refused push (`state/session_remedy.go`, `session_blocked.go`), `decision` (`record/dec_verify.go`, `dec_verbs.go`), the dating of two rules in one merge (`round/conv_era.go`, `merge_adv_*.go`) and `architecture prenonce` (`state/arch_prenonce.go`). The repair broke 3.6: it kept where the project lies across its own `reset` and `commit`, so a hook that moved the git directory made it fail. It asks again after each of its writes. The seal asked git for the worktree and for the shared git directory of each shard of a merged review, and of each review shard given to `seal check`; it now asks once for each directory in one call (BUILT, `seal/review.go`).
 5. BUILT by BL-1591, on the operator's word: the push hook tests a fixed number of packages at once. It removes no work; its cost in push time is read from the delivering push.
 6. BUILT. The temporary directory of a comparison is made in Go, not by starting `mkdir`: 2,552 of the 191,174 starts, about 1.3%. It was a command so that a signal could not leave the directory behind. It is now made under the lock that its removal takes: a signal keeps it from being made, or finds it made and removes it.
 7. OPEN. Reads by full id once for each command in release, shard and record: up to 1,500 starts.
@@ -5708,6 +5708,7 @@ Work list:
 22. OPEN. Memory in the test programs: 94 processor seconds in the five profiles, 43 of them the collector's own goroutines. A memory profile of the tests of package update, with items 20 and 21 built: one run asks for about 3,000 MiB; about 720 of them make the environment and the arguments of each command, 490 are the buffers that copy a directory tree (`os.CopyFS`), and 459 were in `base.Replaced`, which made the installed path of up to every old name at each question (BUILT: it is one look-up now). `basetest.CleanEnv` is built anew for each command that a World starts: up to 5.
 23. OPEN. Deleting the tests' directories: 47 processor seconds in the five profiles, 42 of them Go's own cleanup of `t.TempDir`. Only fewer files lower it. 6,973 of the 12,150 Worlds of the module never start a program, and each gets a whole `.git` written.
     - Tried and not built, on the operator's question of 2026-12-29 whether another kind of volume would take some of this away: the tests of seal, round and update with their directories on an APFS volume in memory, with longer paths than in a normal run on both sides, each run back to back with one on the disk. System seconds, tests and what they start: seal 48.0 and 45.4 on the disk, 45.2 and 41.2 in memory; round 232.3 and 220.0; update 357.2 and 353.2. That is 1 to 9% less; round and update were run once each, and two runs of seal on the disk differ by 2.6 seconds themselves. The code was that with items 20 and 21 built. The volume was not encrypted and had no owners, and Go's build directory stayed on the disk. The whole gate was not measured on it.
+26. OPEN. After a write to a file that is there and has the form of a review shard, but that `seal.RecordTool` answers is not to be recorded, without an error (no git worktree holds it, or it is no shard under its worktree's root), the same hook row asks git the seal's questions a second time: `writeSealMissed` in `hooks/write_seal.go`, by `seal.ReviewLocate`. A recorded write asks them once. By 3.6 the answer is handed on, or a comment there says why it is asked again. By reading; not counted.
 
 Items 6 to 9 are built against 3.6.
 
@@ -5754,6 +5755,10 @@ Counted for the first part of item 22 (`base.Replaced`), one question by the bar
 **PARTIAL (v0.1536.0).** Batch 286, cluster TEMPDIR (ai-dlc-bf). Item 6 is built; its test is `TestClassifyTempSignal` in `internal/update/classify_temp_test.go`. The saving is small: about 1.3% of the starts and 4.1 of the 2,442 processor seconds, both from the baseline count. The starts were not counted again. By reading, no other place in the Go code starts `mkdir`; the shell file `launch` does when it builds.
 
 **PARTIAL (v0.1538.0).** Batch 286, cluster GATELOAD-C (ai-dlc-a1). The second half of item 4 is built but for the seal; item 19 is filed and open.
+
+Counted for the seal's part of item 4, whole packages, one run on each side, the new tests left out. Starts of git before and after: seal 308 and 308, hooks 2,879 and 2,879, round 12,109 and 12,109. The tests, and so the push gate, save nothing: the merge tests' own fixture already answered the repeated questions, and no older test of `seal check` repeated one in a call. What the program asks for a merged review of three shards went down: the shared git directory from 5 questions to 3, the worktree from 4 to 2. By the code a merge of N shards asks 2 questions for its shards in place of 2N; no real merge was counted. No processor time is claimed.
+
+**PARTIAL (v0.1539.0).** Batch 286, cluster SEALSHARDS. The seal's part of item 4 is built, so item 4 is built whole. Item 26 is new and open.
 
 verify: manual
 
@@ -5883,5 +5888,28 @@ Step: n/a
 Provenance: batch 286, cluster GATESELECT; id allocated by lead ai-dlc-manager.
 
 **PARTIAL (v0.1537.0).** Batch 286, cluster GATESELECT, release 1. Items 1 to 3 are built; items 4 to 6 are open.
+
+verify: manual
+
+## BL-1595 — package `jointest` stands at Go's ten-minute limit when the box is busy
+
+**DEFECT.** Go stops the tests of one package after 600 seconds. On 2026-12-29 package `jointest` took 359.3, 361.9, 370.7 and 448.2 s in four push gates and 518.2 s in a session's run, and runs of eight sessions were cut off at the limit with no failed test. A push can be refused on the limit alone.
+
+Cause: of its 107 tests 8 called `basetest.Beside`. Go ran the other 99 one after another and those 8 together after them, so the package took the sum of the 99 and the longest of the 8, `TestInstallSteps`. Three recorded runs fit that: 86.8 + 21.4 s against 108.5 s, 186.7 + 62.1 against 249.1, 265.0 + 70.0 against 344.0. 26 of the 99 held 84 to 88% of the sum. They copy the module or install a project, and most build programs and start them, each in directories of its own.
+
+Work list:
+
+1. BUILT. Those 26 tests call `basetest.Beside`: the 14 of `launch_test.go`, the 4 of `frame_join_test.go`, the 2 of `remed_join_test.go`, and `TestInstallJoin`, `TestPullJoin`, `TestAgentJoinBuiltProgram`, `TestLifeJoinBuiltProgram`, `TestOperJoinBuiltProgram` and `TestShcmdJoinBuiltProgram`. No check, row or limit changes. The total work stays the same. The package already ran up to eight tests at a time, for its last 8 alone; now 34 run that way. What bounds it at eight is the channel `besides` in `core/scripts/go/internal/basetest/beside.go`, on every computer; where Go's own `-parallel`, by default the number of processors, is lower, that holds. It bounds tests, not processes: a test may run a `go build`, and two of the 26 start 6 and 12 calls at once.
+2. OPEN. The outcome, from the record of the gate that delivers this (`ai-dlc-gate-readings.jsonl` in the common git directory): the wall, user and system seconds of `jointest` and the idle share of the box, against the gates before it. In the gate of 0.1537.0, the first with four packages at once, `jointest` took 366.4 s (53.6 s user, 214.4 s system), and the box was 5.5% idle on average; in that of 0.1538.0 it took 250.0 s (60.5 s user, 170.8 s system), with 14.4% idle. A session's run says it is not enough by itself: on 2026-12-29 at 23:11, with item 1 built, one run beside at least six other sessions' runs passed in 563.3 s. The 73 tests that item 1 leaves alone took 131.0 s in it, against 17.4 and 19.4 s in two runs before it, of 72.5 and 129.4 s. In the three recorded runs above, the 99 tests took 6.2 to 8.2 times as long as these 73, so without item 1 that run would have needed more than 800 s; this is an estimate, not a measurement.
+3. OPEN. `TestInstallSteps` was the longest test in the three recorded runs. It and the three others that call `newStepsWorld` each write out and commit the stand-in distribution anew; one that is prepared once and copied (`docs/go-unit-standards.md` 5.10, degree 3) would do.
+4. OPEN. The package still comes near the limit when many sessions test at once, as the run in item 2 shows. The tests are to do less work, item 3 first. Dividing the package is not taken: it adds test programs and load.
+
+With more tests beside it, one old race in `TestLaunchHookMode` was nearer: a build started behind a call could end before that call looked for the program. The build now waits until the call has answered.
+
+Left as they are: the other 73 tests, 14 to 33 s together in those runs. Those of `write_join_test.go` set variables of the whole process and cannot run beside others.
+
+Done when: the record of item 2 shows `jointest` well inside the limit, item 3 is built or refused with its reason, and item 4 is settled by a change or by a decision with its reason. One good gate alone does not close this entry.
+
+**PARTIAL (v0.1539.0).** Batch 286, cluster JOINTESTLIMIT. Item 1 is built; items 2 to 4 are open.
 
 verify: manual

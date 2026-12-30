@@ -218,7 +218,7 @@ func RecordTool(w base.World, state string, t ToolWrite) (rec Recorded, err erro
 }
 
 func recordToolReview(w base.World, p place, file string, t ToolWrite) (Recorded, error) {
-	loc, unresolved, err := reviewLocate(w, file)
+	loc, unresolved, err := reviewLocate(w, file, new(ReviewAsked))
 	if unresolved {
 		return Recorded{}, err
 	}

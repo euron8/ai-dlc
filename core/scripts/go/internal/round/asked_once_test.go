@@ -49,15 +49,17 @@ func TestLeadRecordPlaceIsAskedOnce(t *testing.T) {
 		verb func(base.World, []string) base.Result
 		args []string
 		want int
+		tops int // how often git is asked for the top of a worktree
 	}{
-		{"a partition's record", f.w, MergeRecordPartition, []string{dir}, 2},
-		{"a run's record", f.w, MergeRecordRun, []string{dir, "--", "./pytest"}, 2},
-		{"a serial review over the lead's range", s.w, MergeCheckSerial, []string{s.out, "--gate", "qa", "--lead-range", "-", s.sha}, 2},
-		{"a merged review", m.w, MergeReview, []string{m.dir, "--gate", "qa", "--out", m.out}, 5}, // three of them the seal's, one for each shard
+		{"a partition's record", f.w, MergeRecordPartition, []string{dir}, 2, 1},
+		{"a run's record", f.w, MergeRecordRun, []string{dir, "--", "./pytest"}, 2, 1},
+		{"a serial review over the lead's range", s.w, MergeCheckSerial, []string{s.out, "--gate", "qa", "--lead-range", "-", s.sha}, 2, 1},
+		{"a merged review", m.w, MergeReview, []string{m.dir, "--gate", "qa", "--out", m.out}, 3, 2}, // one of each is the seal's, for all three shards
 	} {
 		n := askedCount(&c.w, "rev-parse", "--git-common-dir")
-		if r := c.verb(c.w, c.args); r.Exit != 0 || *n != c.want {
-			t.Errorf("%s: exit %d, git was asked %d times, want %d", c.name, r.Exit, *n, c.want)
+		tops := askedCount(&c.w, "rev-parse", "--show-toplevel")
+		if r := c.verb(c.w, c.args); r.Exit != 0 || *n != c.want || *tops != c.tops {
+			t.Errorf("%s: exit %d, git was asked %d times, want %d, and %d times for a top, want %d", c.name, r.Exit, *n, c.want, *tops, c.tops)
 		}
 	}
 }
