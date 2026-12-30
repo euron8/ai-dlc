@@ -162,7 +162,7 @@ for pair in "rules:md" "schemas:json" "session-driver:sh"; do
     name="${core_file##*/}"
     case "$sub:$name" in rules:ai-dlc-*) continue ;; esac   # the prefix loop above has it
     [ -f "$PROJECT_ROOT/.claude/$sub/$name" ] || continue
-    if cmp -s "$core_file" "$PROJECT_ROOT/.claude/$sub/$name"; then
+    if ( cmp -s "$core_file" "$PROJECT_ROOT/.claude/$sub/$name" ); then # ( ): this bash can skip the wait for a plain command that gets an old child's number, and read 0; keep them round the command itself
       FILES_TO_REMOVE+=(".claude/$sub/$name")
     else
       KEPT_EDITED="$KEPT_EDITED .claude/$sub/$name"
@@ -188,8 +188,8 @@ if [ -d "$PROJECT_ROOT/.claude/agents" ]; then
   else
     for agent_file in "$PROJECT_ROOT/.claude/agents/"*.md; do
       [ -f "$agent_file" ] || continue
-      AGENT_GEN_PREFIX="$AGENT_GEN_PREFIX" awk 'index($0, ENVIRON["AGENT_GEN_PREFIX"]) == 1 { f = 1; exit }
-        END { exit !f }' "$agent_file" || continue
+      ( AGENT_GEN_PREFIX="$AGENT_GEN_PREFIX" awk 'index($0, ENVIRON["AGENT_GEN_PREFIX"]) == 1 { f = 1; exit }
+        END { exit !f }' "$agent_file" ) || continue # ( ): as above
       FILES_TO_REMOVE+=(".claude/agents/${agent_file##*/}")
     done
   fi
@@ -212,7 +212,7 @@ fi
 # The on-demand operations protocol is consumer-owned: removed only while it is byte-identical
 # to the unfilled template install.sh scaffolds; a filled or pre-existing file is kept.
 if [ -f "$PROJECT_ROOT/docs/operator-runbooks/deploy-protocol.md" ]; then
-  if cmp -s "$AI_DLC_ROOT/templates/deploy-protocol.md.template" "$PROJECT_ROOT/docs/operator-runbooks/deploy-protocol.md"; then
+  if ( cmp -s "$AI_DLC_ROOT/templates/deploy-protocol.md.template" "$PROJECT_ROOT/docs/operator-runbooks/deploy-protocol.md" ); then # ( ): as above
     FILES_TO_REMOVE+=("docs/operator-runbooks/deploy-protocol.md")
   else
     KEPT_EDITED="$KEPT_EDITED docs/operator-runbooks/deploy-protocol.md"
@@ -338,7 +338,7 @@ if [ -f "$SETTINGS_FILE" ]; then
       echo "    .claude/hooks/ai-dlc-*.sh by hand, and each block that this leaves empty." ;;
   esac
 fi
-
+( : ) # a new child: the number held since before the prompt must not be the one a removal below is given
 # Remove files
 for file in "${FILES_TO_REMOVE[@]}"; do
   rm -f "$PROJECT_ROOT/$file"

@@ -70,12 +70,12 @@ if [ -n "$lines" ]; then
 fi
 
 # A Go command, without the names that tell git which repository to use: a test's git answers about the test's own.
-go_alone() {
-  /usr/bin/env -u GIT_DIR -u GIT_REFERENCE_BACKEND -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_PREFIX \
+go_alone() { # ( ): this bash can skip the wait for a plain command that gets an old child's number, and read 0; keep them round the command itself
+  ( /usr/bin/env -u GIT_DIR -u GIT_REFERENCE_BACKEND -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_PREFIX \
     -u GIT_NAMESPACE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_IMPLICIT_WORK_TREE \
     -u GIT_GRAFT_FILE -u GIT_SHALLOW_FILE -u GIT_REPLACE_REF_BASE -u GIT_LITERAL_PATHSPECS -u GIT_GLOB_PATHSPECS \
     -u GIT_NOGLOB_PATHSPECS -u GIT_ICASE_PATHSPECS GOPROXY=off GOTOOLCHAIN=local AI_DLC_GO_CACHE="$cache" GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath" \
-    "$@" < /dev/null
+    "$@" < /dev/null )
 }
 
 go_stage() { # <command>...
@@ -89,10 +89,10 @@ program() { # <entry file> <argument>...: started with the push's lines
   local file="core/scripts/go/$1"
   shift
   [ -f "$file" ] && [ -x "$file" ] || { echo "   $file is not there or cannot be started"; return 1; }
-  if [ -z "$lines" ]; then
-    "$file" "$@" < /dev/null
+  if [ -z "$lines" ]; then # ( ): as above
+    ( "$file" "$@" < /dev/null )
   else
-    "$file" "$@" <<LINES
+    ( "$file" "$@" <<LINES )
 $lines
 LINES
   fi

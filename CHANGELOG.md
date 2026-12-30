@@ -19,6 +19,18 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1556.0] - 2026-12-30
+
+### The push hook, the build launcher and uninstall no longer skip the wait for a command (BL-1387)
+
+The bash that macOS ships keeps the process number of an old child. When the system's numbers have gone a full lap and the next command is given that same number, the shell does not wait for it and reads it as succeeded. This is rare: about 100,000 other processes have to start in between. These places were found by reading the code; this has never been seen at them in a real push. Nine commands now run in parentheses, which makes the shell wait for them, and one `( : )` before the removals in `uninstall.sh` gives the shell a fresh number after its prompt.
+
+- **For work on ai-dlc itself:** the push hook waits for each check that it starts, so a red check cannot read as passed this way.
+- **Projects receive:** `core/scripts/go/launch` waits for the build itself, so that a failed build cannot leave an empty program in place (very unlikely by itself: the number held there is only a few commands old). It also waits for the time stamp that it puts on a program it built, and on the kept message of a failed build. Without this, a source file edited during a build could be taken as already built, or as already failed.
+- `scripts/uninstall.sh` waits for the three questions that decide whether a file is the project's own: whether a shared file was edited, whether an agent definition is a generated one, and whether the deploy protocol was filled in. The wait at the prompt can no longer make a failed removal read as done, or an original read as ours and not be given back.
+
+With the number forced on a build of that bash, the nine commands and four of those after the prompt gave the wrong answer in the old form and the right one in the new form.
+
 ## [0.1555.0] - 2026-12-30
 
 ### A release's push checks its hook once more, and a restack names a member that has landed (BL-1391)

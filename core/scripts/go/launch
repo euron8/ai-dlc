@@ -133,9 +133,9 @@ build() {
   if ! newer "$bin"; then rm -f "$building"; return 0; fi
   stamp="$bin.stamp.$$"; tmp="$bin.tmp.$$"
   : > "$stamp" || { rm -f "$building"; return 3; }
-  if out="$(cd "$src" && GOENV=off CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off go build -trimpath -buildvcs=false -o "$tmp" "./cmd/$prog" 2>&1)"; then
+  if out="$(cd "$src" && ( GOENV=off CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off go build -trimpath -buildvcs=false -o "$tmp" "./cmd/$prog" 2>&1 ))"; then # ( ): this bash can skip the wait for a plain command that gets an old child's number, and read 0; keep them round the command itself
     # The program carries the time the build BEGAN, so a source file edited during the build is newer.
-    touch -r "$stamp" "$tmp" && mv -f "$tmp" "$bin" || { rm -f "$stamp" "$tmp" "$building"; return 3; }
+    ( touch -r "$stamp" "$tmp" ) && mv -f "$tmp" "$bin" || { rm -f "$stamp" "$tmp" "$building"; return 3; } # ( ): as above
     rm -f "$stamp" "$failed" "$building"
     # Drop every sibling cache whose source directory is gone. A sibling is ours only when its name is
     # the sha256 of the path its `source` file holds; any other directory here is left alone.
@@ -149,7 +149,7 @@ build() {
     done
     return 0
   fi
-  printf '%s\n' "$out" > "$failed"; touch -r "$stamp" "$failed"
+  printf '%s\n' "$out" > "$failed"; ( touch -r "$stamp" "$failed" ) # ( ): as above
   rm -f "$stamp" "$tmp" "$building"
   return 1
 }
