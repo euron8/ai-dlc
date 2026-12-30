@@ -349,7 +349,7 @@ func rowOpens(w base.World, p place, full string) (opens [2]led, err error) {
 // a state directory that does not exist, like a ledger that does not, has no rows. The error is a Fault:
 // the comparison could not be made, which is neither a pass nor a refusal.
 func Check(w base.World, state string, files []string) ([]FileSeal, error) {
-	p, err := stateOf(w, state)
+	p, err := stateOf(kept(w), state)
 	if err != nil {
 		return nil, err
 	}
@@ -365,7 +365,7 @@ func Check(w base.World, state string, files []string) ([]FileSeal, error) {
 		return nil, err
 	}
 	for i, f := range files {
-		if out[i], _, err = checkOne(w, p, loaded(rows), f); err != nil {
+		if out[i], _, err = checkOne(kept(w), p, loaded(rows), f); err != nil {
 			return nil, err
 		}
 	}
@@ -448,6 +448,7 @@ func decidingRow(w base.World, s seat) (row record.ArtifactSeal, ok, near bool, 
 // refuses the file as Check says. ok is false for a file with no row, a file outside the sealed set, and a
 // state directory or ledger that does not exist.
 func NewestRow(w base.World, state, file string) (row record.ArtifactSeal, ok bool, err error) {
+	w.FS = base.NamesKept(w.FS)
 	p, rows, err := open(w, state)
 	if err != nil || !p.exists {
 		return row, false, err
@@ -466,7 +467,7 @@ func NewestRow(w base.World, state, file string) (row record.ArtifactSeal, ok bo
 // one in either view, the last whose path and tree read as the file was asked for, the last under the one name it
 // was asked for by, or the last under a path near the file's (view.near). Any other row is given only as the file was asked for.
 func LastToolRow(w base.World, state string, files []string) ([]ToolRow, error) {
-	p, rows, err := open(w, state)
+	p, rows, err := open(kept(w), state)
 	if err != nil {
 		return nil, err
 	}
@@ -476,7 +477,7 @@ func LastToolRow(w base.World, state string, files []string) ([]ToolRow, error) 
 		if !p.exists {
 			continue
 		}
-		s, err := sealedPath(w, p, loaded(rows), f)
+		s, err := sealedPath(kept(w), p, loaded(rows), f)
 		if err != nil {
 			return nil, err
 		}
@@ -499,6 +500,7 @@ func LastToolRow(w base.World, state string, files []string) ([]ToolRow, error) 
 // FirstToolTime is the earliest time of a tool row in this tree's ledger: when the recorder first ran here.
 // A caller that knows a file was written after that time may refuse it for having no row.
 func FirstToolTime(w base.World, state string) (ts string, ok bool, err error) {
+	w.FS = base.NamesKept(w.FS)
 	p, rows, err := open(w, state)
 	if err != nil || !p.exists {
 		return "", false, err
@@ -541,7 +543,7 @@ func ownRoots(w base.World, p place, rows []record.ArtifactRow) ([]record.Artifa
 // AttestNone; both are read by the names they were asked for, as an attestation lets the file through. A file
 // that is there and cannot be read is a Fault, never AttestNone.
 func ProgramRow(w base.World, state, program string, files []string) ([]Attest, error) {
-	p, rows, err := open(w, state)
+	p, rows, err := open(kept(w), state)
 	if err != nil {
 		return nil, err
 	}
@@ -552,7 +554,7 @@ func ProgramRow(w base.World, state, program string, files []string) ([]Attest, 
 		if !p.exists {
 			continue
 		}
-		phys, named, err := physicalNamed(w, f)
+		phys, named, err := physicalNamed(kept(w), f)
 		if err != nil {
 			return nil, fault(CauseEnvironment, "%s cannot be placed: %v", f, err)
 		}

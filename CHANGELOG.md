@@ -19,6 +19,13 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1531.0] - 2026-12-29
+
+### Checking a seal looks at a directory's names once (BL-1585)
+
+- The programs that check or record content seals resolve many paths, and asked each directory on the way again for every path. They now ask it once or twice for each file they judge. A file that is removed, or a link that is changed, in the middle of a check is still seen.
+- The table that says which verb replaced an old script keeps its index, in place of making it anew for every question.
+
 ## [0.1530.0] - 2026-12-29
 
 ### A project can declare its own closing story statuses for the check before a deploy (BL-1589)

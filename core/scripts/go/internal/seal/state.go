@@ -71,6 +71,14 @@ func splitPath(p string) (dir, name string) {
 	return p[:i], p[i+1:]
 }
 
+// kept is w for the judgement of one file in one state directory, or for finding that directory: what a directory lists is
+// asked of it once (base.NamesKept). The next file, and the next state directory, takes a new one: a file placed by an older
+// answer than the rows it is compared with is found under neither name when another program renames its directory between.
+func kept(w base.World) base.World {
+	w.FS = base.NamesKept(w.FS)
+	return w
+}
+
 // stateOf reads where a state directory is. The ledger is found through record, which looks under a
 // root for record.OutputName: a directory of any other name is refused, never read as holding no rows.
 func stateOf(w base.World, state string) (place, error) {

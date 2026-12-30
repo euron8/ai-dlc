@@ -60,6 +60,7 @@ func appendRow(p place, row record.ArtifactSeal) (Recorded, error) {
 // takes no lock and does not sleep, so a caller may use it where an exit function also runs. A review shard
 // is outside every state directory: ReviewLocate places it, RecordReview records it.
 func Record(w base.World, state, program, sha, file string) (Recorded, error) {
+	w.FS = base.NamesKept(w.FS)
 	if err := recordArgs(program, sha); err != nil {
 		return Recorded{}, err
 	}
@@ -91,6 +92,7 @@ func Record(w base.World, state, program, sha, file string) (Recorded, error) {
 // as Record: only when the shard's bytes are the hash given. state must be the main checkout's state
 // directory, the one the place names. Like Record it starts no command, takes no lock and does not sleep.
 func RecordReview(w base.World, state, program, sha string, loc ReviewPlace) (Recorded, error) {
+	w.FS = base.NamesKept(w.FS)
 	if err := recordArgs(program, sha); err != nil {
 		return Recorded{}, err
 	}
@@ -124,6 +126,7 @@ func RecordReview(w base.World, state, program, sha string, loc ReviewPlace) (Re
 // new row names the file as like does, so it is the newest of the same file. Like Record it takes only the bytes
 // the hash is of, starts no command, takes no lock and does not sleep. A row that opens another file records nothing.
 func RecordFor(w base.World, state, program, sha, file string, like record.ArtifactSeal) (Recorded, error) {
+	w.FS = base.NamesKept(w.FS)
 	if err := recordArgs(program, sha); err != nil {
 		return Recorded{}, err
 	}
@@ -162,6 +165,7 @@ func RecordFor(w base.World, state, program, sha, file string, like record.Artif
 // recording check must not be able to stop or hold a tool call. A file that does not exist leaves no row;
 // one that cannot be placed for any other reason is a Fault.
 func RecordTool(w base.World, state string, t ToolWrite) (rec Recorded, err error) {
+	w.FS = base.NamesKept(w.FS)
 	defer func() {
 		if p := recover(); p != nil {
 			rec, err = Recorded{}, fault(CauseEnvironment, "the seal row could not be taken: %v", p)

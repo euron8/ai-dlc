@@ -5,6 +5,8 @@ import "sync"
 var (
 	replacedMu   sync.Mutex
 	replacedRows []Replacement
+	replacedOlds []string                     // each row's Old once, in the order added
+	replacedBy   = map[string][]Replacement{} // the rows of one Old, in the order added
 )
 
 // AddReplaced adds one row. Called from init() in a unit's own replaced_<unit>.go. It panics on a row with
@@ -24,6 +26,10 @@ func AddReplaced(r Replacement) {
 		}
 	}
 	replacedRows = append(replacedRows, r)
+	if replacedBy[r.Old] == nil {
+		replacedOlds = append(replacedOlds, r.Old)
+	}
+	replacedBy[r.Old] = append(replacedBy[r.Old], r)
 }
 
 // Replaced returns every row for the old file a name means, in the order added; nil for none. The name is
@@ -32,25 +38,11 @@ func AddReplaced(r Replacement) {
 func Replaced(oldName string) []Replacement {
 	replacedMu.Lock()
 	defer replacedMu.Unlock()
-	var olds []string
-	seen := map[string]bool{}
-	for _, r := range replacedRows {
-		if !seen[r.Old] {
-			seen[r.Old] = true
-			olds = append(olds, r.Old)
-		}
-	}
-	old, ok := matchOld(olds, oldName)
+	old, ok := matchOld(replacedOlds, oldName)
 	if !ok {
 		return nil
 	}
-	var out []Replacement
-	for _, r := range replacedRows {
-		if r.Old == old {
-			out = append(out, r)
-		}
-	}
-	return out
+	return append([]Replacement(nil), replacedBy[old]...) // the caller's own copy
 }
 
 // ReplacedAll returns every row, in the order added.

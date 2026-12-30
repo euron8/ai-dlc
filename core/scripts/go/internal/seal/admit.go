@@ -206,7 +206,7 @@ func (b books) judge(w base.World, logical, given string) (judged, error) {
 		_, name := splitPath(state)
 		j.spelled, j.named = state, name == record.OutputName
 	}
-	crossed, readings, err := statesCrossed(w, given)
+	crossed, readings, err := statesCrossed(kept(w), given)
 	if err != nil {
 		return j, fault(CauseEnvironment, "%s cannot be followed to the file it opens: %v", given, err)
 	}
@@ -215,6 +215,7 @@ func (b books) judge(w base.World, logical, given string) (judged, error) {
 	rank := map[string]int{StatusUnsealed: 0, StatusNone: 1, StatusMatch: 2, StatusMismatch: 3}
 	stored := "" // the first one that says so by the file's stored names alone
 	ask := func(state, file string) error {
+		w := kept(w)
 		k := b.open(w, state)
 		if k.err != nil {
 			return k.err
