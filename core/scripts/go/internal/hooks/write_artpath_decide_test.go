@@ -10,15 +10,14 @@ import (
 	"ai-dlc/internal/state"
 )
 
-// A name is ours to judge when it is ASCII letters, digits, `.`, `_`, `-` and bytes outside ASCII, carries a
-// token and is no slot.
+// A name is ours to judge when it carries a token and is no slot, whatever other bytes it holds.
 func TestWriteArtpathNamed(t *testing.T) {
 	for name, want := range map[string]bool{
 		"s312-x.md": true, "x-s312.md": true, "x-S312-y.md": true, "sprint-312.md": true, "s312.md": true, "S312": true, "s312-": true,
 		"s312": false, "x.md": false, "": false, "xs312.md": false, "s312x.md": false, "x_s312.md": false, "Sprint-312.md": false,
-		"s312-x y.md": false, "s312-x\t.md": false, "s312-x.md\r": false,
+		"s312-x y.md": true, "s312-x\t.md": true, "s312-x.md\r": true, "s312 x.md": false,
 		"s312-é.md": true, "é-s312.md": true, "s312-x\u00a0.md": true, "s312-\u2014.md": true, "s312-\xff.md": true, "és312.md": false, "s312é.md": false,
-		"\uff53312-x.md": false, "s\uff13\uff11.md": false, "s312-x,y.md": false, "s312-x\n.md": false, "x\u2013s312.md": false,
+		"\uff53312-x.md": false, "s\uff13\uff11.md": false, "s312-x,y.md": true, "s312-x\n.md": true, "x\u2013s312.md": false,
 	} {
 		if got := writeArtpathNamed(name); got != want {
 			t.Errorf("%q: %v", name, got)
@@ -64,6 +63,12 @@ func TestWriteArtpathJudge(t *testing.T) {
 		{"a/b/s312", ""}, {"a/b/x.md", ""}, {"a/b/s312/x.md", ""}, {"a/s312-dir/x.md", ""}, {"s312-x.md", ""},
 		{"a/b/s312-s313.md", ""}, {"a/b/s311/s312-x.md", ""}, {"a/sprint-311/s312-x.md", ""}, {"a/x.S311/s312-x.md", ""},
 		{"a/b/s312-\u00e9.md", "a/b/s312/\u00e9.md"}, {"a/b/s312-x\u00a0.md", "a/b/s312/x\u00a0.md"}, {"a/b/\u00e9-s312.md", "a/b/s312/\u00e9.md"}, {"a/b/", ""},
+
+		// blanks and control characters in a name
+		{"a/b/s312-x y.md", "a/b/s312/x y.md"},
+		{"a/b/s312-x.md\r", "a/b/s312/x.md\r"},
+		{"a/b/s312-x\t.md", "!the path holds a tab or a newline"},
+		{"a/b/s312 x.md", ""},
 
 		// a directory's name may hold any character
 		{"a/\u00e9 b/s312-x.md", "a/\u00e9 b/s312/x.md"},

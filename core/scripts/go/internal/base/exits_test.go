@@ -728,6 +728,15 @@ func TestMain(m *testing.M) {
 	if dir := os.Getenv("AI_DLC_TERMINAL_CHILD"); dir != "" {
 		terminalChild(dir)
 	}
+	// A caller under nohup, or one that started the tests with &, hands down an ignored HUP or INT, which every program
+	// started here would inherit, so that rows which end a child by that signal hung or failed. With a handler here the
+	// tests still drop the signal, and what they start has the default. It comes after the children above: some rows
+	// ignore one on purpose.
+	for _, s := range []os.Signal{syscall.SIGHUP, syscall.SIGINT} {
+		if signal.Ignored(s) {
+			signal.Notify(make(chan os.Signal, 1), s)
+		}
+	}
 	leaveTerminal() // no verdict hangs on where the tests are run; a row about a terminal opens its own
 	os.Exit(m.Run())
 }

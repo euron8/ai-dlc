@@ -43,14 +43,51 @@ func groupChild(dir string) {
 		c.Idle, c.OutputFile = time.Hour, at("output")
 	case "idle passed":
 		c.Idle, c.OutputFile = 100*time.Millisecond, at("output")
+	case "idle after a signal":
+		c.Idle, c.OutputFile = 100*time.Millisecond, at("output")
 	case "a zero byte":
 		c.Env = []string{"A=b\x00c"}
 	case "timeout":
 		c.Timeout = 100 * time.Millisecond
+	case "timeout after a signal":
+		c.Timeout = time.Hour
 	case "outlast":
 		c.Outlast = true
 	case "own group":
 		c.OwnGroup = true
+	}
+	if os.Getenv("AI_DLC_GROUP_HOW") == "timeout after a signal" { // the limit passes once the script has sent its signal
+		sent := at("sent")
+		timeoutAfter = func(time.Duration) <-chan time.Time {
+			ch := make(chan time.Time, 1)
+			go func() {
+				for {
+					if _, err := os.Stat(sent); err == nil {
+						ch <- time.Now()
+						return
+					}
+					time.Sleep(time.Millisecond)
+				}
+			}()
+			return ch
+		}
+	}
+	if os.Getenv("AI_DLC_GROUP_HOW") == "idle after a signal" { // the idle time passes only once the script has sent its signal
+		sent := at("sent")
+		idleAfter = func(d time.Duration) <-chan time.Time {
+			ch := make(chan time.Time, 1)
+			go func() {
+				for {
+					if _, err := os.Stat(sent); err == nil {
+						break
+					}
+					time.Sleep(time.Millisecond)
+				}
+				time.Sleep(d)
+				ch <- time.Now()
+			}()
+			return ch
+		}
 	}
 	limited := os.Getenv("AI_DLC_GROUP_HOW") == "a limit far off"
 	termGraceNanos.Store(int64(time.Hour)) // no verdict hangs on something being done in time
@@ -212,6 +249,8 @@ func TestGroupSignals(t *testing.T) {
 		{name: "a child that keeps the output", group: shared, how: "short grace", script: `(while [ ! -e "$1/heard" ] && [ -d "$1" ] && kill -0 $PPID 2>/dev/null; do sleep .01; done; echo late) & echo said; while [ ! -e "$1/read" ] && kill -0 $PPID 2>/dev/null; do sleep .01; done; exit 0`, heard: `0 "said\n"`},
 		{name: "a timeout", group: shared, how: "timeout", script: "exec sleep 600", heard: ErrTimeout.Error()},
 		{name: "a timeout, TERM ignored", group: shared, how: "timeout", script: "trap '' TERM; while kill -0 $PPID; do sleep .01; done", heard: ErrTimeout.Error()},
+		{name: "a timeout after the watcher died of TERM", group: shared, how: "timeout after a signal", script: `g=$(ps -o pgid= -p $$); g=$((g)); kill -TERM $g; : > "$1/sent"; sleep 600`, exit: 143},
+		{name: "a timeout with INT ignored and noted", group: withINT, how: "timeout after a signal", script: `trap '' INT; kill -INT 0; : > "$1/sent"; sleep 600`, exit: 130},
 		{name: "TERM to the program", group: shared, script: ": > $1/ready; exec sleep 600", sig: syscall.SIGTERM, exit: 143},
 		{name: "INT to the program", group: shared, script: ": > $1/ready; exec sleep 600", sig: syscall.SIGINT, exit: 130},
 		{name: "HUP to the program", group: shared, script: ": > $1/ready; exec sleep 600", sig: syscall.SIGHUP, exit: 129},
@@ -219,6 +258,7 @@ func TestGroupSignals(t *testing.T) {
 		{name: "an idle time, output file", group: shared, how: "idle, output file", script: "echo said; exit 3", heard: `3 "said\n"`},
 		{name: "an idle time, output file, TERM", group: shared, how: "idle, output file", script: term, exit: 143},
 		{name: "an idle time, output file, passed", group: shared, how: "idle passed", script: "exec sleep 600", heard: ErrIdle.Error()},
+		{name: "an idle time after a group signal", group: shared, how: "idle after a signal", script: `g=$(ps -o pgid= -p $$); g=$((g)); kill -TERM $g; : > "$1/sent"; exec sleep 600`, heard: ErrIdle.Error()},
 		{name: "a zero byte in its environment", group: shared, how: "a zero byte", script: "exit 3", heard: "exec: environment variable contains NUL"},
 		{name: "a watcher that does not answer", group: shared, how: "no answer", script: "exit 3", heard: "refused"},
 	} {

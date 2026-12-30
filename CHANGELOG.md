@@ -19,6 +19,34 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1561.0] - 2026-12-30
+
+### A write that passed before is refused now: a file name with a blank is judged like any other (BL-1610)
+
+- A write that passed before is refused now. The artifact-path write hook judges every file name that carries a sprint, including one with a blank, a tab, a comma, a carriage return, a parenthesis or a `+`, as the pre-push path check already did. So a Write of `s312-x y.md` under a declared artifact root is now refused, where before it was written without a word and blamed at the push.
+- Where the path migration gives a place for the file, the refusal names it. For a name with a tab or a newline it gives no place, and gives the migration's reason: rename it without one.
+- A misnamed file with such a name that a Bash call names is now reported too. The report matches the name as the command spells it, so a name spelled another way, such as `x\ y`, is not matched.
+
+### A trim stopped at its 60 s limit is due again 10 minutes later, and gives the seconds it took (BL-1590)
+
+For work on ai-dlc itself; nothing changes in a project that uses it.
+
+- `release go-test` still trims Go's shared build cache after its last package and still stops at the first directory after 60 seconds, but a trim stopped at that limit is due again 10 minutes later and goes on from the saved directory; a complete walk and a trim stopped before a push gate keep the hour.
+- While the box is slow a caller can lose about 60 seconds every 10 minutes at the end of its run, not once an hour.
+- The trim's line gives the seconds it took, on a complete walk and on a stop alike.
+- The stamp keeps its two fields; after a trim stopped at its limit its first field is 50 minutes before the trim's end, so its hour is over 10 minutes later, not the time the trim began. A tree on the previous release reads it due after 10 minutes and not before.
+
+### A gate check that signals its own process group ends the gate arms by that signal (BL-1503)
+
+A command that shares its group's signals with the program, and whose group got one before its time limit, now ends the program by that signal (143 for TERM, 137 for KILL, 130 for INT when the command died of it or the call shares INT too) where the program answered that the command did not end in time. A project `GATE_ARM` script that signals its group ends `gate arms` with that exit and no `GATE-RESULT` line, and at INT also when the script ignores it.
+
+### The tests of package `base` pass under a caller that ignores HUP or INT (BL-1615)
+
+- When the tests of package `base` were started with HUP ignored, as under `nohup`, or with INT ignored, as after a shell's `&`, every program they started ignored that signal too. Rows that end a child by HUP or INT then hung or failed.
+- Rows of four tests were affected: `TestGroupSignals`, `TestTerminal`, `TestTerminalNotLent` and `TestPassOn`.
+- The test program now takes an ignored HUP or INT itself, so it still drops the signal and what it starts gets the default.
+- Only the tests change. The programs still leave an ignored HUP or INT ignored.
+
 ## [0.1560.0] - 2026-12-30
 
 ### A sprint with one story can pass its story gate by the steps (BL-1611)

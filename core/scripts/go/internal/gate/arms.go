@@ -430,7 +430,8 @@ func (r *armsRun) runTheirs(e armsExt, home string) (answer, error) {
 		// The row is about the project's own repository, also where a transition took the GIT_DIR of a story's worktree.
 		var said bytes.Buffer // both streams, in the order written
 		out := r.w.Run(base.Cmd{Dir: r.w.Root, Argv: argv, Env: []string{"AI_DLC_PROJECT_ROOT=" + r.w.Root}, Unset: base.GitVars(),
-			Stdout: &said, Stderr: &said, Timeout: armsLimit, ToOutputEnd: true})
+			// A signal the arm's group gets ends this gate too, INT also when the arm ignores it.
+			Stdout: &said, Stderr: &said, Timeout: armsLimit, ToOutputEnd: true, Group: base.GroupSharedINT})
 		run := ruleRun{Result: base.Result{Exit: out.Exit}, Lines: linesOf(said.String())}
 		stopped := ""
 		if errors.Is(out.Err, base.ErrTimeout) {

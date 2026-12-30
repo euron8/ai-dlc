@@ -10,11 +10,13 @@ import (
 )
 
 const (
-	goCacheEvery = time.Hour       // between two trims of one cache
+	goCacheEvery = time.Hour       // between two trims of one cache, but for one stopped at goCacheLimit
 	goCacheOld   = 24 * time.Hour  // an entry whose time is longer ago goes: by the lag told at goCacheKept it was used 23 h ago at the latest
 	goCacheCap   = int64(60) << 30 // above this size the entries that were not used for the longest time go too
 	goCacheDirs  = 256             // the directories that hold entries. Go spreads them evenly by hash, so each has the same share of goCacheCap
 	goCacheLimit = time.Minute     // after this a trim begins no further directory: the caller waits for it with its tests' answer decided
+	// goCacheRetry: after a trim stopped at goCacheLimit the next trim is due this soon, from the place that trim saved.
+	goCacheRetry = 10 * time.Minute
 
 	// goCacheKept: an entry changed more recently than this stays, above the cap too. Go sets the time of an entry on use only when
 	// that time is an hour old already, so an entry can have been used up to one hour later than its time says. Three hours by the file's
@@ -51,7 +53,10 @@ func goCacheChoice(all []goCacheEntry, now time.Time, share int64) (gone []goCac
 	return gone, before, after
 }
 
-// goCacheStampText is one line: when a trim began, in unix seconds, and the directory with which the next one begins.
+// goCacheStampText is one line: the time from which goCacheEvery is counted to the next trim, in unix seconds (it is due goCacheEvery
+// after it), and the directory with which it begins. A complete walk, a trim stopped before a push gate, the first write of a trim that
+// may then be killed, and a trim that reaches the end of its walk after goCacheLimit all write when it began; a trim stopped at its
+// limit writes goCacheEvery less goCacheRetry before its end, so the field is then not the time it began.
 func goCacheStampText(begun time.Time, next int) string {
 	return strconv.FormatInt(begun.Unix(), 10) + " " + goCacheDirName(next) + "\n"
 }

@@ -220,13 +220,16 @@ tests, and is no catalogue of what a script still in use lets through.
    The tests make their files on a volume in memory that the run makes at its start and removes at its end, after a line that says the highest use it read (what a KILL, a signal while it is attached or a failed detach leaves, `hdiutil info` lists), or, when it cannot be made, on the disk below `/private/tmp`, and the run then says `the tests make their files on the disk` with the reason.
    `internal/basetest/share` holds the table of which package runs which.
    A `go vet`, `go build` or `go test -c` typed by hand takes `-trimpath`, as the hook and the verb give it to theirs: without it the
-   shared build cache holds everything twice, and once more for each worktree. After its last package, at most once an hour for each cache,
-   whatever the HOME of the run, and never beside a push gate, the verb trims that cache, the one `go env GOCACHE` names when its path
-   ends in `/go-build`. It goes through the
+   shared build cache holds everything twice, and once more for each worktree. After its last package the verb trims that cache, the one `go env GOCACHE` names when its path
+   ends in `/go-build`: a complete trim runs at most once an hour for each cache, whatever the HOME of the run, and never beside a push
+   gate. It goes through the
    256 directories that hold entries one at a time: from each it removes what was not used for 24 hours, then the oldest until its share
    of 60 GiB, 240 MiB, is left. What can have been used in the last two hours stays. Go notes a use only
-   when the last one noted is an hour old, so the 24 hours can be 23. A trim stops at the first
-   directory after 60 seconds, and the trim of a later hour goes on with that directory.
+   when the last one noted is an hour old, so the 24 hours can be 23. One trim takes 60 seconds at most: it
+   stops at the first directory after 60 seconds. A trim stopped at its limit is due again 10 minutes later and goes on from the
+   directory it saved; a complete walk and a trim stopped before a push gate keep the hour. The trim's line gives the seconds it took,
+   on a complete walk and on a stop alike. The stamp keeps its two fields, and after a trim stopped at its limit its first field is 50
+   minutes before that trim's end, so that its hour is over 10 minutes later, not the time that trim began.
    A session and its hands together run one `go test`
    command, mutant or comparison program at a time.
 5. Nothing outside this repository's checkouts and the session's scratchpad is opened, listed, copied or run. One
