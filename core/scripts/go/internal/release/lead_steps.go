@@ -51,7 +51,8 @@ func leadRestackFix(r *leadRelease) string {
 //
 // Exit 0: Values "line". Exit 1, Values "outcome": U1 the worktree is not the stamp or is not clean; U2 the
 // branch is on origin already; U3 origin's main is not the stamp's base; U4 the push would not run the
-// stamp's own hook. Exit 2: it could not run.
+// stamp's own hook; W1 another step is at the window's record, as a restack that moves this stamp is. Exit 2: it
+// could not run, or another step changed the release meanwhile.
 func LeadPush(w base.World, args []string) base.Result {
 	return leadChosen(w, LeadPushVerb, args, func(d *leadDesk, r *leadRelease) (map[string]string, error) {
 		if why, err := d.astray(r); err != nil {
@@ -772,7 +773,7 @@ func (d *leadDesk) stands(r *leadRelease, was leadMain) (main leadMain, err erro
 	} else {
 		d.say("  base: %s, origin/main is %s", r.Base, origin.Main)
 	}
-	why, err := d.astray(r)
+	why, err := d.offStamp(r) // with no lock: this step changes nothing, and is never refused beside another
 	if err != nil {
 		return main, err
 	}

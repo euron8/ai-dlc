@@ -146,3 +146,149 @@ func TestAReviewMergeWithAWordNotTold(t *testing.T) {
 		same(t, more, len((&tape{}).run(0, program+more+" 2>&1 | tail -5", "SHARD-OK", false).lead("s").Unclear), want)
 	}
 }
+
+// A program that waits for a file is given its name and only looks at it.
+func TestACloseWhoseExitFileIsWaitedFor(t *testing.T) {
+	const wait = "bash scripts/ai-dlc/wait-for-deliverable.sh "
+	closed := []string{"60:end:12", "60:step:retro"}
+	for _, c := range []struct {
+		name, between string
+		want          []string
+	}{
+		{"no waiter", "ls", closed},
+		{"a waiter", wait + "/w/r/f.done", closed},
+		{"a waiter, a relative name", wait + "r/f.done", closed},
+		{"it marks the file", wait + "--mark /w/r/f.done code-review 1", nil},
+		{"it marks a repair", wait + "--mark-repair /w/r/f.done 1", nil},
+		{"a word that the line does not tell", wait + "$X /w/r/f.done", nil},
+		{"another program", "bash other.sh /w/r/f.done", nil},
+	} {
+		p := (&tape{}).background(0, "b", `bash scripts/ai-dlc/retro-close.sh finish 12 40 > r/f.txt 2>&1; echo "rc=$?" > r/f.done`, "bg1", "Command running in background with ID: bg1. Output is being written to: /o/bg1.output").
+			background(2, "w", c.between, "bg2", "Command running in background with ID: bg2. Output is being written to: /o/bg2.output").
+			notice(60, "bg1", "completed", `Background command "x" completed (exit code 0)`, "/o/bg1.output").
+			run(70, "cat r/f.done; grep -E 'FINISH|rc=' r/f.txt | tail -8 | cut -c1-200", "rc=0\nFINISH: sprint 12 closed and pushed", false)
+		same(t, c.name, deeds(p.lead("s").Facts), c.want)
+	}
+}
+
+// Before the commit the command shows what its own check printed.
+func TestACloseCommitBehindACheck(t *testing.T) {
+	const subject = "chore(s12): finalize snapshot — sprint 12 closed"
+	const commit = "git add a.md; git commit -m '" + subject + "' -m 'by x' 2>&1 | tail -1; git log --oneline -3"
+	const output = "rc=0\nPASS x\n ok a.md\n 1 file changed, 2 insertions(+), 24 deletions(-)\n0a1b2c3d4 " + subject + "\n1a1b2c3d4 x"
+	for _, c := range []struct {
+		name, before string
+		did          bool
+	}{
+		{"as it was typed", `S=/s; cd /w; x --only a.md > "$S/b.txt" 2>&1; echo "rc=$?"; head -2 "$S/b.txt"; `, true},
+		{"an old program of the pipeline", `S=/s; cd /w; scripts/ai-dlc/verdict.sh validate-artifact-budget --only a.md > "$S/b.txt" 2>&1; echo "rc=$?"; head -2 "$S/b.txt"; `, true},
+		{"cat", "x > /s/b.txt; cat /s/b.txt; ", true},
+		{"a file from before", "x > /s/b.txt; head -2 /s/old.txt; ", false},
+		{"one of two is from before", "x > /s/b.txt; cat /s/b.txt /s/old.txt; ", false},
+		{"git wrote it", "git commit -m docs > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"it is a copy", "cat /s/old.txt > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"it and its errors were added to", "x &>> /s/b.txt; head -2 /s/b.txt; ", false},
+		{"only its errors are added, to another file", "x > /s/b.txt 2>> /s/e.txt; head -2 /s/b.txt; ", true},
+		{"it was added to", "x >> /s/b.txt; head -2 /s/b.txt; ", false},
+		{"it was written over", "x > /s/b.txt; cp /s/old.txt /s/b.txt; head -2 /s/b.txt; ", false},
+		{"it is written after", "head -2 /s/b.txt; x > /s/b.txt; ", false},
+		{"git wrote into it too", "x > /s/b.txt; git commit -m docs > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"a tee writes over it", "x > /s/b.txt; cat /s/old.txt | tee /s/b.txt; head -2 /s/b.txt; ", false},
+		{"names that the line does not tell", `x > "$A/b.txt"; head -2 "$B/old.txt"; `, false},
+		{"another file of the same directory", `S=/s; x > "$S/b.txt"; head -2 "$S/old.txt"; `, false},
+		{"another directory by then", `S=r; cd /v; x > "$S/b.txt"; cd /w; head -2 "$S/b.txt"; `, false},
+		{"a variable with two values", `S=/s; x > "$S/b.txt"; S=/v; head -2 "$S/b.txt"; `, false},
+		{"git writes over it by its full name", `S=/s; x > "$S/b.txt"; git commit -m docs > /s/b.txt; head -2 "$S/b.txt"; `, false},
+		{"a copy over it, a variable in the name", `S=/s; x > "$S/b.txt"; cp /s/old.txt "$S/b.txt"; head -2 "$S/b.txt"; `, false},
+		{"looked at twice", "x > /s/b.txt; tail -1 /s/b.txt; head -2 /s/b.txt; ", true},
+		{"git behind another program", "env git commit -m docs > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"git in a shell", "bash -c 'git commit -m docs' > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"git in a group", "( cd /w; git commit -m docs ) > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"git before it in a group", "( git commit -m docs; x ) > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"git before it in braces", "{ git commit -m docs; x; } > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"git before it in a pipe", "git commit -m docs | y > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"it runs only when another fails", "true || x > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"it runs only when another works", "false && x > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"it stands in a branch", "if false; then x > /s/b.txt; fi; head -2 /s/b.txt; ", false},
+		{"it stands second in a branch", "if false; then :; x > /s/b.txt; fi; head -2 /s/b.txt; ", false},
+		{"lines of their own", "cd /w\nx > /s/b.txt\nhead -2 /s/b.txt\n", true},
+		{"git handed to another program", "y git commit -m docs > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"a file written over it", "x > /s/b.txt; cat /s/old.txt > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"a copy over it, the whole name in a variable", `V=/s/b.txt; x > "$V"; cp /s/old.txt "$V"; head -2 "$V"; `, false},
+		{"the whole name in a variable", `V=/s/b.txt; x > "$V"; head -2 "$V"; `, true},
+		{"emptied by a redirection alone", `x > /s/b.txt; > /s/b.txt; head -2 /s/b.txt; `, false},
+		{"a part of the name is made anew", `x > "/s/$RANDOM/b.txt"; head -2 "/s/$RANDOM/b.txt"; `, false},
+		{"a program that only prints what it reads", "tr -d x < /s/old.txt > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"a file is its input", "x < /s/old.txt > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"such a program without an input that is told", "paste /s/old.txt > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"it runs beside", "x > /s/b.txt & head -2 /s/b.txt; ", false},
+		{"another runs beside", "git push > /s/b.txt & x > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"written over by a name that is not told", `x > /s/b.txt; for F in /s/a.txt /s/b.txt; do git commit -m docs > "$F"; done; head -2 /s/b.txt; `, false},
+		{"a copy over it by a pattern", "x > /s/b.txt; cp /s/old.txt /s/b.*; head -2 /s/b.txt; ", false},
+		{"a copy over its directory", "x > /s/b.txt; cp /v/* /s/; head -2 /s/b.txt; ", false},
+		{"a copy over it, a name that is not told", "x > /s/b.txt; cp /s/old.txt ${V:-/s/b.txt}; head -2 /s/b.txt; ", false},
+		{"a program between", "x > /s/b.txt; y; head -2 /s/b.txt; ", false},
+		{"its errors go elsewhere", "x > /s/b.txt; echo a 2> /s/b.txt; head -2 /s/b.txt; ", false},
+		{"written again after another", "y > /s/b.txt; cp a c; x > /s/b.txt; echo a; head -2 /s/b.txt; ", true},
+		{"grep names it as a pattern", "x > /s/b.txt; grep --regexp=x /s/old.txt /s/b.txt; ", false},
+		{"whether it works or not", "x > /s/b.txt || true; head -2 /s/b.txt; ", true},
+		{"by its input", "x > /s/b.txt; head -2 < /s/b.txt; ", true},
+		{"awk can print a text of its own", "x > /s/b.txt; awk '{print}' /s/b.txt; ", false},
+		{"git in a variable", "G=git; $G commit -m docs > /s/b.txt; head -2 /s/b.txt; ", false},
+		{"a program below a directory of that name", "/w/git/x --only a.md > /s/b.txt; head -2 /s/b.txt; ", true},
+		{"another program shows it", "x > /s/b.txt; y /s/b.txt; ", false},
+		{"no file", "x > /s/b.txt; head -2; ", false},
+	} {
+		l := (&tape{}).run(0, c.before+commit, output, false).lead("s")
+		var want []string
+		if c.did {
+			want = []string{"1:end:12"}
+		}
+		same(t, c.name, deeds(l.Facts), want)
+		same(t, c.name+": a doubt", len(l.Unclear) > 0, !c.did)
+	}
+}
+
+// A word that the line does not tell can be an option, but not where an option's value stands.
+func TestAReviewProgramsOptions(t *testing.T) {
+	for more, want := range map[string]int{
+		"--check-serial /w/$F --gate qa --story b.md --lead-range 0a1b2c3 1a1b2c3":   0,
+		"--check-serial $PWD/a.md --gate qa --lead-range $A $B":                      0,
+		"--check-serial $D/a.md --gate qa --story b.md --lead-range 0a1b2c3 1a1b2c3": 0,
+		"--record-run $PWD/a.md --frozen $A --dir d -- $X":                           0,
+		"r --gate qa --out $PWD/r.md":                                                0,
+		"--check-serial $PWD/a.md --gate qa --transcript-dir /t":                     1,
+		"--check-serial $PWD/a.md --gate qa --range $R --transcript-dir /t":          1,
+		"--check-serial $PWD/a.md --gate qa $MORE":                                   1,
+		"$MORE --check-serial a.md --gate qa":                                        1,
+		"r --gate qa --out r.md --record-run $X":                                     1,
+	} {
+		same(t, more, len((&tape{}).run(0, "bash scripts/ai-dlc/merge-review-shards.sh "+more+" 2>&1 | tail -5", "ok", false).lead("s").Unclear), want)
+	}
+}
+
+// Of a text, only the shell's own list of words can hold an option that sets a step.
+func TestAnActivityWithASign(t *testing.T) {
+	for more, want := range map[string]int{
+		`--activity "$V a b/c d"`:                  0,
+		`--activity "$V story @ 0a1b2c3 in b/c d"`: 0,
+		`--activity "$V story @ 0a1b2c3 d"`:        0,
+		`--activity "x.md@<$V> a"`:                 0,
+		`--activity "$(date) x @ 0a1b2c3"`:         0,
+		`"$@"`:                                     1,
+		`"${@}"`:                                   1,
+		`"${@:2}"`:                                 1,
+		`"${ops[@]}"`:                              1,
+		`"${!ops[@]}"`:                             1,
+		`"$ops[@]"`:                                1,
+		`"${(v)ops[@]}"`:                           1,
+		`"${^ops[@]}"`:                             1,
+		`"${${(f)X}[@]}"`:                          1,
+		`"${(@)ops}"`:                              1,
+		`"${(@f)X}"`:                               1,
+		`"${ops[@]:1}"`:                            1,
+		`--activity "$(x "$@")"`:                   1,
+	} {
+		same(t, more, len((&tape{}).run(0, "bash scripts/ai-dlc/snapshot-update.sh "+more, "1 op(s) written to x", false).lead("s").Unclear), want)
+	}
+}

@@ -155,7 +155,7 @@ func deedsOf(command string) (deeds []deed, program string, partial bool) {
 			}
 			d.Loose = s.Bg || s.Depth > 0 && strings.ContainsAny(command, "`") || s.Depth > 0 && strings.Contains(command, "$(")
 			d.stand(f)
-			d.Shown = commitShown(line.Segs, f.parts, d)
+			d.Shown = commitShown(line.Segs, f, d)
 			d.Plain, d.Sound = d.Plain && (!d.Loose || s.Bg), d.Sound && !d.Loose && !d.Maybe // the exit can be that of the program around it
 			deeds = append(deeds, d)
 		}
@@ -494,7 +494,7 @@ func loose(words []hooks.FrameShellWord, i int) bool {
 			return false
 		}
 	}
-	if before(1) == "--set" || w.Quoted && strings.Contains(w.Raw, "@") {
+	if before(1) == "--set" || w.Quoted && listRE.MatchString(w.Raw) {
 		return true
 	}
 	return !w.Quoted && !strings.HasPrefix(before(1), "--") && before(2) != "--set"
@@ -534,6 +534,9 @@ func stepFile(v string) string {
 	d := record.SnapshotParse([]byte("## " + record.SnapshotSectionPosition + "\n- " + stepKey + ": " + line + "\n"))
 	return base.TrimRightSpaceC(record.SnapshotStepFile(d).Name)
 }
+
+// listRE is an expansion that gives several words though it stands in quotes, in bash or in zsh.
+var listRE = regexp.MustCompile(`\$@|\$\{!?@|\$\{\([^)]*@|\[@\]`)
 
 var stepNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 

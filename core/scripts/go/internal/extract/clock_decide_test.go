@@ -329,6 +329,9 @@ func TestACompactionWhileNobodyWorks(t *testing.T) {
 	handoff := func() *tape {
 		return (&tape{}).run(0, engine+" snapshot update --set current_step_file retro.md", "1 op(s) written to x", false).read(2, "handoff").over(4)
 	}
+	text := spoken.task + ">\n<task-id>x</task-id>\n<status>completed</status>\n</" + spoken.task[1:] + ">"
+	queued := func(operation string) obj { return obj{"operation": operation, "content": text} }
+	inTurn := obj{"attachment": obj{"type": "queued_command", "prompt": text}}
 	hook := obj{"attachment": obj{"type": "hook_success", "hookName": "x", "hookEvent": "SessionStart"}}
 	for _, c := range []struct {
 		name   string
@@ -351,6 +354,14 @@ func TestACompactionWhileNobodyWorks(t *testing.T) {
 			[]string{"1000 long wait handoff", "1 agents under 5 min handoff", "7997 long wait handoff", "1 idle under 5 min handoff"}},
 		{"in a turn", (&tape{}).human(0, "go").boundary(100).summary(101).human(1101, "on"), nil, 0, []string{"101 lead model" + step, "1000 operator wait" + step, "1 lead model" + step}},
 		{"in a turn, a slow model", (&tape{}).human(0, "go").boundary(100).summary(101).say(1101, "m", "claude-opus-5-6", nil), nil, 0, []string{"101 lead model" + step, "1000 long wait" + step, "1 lead model" + step}},
+		{"the model goes on, a notice is in the queue", (&tape{}).human(0, "go").over(5).boundary(100).summary(101).row(103, "queue-operation", queued("enqueue")).say(115, "m", "claude-opus-5-6", nil).row(103, "attachment", inTurn), nil, 0,
+			[]string{"5 lead model" + step, "96 idle under 5 min" + step, "15 lead model" + step}},
+		{"the model goes on, the notice stands before it", (&tape{}).human(0, "go").over(5).boundary(100).summary(101).row(103, "attachment", inTurn).say(115, "m", "claude-opus-5-6", nil), nil, 0,
+			[]string{"5 lead model" + step, "96 idle under 5 min" + step, "15 lead model" + step}},
+		{"a person comes, a notice is in the queue", (&tape{}).human(0, "go").over(5).boundary(100).summary(101).row(103, "attachment", inTurn).human(115, "on"), nil, 0,
+			[]string{"5 lead model" + step, "110 idle under 5 min" + step, "1 lead model" + step}},
+		{"a notice begins the next turn", (&tape{}).human(0, "go").over(5).boundary(100).summary(101).row(103, "queue-operation", queued("enqueue")).notice(104, "x", "completed", "done", "/o/x").say(115, "m", "claude-opus-5-6", nil), nil, 0,
+			[]string{"5 lead model" + step, "99 idle under 5 min" + step, "12 lead model" + step}},
 		{"after a turn, and the model goes on by itself", (&tape{}).human(0, "go").over(5).boundary(100).summary(101).say(201, "m", "claude-opus-5-6", nil), nil, 0,
 			[]string{"5 lead model" + step, "96 idle under 5 min" + step, "101 lead model" + step}},
 	} {

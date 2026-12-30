@@ -2,6 +2,7 @@ package extract
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -72,7 +73,7 @@ func oldDeeds(s hooks.FrameShellSeg) []deed {
 	case "gate-transition.sh":
 		return old(gateThreePlan(gateThreeOf(args))...)
 	case "merge-review-shards.sh": // given the transcripts, it starts the gate 3 of a story that is ready
-		if !has["--check-shard"] && (has["--transcript-dir"] || has[unread]) { // the check of one part starts none
+		if !has["--check-shard"] && args[0] != "--record-run" && mayTranscripts(args) { // these two start none
 			return old(gateThreePlan([]deed{gateThree(true)})...)
 		}
 	case "deploy-validate-run.sh":
@@ -133,7 +134,7 @@ func oldDeeds(s hooks.FrameShellSeg) []deed {
 // commitShown is what shows that a close commit was made when only the last line of what git printed is seen, and a log
 // follows at once: the end of a commit's summary, which git prints for a commit that it made, and below it the log's newest
 // line with this subject. nil when something else in the command may have printed such an end.
-func commitShown(segs []hooks.FrameShellSeg, parts []part, d deed) *regexp.Regexp {
+func commitShown(segs []hooks.FrameShellSeg, f files, d deed) *regexp.Regexp {
 	i := d.Run
 	if d.Subject == "" || !strings.HasPrefix(segs[i].Raw, "git commit ") || i+2 >= len(segs) || !strings.HasPrefix(segs[i].After, "|") || segs[i].After == "||" || !lastRE.MatchString(segs[i+1].Raw) || !logRE.MatchString(segs[i+2].Raw) {
 		return nil
@@ -142,7 +143,10 @@ func commitShown(segs []hooks.FrameShellSeg, parts []part, d deed) *regexp.Regex
 		sub, _, _, ok := hooks.FrameShellGit(s)
 		return ok && sub != "commit" && gitSilent[sub]
 	}
-	for j, p := range parts {
+	for j, p := range f.parts {
+		if f.showsOwn(j) {
+			continue
+		}
 		if s := p.seg; (j < i || j > i+2) && p.out == "" && !silent[s.Prog()] && !quietGit(s) && (s.Prog() != "" || inShell(s)) {
 			return nil
 		}
@@ -157,3 +161,74 @@ var (
 	// logRE is a log that begins with the newest commit, a line for each: nothing in it picks some of them.
 	logRE = regexp.MustCompile(`^git log(?: (?:--oneline|-n ?[0-9]+|-[0-9]+|--format=['"]%h %s['"]))+$`)
 )
+
+// showsOwn says whether the part i only shows files that the line itself wrote before it: each with a plain command that
+// surely ran, is given no file by `<`, is not known to print other files and is not git, and with nothing between the two
+// that could write.
+func (f files) showsOwn(i int) bool {
+	p := f.parts[i]
+	if !showers[p.seg.Prog()] || len(p.shows) == 0 {
+		return false
+	}
+	return !slices.ContainsFunc(p.shows, func(n string) bool {
+		wrote := false
+		for j, o := range f.parts[:i] {
+			if o.seg.Bg { // it can still write
+				return true
+			}
+			to, from := false, false
+			for _, r := range o.seg.Redirs {
+				to, from = to || strings.Contains(r.Op, ">"), from || strings.HasPrefix(r.Op, "<") || r.Op == ">>" && r.Fd != "2" || r.Op == "&>>"
+			}
+			switch prog := o.seg.Prog(); {
+			case o.into == n:
+				sure := !isGroup(f.parts, j) && (o.seg.Before == "" || o.seg.Before == ";" || o.seg.Before == "\n")
+				wrote = sure && !from && !reads(o.seg) && namedRE.MatchString(prog) && !gitRE.MatchString(o.seg.Raw)
+			case to || !showers[prog] && !still[prog]:
+				wrote = false
+			}
+		}
+		return !wrote || n == unread
+	})
+}
+
+var (
+	// showers print nothing but lines of the files that they name: grep can name a pattern so, awk print a text of its own.
+	showers = map[string]bool{"head": true, "tail": true, "cat": true}
+	// still is programs that write no file but by a redirection; an assignment alone has no name.
+	still = map[string]bool{"": true, "echo": true, "printf": true, "test": true, "[": true, "cd": true, "true": true, ":": true}
+	// namedRE is a program that the line names, not a variable.
+	namedRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+	// gitRE is git as a word of its own, also one that another program starts.
+	gitRE = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.-])git(?:[^A-Za-z0-9_./-]|$)`)
+)
+
+// oldWaits says whether the program only waits for the files that it is given: a mark it writes into them.
+func oldWaits(s hooks.FrameShellSeg) bool {
+	return s.Prog() == "wait-for-deliverable.sh" && !slices.ContainsFunc(s.Words, func(w hooks.FrameShellWord) bool {
+		return strings.HasPrefix(w.Text, "--mark") || strings.Contains(w.Text, unread)
+	})
+}
+
+// mergeTakes is how many values stand behind an option of the old review program.
+var mergeTakes = map[string]int{"--gate": 1, "--out": 1, "--check-serial": 1, "--check-shard": 1, "--read-verdict": 1, "--next-gate3": 1, "--findings": 1,
+	"--story": 1, "--sprint-dispatched": 1, "--range": 2, "--lead-range": 2, "--freeze-check": 2, "--record-dispatch": 2, "--freeze-story": 3}
+
+// mayTranscripts says whether the old review program is given the transcripts, or may be by a word that the line does not
+// tell. Such a word is no option where an option's value stands.
+func mayTranscripts(args []string) bool {
+	values := 0
+	for _, a := range args {
+		switch {
+		case a == "--transcript-dir":
+			return true
+		case strings.HasPrefix(a, "--"): // also where a value is missing: one unquoted word can have held two
+			values = mergeTakes[a]
+		case values > 0:
+			values--
+		case a == unread:
+			return true
+		}
+	}
+	return false
+}

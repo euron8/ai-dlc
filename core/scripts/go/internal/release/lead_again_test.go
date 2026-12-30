@@ -1,6 +1,7 @@
 package release
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -284,9 +285,10 @@ func TestLeadRestackKeepsAHeldRelease(t *testing.T) {
 	}
 
 	open := func(name string) { l.want(LeadWindowOpen, 0, "", "--release", name, "--confirmed", "s") }
-	late, opened := l.w, 0
+	late, opened := l.w, false
 	late.Lock = func(s base.LockSpec) (func(), error) { // the last moment before the look that decides
-		if opened++; opened == 1 {
+		if !opened && l.state("c/stamp") != "no file" {
+			opened = true
 			open("b")
 		}
 		return l.w.Lock(s)
@@ -312,14 +314,15 @@ func TestLeadRestackKeepsAHeldRelease(t *testing.T) {
 	}
 
 	free := func() {}
-	r, came, said := restack("c", "d", l.w, leadMoment{stamping, func() {
+	recorded := leadAsks(l.w.Root, "ls-remote") // the void's first question, once the new stamp is made
+	r, came, said := restack("c", "d", l.w, leadMoment{stamping, func() {}}, leadMoment{recorded, func() {
 		var err error
 		if free, err = l.w.Lock(base.LockSpec{Dir: l.home + "/" + leadWindowFile + ".lock"}); err != nil {
 			t.Fatal(err)
 		}
 	}})
 	free()
-	if came != 1 || r.Exit != 1 || r.Values["outcome"] != "W1" || !stands("c", "d") {
+	if came != 2 || r.Exit != 1 || r.Values["outcome"] != "W1" || !stands("c", "d") {
 		t.Errorf("the record is in use: %d moment(s), exit %d %v, both stand %v", came, r.Exit, r.Values, stands("c", "d"))
 	}
 	if !strings.Contains(said, LeadVoidVerb+" --release c") || strings.Contains(said, "run the same command again") {
@@ -421,5 +424,63 @@ func TestLeadRestackLeavesAChangedRelease(t *testing.T) {
 	r, came, said = restack("e", leadMoment{judged, func() { l.want(LeadVoid, 0, "") }})
 	if came != 1 || r.Exit != 2 || l.there(l.home+"/a") || !strings.Contains(said, "another step changed") {
 		t.Errorf("made void meanwhile: %d moment(s), exit %d %v, a there %v\n%s", came, r.Exit, r.Values, l.there(l.home+"/a"), said)
+	}
+}
+
+// Two steps that want one new name at the same moment: one gets it, and the other records nothing.
+func TestLeadNameGoesToOneRelease(t *testing.T) {
+	t.Parallel()
+	l := newLeadLab(t)
+	a := l.plainStamp("a")
+	building := leadAsks(l.w.Root, "worktree add")
+	member := func(name string) []string {
+		return []string{"--branch", name, l.commit(l.base, name+"\n", map[string]string{name: "x\n"})}
+	}
+
+	r, came := l.between(LeadStamp, member("b"), leadMoment{building, func() { l.want(LeadRestack, 0, "", "--release", "a", "--branch", "b") }})
+	if came != 1 || r.Exit != 1 || r.Values["outcome"] != "S12" || l.state("a/branch") != "b\n" || l.state("b/stamp") != "no file" || l.there(l.home+"/b/tree") {
+		t.Errorf("a restack takes the name of a stamp in work: %d moment(s), exit %d %v, a/branch %q, b/stamp %q", came, r.Exit, r.Values, l.state("a/branch"), l.state("b/stamp"))
+	}
+
+	r, came = l.between(LeadRestack, []string{"--release", "a", "--branch", "c"}, leadMoment{leadAsks(l.w.Root, "merge-tree"), func() { l.want(LeadStamp, 0, "", member("c")...) }})
+	if came != 1 || r.Exit != 1 || r.Values["outcome"] != "S12" || l.state("a/branch") != "b\n" || l.state("a/stamp") != a+"\n" || l.state("c/branch") != "c\n" {
+		t.Errorf("a stamp takes the name of a restack in work: %d moment(s), exit %d %v, a/branch %q, c/branch %q", came, r.Exit, r.Values, l.state("a/branch"), l.state("c/branch"))
+	}
+
+	// The record is in use for a moment when the stamp is built.
+	busy := l.w
+	busy.Lock = func(s base.LockSpec) (func(), error) {
+		if strings.HasSuffix(s.Dir, leadWindowFile+".lock") && s.Wait == 0 {
+			return nil, errors.New("held for a moment")
+		}
+		return l.w.Lock(s)
+	}
+	if r = LeadStamp(busy, member("e")); r.Exit != 0 || l.state("e/stamp") != r.Values["stamp"]+"\n" {
+		t.Errorf("a built stamp does not wait for the record: exit %d %v", r.Exit, r.Values)
+	}
+
+	var other base.Result
+	r, came = l.between(LeadStamp, member("d"), leadMoment{building, func() { other = LeadStamp(l.w, member("d")) }})
+	if came != 1 || other.Exit != 1 || other.Values["outcome"] != "W1" || r.Exit != 0 || l.state("d/stamp") != r.Values["stamp"]+"\n" || l.git("-C", l.home+"/d/tree", "rev-parse", "HEAD") != r.Values["stamp"] {
+		t.Errorf("two stamps of one name: %d moment(s), the second exit %d %v, the first exit %d %v, d/stamp %q", came, other.Exit, other.Values, r.Exit, r.Values, l.state("d/stamp"))
+	}
+}
+
+// A step that finds the worktree off its stamp because a restack is moving it says to run it again, not to put the
+// worktree back.
+func TestLeadStepsBesideAMove(t *testing.T) {
+	t.Parallel()
+	l := newLeadLab(t)
+	l.plainStamp("a")
+	l.moveMain(l.commit(l.base, "the same tree\n", nil))
+	r, came := l.between(LeadRestack, []string{"--branch", "b"}, leadMoment{leadAsks(l.home+"/a/tree", "rebase -q"), func() {
+		l.want(LeadRestack, 1, "W1", "--branch", "c")
+		l.want(LeadWindowOpen, 1, "W1", "--confirmed", "s")
+		l.want(LeadPush, 1, "W1")
+		l.want(LeadStatus, 0, "")
+		l.want(LeadStamp, 1, "W1", "--branch", "b", l.commit(l.base, "b\n", map[string]string{"b": "x\n"})) // the very name the restack takes
+	}})
+	if came != 1 || r.Exit != 0 || l.state("a/branch") != "b\n" || l.git("-C", l.home+"/a/tree", "rev-parse", "HEAD")+"\n" != l.state("a/stamp") {
+		t.Errorf("the restack: %d moment(s), exit %d %v, branch %q", came, r.Exit, r.Values, l.state("a/branch"))
 	}
 }

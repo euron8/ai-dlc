@@ -439,17 +439,19 @@ story index. With either path unknown, decide MET by hand on the two cases above
 
 **The findings, and what to do on each.** `scripts/ai-dlc/go/ai-dlc check held-stories` prints them, and
 exits 0 with no finding, 1 with one, 2 when it could not judge. `(-)` in place of `(<epic>.<index>)` means
-that the story's file name gives no index.
+that the story's file name gives no index. Where a `no command closes this hold` line stands in place of a `run:`
+line, run the other `run:` lines first and run the check again. If it still prints such a line, give that line to the
+operator, word for word.
 
 - `UNACCOUNTED <key> (<epic>.<index>)`: dispatch the story or hold it.
-- `STALE-HOLD <key> (<epic>.<index>)`: the story is no longer pre-dispatch. Close the hold.
+- `STALE-HOLD <key> (<epic>.<index>)`: the story is no longer pre-dispatch. Run the `run:` line under it, which closes the hold.
 - `AGED-HOLD <key> (<epic>.<index>) <hours>h`: the hold is older than `AI_DLC_HOLD_MAX_HOURS` (default 4). Take the
   unblock action, or re-confirm the hold and write a new `<epoch>`.
 - `MALFORMED-HOLD <line>`: the line is outside the grammar, does not open with `- `, or its `<story-id>` names no story or more than one. Rewrite it.
 - `UNBLOCKED <key> (<epic>.<index>) <branch>[,<branch>...]`: every hold on the story is a content hold and every branch
   is met. Run the `run:` lines printed under it, in order, in the same turn: the dispatch, from the
   branch whose tip contains the others (the lead checkout's own branch when every one is gone), then one
-  close per hold line; a `no command closes this hold` line in place of a close means edit the snapshot by hand. With no `run:` line under it, the
+  close per hold line. With no `run:` line under it, the
   story's file gives no dispatch name: correct the file name first.
 - `HOLD-UNEVALUABLE <key> (<epic>.<index>) <branch> <reason>`: MET cannot be decided. Act on the reason, as MET says.
 - `PENDING <key> (<epic>.<index>) <branch> <text>`, not a finding: only the commit of the predecessor's report is
@@ -458,8 +460,7 @@ that the story's file name gives no index.
   them into one base, then dispatch from it.
 - `MISSING-HOLD <key> <predecessor key>`: a declared edge has no hold line. Run the `run:` line under it.
 - `UNDECLARED-HOLD <key> <branch>`: a content hold names a branch that the story's `needs_tip` does not.
-  Run the `run:` line under it, which closes the hold, or declare the edge in the story file. A
-  `no command closes this hold` line stands in its place when none does: edit the snapshot by hand.
+  Run the `run:` line under it, which closes the hold, or declare the edge in the story file.
 - `EDGE-INVALID <reason>`: the declared edges cannot be read (a name that resolves to no
   story or to more than one, a story that names itself, a cycle, a list outside the one-line form, a
   predecessor with no `s<N>/stories/story-<epic>-<index>-*.md` file). Correct the file the reason names.

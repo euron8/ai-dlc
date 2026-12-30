@@ -327,18 +327,8 @@ func LeadRestack(w base.World, args []string) base.Result {
 }
 
 func (d *leadDesk) restack(r *leadRelease, branch, version string) (map[string]string, error) {
-	all, err := d.held()
-	if err != nil {
+	if err := d.nameFree(r, branch); err != nil {
 		return nil, err
-	}
-	own := "" // its own name is no other release's, but only as it is written
-	if branch == r.Branch || d.Home+"/"+branch == r.Dir {
-		own = r.Dir
-	}
-	if h, err := d.taken(all, branch, own); err != nil {
-		return nil, err
-	} else if h != nil {
-		return nil, leadRefuse("S12", branch+" already holds a stamp", "stamp "+h.Stamp+" in "+d.Home+"/"+h.Name, "choose another name")
 	}
 	origin, err := d.remote(branch)
 	if err != nil {
@@ -397,18 +387,39 @@ func (d *leadDesk) restack(r *leadRelease, branch, version string) (map[string]s
 	return d.move(r, branch, main)
 }
 
+// nameFree refuses a new name for a stamped release that another release holds.
+func (d *leadDesk) nameFree(r *leadRelease, branch string) error {
+	all, err := d.held()
+	if err != nil {
+		return err
+	}
+	own := "" // its own name is no other release's, but only as it is written
+	if branch == r.Branch || d.Home+"/"+branch == r.Dir {
+		own = r.Dir
+	}
+	if h, err := d.taken(all, branch, own); err != nil {
+		return err
+	} else if h != nil {
+		return leadRefuse("S12", branch+" already holds a stamp", "stamp "+h.Stamp+" in "+d.Home+"/"+h.Name, "choose another name")
+	}
+	return nil
+}
+
 // move puts the stamp's commit on origin's main; its tree stays the same. All of it is under the lock, the rebase too: an
 // opening, a void and another restack write there, so none of them meets the release between two stamps, and the old
 // stamp is the right place to put the worktree back to.
 func (d *leadDesk) move(r *leadRelease, branch, main string) (map[string]string, error) {
 	old, stamp, holds := r.Stamp, "", false
 	if err := d.underWindowLock(func() error {
-		// Asked again: before the lock another step may have changed the release, or somebody a file of its worktree,
-		// which the way back would drop.
+		// Asked again: before the lock another step may have changed the release, or taken the new name, or somebody
+		// edited a file of its worktree, which the way back would drop.
 		if err := d.changed(r); err != nil {
 			return err
 		}
-		if why, err := d.astray(r); err != nil {
+		if err := d.nameFree(r, branch); err != nil {
+			return err
+		}
+		if why, err := d.offStamp(r); err != nil {
 			return err
 		} else if why != "" {
 			return leadRefuse("R1", why, "stamp "+old, "put the worktree back")

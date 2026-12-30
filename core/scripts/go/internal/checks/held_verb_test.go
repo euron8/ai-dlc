@@ -94,7 +94,10 @@ func TestHeldStoriesAccount(t *testing.T) {
 
 	// Another step owes no account, and a draft story is not before dispatch there; the other findings stand.
 	x.snapshot(heldText("retro"+".md", []string{"- held: c until x since " + since, "- held: b until x since " + since, "- held: a until x since " + fmt.Sprint(heldNow-4*3600-1), "- held: a"}))
-	x.want(1, "MALFORMED-HOLD - held: a", "STALE-HOLD c (1.3)", "STALE-HOLD b (1.2)", "AGED-HOLD a (1.1) 4h", heldPendingEdges)
+	stale := func(id string) string {
+		return "  run: " + HeldProgram + " " + record.SnapshotUpdateVerb + " --close-item 'held: " + id + " until x since '"
+	}
+	x.want(1, "MALFORMED-HOLD - held: a", "STALE-HOLD c (1.3)", stale("c"), "STALE-HOLD b (1.2)", stale("b"), "AGED-HOLD a (1.1) 4h", heldPendingEdges)
 	x.snapshot(heldText("retro"+".md", []string{"- held: a until x since " + fmt.Sprint(heldNow-4*3600)}))
 	x.want(0, heldPendingEdges)
 	x.c.SetEnv("AI_DLC_HOLD_MAX_HOURS", "3")
@@ -425,8 +428,13 @@ func TestHeldCloseCommandWorks(t *testing.T) {
 		{"one hold", []string{hold + since, keep}, 1, false},
 		{"two that differ in the epoch", []string{hold + since, hold + fmt.Sprint(heldNow-1), keep}, 2, false},
 		{"a note that quotes the hold with another epoch", []string{hold + since, "- note: was `" + hold[2:] + "5`", keep}, 1, false},
+		{"a note that quotes the whole hold", []string{"- note: was `" + hold[2:] + since + "`", hold + since, keep}, 1, false},
+		{"a note that quotes the whole line, one hold", []string{"- note: the line `" + hold + since + "` waits", hold + since}, 1, false},
+		{"a heading in a code fence with a byte that no argument may carry, before the hold", []string{"```", "## Ex\x1fy", "```", hold + since, keep}, 0, true},
+		{"the same hold twice", []string{hold + since, keep, hold + since}, 0, true},
 		{"the same line in a code fence", []string{hold + since, keep, "```", hold + since, "```"}, 0, true},
-		{"a note, then a heading in a code fence, before the hold", []string{"- note: was " + hold[2:] + "5", "```", "## Example", "```", hold + since, keep}, 0, true},
+		{"a note, then a heading in a code fence, before the hold", []string{"- note: was " + hold[2:] + "5", "```", "## Example", "```", hold + since, keep}, 1, false},
+		{"that, and the hold twice", []string{"```", "## Example", "```", hold + since, keep, hold + since}, 0, true},
 	} {
 		x.snapshot(heldText(heldImplStep, c.items))
 		_, out, _ := x.run(HeldStoriesVerb)
@@ -444,7 +452,7 @@ func TestHeldCloseCommandWorks(t *testing.T) {
 			}
 		}
 		got, err := os.ReadFile(record.SnapshotPath(x.w))
-		if err != nil || n != c.runs || strings.Contains(string(got), "\n"+hold) != c.none || !strings.Contains(string(got), keep) ||
+		if err != nil || n != c.runs || strings.Contains(string(got), "\n"+hold) != c.none || strings.Contains(string(got), keep) != strings.Contains(strings.Join(c.items, "\n"), keep) ||
 			strings.Contains(out, "no command closes this hold") != c.none {
 			t.Fatalf("%s: %d close commands; the snapshot after them (%v):\n%s\nprinted:\n%s", c.name, n, err, got, out)
 		}

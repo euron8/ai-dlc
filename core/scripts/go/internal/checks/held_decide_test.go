@@ -377,7 +377,7 @@ func TestHeldDecide(t *testing.T) {
 		t.Errorf("stories to look up: %v", a.NoRow)
 	}
 	a = in(nil, "- held: 1.3 until x since 85600", "- held: Login until x since 85599", "- held: third until x since 99999", "- held: nobody until x since 99999", "held: 1.30 until x since 1", "- held: fourth until y since 200000")
-	want("free text holds", a, "MALFORMED-HOLD held: 1.30 until x since 1", "AGED-HOLD Login (1.3) 4h", "STALE-HOLD third (2.1)", "MALFORMED-HOLD - held: nobody until x since 99999")
+	want("free text holds", a, "MALFORMED-HOLD held: 1.30 until x since 1", "AGED-HOLD Login (1.3) 4h", "STALE-HOLD third (2.1)", run+"'held: third until x since '", "MALFORMED-HOLD - held: nobody until x since 99999")
 	if len(a.Content) != 0 || !reflect.DeepEqual(a.NoRow, []int{1}) {
 		t.Errorf("%+v", a)
 	}
@@ -395,10 +395,11 @@ func TestHeldDecide(t *testing.T) {
 	if len(a.Content) != 0 {
 		t.Errorf("a story with a free text hold beside its content hold is a candidate: %+v", a.Content)
 	}
+	mend := "  no command closes this hold: only the operator can mend the snapshot, by removing this line (line "
 	one, two, copied := "held: Login until "+b2+" since 99998", "held: Login until "+b2+" since 99999", "held: 1.30 until "+b2+" since 99999"
 	a = in(nil, "- "+one, "- "+two, "- "+copied, "- "+copied)
 	if len(a.Content) != 2 || !reflect.DeepEqual(a.Content[0].Closes, []string{run + "'" + one + "'", run + "'" + two + "'"}) ||
-		len(a.Content[1].Closes) != 1 || !strings.Contains(a.Content[1].Closes[0], "no command closes this hold: ") {
+		!reflect.DeepEqual(a.Content[1].Closes, []string{mend + "4 when this check ran): '- " + copied + "'", mend + "5 when this check ran): '- " + copied + "'"}) {
 		t.Errorf("holds that differ in the epoch alone, and a line that stands twice: %+v", a.Content)
 	}
 	a = in([]record.SprintEdge{e1}, "- held: 1.30 until "+b2+","+b1+" since 99999")
