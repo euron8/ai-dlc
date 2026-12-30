@@ -16,6 +16,7 @@ type classifyTemp struct {
 	fsys  base.FS
 	dir   string
 	mu    sync.Mutex
+	made  bool // by this run: only then is it taken away
 	ended bool
 }
 
@@ -47,26 +48,26 @@ func classifyTempNew(w base.World) (*classifyTemp, error) {
 		w.AtExit(func(base.World) { t.end() })
 		w.Sleep(0) // does not return when a signal came before the function was added
 	}
-	// The command fails on a name that is there. No lock is held over it: after a signal it never returns.
-	if out := w.Run(base.Cmd{Argv: []string{"mkdir", "-m", "700", t.dir}}); out.Err != nil || out.Exit != 0 {
-		t.mu.Lock()
-		t.ended = true // not this run's: never taken away
-		t.mu.Unlock()
-		return nil, fmt.Errorf("the directory %s could not be made%s", t.dir, classifyTempSaid(out))
+	// The look and the making are two steps: Mkdir takes a directory that is there for its own. Another process would have to make the
+	// same name between them, and 128 bits of the name are random. The exit function waits for the lock, so it finds the directory made
+	// or keeps it from being made.
+	err = t.do(func() error {
+		_, err := t.fsys.Lstat(t.dir)
+		if err == nil {
+			err = errors.New("the name is taken")
+		} else if base.NothingThere(err) {
+			err = t.fsys.Mkdir(t.dir, 0o700)
+		}
+		t.made = err == nil
+		return err
+	})
+	if w.AtExit != nil {
+		w.Sleep(0) // does not return when a signal came: the verb says nothing more
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the directory %s could not be made: %w", t.dir, err)
 	}
 	return t, nil
-}
-
-// classifyTempSaid is why a command that makes a temporary directory failed: what stopped it, or its exit and its own words.
-func classifyTempSaid(out base.Out) string {
-	if out.Err != nil {
-		return ": " + out.Err.Error()
-	}
-	said := fmt.Sprintf(", exit %d", out.Exit)
-	if text := base.TrimSpaceC(string(out.Stderr)); text != "" {
-		said += ": " + text
-	}
-	return said
 }
 
 func (t *classifyTemp) do(f func() error) error {
@@ -97,6 +98,9 @@ func (t *classifyTemp) end() error {
 		return nil
 	}
 	t.ended = true
+	if !t.made {
+		return nil
+	}
 	return classifyRemoveAll(t.fsys, t.dir)
 }
 

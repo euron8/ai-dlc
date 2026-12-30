@@ -41,8 +41,8 @@ made with the Python scripts. Its last sprint was read before it closed; the nex
 
 Items 4 to 6 of BL-1578 are open:
 
-- **Item 4:** the tool's figures have not been compared with published ones. **No figure of the tool is used for a
-  decision before item 4 is built.**
+- **Item 4:** the tool's figures were compared with the published ones of s324, s325 and s326; the entry
+  gives what differs and why. The reading that BL-1265 names is left. **No figure of the tool is used for a decision before item 4 is built.**
 - **Item 5:** no sprint that ran under the Go programs has been reconciled by hand. No split by step or gate of such a
   sprint is published before item 5 is built.
 - **Item 6:** the code that reads the old program names is deleted after the last sprint that used them has been read
@@ -215,8 +215,8 @@ The status of these items is read from BL-1578 at the start of a run, not from t
    b. while item 5 of BL-1578 is open, takes out every step and gate figure of each sprint that ran under the Go programs:
       its rows in `steps.tsv`, `roles.tsv` and the readers' tables, and those figures in the findings. The sprint's row
       in `sprints.tsv` stays;
-   c. when item 4 is open and this run is assigned it: puts the tool's figures for the sprints that item 4
-      names beside the published ones, row by row, and explains each difference by its cause. A difference that is not
+   c. when item 4 is open and this run is assigned it: does what BL-1578 says is left of it, and for a comparison puts the tool's figures for
+      the sprints that item 4 names beside the published ones, row by row, and explains each difference by its cause. A difference that is not
       explained is a defect of the tool until shown otherwise, and item 4 stays open;
    d. when item 5 is open and this run is assigned it: takes one sprint that ran under the Go programs and accounts by
       hand for each closed gate of `gates.jsonl` against the project's gate metrics, both ways, and for each step change
@@ -226,7 +226,7 @@ The status of these items is read from BL-1578 at the start of a run, not from t
 8. Answer every question the record can answer before it reaches the operator. Each value reading (does a
    round, panel, pass or call earn its place) ends in a verdict supported by named catches and read to the
    point of the verdict; an item open "pending a reading" is a defect of the run. While item 4 is open, a verdict rests on
-   what a part caught and who reads its output, and its hours and dollars are given as not yet compared. A reading that
+   what a part caught and who reads its output, and its hours and dollars are given as not yet a base for a decision. A reading that
    overturns an earlier reader's proposal is stated in the decisions section with the evidence.
 
 9. Decide on the standing rule. While item 4 is open, take no decision that rests on an hour or a dollar of the
@@ -246,8 +246,8 @@ The status of these items is read from BL-1578 at the start of a run, not from t
     overlap note, and what was not measured; what cuts across steps; ranked levers on wall clock with their
     sequencing constraints; decisions; instrument defects; corrections to earlier published figures; what was
     not established and whether it was available; how to reproduce. Every saving is marked upper bound unless
-    measured, and every figure is one that action 7 let stand. While item 4 is open, the answer says at its top that the
-    tool's figures have not been compared with the published ones and that no decision rests on them. While item 5 is open,
+    measured, and every figure is one that action 7 let stand. While item 4 is open, the answer says at its top that
+    item 4 of BL-1578 is open, what is left of it, and that no decision rests on the tool's figures. While item 5 is open,
     the section of each step of a sprint that ran under the Go programs says that its hours and dollars are withheld, and
     gives none; the sprint's totals may be given. Each step's `### ` section carries one line
     starting `Step files: ` (outside code fences) followed by backticked bare basenames such as `route.md`,
