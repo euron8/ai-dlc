@@ -10,13 +10,13 @@ func deployUnrouteDecide(n, sprint, step string, ahead bool, held deployAnchor) 
 	switch {
 	case sprint != n && sprint != next:
 		return false, fmt.Sprintf("the snapshot's sprint_id is %q, neither %s nor %s", sprint, n, next)
-	case sprint == next && step != deployNextStep:
+	case sprint == next && step != deployNextStep && step != deployBuildStep:
 		return false, fmt.Sprintf("the snapshot stands at %q in sprint %s, which is not where the route leaves it", step, next)
-	case sprint == n && step != deployStep && step != deployNextStep:
+	case sprint == n && step != deployStep && step != deployBuildStep:
 		return false, fmt.Sprintf("the snapshot stands at %q in sprint %s, which is no route to the next sprint", step, n)
 	case (sprint == next || ahead) && !held.phased():
 		return false, fmt.Sprintf("%s holds %s for sprint %s, so it was not routed as a phase of a plan", retroAnchorsRel(), held.says(), n)
 	}
 	// At sprint n the implementation step is a route written before the sprint's number was.
-	return sprint == next || step == deployNextStep, ""
+	return sprint == next || step == deployBuildStep, ""
 }

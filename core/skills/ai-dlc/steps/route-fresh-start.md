@@ -272,12 +272,12 @@ introduces new visual surfaces (new UI components, pages, or layout changes).
 This is determined during the stories-test-strategy step, not here.
 
 **Note:** For multi-sprint features (Rule 14), each subsequent sprint
-loops through: `implementation` → `sprint-review` → `deploy-validate`.
+loops through: `stories-test-strategy` → `[ui-direction]` → `implementation` → `sprint-review` → `deploy-validate`.
 `deploy-validate.md`'s post-validation routing starts the next sprint
-(`scripts/ai-dlc/go/ai-dlc deploy route next` sets `current_step_file: implementation.md`),
+(`scripts/ai-dlc/go/ai-dlc deploy route next` sets `current_step_file: stories-test-strategy.md`),
 not the router.
 
-The same command closes the shipped sprint, rolls the status files and sets the next `sprint_id`.
+The same command closes the shipped sprint, rolls the status files, cuts the next sprint's branch and sets the next `sprint_id`.
 
 **Note:** For `feature` variant, the requirements step is scoped — it updates
 existing artifacts rather than creating from scratch.
@@ -318,7 +318,11 @@ second implementation is a second answer.
 
 Exit codes: **0** — use the printed integer. **1** with "the two status files disagree on `sprint:`" —
 HARD_BLOCK (Rule 11): surface both values and wait, never on the timed route; never guess which is
-authoritative. **1** with any other line, or **2** — fail-closed; report it and stop.
+authoritative. **1** naming a next sprint that is already planned (`s<next>/locked-requirements.md` is there) — see below.
+**1** with any other line, or **2** — fail-closed; report it and stop.
+
+When the next sprint is already planned, no other work takes its number. Begin it with the `deploy route next` command
+that the refusal names, or put its withdrawal to the operator (`stories-test-strategy.md` section 2).
 
 `sprint_id` MUST be an integer. `none` is a hard stop, never a fallback —
 the analyst-draft write paths below are stamped with it (Rule 24), and an

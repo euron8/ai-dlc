@@ -18,6 +18,9 @@ var unrouteArgs = []string{"7"}
 func (x *routeKit) back(label string) {
 	x.t.Helper()
 	x.stands(label, "7", deployStep)
+	if at := x.git("for-each-ref", "--format=%(HEAD)%(refname:short)", "refs/heads"); at != "main\n*sprint" {
+		x.t.Errorf("%s: the branches are %q", label, at)
+	}
 	for _, view := range record.SprintViews {
 		if got := x.get(nextView(view)); got != nextClosed(x.evidence()) {
 			x.t.Errorf("%s: the %s view is\n%s", label, view, got)
@@ -60,7 +63,7 @@ func TestDeployUnroute(t *testing.T) {
 
 	// Another merge: everything the second route writes names its squash.
 	first := x.squash()
-	x.rev = "HEAD"
+	x.rev = "origin/main"
 	if x.squash() == first {
 		t.Fatal("the two commits are one")
 	}
@@ -119,28 +122,31 @@ func TestDeployUnrouteStops(t *testing.T) {
 				x.back(c.name)
 			},
 			"routed": func(x *routeKit) {
-				x.want(c.name+", routed", 0, "routed", DeployRoute, nextArgs)
+				x.want(c.name+", routed", 0, "routed", DeployRoute, nextReply)
 				x.routed(c.name)
 			},
 		} {
-			x := nextNew(t)
-			x.must(DeployRoute, nextArgs...)
-			if c.linked {
-				x.put(kept+"/a", x.get(retroAnchorsRel()))
-				if err := os.Remove(filepath.Join(x.w.Root, retroAnchorsRel())); err != nil {
-					t.Fatal(err)
+			t.Run(c.name+", "+how, func(t *testing.T) {
+				basetest.Beside(t)
+				x := nextBeside(t)
+				x.must(DeployRoute, nextReply...)
+				if c.linked {
+					x.put(kept+"/a", x.get(retroAnchorsRel()))
+					if err := os.Remove(filepath.Join(x.w.Root, retroAnchorsRel())); err != nil {
+						t.Fatal(err)
+					}
+					syncTestLink(t, x.w, "kept/a", retroAnchorsRel())
 				}
-				syncTestLink(t, x.w, "kept/a", retroAnchorsRel())
-			}
-			syncTestChmod(t, x.w, c.shut, 0o555)
-			x.want(c.name, 2, c.word, DeployUnroute, unrouteArgs, "ROUTE: HARD_BLOCK "+c.word+" \u2014 ", "run the same command again")
-			syncTestChmod(t, x.w, c.shut, 0o755)
-			x.stands(c.name, "7", deployStep)
-			back := x.get(nextView("implementation")) == nextClosed(x.evidence())
-			if gone := !x.there(nextFreeze("implementation")); back != c.viewBack || gone != c.freezeGone || !x.entry().phased() {
-				t.Errorf("%s, %s: the view back %v, its freeze gone %v, the entry %+v", c.name, how, back, gone, x.entry())
-			}
-			on(x)
+				syncTestChmod(t, x.w, c.shut, 0o555)
+				x.want(c.name, 2, c.word, DeployUnroute, unrouteArgs, "ROUTE: HARD_BLOCK "+c.word+" \u2014 ", "run the same command again")
+				syncTestChmod(t, x.w, c.shut, 0o755)
+				x.stands(c.name, "7", deployStep)
+				back := x.get(nextView("implementation")) == nextClosed(x.evidence())
+				if gone := !x.there(nextFreeze("implementation")); back != c.viewBack || gone != c.freezeGone || !x.entry().phased() {
+					t.Errorf("%s, %s: the view back %v, its freeze gone %v, the entry %+v", c.name, how, back, gone, x.entry())
+				}
+				on(x)
+			})
 		}
 	}
 }
@@ -154,7 +160,7 @@ func TestDeployUnrouteRefuses(t *testing.T) {
 	eight, envelope, anchors := x.get(snap), x.get(nextView("planning")), x.get(retroAnchorsRel())
 	at := func(n, step string) string {
 		s := strings.Replace(eight, "sprint_id: 8", "sprint_id: "+n, 1)
-		return strings.Replace(s, "current_step_file: implementation.md", "current_step_file: "+step, 1)
+		return strings.Replace(s, "current_step_file: stories-test-strategy.md", "current_step_file: "+step, 1)
 	}
 	reason := func(line string) string {
 		i := strings.LastIndex(anchors, "  close_reason: phased\n")

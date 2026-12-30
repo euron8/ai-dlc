@@ -481,6 +481,34 @@ your brief carries when you run in a worktree, where a relative `scripts/ai-dlc`
   - NONE (a shared file, an either-order chain, an order left to the lead): write nothing.
   The tip rules are in `_dispatch-protocol.md`.
 
+**Multi-sprint phasing check (Rule 14).** Make it once `s<N>/epics/epics.md` names every story of the work, and
+before any story file is written. When the story count exceeds what can be delivered in a single sprint
+(typically 3-5 stories), or when risk assessment suggests phasing, split the work into sprints autonomously:
+
+1. Give each sprint a boundary that delivers standalone value, and record the phasing rationale and the
+   boundaries in `s<N>/epics/epics.md`, which keeps every story.
+2. This sprint is `<N>`. Number the later sprints in a row from `<N+1>`. For each later sprint `<M>` write
+   `_bmad-output/planning-artifacts/s<M>/locked-requirements.md`: one closed `LOCKED_REQUIREMENTS` block in the form of
+   `steps/discovery.md` §4a, holding a byte-identical copy, LR id included, of each bullet of
+   `s<N>/locked-requirements.md` that sprint `<M>` delivers. Leave `s<N>/locked-requirements.md` whole.
+3. Check that every bullet is delivered by sprint `<N>` or stands in a later sprint's file. A bullet of which
+   several sprints deliver a part stands in the file of each, and the last of them owes the whole bullet.
+4. Write story files for sprint `<N>` only. A later sprint's story files are written in this step when that sprint
+   begins, after `scripts/ai-dlc/go/ai-dlc deploy route next` (`deploy-validate.md` section 7).
+
+A later sprint is PLANNED while its `locked-requirements.md` is there and no `sprint-status.yaml` holds the sprint.
+
+**In a sprint that was planned this way,** give the skill, beside the four things above, the epics file of the
+sprint in which the plan was made and the production validation checkpoint of each earlier sprint of the plan. It
+writes the stories that deliver this sprint's `locked-requirements.md`. When this sprint must split again, move
+bullets into the next planned sprint's file; make a new file only after the last planned number.
+
+**Withdrawing a planned sprint is the operator's decision.** Each bullet that only the withdrawn sprints' files hold
+and that is not delivered first gets a Tier 1 `HARD_BLOCK` with the operator's recorded disposition, as a deferred bullet
+does (`deploy-validate.md` section 5). Then remove, for the withdrawn sprint and every planned sprint after it, its
+`locked-requirements.md` and what an undone `deploy route next` left of the copies: `_bmad-output/specs/s<N>/` and
+`_bmad-output/planning-artifacts/s<N>/architecture-spine/`, `<N>` here being the number of the withdrawn sprint.
+
 ### 2a. Propagate Locked Requirements to Stories (Rule 13)
 
 **Every story MUST carry a `capabilities:` frontmatter field** listing the
@@ -641,14 +669,9 @@ stories authored above. State both at the call: the skill's full flow generates 
 after a PASS, and only the `readiness` intent stops at the verdict. A CONCERNS or FAIL verdict is a finding, never an operator question: route each finding to
 the `pm` or the `architect` as §1 does, then re-invoke ONCE after they land; a second CONCERNS or FAIL verdict is a HARD_BLOCK the lead routes.
 
-**Multi-sprint phasing check (Rule 14):** If the total story count exceeds
-what can be delivered in a single sprint (typically 3-5 stories), or if
-risk assessment suggests phasing:
-- Split into multiple sprints autonomously
-- Document phasing rationale
-- Define phase boundaries ensuring each phase delivers standalone value
-- The implementation step will execute sprint 1, deploy, signal human,
-  then wait for validation before proceeding to sprint 2
+When the work was split in section 2, state at the call which stories this sprint files, and which requirements
+another sprint of the plan delivers: a later one by its `s<M>/locked-requirements.md`, an earlier one by its production
+validation checkpoint. Give the epics file of the sprint in which the plan was made.
 
 ### 3a. Fold a Defect into This Sprint
 
@@ -887,6 +910,7 @@ record is preserved regardless of what happens during implementation.
 Stage and commit:
 - `_bmad-output/planning-artifacts/` (brief, PRD, architecture, stories,
   sprint-backlog, test-strategy, and any other planning output)
+- `_bmad-output/specs/` (the spec package)
 - `docs/escalations/pending.md` (if modified during planning)
 
 Use a conventional commit message:

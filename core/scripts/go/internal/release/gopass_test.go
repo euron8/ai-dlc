@@ -565,6 +565,32 @@ func TestPassHoldsAcrossTheVerbs(t *testing.T) {
 	}
 }
 
+// Where the tests make their files is no input of a pass: one of a run with a volume in memory holds for a run without, and the other way round.
+func TestPassHoldsOnAnotherPlace(t *testing.T) {
+	t.Parallel()
+	for _, first := range []bool{true, false} {
+		l := newPassLab(t)
+		run := func(placed bool) (left int) {
+			d, err := leadOpen(l.w, GoTestVerb)
+			l.do(err)
+			r, err := newGoTester(d, 1, nil, false)
+			l.do(err)
+			if placed {
+				r.env = append(r.env, goTestPlaceEnv+"=/a/place") // before the plan, so that only its name keeps it out of the key
+			}
+			r.plan([]string{"ai-dlc/internal/a"})
+			l.do(r.all())
+			if got := slices.Contains(l.env, goTestPlaceEnv+"=/a/place"); r.left == 0 && got != placed {
+				t.Errorf("the place is handed on: %v, want %v", got, placed)
+			}
+			return r.left
+		}
+		if a, b := run(first), run(!first); a != 0 || b != 1 || len(l.records("a")) != 1 {
+			t.Errorf("with a place first: %v: %d and %d did not run, %d record(s): %s", first, a, b, len(l.records("a")), l.c.Stderr())
+		}
+	}
+}
+
 // go-test hands on the variable by which the tests write down who makes repositories, and then neither uses nor keeps a pass. The gate does not.
 func TestPassAndTheListOfMakers(t *testing.T) {
 	t.Parallel()

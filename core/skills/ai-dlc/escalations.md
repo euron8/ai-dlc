@@ -205,6 +205,8 @@ decision. A message that names no decision refuses nothing: `verify` prints it a
 
 Undo a released `ROUTE next S<N>` with `scripts/ai-dlc/go/ai-dlc deploy unroute <N>`. When it refuses because
 sprint `<N+1>` has begun, nothing was undone: put what to do with that sprint's work as a new decision.
+It puts the checkout back on the branch of sprint `<N>` and deletes the branch of sprint `<N+1>` while that branch holds no
+work of its own.
 
 A decision keeps its `DP-` id when it is shown again, with a new `**Proceeds at:**` and its whole
 window, in the session that will act (after a resume, by a handoff's successor, or when its time went

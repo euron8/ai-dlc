@@ -35,11 +35,13 @@ func init() {
 }
 
 const (
-	deployStep     = "deploy-validate.md"
-	deployNextStep = "implementation.md"
-	deployPosition = "Pipeline Position"
-	deployStepKey  = "current_step_file"
-	deployLastKey  = "last_completed_step_file"
+	deployStep      = "deploy-validate.md"
+	deployNextStep  = "stories-test-strategy.md" // where a sprint of a split plan begins
+	deployBuildStep = "implementation.md"        // where a route left the snapshot before it cut a branch
+	deployBranchKey = "branch"
+	deployPosition  = "Pipeline Position"
+	deployStepKey   = "current_step_file"
+	deployLastKey   = "last_completed_step_file"
 )
 
 // deployPosit writes position fields of the snapshot. pairs is a key and its value, and so on.

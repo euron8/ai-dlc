@@ -2,6 +2,7 @@ package record
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -147,8 +148,9 @@ func TestSprintNumberHousekeeping(t *testing.T) {
 func TestSprintNumberReaders(t *testing.T) {
 	x := newWorld(t)
 	x.put(implView, "sprint: 3\nstatus: done\nvalidation_intensity: high\n")
-	if got, _, found, err := SprintIntensity(x.w, x.w.Root, 3); got != "high" || !found || err != nil {
-		t.Errorf("%q %v %v", got, found, err)
+	slot := filepath.Dir(x.abs(sprintSlotRel(SprintPlanning, 3)))
+	if got, from, _, err := SprintIntensity(x.w, slot, "3"); got != "high" || !strings.HasSuffix(from, implView) || err != nil {
+		t.Errorf("%q %q %v", got, from, err)
 	}
 	for _, digits := range numberUnread {
 		x.put(implView, "sprint: "+digits+"\nstatus: done\nvalidation_intensity: high\n")
@@ -157,10 +159,10 @@ func TestSprintNumberReaders(t *testing.T) {
 		_, found, err := SprintRead(x.w, root, SprintImplementation)
 		_, _, frozen, ferr := SprintFrozen(x.w, root, SprintPlanning, 4)
 		_, has, derr := SprintOnDisk(x.w, root)
-		_, _, any, ierr := SprintIntensity(x.w, root, 3)
+		_, from, unread, ierr := SprintIntensity(x.w, slot, "3")
 		_, serr := SprintStories(x.w, root, false)
-		if err == nil || found || ferr == nil || frozen || derr == nil || has || ierr == nil || any || serr == nil {
-			t.Errorf("%s: read %v %v, frozen %v %v, on disk %v %v, intensity %v %v, stories %v", digits, found, err, frozen, ferr, has, derr, any, ierr, serr)
+		if err == nil || found || ferr == nil || frozen || derr == nil || has || ierr == nil || from+unread != "" || serr == nil {
+			t.Errorf("%s: read %v %v, frozen %v %v, on disk %v %v, intensity %q %v, stories %v", digits, found, err, frozen, ferr, has, derr, from+unread, ierr, serr)
 		}
 	}
 }

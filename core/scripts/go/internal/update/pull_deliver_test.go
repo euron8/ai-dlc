@@ -1311,6 +1311,22 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		})
 	})
 
+	row("a rename, and another file at the old name that git ignores", func(t *testing.T) {
+		g.git("mv", "pulled.md", "moved.md")
+		put(t, g.w.Root, "pulled.md", "another file\n")
+		put(t, g.w.Root, ".git/info/exclude", "pulled.md\n")
+		g.records("pulled.md", "moved.md")
+		out, _ := g.ends("told", 0, opened)
+		sameNotes(t, "told", out, []string{
+			noManifest, rerecorded("pulled.md"), rerecorded("moved.md"),
+			pullReplacedNote("moved.md", g.blob(pullText("H"))),
+			"NOTE deliver-untracked pulled.md was taken out of git's index and is still on disk: the update commits its removal",
+		})
+		if got := g.git("ls-tree", "--name-only", "HEAD", "moved.md", "pulled.md"); got != "moved.md" {
+			t.Errorf("of the two names the commit holds %q", got)
+		}
+	})
+
 	row("a file changed before the pull and deleted since, which no step recorded", func(t *testing.T) {
 		none := func(base.World, string, string) ([]string, error) { return nil, nil }
 		at := filepath.Join(g.w.Root, ".git/ai-dlc-pull/pull-writes")
@@ -1427,6 +1443,29 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		g.records("elsewhere/a.sh", "elsewhere/b.sh", strings.TrimSuffix(pullScripts, "/"))
 		if out, _ := g.ends("quiet", 0, opened); strings.Contains(out, "deliver-not-in-commit") || strings.Contains(out, "NOTE deliver-mode") || g.git("show", "HEAD:"+pullDeliverLeft) != "G" {
 			t.Error(out)
+		}
+	})
+
+	row("files moved out of a directory that is now a link to where they are", func(t *testing.T) {
+		link := strings.TrimSuffix(pullScripts, "/")
+		must(t, os.Mkdir(filepath.Join(g.w.Root, "elsewhere"), 0o755))
+		g.git("mv", pullScripts+"a.sh", pullScripts+"b.sh", "elsewhere")
+		must(t, os.RemoveAll(filepath.Join(g.w.Root, link)))
+		must(t, os.Symlink("../elsewhere", filepath.Join(g.w.Root, link)))
+		g.git("add", "--", link)
+		paths := []string{pullScripts + "a.sh", pullScripts + "b.sh", "elsewhere/a.sh", "elsewhere/b.sh", link}
+		g.records(paths...)
+		out, _ := g.ends("told", 0, opened)
+		want := []string{noManifest}
+		for _, path := range paths {
+			want = append(want, rerecorded(path))
+		}
+		for _, path := range paths[:2] { // the link finds a file under each old name, and git holds nothing below a link
+			want = append(want, "NOTE deliver-gone "+path+" is gone: the update commits its removal")
+		}
+		sameNotes(t, "told", out, want)
+		if got := g.git("ls-tree", "-r", "--name-only", "HEAD", "scripts", "elsewhere"); got != "elsewhere/a.sh\nelsewhere/b.sh\n"+link {
+			t.Errorf("the commit holds %q", got)
 		}
 	})
 

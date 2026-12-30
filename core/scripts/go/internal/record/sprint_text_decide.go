@@ -543,6 +543,12 @@ func sprintNeedsTip(text, fileName string) (state string, names []string, why st
 	return sprintDeferAbsent, nil, ""
 }
 
+// sprintIsNumbered reports whether a file is one sprint's, asked for by its digits: leading zeros count for nothing. The
+// digits asked for may be more than a number can hold. A file that names no sprint is nobody's, sprint 0's neither.
+func sprintIsNumbered(f SprintFile, digits string) bool {
+	return f.HasSprint && digits != "" && strings.TrimLeft(strconv.Itoa(f.Sprint), "0") == strings.TrimLeft(digits, "0")
+}
+
 // sprintIsSlot reports whether one `-` component of an entry key spells the sprint: 3, S3, 03.
 func sprintIsSlot(part string, sprint int) bool {
 	p := part

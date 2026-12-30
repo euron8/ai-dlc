@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 
 	"ai-dlc/internal/base"
@@ -58,11 +59,6 @@ func TestConvElicSnapshot(t *testing.T) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
-	for v, want := range map[string]string{"full": "full", "full # why": "full", "full\t# why": "full", "full#why": "full#why", "full\v# why": "full\v# why", "full\u00a0# why": "full\u00a0# why", "# why": "# why", "": ""} {
-		if got := convElicUncomment(v); got != want {
-			t.Errorf("%q: %q", v, got)
-		}
-	}
 }
 
 func TestConvElicOdd(t *testing.T) {
@@ -98,42 +94,6 @@ func TestConvElicOdd(t *testing.T) {
 	}
 	if got := convElicOddFinding("9", "- x:"+nb+"y"); strings.Count(got, "Fix:") != 1 || !strings.Contains(got, `"- x:\u00a0y"`) {
 		t.Error(got)
-	}
-}
-
-func TestConvElicStatusOf(t *testing.T) {
-	const mine, other, odd = convElicStatusMine, convElicStatusOther, convElicStatusOdd
-	for _, c := range []struct {
-		name, text, want string
-		state            convElicStatusState
-	}{
-		{"plain", "sprint: 9\nvalidation_intensity: full\n", "full", mine},
-		{"no blank", "sprint:9\nvalidation_intensity:full", "full", mine},
-		{"tabs, comments and double quotes", "sprint:\t\"9\"\t# x\nvalidation_intensity: \"full\" \t# why\n", "full", mine},
-		{"a # with no blank before it", "sprint: 9\nvalidation_intensity: full#why\n", "full#why", mine},
-		{"the first with a value", "sprint:\nsprint: 9\nsprint: 8\nvalidation_intensity: \"\"\nvalidation_intensity: full\nvalidation_intensity: standard\n", "full", mine},
-		{"no intensity", "sprint: 9\n", "", mine},
-		{"words after the sprint", "sprint: 9 of 12\nvalidation_intensity: full\n", "of 12 full", mine},
-		{"single quotes", "sprint: 9\nvalidation_intensity: 'full'\n", "'full'", mine},
-		{"a form feed before", "sprint: 9\nvalidation_intensity:\ffull\n", "\ffull", mine},
-		{"a form feed after", "sprint: 9\nvalidation_intensity: full\f\n", "full\f", mine},
-		{"a carriage return", "sprint: 9\nvalidation_intensity: full\r\n", "full\r", mine},
-		{"a no-break space", "sprint: 9\nvalidation_intensity:\u00a0full\n", "\u00a0full", mine},
-		{"indented", " sprint: 9\nvalidation_intensity: full\n", "", other},
-		{"none", "validation_intensity: full\n", "", other},
-		{"another sprint", "sprint: 8\nvalidation_intensity: full\n", "", other},
-		{"a zero before it", "sprint: 09\nvalidation_intensity: full\n", "", odd},
-		{"the sprint in single quotes", "sprint: '9'\nvalidation_intensity: full\n", "", odd},
-		{"a carriage return after the sprint", "sprint: 9\r\nvalidation_intensity: full\r\n", "", odd},
-		{"a no-break space before the sprint", "sprint:\u00a09\nvalidation_intensity: full\n", "", odd},
-		{"a letter after the sprint", "sprint: 9é\nvalidation_intensity: full\n", "", odd},
-	} {
-		if got, state := convElicStatusOf(mergeAdvLines([]byte(c.text)), "9"); got != c.want || state != c.state {
-			t.Errorf("%s: %q %d, want %q %d", c.name, got, state, c.want, c.state)
-		}
-	}
-	if got, state := convElicStatusOf([]string{"sprint: 09", "validation_intensity: full"}, "09"); got != "full" || state != mine {
-		t.Errorf("a sprint directory with a zero: %q %d", got, state)
 	}
 }
 
@@ -682,18 +642,43 @@ func TestConvArmLIntensity(t *testing.T) {
 
 	s = convElicTestNew(t, 2)
 	for _, c := range []struct{ name, text, rule, unjudged string }{
-		{"quoted", "sprint: \"9\"\nvalidation_intensity: \"full\"\t# why\n", "converge-l", ""},
-		{"a comment after a tab", "sprint: 9\nvalidation_intensity: full\t# why\n", "converge-l", ""},
-		{"another sprint, quoted", "sprint: \"8\"\nvalidation_intensity: full\n", "", "L\tno-record"},
+		{"quoted", "sprint: 9\nvalidation_intensity: \"full\"\t# why\n", "converge-l", ""},
+		{"a comment", "sprint: 9\nvalidation_intensity: full # why\n", "converge-l", ""},
+		{"a comment after a tab", "sprint: 9\nvalidation_intensity: full\t# why\n", "", "L\tunreadable"},
+		{"the sprint, quoted", "sprint: \"9\"\nvalidation_intensity: full\n", "", "L\tunreadable"},
+		{"the sprint, quoted, above another", "sprint: \"9\"\nsprint: 8\nvalidation_intensity: full\n", "", "L\tno-record"},
+		{"an empty quoted sprint above a quoted one", "sprint: \"\"\nsprint: \"9\"\nvalidation_intensity: full\n", "", "L\tno-record"},
+		{"an empty quoted sprint above a word", "sprint: \"\"\nsprint: nine\nvalidation_intensity: full\n", "", "L\tno-record"},
+		{"a form feed for a sprint", "sprint:\f\nvalidation_intensity: full\n", "", "L\tno-record"},
+		{"a carriage return before an intensity above it", "sprint: 9\nname: x\rvalidation_intensity: standard\nvalidation_intensity: full\n", "", ""},
+		{"a carriage return before another sprint above it", "name: x\rsprint: 8\nsprint: 9\nvalidation_intensity: full\n", "", "L\tno-record"},
+		{"a NUL after the sprint", "sprint: 9\x00\nvalidation_intensity: full\n", "", "L\tunreadable"},
+		{"a NUL after the value", "sprint: 9\nvalidation_intensity: full\x00\n", "", "L\tunreadable"},
+		{"a quote that nothing opens", "sprint: 9\nvalidation_intensity: full\"\n", "", "L\tunreadable"},
+		{"an empty value in single quotes", "sprint: 9\nvalidation_intensity: ''\n", "", "L\tno-record"},
+		{"a form feed for a value", "sprint: 9\nvalidation_intensity:\f\n", "", "L\tno-record"},
+		{"another sprint", "sprint: 8\nvalidation_intensity: full\n", "", "L\tno-record"},
+		{"another sprint, quoted", "sprint: \"8\"\nvalidation_intensity: full\n", "", "L\tunreadable"},
 		{"no value", "sprint: 9\n", "", "L\tno-record"},
+		{"an empty quoted value above a filled one", "sprint: 9\nvalidation_intensity: \"\"\nvalidation_intensity: full\n", "", "L\tno-record"},
+		{"words after it", "sprint: 9 of 12\nvalidation_intensity: full\n", "", "L\tunreadable"},
 		{"a letter after it", "sprint: 9é\nvalidation_intensity: full\n", "", "L\tunreadable"},
 		{"a no-break space before the sprint", "sprint:\u00a09\nvalidation_intensity: full\n", "", "L\tunreadable"},
-		{"a zero before the sprint", "sprint: 09\nvalidation_intensity: full\n", "", "L\tunreadable"},
-		{"carriage returns", "sprint: 9\r\nvalidation_intensity: full\r\n", "", "L\tunreadable"},
-		{"a no-break space before the value", "sprint: 9\nvalidation_intensity:\u00a0full\n", "", "L\tunreadable"},
-		{"an em space after the value", "sprint: 9\nvalidation_intensity: full\u2003\n", "", "L\tunreadable"},
-		{"a form feed before the value", "sprint: 9\nvalidation_intensity:\ffull\n", "", "L\tunreadable"},
-		{"a value in single quotes", "sprint: 9\nvalidation_intensity: 'full'\n", "", "L\tunreadable"},
+		{"a word above the sprint", "sprint: nine\nsprint: 9\nvalidation_intensity: full\n", "converge-l", ""},
+		{"a zero before the sprint", "sprint: 09\nvalidation_intensity: full\n", "converge-l", ""},
+		{"carriage returns", "sprint: 9\r\nvalidation_intensity: full\r\n", "converge-l", ""},
+		{"a lone carriage return", "name: x\rsprint: 9\nvalidation_intensity: full\n", "converge-l", ""},
+		{"a no-break space before the value", "sprint: 9\nvalidation_intensity:\u00a0full\n", "converge-l", ""},
+		{"an em space after the value", "sprint: 9\nvalidation_intensity: full\u2003\n", "converge-l", ""},
+		{"a form feed before the value", "sprint: 9\nvalidation_intensity:\ffull\n", "converge-l", ""},
+		{"a letter after the value", "sprint: 9\nvalidation_intensity: fullé\n", "", "L\tunreadable"},
+		{"a value in single quotes", "sprint: 9\nvalidation_intensity: 'full'\n", "converge-l", ""},
+		{"text after the closing quote", "sprint: 9\nvalidation_intensity: \"full\" of it\n", "converge-l", ""},
+		{"a word cut by its quotes", "sprint: 9\nvalidation_intensity: \"fu\"ll\n", "", "L\tunreadable"},
+		{"a quote inside the word", "sprint: 9\nvalidation_intensity: fu\"ll\n", "", "L\tunreadable"},
+		{"a backslash in the quotes", "sprint: 9\nvalidation_intensity: \"fu\\ll\"\n", "converge-l", ""},
+		{"a comment in the quotes", "sprint: 9\nvalidation_intensity: \"full # why\"\n", "", "L\tunreadable"},
+		{"a blank in the quotes", "sprint: 9\nvalidation_intensity: \"full \"\n", "", "L\tunreadable"},
 	} {
 		for _, file := range []string{convBase(convElicTestStatus(record.SprintPlanning)), convElicTestStatus(record.SprintPlanning), convElicTestStatus(record.SprintImplementation)} {
 			s.put(file, c.text)
@@ -814,18 +799,26 @@ func TestConvArmLStatusOrder(t *testing.T) {
 	s.put(slot, "sprint: 9\nvalidation_intensity: standard\n")
 	s.want("the same, with one before it", bad(planning), "", "", "")
 	s.put(slot, "x\n")
-	for text, name := range map[string]string{"sprint: 09\n": "a zero before the sprint", "sprint: 8\n": "another sprint"} {
+	for text, name := range map[string]string{"sprint: \"9\"\n": "the sprint in quotes", "sprint: 9 of 12\n": "words after the sprint", "sprint: 8\n": "another sprint"} {
 		s.put(planning, text+"validation_intensity: standard\n")
 		s.want(name+": the next one answers", nil, "converge-l", "no stories-elicitation record", "")
 	}
+	s.put(planning, "sprint: 09\nvalidation_intensity: standard\n")
+	s.want("a zero before the sprint: it answers itself", nil, "", "", "")
 	s.put(planning, "sprint: 9\n")
 	s.want("the sprint's own without an intensity ends the search", nil, "", "", "L\tno-record")
 	s.put(planning, "sprint: 9\nvalidation_intensity: standard\n")
 	s.want("the first one answers", nil, "", "", "")
 	s.put(slot, "sprint: \"9\"\nvalidation_intensity: full\n")
-	s.want("the sprint's own, quoted, before the others", nil, "converge-l", "no stories-elicitation record", "")
+	s.want("the sprint in quotes, before the others: the next one answers", nil, "", "", "")
 	s.put(slot, "validation_intensity: full\n")
 	s.want("one that names no sprint", nil, "", "", "")
+	s.put(planning, "sprint: 9\nvalidation_intensity: full\n")
+	s.put(slot, "sprint: 9\r\nvalidation_intensity: standard\r\n")
+	s.want("one with carriage returns ends the search", nil, "", "", "")
+	s.put(planning, "sprint: 9\nvalidation_intensity: standard\n")
+	s.put(slot, "sprint: 9\x00\nvalidation_intensity: full\n")
+	s.want("a NUL after the sprint: the next one answers", nil, "", "", "")
 
 	// A freeze under another path is not the sprint's own.
 	s = convElicTestNew(t, 2)
@@ -847,9 +840,51 @@ func TestConvArmLStatusOrder(t *testing.T) {
 func TestConvArmLNoSprint(t *testing.T) {
 	basetest.Beside(t)
 	s := convElicTestNew(t, 2)
+	s.base = record.OutputName + "/planning-artifacts/s0/"
+	s.put("stories-adversarial-p1.md", convTestPass("invoked_at: "+convElicTestAfter))
+	s.put("stories/a.md", "x\n")
 	s.put(convElicTestStatus(record.SprintPlanning), "validation_intensity: full\n")
-	r, _ := s.run(nil)
-	if v, from, unread, err := r.convElicStatus(s.w.Root+"/"+record.OutputName+"/planning-artifacts/s0", "0"); v+from+unread != "" || err != nil {
-		t.Errorf("%q from %q, %q, %v", v, from, unread, err)
+	s.want("no sprint", nil, "", "", "L\tno-record")
+	s.put(convElicTestStatus(record.SprintPlanning), "sprint: 0\nvalidation_intensity: full\n")
+	s.want("sprint 0", nil, "converge-l", "no stories-elicitation record", "")
+}
+
+// The zeros before the sprint of a directory's name count for nothing.
+func TestConvArmLZeros(t *testing.T) {
+	basetest.Beside(t)
+	s := convElicTestNew(t, 2)
+	s.base = record.OutputName + "/planning-artifacts/s09/"
+	s.put("stories-adversarial-p1.md", convTestPass("invoked_at: "+convElicTestAfter))
+	s.put("stories/a.md", "x\n")
+	for _, sprint := range []string{"9", "09"} {
+		s.put(convElicTestStatus(record.SprintPlanning), "sprint: "+sprint+"\nvalidation_intensity: full\n")
+		s.want(sprint, nil, "converge-l", "no stories-elicitation record", "")
+	}
+	s.put(convElicTestStatus(record.SprintPlanning), "sprint: 90\nvalidation_intensity: full\n")
+	s.want("90", nil, "", "", "L\tno-record")
+}
+
+// A status that is there and gives no reading stops the arm, unless one asked before it is the sprint's.
+func TestConvArmLStatusStops(t *testing.T) {
+	basetest.Beside(t)
+	for name, spoil := range map[string]func(p string) error{
+		"a number too large": func(p string) error {
+			return os.WriteFile(p, []byte("sprint: 9223372036854775807\nvalidation_intensity: full\n"), 0o644)
+		},
+		"a pipe":          func(p string) error { return syscall.Mkfifo(p, 0o644) },
+		"a loop of links": func(p string) error { return os.Symlink(p, p) },
+	} {
+		s := convElicTestNew(t, 2)
+		planning := convElicTestStatus(record.SprintPlanning)
+		s.put(convElicTestStatus(record.SprintImplementation), "sprint: 9\nvalidation_intensity: full\n")
+		s.want(name+", not there yet", nil, "converge-l", "no stories-elicitation record", "")
+		if err := spoil(s.w.Root + planning); err != nil {
+			t.Fatal(err)
+		}
+		if r, res := s.run(nil); res == nil || res.Exit != 2 || len(r.findings)+len(r.unjudged) != 0 {
+			t.Errorf("%s: %+v %+v %q", name, res, r.findings, r.unjudged)
+		}
+		s.put(convBase(planning), "sprint: 9\nvalidation_intensity: standard\n")
+		s.want(name+", with one before it", nil, "", "", "")
 	}
 }

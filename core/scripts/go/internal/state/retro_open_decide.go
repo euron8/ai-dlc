@@ -13,7 +13,7 @@ import (
 // retroHold sorts the paths the trunk would write into the ones that hold the retro back. onDisk are the ones
 // HEAD does not hold while something stands there; dirty are the ones with a tracked change, less those under
 // skip, which are committed first ("" for none).
-func retroHold(changed []string, inHead, there, tracked map[string]bool, skip string) (onDisk, dirty []string) {
+func retroHold(changed []string, inHead, there, tracked map[string]bool, skip ...string) (onDisk, dirty []string) {
 	sorted := append([]string(nil), changed...)
 	sort.Strings(sorted)
 	for i, p := range sorted {
@@ -21,11 +21,34 @@ func retroHold(changed []string, inHead, there, tracked map[string]bool, skip st
 		case i > 0 && p == sorted[i-1]:
 		case !inHead[p] && there[p]:
 			onDisk = append(onDisk, p)
-		case tracked[p] && (skip == "" || !strings.HasPrefix(p, skip)):
+		case tracked[p] && !retroBelow(p, skip...):
 			dirty = append(dirty, p)
 		}
 	}
 	return onDisk, dirty
+}
+
+// retroBelow says whether a path opens with one of the places, "" for none.
+func retroBelow(p string, places ...string) bool {
+	for _, at := range places {
+		if at != "" && strings.HasPrefix(p, at) {
+			return true
+		}
+	}
+	return false
+}
+
+// retroChanged is the places that hold at least one of the paths.
+func retroChanged(places, paths []string) (out []string) {
+	for _, at := range places {
+		for _, p := range paths {
+			if retroBelow(p, at) {
+				out = append(out, at)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // retroMerged is a merged pull request: its number, its head and the commit it became on the trunk.

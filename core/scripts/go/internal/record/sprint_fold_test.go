@@ -652,7 +652,7 @@ func TestSprintAFileWhereADirectoryWouldBe(t *testing.T) {
 	if err != nil || !found || f.Sprint != 3 || !strings.HasSuffix(at, sprintLegacyRel(SprintImplementation, 3)) {
 		t.Fatalf("the old-spelling freeze beside a file in the slot's place: %v %v %q", err, found, at)
 	}
-	if got, _, found, err := SprintIntensity(y.w, y.w.Root, 4); err != nil || !found || got != "full" {
-		t.Fatalf("the intensity: %q %v %v", got, found, err)
+	if got, from, _, err := SprintIntensity(y.w, filepath.Dir(y.abs(sprintSlotRel(SprintPlanning, 4))), "4"); err != nil || from == "" || got != "full" {
+		t.Fatalf("the intensity: %q %q %v", got, from, err)
 	}
 }
