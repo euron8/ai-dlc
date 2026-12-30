@@ -433,6 +433,8 @@ func agentTestCases() []agentTestCase {
 		{name: "in a run, an update named behind a bad byte", in: agentTestCall("qa", ""), files: lead("\xff" + `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s","name":"Skill","input":{"skill":"ai-dlc-update"}}]}}`), deny: "carries no `Deliverable: <path>` line"},
 		{name: "in a project whose lead writes rows", in: agentTestCall("qa", ""), files: map[string]string{agentStepsDir[1:] + agentProceduresDoc: "x\n"}, row: `"role":"qa"`},
 		{name: "without a run", in: agentTestCall("qa", ""), files: map[string]string{agentTestState + record.SnapshotName: "-"}, row: `"sprint":null`},
+		{name: "in a run whose snapshot is empty", in: agentTestCall("qa", agentTestDL), files: map[string]string{agentTestState + record.SnapshotName: ""}, row: `"sprint":null`},
+		{name: "in a run whose sprint is a word", in: agentTestCall("qa", agentTestDL), files: map[string]string{agentTestState + record.SnapshotName: strings.Replace(agentTestSnapshot(agentStepImplementation), "291", "none", 1)}, row: `"sprint":null`, say: agentTestNoSprint},
 	}
 }
 
@@ -841,5 +843,74 @@ func TestAgentPlanClosingWriterRemedy(t *testing.T) {
 	why := agentPlanRefusal(agentPlanAsk{Role: agentRoleReviewer + agentEscalated, Lines: agentLines{Shard: "1/1 7", Plan: agentTestPlan}, File: agentPlanFile{Gate: "close"}, There: true})
 	if !strings.Contains(why, "plain `code-reviewer`") || strings.Contains(why, agentPlanRemedy()) {
 		t.Errorf("refused with %q", why)
+	}
+}
+
+// agentTestNoSprint is in what is said of a dispatch whose snapshot names no sprint.
+const agentTestNoSprint = "names no sprint that can be read"
+
+// A sprint that is not read: the dispatch goes through and says so, and what it says mends it. The commands are typed as
+// they are printed; where one is refused, the snapshot is written as the operator is told to. The next dispatch carries
+// the sprint and says nothing.
+func TestAgentDispatchSprintMended(t *testing.T) {
+	shared, _ := basetest.World(t, basetest.Installed())
+	section := "\n## " + record.SnapshotSectionSprint + "\n"
+	for _, c := range []struct {
+		name, sprint string
+		add, refused bool // the section is missing, so the second command goes first; the first command is refused
+	}{
+		{name: "a line that is indented", sprint: section + "  - sprint_id: 37\n"},
+		{name: "a word", sprint: section + "- sprint_id: none\n"},
+		{name: "no line", sprint: section + "- sprint_name: x\n"},
+		{name: "two lines", sprint: section + "- sprint_id: none\n- sprint_id: TBD\n", refused: true},
+		{name: "a line that is a part of the one above it", sprint: section + "- sprint_name: x\n  - sprint_id: 37\n", refused: true},
+		{name: "a line above the first section", sprint: "- sprint_id: none\n", add: true, refused: true},
+		{name: "no section", add: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			w := agentTestOwn(t, shared)
+			head := "## Pipeline Position\n- current_step_file: " + agentStepImplementation + "\n"
+			text := head + c.sprint
+			if strings.HasPrefix(c.sprint, "- ") {
+				text = c.sprint + "\n" + head
+			}
+			agentTestPlant(t, w.Root, agentTestTree(), map[string]string{agentTestState + record.SnapshotName: text})
+			call := agentTestCase{in: agentTestCall("qa", agentTestDL)}
+			first, second := agentTestRun(w, call.payload(t, w.Root))
+			if row := agentTestNewRow(w.Root); first.Deny != "" || !strings.Contains(row, `"sprint":null`) || !strings.Contains(second.Context, agentTestNoSprint) {
+				t.Fatalf("refused %q, said %q, row %s", first.Deny, second.Context, row)
+			}
+			said := strings.Split(strings.ReplaceAll(second.Context, "<N>", "38"), "`") // what stands between ticks has the odd places
+			if len(said) != 9 {
+				t.Fatalf("not two commands, a line and a heading: %q", second.Context)
+			}
+			typed := []string{said[1]}
+			if c.add {
+				typed = []string{said[3], said[1]}
+			}
+			for _, command := range typed {
+				_, args, found := strings.Cut(command, " "+record.SnapshotUpdateVerb+" ")
+				open, last, quoted := strings.Cut(args, "'")
+				if !found || !quoted {
+					t.Fatalf("no command to type: %q", command)
+				}
+				words := append(strings.Fields(open), strings.TrimSuffix(last, "'"))
+				refused := c.refused && command == said[1]
+				if res := record.SnapshotUpdate(w, words); (res.Exit != 0) != refused {
+					t.Fatalf("typed %q: exit %d, want a refusal: %v", words, res.Exit, refused)
+				}
+			}
+			if c.refused {
+				agentTestPlant(t, w.Root, map[string]string{agentTestState + record.SnapshotName: head + "\n" + said[7] + "\n" + said[5] + "\n"})
+			}
+			if err := os.Remove(filepath.Join(w.Root, agentTestState, "spawn-ledger.jsonl")); err != nil {
+				t.Fatal(err)
+			}
+			first, second = agentTestRun(w, call.payload(t, w.Root))
+			if row := agentTestNewRow(w.Root); first.Deny != "" || !strings.Contains(row, `"sprint":38`) || second.Context != "" {
+				t.Errorf("refused %q, said %q, row %s", first.Deny, second.Context, row)
+			}
+		})
 	}
 }

@@ -170,7 +170,8 @@ func (e *snapshotEdit) die(code int, format string, a ...any) {
 
 func (e *snapshotEdit) insAfter(i int, text string) { e.ins[i] = append(e.ins[i], text) }
 
-// guard refuses an added line a reader could take for a heading, the position or the sprint id.
+// guard refuses an added line a reader could take for a heading, the position or the sprint id, and a sprint id
+// line whose value --init would refuse.
 func (e *snapshotEdit) guard(line string, okPos, okSprint bool) {
 	if strings.HasPrefix(line, "#") {
 		e.die(snapshotShape, "refused: an added line begins with # and could be read as a section heading: %s", line)
@@ -183,6 +184,12 @@ func (e *snapshotEdit) guard(line string, okPos, okSprint bool) {
 	}
 	if snapshotReadsAsSprint(line) && !okSprint {
 		e.die(snapshotShape, "refused: an added line reads as a %s line outside --set/--init of Sprint Context: %s", snapshotSprintKey, line)
+	}
+	if snapshotReadsAsSprint(line) {
+		value, plain := strings.CutPrefix(line, "- "+snapshotSprintKey+": ")
+		if _, ok := snapshotDigits(value); !plain || !ok {
+			e.die(snapshotShape, "refused: %s is the sprint's number, in digits only, on a line at the left margin (%s): %s", snapshotSprintKey, SnapshotSetSprint, line)
+		}
 	}
 }
 
@@ -784,6 +791,15 @@ func (e *snapshotEdit) sectionMove(A string) string {
 	return strings.Join(e.L[e.hs:e.he], "\n")
 }
 
+// SnapshotAddSprint is the arguments that add the section SnapshotSetSprint writes to.
+const SnapshotAddSprint = "--section-add '" + SnapshotSectionSprint + "'"
+
+// SnapshotSprintLine is the line that names a snapshot's sprint.
+const SnapshotSprintLine = "- " + snapshotSprintKey + ": <N>"
+
+// SnapshotSetSprint is the arguments of SnapshotUpdateVerb that write the sprint a snapshot names.
+const SnapshotSetSprint = "--set " + snapshotSprintKey + " <N> '" + SnapshotSectionSprint + "'"
+
 func (e *snapshotEdit) set(key, value string) {
 	m, hit := e.keyFind(key, 0, len(e.L))
 	if m == 0 {
@@ -848,6 +864,15 @@ func (e *snapshotEdit) setIn(section, key, value string) {
 		e.die(snapshotShape, "refused: %s is a block scalar; --set would orphan its continuation lines. Use --set-block.", key)
 	}
 	e.secFlags(hit)
+	if key == snapshotSprintKey && kind > 0 {
+		// An indented sprint id is not read. Its line goes, and the new one stands at the section's end, where no
+		// line below it becomes a part of it.
+		line := "- " + key + ": " + value
+		e.guard(line, e.okp, e.oks)
+		e.del[hit] = true
+		e.insAfter(e.bottom(), line)
+		return
+	}
 	was := e.L[hit]
 	e.L[hit] = was[:kind] + "- " + key + ": " + value
 	e.guard(e.L[hit], e.okp, e.oks)

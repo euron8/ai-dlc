@@ -19,6 +19,16 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1528.0] - 2026-12-29
+
+### A dispatch that is recorded without a sprint says so, and a sprint that is no number is refused (BL-1587)
+
+- `snapshot update --set sprint_id <value> 'Sprint Context'` now refuses a value that is not digits only, as `--init` does. Before, `none` was written, and every dispatch after it was recorded in the spawn ledger with a null sprint, in silence. The spawn check left those rows out.
+- The same command writes an indented sprint line anew at the left margin, the only place where it is read. Before, it stayed indented. No other line changes.
+- When there is a pipeline snapshot that is not empty and no sprint can be read from it, the dispatch guard now says so. It prints the commands that write the sprint, and what the operator writes when one is refused. The dispatch goes through.
+- The gate step no longer tells the lead to write `none` as the sprint. Between sprints the line stays as it is; the next start of the pipeline writes the new number.
+- A null sprint in the ledger means that no sprint is running. A dispatch without a snapshot, or with an empty one, is recorded so, with no message. Rows already written are not changed.
+
 ## [0.1527.0] - 2026-12-29
 
 ### A test run stopped for a push also stops the commands its tests started (BL-1588)
