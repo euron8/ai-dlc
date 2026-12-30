@@ -455,7 +455,7 @@ func TestClassifyRevertSaysWhatItCosts(t *testing.T) {
 		{"not text", text, text, text + "\x00\n", ClassifyCoreDrifted},
 		{"edited", text, text, text + "mine\n", ClassifyCoreDrifted},
 	} {
-		dw, _ := basetest.World(t)
+		dw, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 		w, _ := basetest.World(t, basetest.Installed())
 		for _, release := range []string{c.past, c.from} {
 			put(t, dw.Root, "core/"+dev, release)

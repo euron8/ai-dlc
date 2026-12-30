@@ -110,7 +110,7 @@ func TestCloneFetchAgainstTheShell(t *testing.T) {
 // One row for each cause that stops a pull. None gives a directory, and what stood there stands there after.
 func TestCloneStops(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t, basetest.Installed())
+	w, _ := basetest.WorldToChange(t, basetest.BetweenRuns, basetest.Installed())
 	u := newUpstream(t, w)
 	at := cloneIn(w.Root)
 	spec := CloneSpec{Project: w.Root, Upstream: u.dir}
@@ -194,7 +194,7 @@ func TestCloneStops(t *testing.T) {
 // there already: what is on main is read from the clone's HEAD.
 func TestCloneFollowsMain(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t, basetest.Installed())
+	w, _ := basetest.WorldToChange(t, basetest.BetweenRuns, basetest.Installed())
 	u := newUpstreamToChange(t, basetest.BetweenRuns)
 	onMain := func(what, id string, want bool) {
 		t.Helper()
@@ -334,7 +334,7 @@ func TestClonePlace(t *testing.T) {
 // A tag or a branch is what upstream has under that name now: never the copy an earlier fetch left in the clone.
 func TestCloneRefsAreUpstreams(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t, basetest.Installed())
+	w, _ := basetest.WorldToChange(t, basetest.BetweenRuns, basetest.Installed())
 	u := newUpstreamToChange(t, basetest.BetweenRuns)
 	git(t, w, u.dir, "tag", "onmain", u.first)
 	fetch := func(w base.World, ref string) (string, error) {

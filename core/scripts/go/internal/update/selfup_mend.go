@@ -379,6 +379,10 @@ func (d *selfupDesk) cutShort() []SelfupRow {
 	} else if !present {
 		return nil
 	}
+	// Asked wherever the branch stands, as the push asks it: and before HEAD, which names no branch during a rebase.
+	if open := p.openOperation("a self-update push did not end, and ", p.note.Again); open != nil {
+		return []SelfupRow{{selfupRowUndecided, "-", open.Error() + "."}}
+	}
 	tip, err := selfupGit(d.refs.Proj.Run, base.Cmd{}, "for-each-ref", "--format=%(objectname)", "refs/heads/"+p.note.Branch)
 	if err != nil {
 		return unread(err)

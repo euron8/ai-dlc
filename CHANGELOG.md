@@ -19,6 +19,43 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1559.0] - 2026-12-30
+
+### More of the update tests run without git making their repository (BL-1585)
+
+For work on ai-dlc itself; nothing changes in a project that uses it.
+
+- Five tests of the incoming release begin from an empty repository that is laid without git, and the clone of one other test is made through the helper that asks for its reason. Six names leave the list of tests that have git make a repository without it.
+- Of 17 update tests that changed a repository without saying why, ten now say why and seven begin from a state that is made once. A word said in a shared helper also covers the helper's other callers, and the apply kit now gives its own reason for making its release.
+- The states made once are the committed project of the layer tests, the committed project of the key tests and the two releases of the layer tests.
+- The backlog entry has the counts of the earlier clusters from the gate readings, and closes two points as not built.
+
+### Two hooks say when a record of theirs was not written whole (BL-1610)
+
+- The context-mode protection hook now tells you, in its message, when an entry of the protection log was not written whole, and why.
+- `gate-remediation-guard` now tells you, in its message, when a row of the verdict-write ledger or of the artifact-write ledger was not written whole, and why.
+- What these two allow and refuse does not change.
+
+### An update asks before it takes up a stopped push, and two of its notes and the untangle refusal are corrected (BL-1508, BL-1476)
+
+For anyone who updates a project with AI/DLC.
+
+- A self-update push that was stopped is now neither resumed nor taken back while an operation of git is open in the project: a merge, a rebase, a cherry-pick, a revert, a git am, or a series of these that has not ended. The push names the operation and the command to run afterwards, and changes nothing. This holds too when the operation begins while your pre-push file runs and that file then refuses the push. When the file succeeds, the push still goes out; it moves no file of your project.
+- In that state the self-update gate now says `UNDECIDED` and names the operation, as the push does: also when no file is dirty, when a commit was added to the self-update's branch since, and when that branch is gone.
+- When your pre-push file takes the project off the self-update's branch and that branch is left there, the push now names it on its `branch:` line, also when you run it again from there while that operation is still open. The update's instructions say what that means.
+- A renamed file whose staged text is the committed text under the old name, which the update's commit removes, no longer prints `NOTE deliver-staged-replaced`, since nothing of it is lost. A rename by letter case alone is one such, and so is a rename with another file at the old name that git ignores.
+- Two `NOTE pull-writes-rerecorded` notes are reworded. "an edit made in it is in an earlier commit" is now "a change made to it is in an earlier commit", and "; now in this commit" is now "; that change is now in this commit". The update's instructions quote the new words.
+- On an untangle branch, `pull deliver` still refuses. The refusal no longer gives its own commands: it points to step 8 of `.claude/skills/ai-dlc-update/untangle.md`.
+
+### What four more pushes say of the load of the push gate (BL-1591)
+
+For work on ai-dlc itself; nothing changes in a project that uses it. Text only.
+
+- BL-1591 has the readings of the pushes of 0.1555.0 to 0.1558.0. The three that ran 26 packages or more left 10 to 14% of the box idle on average.
+- The tests' volume in memory held 572 MiB of 4,096 at the highest reading, with twelve packages at once.
+- A correction: one gate cannot show a change of system time under about 9%. The entry said 7%.
+- Read from the records: in the last gate a program that the tests of `round` or `checks` started looked about three times as dear as one of `state`. Most of that is the work of their test programs themselves, and a git is dearer there too. Tests that started as many programs took more than twice the system time in a gate of most packages as in a gate of few. One count on today's code is named there and not taken.
+
 ## [0.1558.0] - 2026-12-30
 
 ### A `-` in dispatched-at where the record has the time is now refused (BL-1552)

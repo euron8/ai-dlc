@@ -51,13 +51,9 @@ func pullUntangled(branch, theirs string, k pullKept) bool {
 	return strings.HasPrefix(branch, pullUntanglePrefix) && k.Snapshot.Theirs != theirs && k.Writes.Theirs != theirs
 }
 
-func pullUntangleWords(branch string) string {
-	const plan = "_bmad-output/ai-dlc-update/untangle-plan.md"
-	return "this is an untangle branch, and no step of this pull has run in this project, so nothing tells the untangle's files from your own. Nothing was written. Deliver it by hand: " +
-		"(1) `git --literal-pathspecs add -- <path>...` with every file " + plan + " names, and no other; (2) `git --literal-pathspecs commit -- <path>...` with the same files, which leaves out what else is staged; (3) `git push -u origin " + nextQuote(branch) +
-		"`; (4) " + applyRun(PullCutFromVerb, branch) + " prints the branch the pull request goes into, and when it prints nothing, ask the operator; (5) `gh pr create --base <that branch> --head " +
-		nextQuote(branch) + " --title <title> --body-file " + plan + "`."
-}
+// pullUntangleWords refuses it and cites the hand's steps, which the skill alone states.
+const pullUntangleWords = "this is an untangle branch, and no step of this pull has run in this project, so nothing tells the untangle's files from your own. Nothing was written. " +
+	"Deliver it by hand, as step 8 of .claude/skills/ai-dlc-update/untangle.md says."
 
 var pullSkillBranchRE = regexp.MustCompile(`^ai-dlc-update/([0-9]+\.[0-9]+\.[0-9]+-reconcile-|self-update-|untangle-)`)
 

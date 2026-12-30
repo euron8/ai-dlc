@@ -541,10 +541,10 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      with a reason, which you relay in one line: the project's pre-commit hook did not run on that commit.
 
      **READ THE `branch:` LINE BEFORE ANY DISPOSITION BELOW.** A `branch: <name>` or `branch: unread` line beside
-     any first line other than `PUSHED` or `NO-REMOTE` means the project is still on the self-update branch, or
-     that its branch could not be read. Report the first line, the branch and the complete push command with both
+     any first line other than `PUSHED` or `NO-REMOTE` means the project is still on the self-update branch, that the
+     push left that branch and the project is not on it, or that the project's branch could not be read. Report the first line, the branch and the complete push command with both
      full shas, delete nothing, and STOP this invocation: steps 3–5 do not run there. Once the named
-     file is put right, run that SAME command again; it goes on from its own commit. Beside `SELF-UPDATE-DEFER`, first do
+     file is put right, run that SAME command again; on that branch it goes on from its own commit. Beside `SELF-UPDATE-DEFER`, first do
      what its row in the table says about the earlier branch. Beside `NOTHING` the return to the original
      branch was skipped: do not run the push again; the next invocation's step 1 handles that branch.
      With no `branch:` line the project is back on the branch it started from, the push deleted its own
@@ -1224,7 +1224,7 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
    path as `NOTE pull-writes-rerecorded <path>` in the commit message and the PR body, naming the
    step that re-recorded it: `record`, or the `apply`, `finish` or `merge` that absorbed it (its
    `NOTE pull-writes-absorbed`), and saying the file "changed between driver steps (a WORKLIST or
-   step-7 edit, or yours); now in this commit", or that "nothing of it is in this commit" when the commit takes no change
+   step-7 edit, or yours); that change is now in this commit", or that "nothing of it is in this commit" when the commit takes no change
    of it, as for a missing file restored to its committed content. A hard-remedies record the pull read as invalid is disclosed per recorded path as `NOTE hard-remedies-dropped <path> <reason>`, the reason one of `non-machinery-diff`, `not-descendant`, `empty-head`, `unknown-header` or `classifier-unavailable`, in the commit message and the PR body; a damaged record is exit 2 naming the file. `record` refuses
    `REFUSED record-path-unnamed rc=1` (one `NOTE pull-writes-moved` per path first) while a recorded
    path whose content moved is not named after `--`, or while a file deliver would refuse as

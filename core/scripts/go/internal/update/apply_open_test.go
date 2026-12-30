@@ -230,7 +230,7 @@ func TestApplyOpenEdited(t *testing.T) {
 // What git reads as a pattern is a file's own name when the pull deletes it.
 func TestApplyOpenDeletesByName(t *testing.T) {
 	basetest.Beside(t)
-	w, _, r := classifyPair(t, classifyFiles{"core/a": "a1\n"}, classifyFiles{"core/a": "a2\n"}, classifyFiles{"d/a*.md": "old\n", "d/abc.md": "mine\n"})
+	w, _, r := classifyPairToChange(t, basetest.OnlyThisTest, classifyFiles{"core/a": "a1\n"}, classifyFiles{"core/a": "a2\n"}, classifyFiles{"d/a*.md": "old\n", "d/abc.md": "mine\n"})
 	git(t, w, w.Root, "add", "-A")
 	git(t, w, w.Root, "commit", "-qm", "project")
 	a := &applyPull{w: w, refs: r}

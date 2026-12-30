@@ -356,7 +356,9 @@ func TestRemedWritesChangeNoAnswer(t *testing.T) {
 	b.w.FS = remedReadOnly{b.w.FS}
 	denied := refused("a disk that takes nothing", lost+"read-only", 2)
 	teammate := b.call(remedState+remedPlanning+"s7/x"+".md", remedAgentCallOf("a1"))
-	if teammate.Deny != "" || teammate.Message != "" { // it has no row for the flow log
+	const artifactLost = "gate-remediation-guard: this call's row was not written whole to the artifact-write ledger: "
+	// It has no row for the flow log, and its artifact's row cannot be written.
+	if teammate.Deny != "" || teammate.Message != artifactLost+"read-only" {
 		t.Errorf("a teammate, on that disk: deny %.300q, message %q", teammate.Deny, teammate.Message)
 	}
 
@@ -394,6 +396,63 @@ func TestRemedWritesChangeNoAnswer(t *testing.T) {
 	if _, has := frameSpecificOf(m)["permissionDecision"]; has || m["systemMessage"] != lost+"read-only" {
 		t.Errorf("an allowed edit with a message: %v", m)
 	}
+
+	// A ledger row that does not get written is told too, beside the flow log's.
+	b = remedNew(t)
+	b.verdict(remedPass1, remedFail("core", "3a"), true)
+	whole := b.w.FS
+	failing := func(paths ...string) { b.w.FS = remedNoAppend{whole, paths} }
+	artifacts, verdicts := record.ArtifactLedgerPath(b.w), record.StatefileVerdictPath(b.w)
+	prd := remedState + remedPlanning + "s7/prd" + ".md"
+	const verdictLost = "gate-remediation-guard: this call's row was not written whole to the verdict-write ledger: "
+
+	input, err := json.Marshal(map[string]string{"file_path": b.path(prd)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := func(p *Payload) { p.ToolInput = input }
+	failing(artifacts)
+	refused("a lead's edit, the artifact ledger refused", artifactLost+"no append", 1, edit)
+	failing(artifacts, record.HandoffLogPath(b.w))
+	refused("a lead's edit, the artifact ledger and the flow log refused", artifactLost+"no append"+frameJoin+lost+"no append", 1, edit)
+	for name, c := range map[string]struct{ ledger, file, want string }{
+		"a teammate's verdict":  {verdicts, remedState + remedGateDir + remedPass2 + remedVerdictSuffix, verdictLost + "no append"},
+		"a teammate's artifact": {artifacts, prd, artifactLost + "no append"},
+	} {
+		failing(c.ledger)
+		if a := b.call(c.file, remedAgentCallOf("a1")); a.Deny != "" || a.Message != c.want {
+			t.Errorf("%s, its ledger refused: deny %.300q, message %q, want %q", name, a.Deny, a.Message, c.want)
+		}
+	}
+	// A verdict file's path that is an artifact's too gets a row in each ledger, and each that is lost is told.
+	both := remedState + remedPlanning + remedState + remedGateDir + remedPass2 + remedVerdictSuffix
+	b.w.FS = whole
+	os.Remove(artifacts)
+	os.Remove(verdicts)
+	b.allow("a verdict file that is an artifact too", both, remedAgentCallOf("a1"))
+	for _, ledger := range []string{verdicts, artifacts} {
+		if data, err := os.ReadFile(ledger); err != nil || !strings.Contains(string(data), remedPass2) {
+			t.Errorf("no row in %s: %q %v", ledger, data, err)
+		}
+	}
+	failing(verdicts, artifacts)
+	want := verdictLost + "no append" + frameJoin + artifactLost + "no append"
+	if a := b.call(both, remedAgentCallOf("a1")); a.Deny != "" || a.Message != want {
+		t.Errorf("both ledgers refused: deny %.300q, message %q, want %q", a.Deny, a.Message, want)
+	}
+}
+
+// remedNoAppend refuses an append to each of the paths, and does everything else.
+type remedNoAppend struct {
+	base.FS
+	paths []string
+}
+
+func (f remedNoAppend) Append(path string, data []byte, mode uint32) error {
+	if slices.Contains(f.paths, path) {
+		return errors.New("no append")
+	}
+	return f.FS.Append(path, data, mode)
 }
 
 type remedReadOnly struct{ base.FS }

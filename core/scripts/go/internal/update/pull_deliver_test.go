@@ -1300,8 +1300,8 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		must(t, os.WriteFile(pullRunsFile(gitDir, "dirty-snapshot"), pullSnapshotFormat(k.Snapshot), 0o644))
 		out, _ := g.ends("told", 0, opened)
 		sameNotes(t, "told", out, append(renamed,
-			// The rename moved the index's entry, which is the project's commit's text; the pull's change is on disk alone.
-			pullReplacedNote("Pulled.md", g.blob(pullText("H"))),
+			// The rename moved the index's entry, which is the project's commit's text under the old name; the pull's change is on disk
+			// alone. Nothing staged is lost, so sameNotes allows no note of a replaced version.
 			pullLacksNote([]string{ignored, staged}, "ai-dlc-pull/RUN/deliver.lacks under the git dir"),
 		))
 		g.each(t, ignored+" and "+staged, func(t *testing.T) {
@@ -1319,7 +1319,6 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		out, _ := g.ends("told", 0, opened)
 		sameNotes(t, "told", out, []string{
 			noManifest, rerecorded("pulled.md"), rerecorded("moved.md"),
-			pullReplacedNote("moved.md", g.blob(pullText("H"))),
 			"NOTE deliver-untracked pulled.md was taken out of git's index and is still on disk: the update commits its removal",
 		})
 		if got := g.git("ls-tree", "--name-only", "HEAD", "moved.md", "pulled.md"); got != "moved.md" {
@@ -1902,21 +1901,19 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		g.git("symbolic-ref", "HEAD", "refs/heads/work")
 		g.git("checkout", "-q", "-b", "ai-dlc-update/untangle-1")
 		_, errOut := g.refuses("an untangle", 1, "REFUSED deliver-untangle rc=1")
-		for _, part := range []string{"git --literal-pathspecs add -- ", "git push -u origin ai-dlc-update/untangle-1", NextStep(PullCutFromVerb, "ai-dlc-update/untangle-1"), "gh pr create --base ", "untangle-plan.md"} {
+		for _, part := range []string{"this is an untangle branch", "Nothing was written.", "step 8 of .claude/skills/ai-dlc-update/untangle.md"} {
 			if !strings.Contains(errOut, part) {
 				t.Errorf("no %q in %q", part, errOut)
 			}
 		}
-		g.typed("an untangle", errOut, []string{PullCutFromVerb, "ai-dlc-update/untangle-1"})
+		for _, part := range []string{"git ", "gh ", PullCutFromVerb} { // the recipe is the skill's to state
+			if strings.Contains(errOut, part) {
+				t.Errorf("%q in %q", part, errOut)
+			}
+		}
 		if r, out, said := pullProgram(g.w, g.c, func(w base.World) base.Result { return PullCutFrom(w, []string{"ai-dlc-update/untangle-1"}) }); r.Exit != 0 || out != "work\n" {
-			t.Errorf("the printed branch: %d %q %s", r.Exit, out, said)
+			t.Errorf("the branch of the pull request: %d %q %s", r.Exit, out, said)
 		}
-		plan := "_bmad-output/ai-dlc-update/untangle-plan.md"
-		g.creates(strings.NewReplacer("<that branch>", "work", "<title>", "t").Replace(lineOf(t, errOut, "gh pr create ")), "--base", "work", "--head", "ai-dlc-update/untangle-1", "--title", "t", "--body-file", plan)
-		if out := (typedProject{t: t, w: g.w}).line(lineOf(t, errOut, "git push -u origin "), typedRemote); out.Exit != 0 || g.git("ls-remote", "origin", "refs/heads/ai-dlc-update/untangle-1") == "" {
-			t.Errorf("the push: %d %s", out.Exit, out.Stderr)
-		}
-		g.git("push", "-q", "origin", "--delete", "ai-dlc-update/untangle-1")
 		g.git("branch", "-M", pullDeliverBranch)
 		pullStamp(t, g.w.Root, "commit: "+g.base)
 		g.refuses("an ordinary update branch", 1, "REFUSED deliver-unrecorded rc=1")

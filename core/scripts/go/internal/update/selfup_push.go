@@ -413,11 +413,35 @@ func (p *selfupPush) to(branch string) (moved bool, words string, err error) {
 	return selfupSwitch(p.refs.Proj.Run, branch)
 }
 
+// openOperation is an error when an operation of git is open in the project, or when that could not be read: a push that
+// was begun is then neither gone on with nor taken back. where is what the caller knows of the project, and again the
+// command that takes the push up once the operation has ended.
+func (p *selfupPush) openOperation(where, again string) error {
+	what, err := pullOpen(p.w, p.gitDir)
+	if err != nil {
+		return fmt.Errorf("%swhether an operation of git is open in the project could not be read, so nothing was changed. See to that, then run `%s`: %w", where, again, err)
+	}
+	if what == "" {
+		return nil
+	}
+	state, way := pullOpenState(what)
+	return fmt.Errorf("%sa %s is %s in the project, so the push that was begun here was left as it stands and nothing was changed. How it ends is for whoever began it to decide. %s Then run `%s`", where, what, state, way, again)
+}
+
 // back returns the project to the branch it was on, with the gate record in the tree, and drops the self-update's
-// own branch. What it cannot undo it leaves whole and says.
+// own branch. What it cannot undo it leaves whole and says. In the middle of an operation of git it changes nothing.
 func (p *selfupPush) back() error {
 	run := p.refs.Proj.Run
 	on, err := selfupHead(run)
+	// The pre-push file runs for minutes, and an operation can begin in that time. During a rebase HEAD names no
+	// branch, so the operation is asked for before that is an error.
+	where := "the project is on " + base.ShownName(on) + ", and "
+	if err != nil {
+		where = err.Error() + ", and "
+	}
+	if open := p.openOperation(where, p.note.Again); open != nil {
+		return open
+	}
 	if err != nil {
 		return err
 	}
@@ -479,8 +503,8 @@ func (p *selfupPush) restore() error {
 }
 
 // recover looks for the note of a call that did not end. It answers true when the project stands on that call's
-// commit and this one goes on from there; in every other case the project is as before that call. again is the command
-// the note holds.
+// commit and this one goes on from there; in every other case the project is as before that call, but in the middle
+// of an operation of git, where nothing is changed and that is the error. again is the command the note holds.
 func (p *selfupPush) recover() (resumed bool, again string, err error) {
 	text, err := p.w.FS.ReadFile(p.notePath())
 	if base.NothingThere(err) {
@@ -494,6 +518,11 @@ func (p *selfupPush) recover() (resumed bool, again string, err error) {
 		return false, again, fmt.Errorf("%s: %w", base.ShownName(p.notePath()), err)
 	}
 	again = note.Again
+	p.note.Branch = note.Branch // the answer names it where it is there, also when nothing is taken up
+	// Before anything is written: going on and going back both move the project or its files.
+	if err := p.openOperation("", note.Again); err != nil {
+		return false, again, err
+	}
 	run := p.refs.Proj.Run
 	refs, err := selfupGit(run, base.Cmd{}, "for-each-ref", "--format=%(objectname)", "refs/heads/"+note.Branch)
 	if err != nil {
@@ -816,10 +845,20 @@ func (p *selfupPush) end(line, outcome string, exit int) base.Result {
 		}
 	}
 	// Where the project stands is read, not remembered: a hook or a refused checkout may have had the last word.
-	if on, err := selfupHead(p.refs.Proj.Run); err != nil {
-		say("branch", "unread")
-	} else if strings.HasPrefix(on, selfupBranchHead) {
+	on, onErr := selfupHead(p.refs.Proj.Run)
+	// A branch a self-update push made and did not drop is named from wherever the project stands. It is asked for: a hook may have taken it.
+	left := false
+	if p.note.Branch != "" {
+		refs, err := selfupGit(p.refs.Proj.Run, base.Cmd{}, "for-each-ref", "--format=%(objectname)", "refs/heads/"+p.note.Branch)
+		left = err == nil && refs != "" || p.here && err != nil && onErr == nil
+	}
+	switch {
+	case onErr == nil && strings.HasPrefix(on, selfupBranchHead):
 		say("branch", on)
+	case left:
+		say("branch", p.note.Branch)
+	case onErr != nil:
+		say("branch", "unread")
 	}
 	if outcome == "pushed" || outcome == "no-remote" {
 		say("sha", p.note.Commit)

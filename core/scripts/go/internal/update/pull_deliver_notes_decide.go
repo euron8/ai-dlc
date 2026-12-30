@@ -268,11 +268,11 @@ func pullRetakenNotes(rows []pullRerecorded, in pullRetakenIn) []string {
 		case left:
 			out = append(out, start+"re-recorded by "+step+"; nothing of it is in this commit")
 		case !in.Take[r.Path] || !split[r.Path] && !in.Changed[r.Path]:
-			out = append(out, start+"re-recorded by "+step+"; nothing of it is in this commit, because git shows no change to it (an edit made in it is in an earlier commit)")
+			out = append(out, start+"re-recorded by "+step+"; nothing of it is in this commit, because git shows no change to it (a change made to it is in an earlier commit)")
 		case r.Step == "":
 			out = append(out, start+"re-recorded by "+step+" at the operator's request; your change to it is in this commit")
 		default:
-			out = append(out, start+"absorbed by "+step+", which re-recorded it as the pull's own; changed between driver steps (a WORKLIST or step-7 edit, or yours); now in this commit")
+			out = append(out, start+"absorbed by "+step+", which re-recorded it as the pull's own; changed between driver steps (a WORKLIST or step-7 edit, or yours); that change is now in this commit")
 		}
 	}
 	return out

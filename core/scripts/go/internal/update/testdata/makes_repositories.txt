@@ -2,12 +2,6 @@
 TestClassifyDifferentialStopped
 TestClassifyDifferentialTrees
 TestClassifyRetiredTests
-TestDerivationWaysAreFollowed
-TestIncomingBuild
-TestIncomingBuildIsFollowed
-TestIncomingBuildTogether
-TestIncomingSafe
-TestIncomingWithTheRealLauncher
 TestInheritedGitVariables
 TestOldNames
 TestOldNamesLeft

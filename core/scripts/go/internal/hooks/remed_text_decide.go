@@ -15,10 +15,19 @@ const remedProgram = "scripts/ai-dlc/go/" + "ai-dlc"
 
 var remedWindow = fmt.Sprintf("%ds", int(checks.AdjudDispatchWindow/time.Second))
 
-// remedLog gathers what one call puts in the flow log, in the order it happened.
+// remedLog gathers what one call puts in the flow log, in the order it happened, and what the operator is told of
+// ledger rows that were not written.
 type remedLog struct {
 	now, session string
 	b            strings.Builder
+	lost         []string
+}
+
+// unwritten notes a ledger row whose append failed; with no error there is nothing to note.
+func (l *remedLog) unwritten(ledger string, err error) {
+	if err != nil {
+		l.lost = append(l.lost, "gate-remediation-guard: this call's row was not written whole to the "+ledger+": "+err.Error())
+	}
 }
 
 // event adds one event. A value that holds a line end or another control character is written quoted, so no event

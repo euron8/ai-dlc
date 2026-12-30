@@ -36,14 +36,34 @@ func (f classifyFiles) lay(t *testing.T, root string) {
 // project. The World stands in the project. The project's files are not committed.
 func classifyPair(t *testing.T, from, theirs, project classifyFiles, opts ...basetest.Option) (base.World, *basetest.Control, ClassifyRefs) {
 	t.Helper()
-	dw, _ := basetest.World(t) // a stamp names its place in one word
+	return classifyPairOver(t, classifyPairOwn, from, theirs, project, func() (base.World, *basetest.Control) {
+		return basetest.World(t, append(opts, basetest.Installed())...)
+	})
+}
+
+// classifyPairToChange is classifyPair for a test that then commits the project.
+func classifyPairToChange(t *testing.T, why basetest.WhyChange, from, theirs, project classifyFiles) (base.World, *basetest.Control, ClassifyRefs) {
+	t.Helper()
+	return classifyPairOver(t, classifyPairOwn, from, theirs, project, func() (base.World, *basetest.Control) {
+		return basetest.WorldToChange(t, why, basetest.Installed())
+	})
+}
+
+// classifyPairOwn is why classifyPair commits its two releases with git.
+var classifyPairOwn = basetest.OtherChange("the two releases are committed from the texts of this call, and no preparation holds them")
+
+// classifyPairOver lays both for them, the project in the World that open gives.
+func classifyPairOver(t *testing.T, release basetest.WhyChange, from, theirs, project classifyFiles, open func() (base.World, *basetest.Control)) (base.World, *basetest.Control, ClassifyRefs) {
+	t.Helper()
+	// A stamp names the release's place in one word.
+	dw, _ := basetest.WorldToChange(t, release)
 	from.lay(t, dw.Root)
 	git(t, dw, dw.Root, "add", "-A")
 	classifyCommit(t, dw, dw.Root, "-q", "--allow-empty", "-m", "base")
 	theirs.lay(t, dw.Root)
 	git(t, dw, dw.Root, "add", "-A")
 	classifyCommit(t, dw, dw.Root, "-q", "--allow-empty", "-m", "theirs")
-	w, c := basetest.World(t, append(opts, basetest.Installed())...)
+	w, c := open()
 	project.lay(t, w.Root)
 	r, err := ClassifyOpen(w, dw.Root, "HEAD~1", "HEAD", w.Root)
 	must(t, err)
@@ -125,7 +145,7 @@ func skipIf(dir bool) error {
 }
 
 // classifyCommit commits what is staged, on a fixed day: the commit's id is then the same in every run.
-func classifyCommit(t *testing.T, w base.World, dir string, args ...string) {
+func classifyCommit(t testing.TB, w base.World, dir string, args ...string) {
 	t.Helper()
 	const day = "2026-01-02T03:04:05Z"
 	out := w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit"}, args...),

@@ -135,7 +135,7 @@ func (d *pullDelivery) ready() (err error) {
 		return pullUnknown("deliver-records", err)
 	}
 	if pullUntangled(d.branch, d.pair.theirs, d.kept) {
-		return pullNo("deliver-untangle", "%s", pullUntangleWords(d.branch))
+		return pullNo("deliver-untangle", "%s", pullUntangleWords)
 	}
 	if err := d.stillHooked(); err != nil {
 		return err

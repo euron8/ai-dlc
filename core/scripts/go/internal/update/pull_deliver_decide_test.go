@@ -181,13 +181,31 @@ func TestPullDeliverNotes(t *testing.T) {
 	in := pullRetakenIn{Same: pullSet([]string{"same"}), Take: pullSet([]string{"same", "in", "apart", "quiet", "step"}), Now: pullSet([]string{"left"}),
 		Changed: pullSet([]string{"in", "step"}), Apart: []pullEntry{{Path: "apart"}}}
 	notes := pullRetakenNotes([]pullRerecorded{{"same", ""}, {"left", ""}, {"gone", ""}, {"quiet", ""}, {"in", ""}, {"apart", ""}, {"step", "finish"}}, in)
-	for i, end := range []string{"; nothing of it is in this commit", "; nothing of it is in this commit", "is in an earlier commit)", "is in an earlier commit)", "is in this commit", "is in this commit", "; now in this commit"} {
+	for i, end := range []string{"; nothing of it is in this commit", "; nothing of it is in this commit", "is in an earlier commit)", "is in an earlier commit)", "is in this commit", "is in this commit", "; that change is now in this commit"} {
 		if !strings.HasSuffix(notes[i], end) {
 			t.Errorf("%s: want %q", notes[i], end)
 		}
 	}
 	if !strings.Contains(notes[6], " step absorbed by pull finish, ") || !strings.Contains(notes[4], " re-recorded by pull record at the operator's request") {
 		t.Error(notes)
+	}
+}
+
+// A staged text is not told of as replaced where HEAD has it under a name that the commit takes away, and the path is new.
+func TestPullStagedRenamed(t *testing.T) {
+	old := map[string]pullEntry{"was": {Path: "was", Blob: pullIDA}, "stays": {Path: "stays", Blob: pullIDB}}
+	for _, c := range []struct {
+		path, blob string
+		want       bool
+	}{
+		{"new", pullIDA, true},
+		{"new", pullIDB, false},   // HEAD's text of a name that the commit keeps
+		{"new", pullIDC, false},   // a text that HEAD has nowhere
+		{"stays", pullIDA, false}, // the path is in HEAD
+	} {
+		if got := pullStagedRenamed(c.path, c.blob, old, []string{"was"}); got != c.want {
+			t.Errorf("%s %s: %v", c.path, c.blob, got)
+		}
 	}
 }
 

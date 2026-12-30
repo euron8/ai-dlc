@@ -694,7 +694,7 @@ func TestDerivationWaysAreFollowed(t *testing.T) {
 		t.Errorf("put right: exit %d\n%s%s", res.Exit, out, said)
 	}
 	before := filepath.Join(t.TempDir(), "it's before")
-	git(t, p.w, p.w.Root, "clone", "-q", p.w.Root, before)
+	basetest.MadeByGit(t, p.w, p.w.Root, basetest.OtherMake("--base-root takes a work tree of this test's project as committed before the pull, which no prepared copy has"), "clone", "-q", p.w.Root, before)
 	rooted := words(ask, "--base-root", before)
 	if res, out, said := classifyCall(t, p.w, p.c, rooted[0], rooted[1:]...); res.Exit != 0 {
 		t.Errorf("given the tree: exit %d\n%s%s", res.Exit, out, said)
