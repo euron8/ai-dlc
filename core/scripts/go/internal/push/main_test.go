@@ -211,7 +211,7 @@ func TestPushAllGreen(t *testing.T) {
 		if !slices.Equal(c.got, want) {
 			t.Errorf("installed %v: asked %q", installed, c.got)
 		}
-		if !strings.HasSuffix(ctl.Stdout(), "\npre-push: all gates green.\n\n") {
+		if !strings.HasSuffix(ctl.Stdout(), "\npre-push: every check of ai-dlc-push passed.\n\n") {
 			t.Errorf("the last line: %s", ctl.Stdout())
 		}
 		if installed {

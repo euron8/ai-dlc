@@ -369,9 +369,10 @@ Enable the gate, once per clone:
 git config core.hooksPath .githooks
 ```
 
-`.githooks/pre-push` runs the Go tests, then `ai-dlc-push`, then `ai-dlc-release check`,
-and stops at the first that fails, which blocks the push. An installed project has its
-own pre-push hook ([Install](#install)).
+`.githooks/pre-push` runs `ai-dlc-push`, `ai-dlc-release check`, `go vet` and `go test`, then
+`ai-dlc-release check pushed-tree` once more. Each runs whatever the ones before it
+answered, and any that fails blocks the push. An installed project has its own pre-push
+hook ([Install](#install)).
 
 **There is no GitHub Actions CI, deliberately** — not here and not in the reference
 consumer. The gate runs on the machine doing the pushing: no runner, no network, no

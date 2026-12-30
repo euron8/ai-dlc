@@ -33,8 +33,9 @@ consolidate them here.
 
 ## A push is its own gate
 
-- `.githooks/pre-push` runs the Go tests (`go vet ./...`, then `go test -count=1 ./...`), then
-  `core/scripts/go/ai-dlc-push`, then `core/scripts/go/ai-dlc-release check`, and stops at the first that fails.
+- `.githooks/pre-push` runs `core/scripts/go/ai-dlc-push`, `core/scripts/go/ai-dlc-release check`, `go vet ./...` and
+  `go test -count=1 ./...`, in that order, then `core/scripts/go/ai-dlc-release check pushed-tree` once more. Each runs
+  whatever the ones before it answered, and the push is refused when any failed.
 - A green push delivers that exact sha, merged as pushed. Never push to a throwaway ref.
 - `core.hooksPath` is the main checkout's `.githooks`, which runs on the PUSHING worktree's working tree. Push from a
   clean worktree whose `git rev-parse HEAD` is the exact sha; `core/scripts/go/ai-dlc-release check pushed-tree`

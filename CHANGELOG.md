@@ -19,6 +19,17 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1535.0] - 2026-12-29
+
+### A push shows every red in one pass, runs its short checks first and keeps each attempt's log (BL-1594)
+
+- For work on this repository: `.githooks/pre-push` runs `ai-dlc-push`, `ai-dlc-release check`, `go vet` and `go test`, in that order, and no longer stops at the first that fails. The refusal at the end names every stage that is red. A push that is red in a short stage therefore still takes the time of the Go tests.
+- `ai-dlc-release check pushed-tree` runs once more after the tests, for a file that changed while they ran.
+- Each stage says how many seconds it took.
+- A push stopped by TERM or INT removes the directory of the Go tests, and an INT no longer lets a later stage start.
+- The line that `ai-dlc-release release push` prints keeps the log of each attempt as `push.log.<UTC time>.<pid>` beside `push.log`. A second push, a restack or a new stamp no longer loses the log of a red one.
+- `ai-dlc-push` ends a push it lets through with `pre-push: every check of ai-dlc-push passed.` It said `pre-push: all gates green.`, which is wrong where other checks follow it. An installed project sees the new words too. What its push checks is unchanged, and there is nothing for you to do.
+
 ## [0.1534.0] - 2026-12-29
 
 ### A question about a replaced script is one look-up (BL-1585)

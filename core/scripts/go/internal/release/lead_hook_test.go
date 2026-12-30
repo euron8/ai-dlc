@@ -7,7 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -18,8 +20,9 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
-// This repository's pre-push hook, run under its real name by a real git push. Its three stages are
-// stand-ins that keep what they were given and exit as the test says.
+// This repository's pre-push hook, run under its real name by a real git push. The programs its
+// stages start are stand-ins that keep what they were given and exit as the test says: fail.<program> makes every
+// stage of one red, fail.<program>.<last word> the stage of that word (vet, test, pushed-tree).
 type hookLab struct {
 	*leadLab
 	log, said string
@@ -39,7 +42,9 @@ func newHookLab(t *testing.T) *hookLab {
 	l := &hookLab{leadLab: newLeadLab(t), log: t.TempDir()}
 	stage := func(name string) string {
 		return testSh + "echo '" + name + "' \"$*\" >> '" + l.log + "/order'\nls \"$(git rev-parse --path-format=absolute --git-common-dir)\" | grep -c '^" + leadGateMarker + "' >> '" + l.log + "/marker'\n" +
-			"cat > '" + l.log + "/lines." + name + "'\necho \"$AI_DLC_PROJECT_ROOT\" > '" + l.log + "/root'\n[ ! -f '" + l.log + "/hold." + name + "' ] || exec sleep 600\n[ ! -f '" + l.log + "/fail." + name + "' ] || exit 4\n"
+			"cat > '" + l.log + "/lines." + name + "'\necho \"$AI_DLC_PROJECT_ROOT\" > '" + l.log + "/root'\n[ ! -f '" + l.log + "/hold." + name + "' ] || { rm '" + l.log + "/hold." + name + "'; echo x > '" + l.log + "/held'; exec sleep 600; }\n" +
+			"[ ! -f '" + l.log + "/int." + name + "' ] || { trap 'exit 1' INT; rm '" + l.log + "/int." + name + "'; echo x > '" + l.log + "/held'; i=0; while [ $i -lt 6000 ]; do sleep 0.1; i=$((i+1)); done; }\n" +
+			"[ ! -f '" + l.log + "/fail." + name + "' ] || exit 4\nw=\"${3:-${2:-}}\"\n[ ! -f '" + l.log + "/fail." + name + ".'\"${w##*/}\" ] || exit 4\n"
 	}
 	put(t, l.w, leadHook, string(text))
 	put(t, l.w, "core/scripts/go/go.mod", "module x\n")
@@ -97,8 +102,25 @@ func TestCutoverHook(t *testing.T) {
 	if !l.pushed("HEAD:refs/heads/one", ":refs/heads/old") {
 		t.Fatalf("a push every stage passes: %s", l.said)
 	}
-	if got := l.kept("order"); got != goes+"ai-dlc-push"+remote+"ai-dlc-release check\n" {
+	all := "ai-dlc-push" + remote + "ai-dlc-release check\n" + goes + "ai-dlc-release check pushed-tree\n"
+	if got := l.kept("order"); got != all {
 		t.Errorf("stages: %s", got)
+	}
+	names := []string{"ai-dlc-push", "ai-dlc-release check", "go vet", "go test", "ai-dlc-release check pushed-tree"}
+	// ends reads, for each stage, whether its last line says that it passed, and that it gives the seconds.
+	ends := func() (is []string) {
+		for _, n := range names {
+			m := regexp.MustCompile(`(?m)pre-push: `+n+`: (passed|did not pass), [0-9]+ s\s*$`).FindAllStringSubmatch(l.said, -1)
+			if len(m) != 1 {
+				t.Errorf("%d end lines of %s: %s", len(m), n, l.said)
+				return nil
+			}
+			is = append(is, m[0][1])
+		}
+		return is
+	}
+	if got := strings.Join(ends(), " "); got != "passed passed passed passed passed" {
+		t.Errorf("the ends of the stages: %s", got)
 	}
 	lines := l.kept("lines.ai-dlc-push")
 	if lines != l.kept("lines.ai-dlc-release") || !strings.Contains(lines, " "+head+" refs/heads/one "+zeros+"\n") || !strings.Contains(lines, "(delete) "+zeros+" refs/heads/old "+head+"\n") || strings.Count(lines, "\n") != 2 {
@@ -107,24 +129,41 @@ func TestCutoverHook(t *testing.T) {
 	if l.kept("lines.go") != "off local cache -trimpath\n" || l.kept("root") != l.w.Root+"\n" {
 		t.Errorf("the Go tests' environment %q, the root %q", l.kept("lines.go"), l.kept("root"))
 	}
-	if l.kept("marker") != strings.Repeat("1\n", 4) || l.markers() != 0 {
+	if l.kept("marker") != strings.Repeat("1\n", 5) || l.markers() != 0 {
 		t.Errorf("markers while the stages ran %q, after %d", l.kept("marker"), l.markers())
 	}
 	if left, _ := filepath.Glob(l.log + "/go-tests.*"); len(left) != 0 {
 		t.Errorf("the Go tests' directory stays: %v", left)
 	}
 
-	for i, name := range []string{"go", "ai-dlc-push", "ai-dlc-release"} {
-		if err := os.WriteFile(l.log+"/fail."+name, nil, 0o644); err != nil {
-			t.Fatal(err)
+	// Whatever is red, every stage starts, each says how it ended, and the refusal names the red ones and no other.
+	for _, c := range []struct{ fail, red string }{
+		{"ai-dlc-push", "0"}, {"ai-dlc-release", "1 4"}, {"go.vet", "2"}, {"go.test", "3"}, {"ai-dlc-release.pushed-tree", "4"},
+		{"ai-dlc-push go.test", "0 3"},
+	} {
+		for _, f := range strings.Fields(c.fail) {
+			if err := os.WriteFile(l.log+"/fail."+f, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
-		if l.pushed("HEAD:refs/heads/two") || !strings.Contains(l.said, "pre-push: REFUSED: ") {
-			t.Errorf("%s refused and the push went out: %s", name, l.said)
+		out := l.pushed("HEAD:refs/heads/two")
+		var red []string
+		for i, end := range ends() {
+			if isRed := strings.IndexByte(c.red, byte('0'+i)) >= 0; isRed != (end != "passed") {
+				t.Errorf("%s: %s says %q", c.fail, names[i], end)
+			} else if isRed {
+				red = append(red, names[i])
+			}
 		}
-		if got, want := strings.Count(l.kept("order"), "\n"), []int{1, 3, 4}[i]; got != want || l.markers() != 0 {
-			t.Errorf("%s refused: %d stage(s) started, want %d; %d marker(s) stay", name, got, want, l.markers())
+		if want := "pre-push: REFUSED: did not pass: " + strings.Join(red, ", "); out || !regexp.MustCompile(`(?m)`+want+`\s*$`).MatchString(l.said) {
+			t.Errorf("%s: pushed %v, want %q: %s", c.fail, out, want, l.said)
 		}
-		os.Remove(l.log + "/fail." + name)
+		if l.kept("order") != all || l.markers() != 0 {
+			t.Errorf("%s: stages %s; %d marker(s) stay", c.fail, l.kept("order"), l.markers())
+		}
+		for _, f := range strings.Fields(c.fail) {
+			os.Remove(l.log + "/fail." + f)
+		}
 	}
 	// The local name is given as it was typed, spaces and zeros included, and is no delete.
 	l.git("commit", "-q", "--allow-empty", "-m", "fix 0 things, fix "+zeros+" things")
@@ -199,17 +238,36 @@ func TestCutoverHook(t *testing.T) {
 	}
 	os.Remove(l.w.Root + "/core/scripts/go/go.mod")
 	os.Remove(l.log + "/order")
-	if out, err := hook(bare); err != nil || !strings.Contains(out, "NOTHING TO RUN") || strings.Count(l.kept("order"), "\n") != 2 || l.kept("lines.ai-dlc-release") != "" {
+	if out, err := hook(bare); err != nil || !strings.Contains(out, "NOTHING TO RUN") || strings.Count(l.kept("order"), "\n") != 3 || l.kept("lines.ai-dlc-release") != "" {
 		t.Errorf("by hand, no Go tree: %v %s, stages %q, lines %q", err, out, l.kept("order"), l.kept("lines.ai-dlc-release"))
 	}
 }
 
 // The marker names the hook's own process while a stage runs, the window's check takes it for live, and it
-// is gone when the hook was ended by a signal.
+// is gone when the hook was ended by a signal, with the directory of the Go stages. go, which answers an INT with an
+// exit of its own, is not followed by the next stage.
 func TestCutoverHookMarkerAndSignal(t *testing.T) {
 	t.Parallel()
+	// A shell cannot trap a signal that was ignored when it started: with a handler here, no child starts so.
+	ints := make(chan os.Signal, 1)
+	signal.Notify(ints, os.Interrupt)
+	t.Cleanup(func() { signal.Stop(ints) })
 	l := newHookLab(t)
-	if err := os.WriteFile(l.log+"/hold.ai-dlc-push", nil, 0o644); err != nil {
+	for _, c := range []struct {
+		hold   string
+		sig    syscall.Signal
+		before int // stages that started
+	}{{"hold.go", syscall.SIGTERM, 3}, {"int.go", syscall.SIGINT, 3}, {"hold.ai-dlc-push", syscall.SIGTERM, 1}} {
+		l.ended(t, c.hold, c.sig, c.before)
+		for _, f := range []string{c.hold, "held", "order"} {
+			os.Remove(l.log + "/" + f)
+		}
+	}
+}
+
+// ended runs the hook until the stand-in that hold names holds a stage, looks at the marker, and ends the hook by sig.
+func (l *hookLab) ended(t *testing.T, hold string, sig syscall.Signal, before int) {
+	if err := os.WriteFile(l.log+"/"+hold, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(l.w.Root+"/"+leadHook, "origin", "url")
@@ -221,12 +279,18 @@ func TestCutoverHookMarkerAndSignal(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	ended := make(chan error, 1)
+	ended, over := make(chan error, 1), false
 	go func() { ended <- cmd.Wait() }()
-	for l.kept("root") == "" || l.kept("lines.ai-dlc-push") == "" {
+	defer func() {
+		if !over {
+			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+	}()
+	for l.kept("held") == "" {
 		select {
 		case err := <-ended:
-			t.Fatalf("the hook ended: %v %s", err, out.String())
+			over = true
+			t.Fatalf("%s: the hook ended: %v %s", hold, err, out.String())
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
@@ -243,14 +307,26 @@ func TestCutoverHookMarkerAndSignal(t *testing.T) {
 	if live, dead, err := d.liveGates(); err != nil || dead != 0 || len(live) != 1 {
 		t.Errorf("an empty marker: live %v, dead %d, %v", live, dead, err)
 	}
-	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM); err != nil {
+	caches := func() int { m, _ := filepath.Glob(l.log + "/go-tests.*"); return len(m) }
+	if want := before / 3; caches() != want {
+		t.Errorf("%s: %d directories of the Go stages, want %d", hold, caches(), want)
+	}
+	if err := syscall.Kill(-cmd.Process.Pid, sig); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-ended; err == nil {
-		t.Error("a hook that was ended passed")
+	err = <-ended
+	over = true
+	if err == nil {
+		t.Errorf("%s: a hook that was ended passed", hold)
 	}
 	if l.markers() != 0 {
-		t.Error("the marker of an ended hook stays")
+		t.Errorf("%s: the marker of an ended hook stays", hold)
+	}
+	if caches() != 0 {
+		t.Errorf("%s: the Go stages' directory of an ended hook stays", hold)
+	}
+	if got := strings.Count(l.kept("order"), "\n"); got != before {
+		t.Errorf("%s: %d stages started, want %d: %s", hold, got, before, out.String())
 	}
 }
 

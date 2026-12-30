@@ -336,7 +336,7 @@ func TestPushHookWithTheProgram(t *testing.T) {
 	mine("0")
 	sha := p.commit(p.dir)
 	out, exit := p.push(p.dir, p.hooks, "through")
-	if exit != 0 || !p.arrived("through") || !strings.Contains(out, "\npre-push: all gates green.\n") || !strings.Contains(out, "   ok    mine\n") {
+	if exit != 0 || !p.arrived("through") || !strings.Contains(out, "\npre-push: every check of ai-"+"dlc-push passed.\n") || !strings.Contains(out, "   ok    mine\n") {
 		t.Fatalf("exit %d: %s", exit, out)
 	}
 	ranIn("a push that goes through", p.dir)

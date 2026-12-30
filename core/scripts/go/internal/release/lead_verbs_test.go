@@ -68,6 +68,7 @@ func TestLeadReleaseEndToEnd(t *testing.T) {
 		t.Errorf("a hook that refused: exit %q, %q", l.state("rel/push.rc"), l.state("rel/push.log"))
 	}
 	l.want(LeadVerifyPush, 1, "V1")
+	first := l.state("rel/push.log")
 	os.Remove(common + "hook.exit")
 	os.Remove(common + "hook.lines")
 
@@ -87,6 +88,21 @@ func TestLeadReleaseEndToEnd(t *testing.T) {
 		t.Errorf("a push gives the hook %q %q in %q, want %q %q in %q", seen("hook.lines"), seen("hook.args"), seen("hook.pwd"), lines, args, dir)
 	}
 	l.want(LeadVerifyPush, 0, "")
+	// Each attempt's words stay under a name of their own when the next one is made and when push.log goes.
+	second := l.state("rel/push.log")
+	if err := os.Remove(l.home + "/rel/push.log"); err != nil {
+		t.Fatal(err)
+	}
+	attempts, _ := filepath.Glob(l.home + "/rel/push.log.*")
+	texts := map[string]int{}
+	for _, a := range attempts {
+		b, _ := os.ReadFile(a)
+		texts[string(b)]++
+	}
+	if len(attempts) != 2 || first == second || texts[first] != 1 || texts[second] != 1 {
+		t.Errorf("the attempts %q hold %v, want %q and %q", attempts, texts, first, second)
+	}
+	put(t, base.World{Root: l.home}, "rel/push.log", second)
 	l.want(LeadPush, 1, "U2")
 	l.want(LeadLanded, 1, "D1", "--handoff-dir", l.home)
 

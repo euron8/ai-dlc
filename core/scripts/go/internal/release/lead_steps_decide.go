@@ -116,10 +116,11 @@ func leadPulls(out []byte, stamp string) (p leadPull, others []string, err error
 func leadQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // leadPushLine is the one line that pushes a stamp from its own worktree and keeps the push's words and its
-// exit.
+// exit. The words get a second name, <log>.<UTC time>.<pid of the shell>: the next attempt, a restack and a new
+// stamp take the log's own name away and leave that one.
 func leadPushLine(tree, stamp, branch, log, rc string) string {
-	return fmt.Sprintf(`rm -f %s; git -C %s push origin %s > %s 2>&1; printf '%%s\n' "$?" > %s`,
-		leadQuote(rc), leadQuote(tree), leadQuote(stamp+":refs/heads/"+branch), leadQuote(log), leadQuote(rc))
+	return fmt.Sprintf(`rm -f %[1]s %[2]s; : > %[2]s; ln %[2]s %[2]s."$(date -u +%%Y%%m%%dT%%H%%M%%SZ).$$"; git -C %[3]s push origin %[4]s >> %[2]s 2>&1; printf '%%s\n' "$?" > %[1]s`,
+		leadQuote(rc), leadQuote(log), leadQuote(tree), leadQuote(stamp+":refs/heads/"+branch))
 }
 
 // leadWindow is the record of a held window.
