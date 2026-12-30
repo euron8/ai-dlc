@@ -5685,13 +5685,14 @@ Work list:
 14. BUILT. Six steps of `core/scripts/go/ai-dlc-release` that decided from an answer of git, or from the window's record, that another step or program could have ended. `release window open` reads the clean status and HEAD of the main checkout under the lock, so another opening's stamp is no longer recorded as the way back. `release window close` moves the main checkout only for the window it was started for, and looks for a running push after its fetch. `release landed` looks at the record and moves the main checkout under the lock. `release restack` takes that lock before its first write, and a refusal leaves the release as it was. `release merge` asks origin again after it opened the pull request. `release stamp` refuses a release that is not one commit on its base. Each has a test in `internal/release/lead_again_test.go` that fails on the code before the change. Main can still move between the last look of `release merge` and GitHub's own merge; that cannot be closed from here, and `release landed` reports it (D1).
 15. BUILT. A `release restack` that stamps the members again looks at the window's record again under the lock, before it removes anything of the old release. When a window was opened for the old release meanwhile, another step is at the record, or origin cannot be asked, the old release stays whole beside the new stamp, and the refusal names the commands that end it. A void typed by hand keeps its answer, a note, and makes its looks and its change under the lock too. A void whose question to origin fails removes nothing any more.
 16. BUILT. `release window open` reads the release's stamp and branch again under the lock, and stops when a restack or a void changed them meanwhile. `release void` does the same.
-17. OPEN. `release restack` that moves a stamp (function `move`) writes the release's state without asking, under the lock, whether another step changed the release since it was read. It takes two steps on one release at the same moment. A refusal there may not put the worktree back at the old stamp, so what becomes of the worktree is part of the build.
+17. BUILT. `release restack` that moves a stamp does all of it under the lock, the rebase too, and looks at the release and its worktree again first. Before, a restack beside another one could leave the worktree at a commit that is not the recorded stamp, and an edit made in the worktree in that moment was dropped.
+18. OPEN. Two overlaps of the release steps. Two steps can take one new release name at the same moment, because the look for the name (S12) is made without the lock; later steps then refuse with "2 releases answer". And a restack or an opening of the window that starts while another restack moves the stamp can say "put the worktree back" (R1) or stop with exit 2, where running it again is right. Seen beside them and left: `release landed` removes the release's worktree outside the lock, which does no harm to what landed.
 
 Items 6 to 9 are built against 3.6.
 
 Decision rule: "A step with no measured value goes" (`.claude/rules/operator-rulings.md`) applies to items 6 to 9. Item 5 is the operator's to decide.
 
-Done when items 1 to 13 are each built, or dropped by the operator, and the starts of one run are counted again.
+Done when items 1 to 18 are each built, or dropped by the operator, and the starts of one run are counted again.
 
 Limits:
 
@@ -5712,6 +5713,8 @@ Counted after items 1 to 3, the first half of item 4 and the update half of item
 **PARTIAL (v0.1525.0).** Batch 286, cluster ANSWERSEARCH. The search of the other packages: eleven of the 20 places it named are built here and three by item 14; b and c of item 11 are open.
 
 **PARTIAL (v0.1526.0).** Batch 286, cluster ANSWERREL (ai-dlc-1f), second release. Items 15 and 16 are built; their tests are `TestLeadRestackKeepsAHeldRelease` and `TestLeadStepsSeeAChangedRelease` in `internal/release/lead_again_test.go`. Item 17 is new and open.
+
+**PARTIAL (v0.1529.0).** Batch 286, cluster ANSWERREL (ai-dlc-1f), third release. Item 17 is built; its test is `TestLeadRestackLeavesAChangedRelease` in `internal/release/lead_again_test.go`. Item 18 is new and open. The done condition names every item up to it.
 
 verify: manual
 

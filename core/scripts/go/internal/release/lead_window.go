@@ -295,7 +295,8 @@ func LeadWindowStatus(w base.World, args []string) base.Result {
 // be put there under these arguments; R2 the release holds the window and its tree changes; S12 the new
 // name holds a stamp; W1 another step is at the window's record, and the stamp is not moved; X1 as for a void; any row
 // of a stamp. When the members are stamped again, R2, W1 and X1 can also come after the new stamp is recorded: the old
-// one stands beside it then, and the refusal names the void that ends it. Exit 2: it could not run.
+// one stands beside it then, and the refusal names the void that ends it. Exit 2: it could not run, or another step
+// changed the release meanwhile.
 func LeadRestack(w base.World, args []string) base.Result {
 	return leadStep(w, LeadRestackVerb, func(d *leadDesk) (map[string]string, error) {
 		want, rest, err := leadWords(args)
@@ -396,8 +397,37 @@ func (d *leadDesk) restack(r *leadRelease, branch, version string) (map[string]s
 	return d.move(r, branch, main)
 }
 
-// move puts the stamp's commit on origin's main; its tree stays the same.
+// move puts the stamp's commit on origin's main; its tree stays the same. All of it is under the lock, the rebase too: an
+// opening, a void and another restack write there, so none of them meets the release between two stamps, and the old
+// stamp is the right place to put the worktree back to.
 func (d *leadDesk) move(r *leadRelease, branch, main string) (map[string]string, error) {
+	old, stamp, holds := r.Stamp, "", false
+	if err := d.underWindowLock(func() error {
+		// Asked again: before the lock another step may have changed the release, or somebody a file of its worktree,
+		// which the way back would drop.
+		if err := d.changed(r); err != nil {
+			return err
+		}
+		if why, err := d.astray(r); err != nil {
+			return err
+		} else if why != "" {
+			return leadRefuse("R1", why, "stamp "+old, "put the worktree back")
+		}
+		var err error
+		stamp, holds, err = d.moveLocked(r, branch, main)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if holds {
+		d.note(branch + " holds the window now")
+	}
+	d.say("restacked: %s on origin/main %s, tree unchanged, branch %s (was %s on %s); push it with %s", stamp, main, branch, leadShort(old), r.Branch, LeadPushVerb+" --release "+branch)
+	return map[string]string{"stamp": stamp, "moved": "yes"}, nil
+}
+
+// moveLocked does it and answers the new stamp, and whether the release holds the window.
+func (d *leadDesk) moveLocked(r *leadRelease, branch, main string) (stamp string, holds bool, err error) {
 	old := r.Stamp
 	back := func(err error) error {
 		if _, berr := r.Tree.want("reset", "-q", "--hard", old); berr != nil {
@@ -408,72 +438,56 @@ func (d *leadDesk) move(r *leadRelease, branch, main string) (map[string]string,
 	out := r.Tree.git("-c", "rerere.enabled=false", "-c", "rebase.backend=merge", "rebase", "-q", "--no-update-refs", "--onto", main, r.Base)
 	if out.Err != nil || out.Exit != 0 {
 		r.Tree.git("rebase", "--abort")
-		return nil, back(leadRefuse("R1", "the stamp does not rebase onto origin/main", leadWhy(out), "run restack again; a repeat goes to the owner of this program"))
+		return "", false, back(leadRefuse("R1", "the stamp does not rebase onto origin/main", leadWhy(out), "run restack again; a repeat goes to the owner of this program"))
 	}
 	stamp, ok, err := r.Tree.commit("HEAD")
 	if err != nil {
-		return nil, back(err)
+		return "", false, back(err)
 	}
 	if !ok {
-		return nil, back(fmt.Errorf("the moved commit cannot be read"))
+		return "", false, back(fmt.Errorf("the moved commit cannot be read"))
 	}
 	object, err := r.Tree.line("rev-parse", "--verify", stamp+"^{tree}")
 	if err != nil {
-		return nil, back(err)
+		return "", false, back(err)
 	}
 	ps, err := d.Main.parents(stamp)
 	if err != nil {
-		return nil, back(err)
+		return "", false, back(err)
 	}
 	was, err := d.Main.want("log", "-1", "--no-color", "--format=%B", old)
 	if err != nil {
-		return nil, back(err)
+		return "", false, back(err)
 	}
 	is, err := d.Main.want("log", "-1", "--no-color", "--format=%B", stamp)
 	if err != nil {
-		return nil, back(err)
+		return "", false, back(err)
 	}
 	if object != r.Object || len(ps) != 1 || ps[0] != main || string(was) != string(is) {
-		return nil, back(leadRefuse("R1", "the moved commit is not the stamp on origin/main", "tree "+object+", parents "+strings.Join(ps, " "), "run restack again; a repeat goes to the owner of this program"))
+		return "", false, back(leadRefuse("R1", "the moved commit is not the stamp on origin/main", "tree "+object+", parents "+strings.Join(ps, " "), "run restack again; a repeat goes to the owner of this program"))
 	}
 	if err := d.judgeClaim(r, "R1", main+".."+stamp, 0); err != nil {
-		return nil, back(err)
+		return "", false, back(err)
 	}
-	// The lock comes before the first write: a step that is refused it has changed nothing that is not put back, so the
-	// same command can be run again.
-	begun, holds := false, false
-	if err := d.underWindowLock(func() error {
-		win, err := d.window()
-		if err != nil {
-			return err
-		}
-		if err := d.remove(r.Dir, leadPushLog, leadPushRC, "accept-absent", "on"); err != nil {
-			return err
-		}
-		begun = true
-		// The stamp is written last: until then the state names a stamp its worktree is not at, and every step
-		// refuses it.
-		for _, f := range []struct{ name, text string }{{"base", main}, {"branch", branch}, {leadStampFile, stamp}} {
-			if err := d.write(r.Dir+"/"+f.name, f.text+"\n"); err != nil {
-				return err
-			}
-		}
-		if win == nil || win.Stamp != old {
-			return nil
-		}
-		holds = true
-		win.Branch, win.Stamp = branch, stamp
-		return d.write(d.windowPath(), win.text())
-	}); err != nil && !begun {
-		return nil, back(err)
-	} else if err != nil {
-		return nil, err
+	win, err := d.window()
+	if err != nil {
+		return "", false, back(err)
 	}
-	if holds {
-		d.note(branch + " holds the window now")
+	if err := d.remove(r.Dir, leadPushLog, leadPushRC, "accept-absent", "on"); err != nil {
+		return "", false, back(err)
 	}
-	d.say("restacked: %s on origin/main %s, tree unchanged, branch %s (was %s on %s); push it with %s", stamp, main, branch, leadShort(old), r.Branch, LeadPushVerb+" --release "+branch)
-	return map[string]string{"stamp": stamp, "moved": "yes"}, nil
+	// The stamp is written last: until then the state names a stamp its worktree is not at, and every step
+	// refuses it.
+	for _, f := range []struct{ name, text string }{{"base", main}, {"branch", branch}, {leadStampFile, stamp}} {
+		if err := d.write(r.Dir+"/"+f.name, f.text+"\n"); err != nil {
+			return "", false, err
+		}
+	}
+	if win == nil || win.Stamp != old {
+		return stamp, false, nil
+	}
+	win.Branch, win.Stamp = branch, stamp
+	return stamp, true, d.write(d.windowPath(), win.text())
 }
 
 // stampAgain stamps the recorded members on origin's main, then makes the old stamp void. The old one

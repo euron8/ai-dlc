@@ -19,6 +19,15 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1529.0] - 2026-12-29
+
+### Two restacks of one release no longer spoil its worktree (BL-1585)
+
+For work on ai-dlc itself; nothing changes for a project that uses it.
+
+- `release restack` that moves a stamp holds the lock of the window's record from its first change to its last, and looks at the release and its worktree again before it. When another step changed the release meanwhile, it stops and leaves it as that step made it. Before, two restacks at the same moment could leave the worktree at a commit that is not the recorded stamp, and a push, a restack and an opening of the window refused it.
+- An edit made in the release's worktree while a restack is at its first looks is kept, and the restack refuses. Before, the edit was dropped.
+
 ## [0.1528.0] - 2026-12-29
 
 ### A dispatch that is recorded without a sprint says so, and a sprint that is no number is refused (BL-1587)
