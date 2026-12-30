@@ -19,6 +19,16 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1546.0] - 2026-12-30
+
+### A Go test package is stopped when it is silent, not when it takes long (BL-1593)
+
+- For work on ai-dlc itself; nothing changes in a project that uses it.
+- Go stops a test package after ten minutes, also when its tests all go on. On a busy computer that lost whole test runs, and a push. `core/scripts/go/ai-dlc-release release go-test` and the push hook's `release go-gate` now take that limit away and stop a package that has written nothing for ten minutes instead. It has then failed; the other packages run on.
+- A stopped package prints a line `SILENT: ...` with the tests that had not ended, and before it, if its test program was still running, the stack of every goroutine. The commands that its tests started through a test World are ended too.
+- The four packages that run a part of package `update`'s tests through a go of their own lose their limit of nine minutes, and pass on what that run prints as it comes.
+- A test that prints nothing for ten minutes is stopped even if it works, and one that prints for ever is not stopped. Nor is a program that a test left running and that prints on.
+
 ## [0.1545.0] - 2026-12-30
 
 ### A test package whose inputs did not change does not run again (BL-1591)

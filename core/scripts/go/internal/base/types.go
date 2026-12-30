@@ -78,6 +78,9 @@ type Cmd struct {
 	// byte, and one that writes its file again in place at the same size counts as silent.
 	Idle  time.Duration
 	Alive func() bool
+	// IdleQuit, with Idle: a command that is stopped for its silence gets QUIT first, and TERM only when it has not ended this long after it. A
+	// Go program then writes the stack of every goroutine, which is in Out. 0: no QUIT.
+	IdleQuit time.Duration
 	// Stdout, Stderr: nil keeps the command's output in Out; set, the output goes there as it is written and
 	// Out holds none of it. A command given this process's own terminal is in front there while it runs, if this
 	// process is in front and has the terminal as its own standard output: it can read the terminal and change its

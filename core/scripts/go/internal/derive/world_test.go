@@ -409,7 +409,7 @@ func TestUnrun(t *testing.T) {
 	if !psHas(t, "-axo") {
 		t.Fatal("the process listing shows nothing")
 	}
-	// No clock decides: one that was killed is gone in the end, and one left running stays until Go's limit on the package shows it.
+	// No clock decides: one that was killed is gone in the end, and one left running stays until this test is stopped for its silence, which shows it.
 	for psHas(t, token) {
 		time.Sleep(5 * time.Millisecond)
 	}

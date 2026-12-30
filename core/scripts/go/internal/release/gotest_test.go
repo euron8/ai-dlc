@@ -146,13 +146,16 @@ func (l *goTestLab) goTest(c base.Cmd) base.Out {
 	l.most = max(l.most, len(l.runs))
 	l.mu.Unlock()
 	exit := <-end
-	if exit < 0 {
+	if exit == -1 {
 		return base.Out{Exit: -1, Err: errors.New("no such program")}
 	}
 	l.leave(pkg, c)
 	l.mu.Lock()
 	delete(l.runs, pkg)
 	l.mu.Unlock()
+	if exit == goTestSilent {
+		return l.silent(c)
+	}
 	return base.Out{Exit: exit, Stdout: []byte(fmt.Sprintf("said by %s, exit %d\n", pkg, exit))}
 }
 
@@ -222,7 +225,7 @@ func TestGoTestRunsBesideAPush(t *testing.T) {
 			t.Errorf("it started %s", name)
 		}
 	}
-	if argv := strings.Join(l.argv[:6], " "); argv != "go test -count=1 -p 1 -run=^TestX$" || strings.Join(l.env, " ") != goTestLabEnv {
+	if argv := strings.Join(l.argv[:8], " "); argv != "go test -count=1 -p 1 -timeout=0 -json -run=^TestX$" || strings.Join(l.env, " ") != goTestLabEnv {
 		t.Errorf("started %v with %v", l.argv, l.env)
 	}
 }

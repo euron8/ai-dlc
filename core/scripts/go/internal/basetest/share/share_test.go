@@ -1,6 +1,8 @@
 package share
 
 import (
+	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -56,20 +58,39 @@ func TestRunsShare(t *testing.T) {
 	}
 }
 
-// A test that skips itself has ended as one that passed has; one that failed, or was cut off, has not.
-func TestResults(t *testing.T) {
-	text, ended, skipped := results([]byte(`{"Action":"run","Test":"TestCut"}
+// A test that skips itself has ended as one that passed has; one that failed, or was cut off, has not. The output comes in pieces, and the
+// text of a whole line is passed on before the next one is there.
+func TestReader(t *testing.T) {
+	var text strings.Builder
+	r := &reader{to: &text}
+	r.Write([]byte(`{"Action":"run","Test":"TestCut"}
 {"Action":"output","Test":"TestCut","Output":"said\n"}
-{"Action":"pass","Test":"TestA"}
+{"Action":"pass","Te`))
+	if text.String() != "said\n" {
+		t.Errorf("passed on so far: %q", text.String())
+	}
+	r.Write([]byte(`st":"TestA"}
 {"Action":"pass","Test":"TestA/part"}
 {"Action":"skip","Test":"TestB"}
 {"Action":"skip","Test":"TestC/part"}
 {"Action":"fail","Test":"TestC"}
 {"Action":"pass"}
-go's own words
-`))
-	if text != "said\ngo's own words\n" || !slices.Equal(ended, []string{"TestA", "TestB"}) || !slices.Equal(skipped, []string{"TestB", "TestC/part"}) {
-		t.Errorf("%q %q %q", text, ended, skipped)
+go's own words`))
+	r.end()
+	if text.String() != "said\ngo's own words" || !slices.Equal(r.ended, []string{"TestA", "TestB"}) || !slices.Equal(r.skipped, []string{"TestB", "TestC/part"}) {
+		t.Errorf("%q %q %q", text.String(), r.ended, r.skipped)
+	}
+}
+
+// A run that is cut off names the tests that ran then: not one that waited for its turn, nor one that waited for its subtest.
+func TestReaderNamesWhatRan(t *testing.T) {
+	r := &reader{to: io.Discard}
+	for _, e := range []string{"run TestA", "pass TestA", "run TestPar", "pause TestPar", "run TestLate", "pause TestLate", "run TestB", "run TestB/one", "fail TestB/one", "run TestB/two", "cont TestLate"} {
+		action, test, _ := strings.Cut(e, " ")
+		fmt.Fprintf(r, `{"Action":%q,"Test":%q}`+"\n", action, test)
+	}
+	if got := r.running(); !slices.Equal(got, []string{"TestB/two", "TestLate"}) {
+		t.Errorf("%q", got)
 	}
 }
 
@@ -82,7 +103,7 @@ func TestTableFits(t *testing.T) {
 
 // The inner run logs its reads where the calling one does, under a name of its own, and only then.
 func TestInnerRunLogsItsReads(t *testing.T) {
-	const words = "test -count=1 -timeout=9m -json -run ^TestA ai-dlc/internal/update"
+	const words = "test -count=1 -timeout=0 -json -run ^TestA ai-dlc/internal/update"
 	for log, want := range map[string]string{"": words, "/a/log": words + " -args -test.testlogfile=/a/log" + Log} {
 		if got := strings.Join(inner("^TestA", log), " "); got != want {
 			t.Errorf("with the log %q: %s", log, got)

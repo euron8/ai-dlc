@@ -336,7 +336,7 @@ func TestGoGate(t *testing.T) {
 	if out := l.c.Stdout(); strings.Count(out, "said by ") != 3 {
 		t.Errorf("standard output: %s", out)
 	}
-	if argv := strings.Join(l.argv, " "); !strings.HasPrefix(argv, "go test -count=1 -p 1 ./a -args -test.testlogfile="+l.cache+"/run-") || early == 0 {
+	if argv := strings.Join(l.argv, " "); !strings.HasPrefix(argv, "go test -count=1 -p 1 -timeout=0 -json ./a -args -test.testlogfile="+l.cache+"/run-") || early == 0 {
 		t.Errorf("started %q, a line was seen %d times before the last package began", argv, early)
 	}
 	if left, err := os.ReadDir(l.cache); err != nil || len(left) != 0 || l.startsHanded != 3 {

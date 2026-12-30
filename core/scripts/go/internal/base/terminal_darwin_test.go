@@ -337,10 +337,10 @@ func pseudoTerminal(t *testing.T) (ours, theirs *os.File) {
 }
 
 // A command whose output is the terminal can use it, and the program has it again afterwards. Each wait is for a
-// file or an end, and no clock ends it: Go's limit on the package ends a row that hangs, and names it. Without the terminal a command
-// is stopped by it, which is looked for, so that such a row fails at once. Go's limit ends this process without its clean-up: the shell
+// file or an end, and no clock ends it: `release go-test` stops a package that is silent, and names the row that hangs. Without the terminal a command
+// is stopped by it, which is looked for, so that such a row fails at once. That stop ends this process without this test's own clean-up: the shell
 // and the program then end by themselves (TestMain), and a loop of a script looks for this process, @test. What only has to last,
-// here and below, sleeps for those ten minutes.
+// here and below, sleeps for ten minutes, as long as a package may be silent.
 func TestTerminal(t *testing.T) {
 	const (
 		pid   = `g=$(ps -o pgid= -p $$); g=$((g)); echo $g > "$1/cmd.group"; echo $$ > "$1/pid.tmp"; mv "$1/pid.tmp" "$1/cmd.pid"; `

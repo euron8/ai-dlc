@@ -2290,12 +2290,22 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 			}
 		}
 		if stopped != nil {
-			groups.signal(syscall.SIGTERM)
 			ended := false
-			select {
-			case werr = <-done:
-				ended = true
-			case <-time.After(termGrace()):
+			within := func(most time.Duration) bool {
+				select {
+				case werr = <-done:
+					return true
+				case <-time.After(most):
+					return false
+				}
+			}
+			if stopped == ErrIdle && c.IdleQuit > 0 {
+				groups.signal(syscall.SIGQUIT)
+				ended = within(c.IdleQuit)
+			}
+			if !ended {
+				groups.signal(syscall.SIGTERM)
+				ended = within(termGrace())
 			}
 			// The group, not only the command: a child it left must not outlive the stop.
 			groups.signal(syscall.SIGKILL)

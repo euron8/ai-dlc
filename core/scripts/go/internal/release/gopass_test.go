@@ -765,7 +765,7 @@ func TestPassKey(t *testing.T) {
 	}
 	zone, err := os.Readlink("/etc/localtime")
 	l.do(err)
-	want := []goPassInput{{"what keeps the passes", goPassSum(own)}, {"the words of go test", "test -count=1 -p 1"}, {"the answer of go version", "go9"}, {"the answer of git version", "git 1"},
+	want := []goPassInput{{"what keeps the passes", goPassSum(own)}, {"the words of go test", "test -count=1 -p 1 -timeout=0 -json"}, {"the answer of go version", "go9"}, {"the answer of git version", "git 1"},
 		{"the answer of sw_vers -buildVersion", "1A"}, {"the answer of uname -m", "x"}, {"the answer of id -u", "501"}, {"link /etc/localtime", zone}, {"the variable GOENV", "off"}, {"the variable GOFLAGS", "-trimpath"},
 		{"the variable GOPROXY", "off"}, {"the variable GOTOOLCHAIN", "local"}, {"the variable GOWORK", "off"}, {"the variable LANG", "en_US.UTF-8"}, {"the variable PATH", goTestPath}}
 	got := slices.DeleteFunc(slices.Clone(p.Key), func(in goPassInput) bool { return strings.HasPrefix(in.What, "source ") })
