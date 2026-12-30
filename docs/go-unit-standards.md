@@ -101,8 +101,8 @@ or a reviewer names both files and tells the hand to Read them whole first.
    values and returns values.
 4. Each verb a package registers has a row in the package's `replaced_*.go`, saying which form of which script
    it replaces.
-5. The commit that is reviewed is clean under `gofmt -l`, `go vet ./...` and the tests that `CLAUDE.md`, "Build
-   process", builder step 5 names.
+5. The commit that is reviewed is clean under `gofmt -l`, `go vet -trimpath ./...` and the tests that `CLAUDE.md`,
+   "Build process", builder step 5 names.
 
 ## 5. Tests
 
@@ -218,7 +218,14 @@ tests, and is no catalogue of what a script still in use lets through.
    afterwards. Leave the tree as it is until it ends. A flag and its value are one word (`-run=TestX`). A `go test` started by
    hand is refused. A `verify:` line of the backlog calls `go test` itself: the push gate runs those lines, and the verb would
    wait there for its own gate. Package update whole is `./internal/update/...`: `./internal/update`, run alone, leaves out the tests that the packages below it run.
-   `internal/basetest/share` holds the table of which package runs which. A session and its hands together run one `go test`
+   `internal/basetest/share` holds the table of which package runs which.
+   A `go vet`, `go build` or `go test -c` typed by hand takes `-trimpath`, as the hook and the verb give it to theirs: without it the
+   shared build cache holds everything twice, and once more for each worktree. After its last package, at most once an hour and never
+   beside a push gate, the verb trims that cache, the one `go env GOCACHE` names when its path ends in `/go-build`: it removes what was
+   not used for 24 hours, then the oldest until 60 GiB are left. What can have been used in the last two hours stays. Go notes a use only
+   when the last one noted is an hour old, so the 24 hours can be 23. A trim stops at the first
+   directory after 60 seconds, and a later run goes on.
+   A session and its hands together run one `go test`
    command, mutant or comparison program at a time.
 5. Nothing outside this repository's checkouts and the session's scratchpad is opened, listed, copied or run. One
    exception: a session that the lead has assigned an analysis run of the pipeline's efficiency may open and list, read

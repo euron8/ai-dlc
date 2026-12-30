@@ -135,7 +135,7 @@ func TestBacklogReverify(t *testing.T) {
 		"21": "no receipt here",
 		"22": "verify: sh echo out; echo err >&2; exit 4",
 		"23": "verify: sh test \"$(git rev-parse HEAD)\" = " + head,
-		"24": `verify: sh test "$AI_DLC_GO_CACHE" = "/the/cache"`,
+		"24": `verify: sh test "$AI_DLC_GO_CACHE $GOFLAGS" = "/the/cache -trimpath"`,
 	}
 	want := map[string]string{
 		"1": BacklogHandReview, "2": BacklogCloseCandidate, "3": BacklogStillLive, "4": BacklogNeedsReview,

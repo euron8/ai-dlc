@@ -30,6 +30,7 @@ type goTestLab struct {
 	env     []string       // of the last start
 	kills   []string       // every kill's words
 	under   map[int]string // a process below a run, which outlives the TERM: its pid and its line for ps
+	goEnv   base.Out       // what `go env GOCACHE` answers
 	psFails atomic.Bool
 	looks   int            // how often the verb slept
 	step    func(look int) // what the test does at each sleep
@@ -39,6 +40,7 @@ const goTestGate = 4194001
 
 func newGoTestLab(t *testing.T) *goTestLab {
 	l := &goTestLab{T: t, runs: map[string]chan int{}, pids: map[string]int{}, under: map[int]string{}, step: func(int) {}}
+	l.goEnv.Stdout = []byte("/the/own/cache\n") // a name the trim refuses: no test reaches the real cache
 	l.w, l.c = basetest.World(t)
 	l.c.SetEnv(leadHomeEnv, t.TempDir())
 	l.c.SetEnv("HOME", "/the/home")
@@ -48,6 +50,8 @@ func newGoTestLab(t *testing.T) *goTestLab {
 		switch c.Argv[0] + " " + c.Argv[1] {
 		case "go list":
 			return base.Out{Stdout: []byte(strings.Join(c.Argv[2:], "\n") + "\n")}
+		case "go env":
+			return l.goEnv
 		case "go test":
 			return l.goTest(c)
 		case "ps -axww":
@@ -212,7 +216,7 @@ func TestGoTestGivesWayToAPush(t *testing.T) {
 	if !strings.Contains(l.c.Stderr(), "30 s after the stop these are still there: ["+itoa(child)+" "+itoa(late)+"]") {
 		t.Errorf("the slow stop is not told: %s", l.c.Stderr())
 	}
-	if argv := strings.Join(l.argv[:6], " "); argv != "go test -count=1 -p 1 -run=^TestX$" || !slices.Equal(l.env, []string{"AI_DLC_GO_CACHE=/the/home/.cache/ai-dlc/go-build"}) {
+	if argv := strings.Join(l.argv[:6], " "); argv != "go test -count=1 -p 1 -run=^TestX$" || !slices.Equal(l.env, []string{"AI_DLC_GO_CACHE=/the/home/.cache/ai-dlc/go-build", "GOFLAGS=-trimpath"}) {
 		t.Errorf("started %v with %v", l.argv, l.env)
 	}
 }

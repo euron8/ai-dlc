@@ -29,6 +29,25 @@ func goTestAsk(args []string) (flags, packages []string, err error) {
 	return flags, packages, nil
 }
 
+// goTestFlags is GOFLAGS for a go started here: the caller's, then -trimpath. Without it the directory of a package is in the key of its
+// compiled form, so each worktree would compile the module again and keep all of it in the shared cache. .githooks/pre-push gives its go
+// the same. Both set the variable, so a value kept by `go env -w GOFLAGS` is overridden here and there.
+func goTestFlags(caller string) string {
+	there := false
+	for _, f := range base.FieldsAwk(caller) {
+		if f = strings.TrimLeft(f, "-"); f == "trimpath" || strings.HasPrefix(f, "trimpath=") {
+			there = f == "trimpath" // the last one counts
+		}
+	}
+	switch {
+	case caller == "":
+		return "-trimpath"
+	case there && !strings.ContainsAny(caller, `'"`): // inside quotes it may be part of another flag's value
+		return caller
+	}
+	return caller + " -trimpath"
+}
+
 // goTestProc is one process as ps lists it.
 type goTestProc struct {
 	Pid, Parent, Group int

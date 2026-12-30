@@ -5795,3 +5795,26 @@ Done when: a run stopped for a push leaves no process that a test started throug
 **PARTIAL (v0.1527.0).** Batch 286, cluster GOTESTLEFT. Items 1 to 3 are built; items 4 to 7 are open.
 
 verify: manual
+
+## BL-1590 — Go's build cache grows without a limit, and each worktree fills it again
+
+**DEFECT.** On 2026-12-29 the default Go build cache of the machine where ai-dlc is built held 675 GiB in 981,298 files, all made in five days. 133.5 GiB of it had been used in the last 24 hours.
+
+Cause: Go removes only entries that were not used for five days, and knows no limit of size. The push hook, `release go-test` and go commands typed by hand all write to that one cache. Without `-trimpath` the directory of a package is in the key of its compiled form, so each worktree compiles the whole module again and keeps its own copy.
+
+Work list:
+
+1. BUILT. After its last package `release go-test` trims the cache that `go env GOCACHE` names, at most once an hour for all worktrees together: first the entries not used for 24 hours, then the oldest until 60 GiB are left. An entry that can have been used in the last two hours stays. It gives way to a push, and does not touch a cache of another name, one that does not look like Go's, or one in or around this repository. Go keeps the programs of `go run` and `go tool` in the cache as directories; the trim neither counts nor removes those. One trim takes 60 seconds at most, for the caller waits for it: it stops at the next directory after that, and a later run goes on.
+2. BUILT. The push hook and `release go-test` give their go `-trimpath` through `GOFLAGS`, and so do the receipts of the backlog. A test holds hook and verb to the same flags.
+3. OPEN. The outcome: the GiB that are made in a day, after this change. Before it, by the dates on which the files were made, with nothing removed yet: 180.7 on December 25, 263.7 on the 26th, 34.6 on the 27th, 95.2 on the 28th, and 96.4 on the 29th up to 19:01.
+4. BUILT. `CLAUDE.md`, builder step 5, and `.claude/agents/ai-dlc-hand-writer.md` name `go vet` with `-trimpath`. Typed without it, it fills the cache a second time, for each worktree.
+
+Before the first trim: on 2026-12-29 at 19:55 a script had removed, once, the 819,810 files that were not used for 24 hours, 547.9 GiB. Of the 137.8 GiB that were left at 19:56 the rule of item 1 would have removed 77.8 GiB, nearly all of it used within the last day: at that pace 60 GiB hold about the last eight hours of use. A session that comes back to a tree after longer than that compiles it once more. Little is used again so late: of those 137.8 GiB, 0.5 GiB had their last use more than eight hours after they were made. The dates show the last use only.
+
+Not known: how much of the growth comes from the paths of worktrees, which item 2 ends, and how much from edits, which it does not.
+
+Done when: the GiB made in a day are measured before and after, and the cache is seen to stay near 60 GiB over a day of work.
+
+**PARTIAL (v0.1533.0).** Batch 286, cluster GOCACHE. Items 1, 2 and 4 are built; item 3 is open.
+
+verify: manual
