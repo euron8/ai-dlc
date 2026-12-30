@@ -2,10 +2,12 @@ package state
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/prov"
 )
 
 // The words story integrate prints, one finding or note a line.
@@ -414,4 +416,54 @@ func storyIntegrateResult(findings int, examined string) (line string, exit int)
 		return StoryIntegrateResultPass + " examined " + examined, 0
 	}
 	return fmt.Sprintf("%s %d examined %s", StoryIntegrateResultFail, findings, examined), 1
+}
+
+// storyIntegrateStamp opens a provenance block, which ends a story file's record as a heading does.
+const storyIntegrateStamp = "<!-- " + prov.Marker
+
+// storyIntegrateParts cuts a story file's records out: each runs from the record heading to the next heading of the
+// first or second level, or to a provenance block. record is their lines, blank ones at the end gone, and rest every
+// other line that is not blank.
+func storyIntegrateParts(text string) (record, rest []string, records int) {
+	in := false
+	for _, l := range storyIntegrateLines(text) {
+		switch after, heading := strings.CutPrefix(l, storyIntegrateRecordHeading); {
+		case heading && base.TrimSpaceC(after) == "":
+			records++
+			in = true
+		case strings.HasPrefix(l, "# ") || strings.HasPrefix(l, "## ") || strings.HasPrefix(l, storyIntegrateStamp):
+			in = false
+		}
+		if in {
+			record = append(record, l)
+		} else if base.TrimSpaceC(l) != "" {
+			rest = append(rest, l)
+		}
+	}
+	for len(record) > 0 && base.TrimSpaceC(record[len(record)-1]) == "" {
+		record = record[:len(record)-1]
+	}
+	return record, rest, records
+}
+
+// storyIntegrateCopied says whether all that the sprint branch changed of a story file is a copy of the story
+// branch's record. was, sprint and tip are the file at the merge base, on the sprint branch and at the story
+// branch's tip; held is the file at each commit of the story branch since the base. The tip has a record of its own,
+// or the copy would be the only one left.
+func storyIntegrateCopied(was, sprint, tip string, held []string) bool {
+	for _, text := range []string{was, sprint, tip} {
+		if !storyIntegrateIsText(text) {
+			return false
+		}
+	}
+	before, old, n := storyIntegrateParts(was)
+	got, now, m := storyIntegrateParts(sprint)
+	_, _, at := storyIntegrateParts(tip)
+	if n > 1 || m != 1 || at != 1 || slices.Equal(before, got) || !slices.Equal(old, now) {
+		return false
+	}
+	return slices.ContainsFunc(held, func(text string) bool {
+		had, _, records := storyIntegrateParts(text)
+		return records == 1 && slices.Equal(had, got)
+	})
 }

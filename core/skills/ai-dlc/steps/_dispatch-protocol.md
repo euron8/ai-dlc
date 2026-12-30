@@ -392,8 +392,8 @@ dispatch-incomplete.
     - held: <story-id> until <unblock action> since <epoch>
 
 - `<story-id>` is one word: the sprint-status key (`story-320-4`), or a name taken from the story's
-  file: `<epic>.<index>` (`2.1`), `story-<epic>-<index>` (`story-2-1`) or `s<N>-<epic>-<index>`
-  (`s320-2-1`).
+  file, whose index is the run of numbers after `story-`: `story-<index>` (`story-4`, `story-2-1`),
+  `s<N>-<index>` (`s320-4`, `s320-2-1`) or, for an index of several numbers, `<epic>.<index>` (`2.1`).
 - `<unblock action>` is free text, not empty, with no ` since ` inside it.
 - `<epoch>` is the second (`date +%s`) at which the hold was written or last re-confirmed.
 
@@ -418,7 +418,7 @@ action and the trailing ` since `, so that one line is closed and no other.
 `current_step_file:` names one other step file plainly; where it is not owed, UNACCOUNTED and MISSING-HOLD
 are not judged, and every other finding still is. A pre-dispatch story is accounted for when it
 has a dispatch record, a hold line, or an In-Flight Teammates row of any status that names it in its
-role or deliverable cell. A cell names a story by its key, `story <epic>.<index>` or `story-<epic>-<index>`;
+role or deliverable cell. A cell names a story by its key, `story <epic>.<index>` or `story-<index>`;
 a bare `2.1` or `s320-2-1` there names none.
 
 **MET.** A content hold's branch is met on what the predecessor's dispatch record
@@ -438,9 +438,9 @@ deliverable is copied from the `Deliverable:` line of the predecessor's brief, n
 story index. With either path unknown, decide MET by hand on the two cases above.
 
 **The findings, and what to do on each.** `scripts/ai-dlc/go/ai-dlc check held-stories` prints them, and
-exits 0 with no finding, 1 with one, 2 when it could not judge. `(-)` in place of `(<epic>.<index>)` means
-that the story's file name gives no index. Where a `no command closes this hold` line stands in place of a `run:`
-line, run the other `run:` lines first and run the check again. If it still prints such a line, give that line to the
+exits 0 with no finding, 1 with one, 2 when it could not judge. `(<epic>.<index>)` below is the story's
+index, one number where its file name gives one; `(-)` means that the file name gives no index. Where a
+`no command closes this hold` line stands in place of a `run:` line, run the other `run:` lines first and run the check again. If it still prints such a line, give that line to the
 operator, word for word.
 
 - `UNACCOUNTED <key> (<epic>.<index>)`: dispatch the story or hold it.
@@ -463,7 +463,7 @@ operator, word for word.
   Run the `run:` line under it, which closes the hold, or declare the edge in the story file.
 - `EDGE-INVALID <reason>`: the declared edges cannot be read (a name that resolves to no
   story or to more than one, a story that names itself, a cycle, a list outside the one-line form, a
-  predecessor with no `s<N>/stories/story-<epic>-<index>-*.md` file). Correct the file the reason names.
+  predecessor with no `s<N>/stories/story-<index>-*.md` file). Correct the file the reason names.
 - `edges: PENDING`, not a finding: no story declares `needs_tip`, so MISSING-HOLD and UNDECLARED-HOLD
   are not judged.
 

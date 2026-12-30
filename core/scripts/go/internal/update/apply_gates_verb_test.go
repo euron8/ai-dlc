@@ -122,4 +122,12 @@ func TestApplyGates(t *testing.T) {
 	if got := base.Call(w, ApplyGatesVerb, "--base", "b"); got.Exit != 2 || len(got.Printed) > 0 {
 		t.Errorf("one ref: exit %d %q", got.Exit, got.Printed)
 	}
+	// With the project's own clone, the project is opened once.
+	_, err := CloneFetch(w, CloneSpec{Project: w.Root, Upstream: "file://" + r.Dist.Dir()})
+	must(t, err)
+	counted, count := startsOf(w)
+	if got := base.Call(counted, ApplyGatesVerb, "--base", r.Base, "--theirs", r.Theirs); got.Values[applyGateTaught] != pass {
+		t.Errorf("the project's own clone: %v %s%s", got.Values, got.Printed, got.PrintedErr)
+	}
+	placedOnce(t, w.Root, count)
 }

@@ -18,6 +18,7 @@ type stampArgs struct {
 	Profile          string
 	ToolUseID        string
 	Check            bool
+	Strip            bool
 	Stories          []string
 }
 
@@ -42,6 +43,9 @@ func parseStampArgs(args []string) (a stampArgs, bad string) {
 			to = &a.Profile
 		case "--tool-use-id":
 			to = &a.ToolUseID
+		case "--strip":
+			a.Strip = true
+			continue
 		case "--check":
 			a.Check = true
 			continue
@@ -62,6 +66,15 @@ func parseStampArgs(args []string) (a stampArgs, bad string) {
 		}
 		*to = v
 		i++
+	}
+	if a.Strip {
+		if a.Terminal != "" || a.Series != "" || a.Check || a.ToolUseID != "" || a.Profile != DefaultProfile {
+			return a, "--strip takes story files alone: no --terminal, --series, --profile, --tool-use-id or --check"
+		}
+		if len(a.Stories) == 0 {
+			return a, "usage"
+		}
+		return a, ""
 	}
 	if a.Terminal != "" && a.Series != "" {
 		return a, "--terminal and --series were both given: name the pass, or the series whose highest pass is taken, not both"

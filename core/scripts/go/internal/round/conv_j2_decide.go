@@ -14,10 +14,32 @@ import (
 
 // The releases from which each part of the arm binds a series.
 const (
-	convJ2Release        = "0.669.0" // one file
-	convJ2SubjectRelease = "0.738.0" // the files of a requirements subject
-	convJ2StoryRelease   = "0.913.0" // the stories a test strategy maps tests to
+	convJ2Release        = "0.669.0"  // one file
+	convJ2SubjectRelease = "0.738.0"  // the files of a requirements subject
+	convJ2StoryRelease   = "0.913.0"  // the stories a test strategy maps tests to
+	convJ2ListRelease    = "0.1563.0" // the stories a pass lists with their shas
 )
+
+// convJ2Noted is one word of a stories list: the story it names and the sha it gives.
+type convJ2Noted struct{ Word, Stem, Sha string }
+
+// convJ2StoryList is the words of an artifact_sha value that is a list of stems with their shas, each as written;
+// nil when no word joins a stem to something with `@` or `=`.
+func convJ2StoryList(list string) []convJ2Noted {
+	var out []convJ2Noted
+	listed := false
+	for _, w := range base.FieldsAwk(list) {
+		n := convJ2Noted{Word: w}
+		if i := strings.IndexAny(w, "=@"); i > 0 {
+			n.Stem, n.Sha, listed = strings.TrimSuffix(w[:i], ".md"), base.LowerASCII(w[i+1:]), true
+		}
+		out = append(out, n)
+	}
+	if !listed {
+		return nil
+	}
+	return out
+}
 
 const (
 	convJ2Spec     = "SPEC" + ".md"

@@ -229,8 +229,8 @@ list is the contract:
   named paths of the record of the pull's own writes from the work tree and nothing else; it stamps nothing.
 - `scripts/ai-dlc/go/ai-dlc-update pull pr-body` — the rendered PR body.
 - `scripts/ai-dlc/go/ai-dlc-update pull cut-from <branch>` — prints the branch `<branch>` was cut from (step 1's reflog derivation), or nothing (exit 0 either way).
-- `scripts/ai-dlc/go/ai-dlc-update pull uncommitted` — whether an update stands in this checkout that no commit holds: `REFUSED uncommitted rc=1`,
-  or nothing (exit 0). The working-tree check of step 8 runs it.
+- `scripts/ai-dlc/go/ai-dlc-update pull uncommitted` — whether a change of branch may be made here: `REFUSED uncommitted-midway rc=1` for an operation of git that is open, `REFUSED uncommitted rc=1` for an update that stands in this checkout and no commit holds,
+  or nothing (exit 0); `rc=2` when either could not be told. The working-tree check of step 8 runs it.
 - `scripts/ai-dlc/go/ai-dlc-update pull merge-approval` — whether the operator pre-approved this update PR's merge:
   `MERGE-PREAPPROVED form=<standing|pull> source=<entry heading>` (exit 0) or `MERGE-NOT-PREAPPROVED <reason>` (exit 1).
   Exit 2 means the history exists and could not be read whole, which is not an approval. It writes nothing.
@@ -369,8 +369,8 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      match lives in `.claude/skills/ai-dlc-update/skill-branch.md`. Read it when the current branch matches this
      grammar: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction.
      On one such branch the next command is already known: when a `self-update push` of this pull printed a
-     `branch:` line beside a first line other than `PUSHED`, `NO-REMOTE`, `NOTHING` or `SELF-UPDATE-DEFER`, and the file it named has since been put
-     right, run the push command that run reported, whole, with its two full shas, before the tests in that file.
+     `branch:` line beside a first line other than `PUSHED`, `NO-REMOTE`, `NOTHING` or `SELF-UPDATE-DEFER`, and the file or operation it named has since been put
+     right or ended, run the push command that run reported, whole, with its two full shas, before the tests in that file.
      **The branch a skill branch was cut from is derived one way, here**, and steps 2 and 8
      cite it: it is `<cut-from>` in steps 1 and 8 and `<original-branch>` in step 2, and a
      remembered value is never used. Read it from HEAD's reflog, the record git wrote for
@@ -537,18 +537,18 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      those by hand, and never use a bare `git push` for it.
 
      Its FIRST stdout line is the answer. The lines after it appear when the thing they name exists:
-     `branch: <name>`, `sha: <commit id>`, `gate-record: <path>`, `push-record: <path>`, and `pre-commit: not run`
+     `branch: <name>`, `sha: <commit id>`, `gate-record: <path>`, `push-record: <path>`, `left-branch: <name>`, and `pre-commit: not run`
      with a reason, which you relay in one line: the project's pre-commit hook did not run on that commit.
 
      **READ THE `branch:` LINE BEFORE ANY DISPOSITION BELOW.** A `branch: <name>` or `branch: unread` line beside
      any first line other than `PUSHED` or `NO-REMOTE` means the project is still on the self-update branch, that the
      push left that branch and the project is not on it, or that the project's branch could not be read. Report the first line, the branch and the complete push command with both
      full shas, delete nothing, and STOP this invocation: steps 3–5 do not run there. Once the named
-     file is put right, run that SAME command again; on that branch it goes on from its own commit. Beside `SELF-UPDATE-DEFER`, first do
+     file is put right, or the operator has aborted the named operation, run that SAME command again; on that branch it goes on from its own commit. An operation that was finished on that branch has moved it, and the command then says what to do. Beside `SELF-UPDATE-DEFER`, first do
      what its row in the table says about the earlier branch. Beside `NOTHING` the return to the original
      branch was skipped: do not run the push again; the next invocation's step 1 handles that branch.
-     With no `branch:` line the project is back on the branch it started from, the push deleted its own
-     branch, and the dispositions below hold.
+     With no `branch:` line the project is back on the branch it started from and this call left no branch of its
+     own, and the dispositions below hold. A `left-branch: <name>` line names the branch of an earlier push that has moved since that push: it was kept, and it is not this call's `branch:` line, so report it and delete nothing of it.
 
      | First line | Exit | What to do |
      |---|---|---|
@@ -1587,11 +1587,11 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      keeps both halves of a rename); a ref that does not exist is skipped, so nothing goes
      to stderr. It prints `DIRTY <path>` for a changed path that is tracked and dirty,
      staged or not, and `ON-DISK <path>` for one absent from HEAD yet present on disk, which
-     covers untracked AND ignored files. Before them it prints `REFUSED uncommitted` for an update that no commit
+     covers untracked AND ignored files. Before them it prints `REFUSED uncommitted-midway` for an operation of git that is open in the checkout, and `REFUSED uncommitted` for an update that no commit
      holds yet, which the changed set does not show:
      ```
      ( cd "$(git rev-parse --show-toplevel)" || { echo "STOP cannot cd to the repository toplevel"; exit; }
-       scripts/ai-dlc/go/ai-dlc-update pull uncommitted || echo "STOP the move would take an uncommitted update along, or that could not be told"
+       scripts/ai-dlc/go/ai-dlc-update pull uncommitted || echo "STOP an operation of git is open, or the move would take an uncommitted update along, or that could not be told"
        { git rev-parse -q --verify "refs/heads/<working>" >/dev/null && git diff -z --name-only --no-renames HEAD <working>
          git rev-parse -q --verify "refs/remotes/origin/<working>" >/dev/null && git diff -z --name-only --no-renames HEAD origin/<working>; } |
        sort -zu |
@@ -1602,7 +1602,7 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
        done )
      ```
      A STOP from the working-tree check names each printed path; the procedure itself never
-     stashes or forces. The remedy depends on the tag. `REFUSED uncommitted rc=1`: end the update with the commands the
+     stashes or forces. The remedy depends on the tag. `REFUSED uncommitted-midway rc=1`: report it with the error stream's words, ask the operator how the operation ends, and change nothing, neither ending it yourself nor stashing; once the operator has ended it, re-run the block. `REFUSED uncommitted rc=1`: end the update with the commands the
      error stream names. Or, when the operator gives it up: put it aside as item 3 at `NOTE pull-delivered-retry` in step 7
      says, from its `git stash push -u` to its `rm -f`, tell the operator the stash's commit and that the project's own uncommitted files are in it too, and re-run the block.
      The stash can take the program along, or its new version: when the error stream then says that the program is not there, or that no verb starts `pull uncommitted`,
@@ -1610,7 +1610,7 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      Bring the project's own files back only after the whole move, (e) included. Item 4 there lists what the stash holds. Show the operator `git diff <stash>^1 <stash> -- <path>`, and where all of it is
      the project's, or an untracked file is, use the restore commands of item 4. Where the update changed the file too, or `git diff --name-only <stash>^1 HEAD -- <path>` prints it, or an untracked file's path is taken on the disk,
      never restore it: make the project's edit again by
-     hand. `rc=2`, or a `STOP` alone in any other case: report it and stay. `ON-DISK <path>`: move the file
+     hand. `rc=2` on either `REFUSED` line, or a `STOP` alone in any other case: report it and stay. `ON-DISK <path>`: move the file
      aside, then re-run the block. `DIRTY <path>`: copy the file elsewhere, then run
      `git restore --staged --worktree -- <path>`, then re-run the block. When this procedure is done, make that change again in
      the file, uncommitted; where it cannot stand beside what the file then holds, leave the file. Name the path and the copy to the operator. Never commit on the

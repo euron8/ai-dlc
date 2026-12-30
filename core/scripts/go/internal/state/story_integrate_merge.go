@@ -37,8 +37,9 @@ type storyIntegrateDir struct {
 // merges merges every story branch that is not in HEAD yet.
 func (r *storyIntegrateRun) merges() error {
 	var under atomic.Pointer[storyIntegrateMerge] // read by the exit function, on another goroutine after a signal
+	var taken atomic.Pointer[storyIntegrateCopyOut]
 	r.w.AtExit(func(w base.World) {
-		if under.Load() == nil {
+		if under.Load() == nil && taken.Load() == nil {
 			return
 		}
 		// Asked again: merges and other processes ran since. In a tree that is gone git would answer for the one above it.
@@ -46,10 +47,15 @@ func (r *storyIntegrateRun) merges() error {
 			fmt.Fprintf(w.Stderr, "%s: the merge under way was not undone: %s is no longer the top of a git tree\n", StoryIntegrateVerb, base.ShownName(r.top))
 			return
 		}
-		if left, err := storyIntegrateUndo(w, r.top, &under); err != nil {
+		if under.Load() == nil {
+			// only the record's copy is out
+		} else if left, err := storyIntegrateUndo(w, r.top, &under); err != nil {
 			fmt.Fprintf(w.Stderr, "%s: the merge under way was not undone: %v\n", StoryIntegrateVerb, base.ShownName(err.Error()))
 		} else if left != nil {
 			fmt.Fprintf(w.Stderr, "%s: after the merge under way was undone, %v\n", StoryIntegrateVerb, base.ShownName(left.Error()))
+		}
+		if err := r.giveBack(w, &taken); err != nil {
+			fmt.Fprintf(w.Stderr, "%s: %v\n", StoryIntegrateVerb, base.ShownName(err.Error()))
 		}
 	})
 	var moved []string
@@ -68,86 +74,26 @@ func (r *storyIntegrateRun) merges() error {
 			r.note(StoryIntegrateAncestor + " " + b)
 			continue
 		}
-		m, inWay, err := r.look(b, r.head, sha)
+		merged, err := false, r.takeOut(b, sha, moved, &taken)
+		if err == nil {
+			merged, err = r.mergeOne(b, sha, &under, &moved)
+		}
+		if !merged {
+			head := ""
+			if t := taken.Load(); t != nil {
+				head = t.head
+			}
+			if back := r.giveBack(r.w, &taken); back != nil {
+				return errors.Join(err, back)
+			}
+			if head != "" {
+				r.head = head
+			}
+		}
 		if err != nil {
 			return err
 		}
-		if inWay != "" { // git writes over an ignored file without a word
-			why := "git does not track it"
-			if m.leftOut[inWay] {
-				why = "git's index flags it as left out of the tree"
-			}
-			fmt.Fprintf(r.w.Stderr, "%s: %s was not merged: %s is in the merge's way and %s\n", StoryIntegrateVerb, b, base.ShownName(inWay), why)
-			r.finding(StoryIntegrateConflict + " " + b)
-			continue
-		}
-		m.moved = moved
-		if left := storyIntegrateSettled(r.w, r.top, m.moved); left != nil { // something wrote to it since the last look
-			return fmt.Errorf("before the merge of %s, %w", b, left)
-		}
-		if err := r.still(); err != nil {
-			return fmt.Errorf("before the merge of %s, %w", b, err)
-		}
-		under.Store(&m)
-		// --commit: the repository's configuration may ask for merges that stop before the commit.
-		out := base.Git(r.w, r.top, "merge", "--commit", "--no-ff", "--no-edit", "-m", "Merge "+b+" into sprint branch", sha)
-		if out.Err == nil && out.Exit == 0 {
-			if err := r.landed(b, sha); err != nil {
-				left, undo := storyIntegrateUndo(r.w, r.top, &under)
-				if undo != nil {
-					return fmt.Errorf("%w; it was not undone: %w", err, undo)
-				}
-				if left != nil {
-					return fmt.Errorf("%w; after it was undone, %w", err, left)
-				}
-				return err
-			}
-			under.Store(nil)
-			moved = slices.Concat(moved, m.moves)
-			r.note(StoryIntegrateMerged + " " + b)
-			if r.head, err = r.commit("HEAD"); err != nil { // the merge moved it
-				return err
-			}
-			continue
-		}
-		// Without a refresh: git would note as unchanged a file that only the story's attributes make read as HEAD's.
-		files, err := r.must("-c", "diff.autoRefreshIndex=false", "diff", "--name-only", "--diff-filter=U")
-		if err != nil {
-			return err
-		}
-		stopped, err := r.stopped(out)
-		if err != nil {
-			return err
-		}
-		if stopped {
-			under.Store(nil) // what the merge did not write is not put back, whatever comes next
-			if m, err = r.wrote(b, m); err != nil {
-				return fmt.Errorf("git did not end the merge of %s, and what it wrote cannot be told: %w", b, err)
-			}
-			under.Store(&m)
-		}
-		left, err := storyIntegrateUndo(r.w, r.top, &under)
-		if err != nil {
-			return fmt.Errorf("the merge of %s failed and was not undone: %w", b, err)
-		}
-		if left != nil { // not the merge's: the next merge would start on it
-			return fmt.Errorf("after the merge of %s failed and was undone, %w", b, left)
-		}
-		if out.Err != nil {
-			return fmt.Errorf("git merge did not run: %w", out.Err)
-		}
-		if out.Exit > 2 { // 1: a conflict or a hook, 2: a file it could not write; git died with any other
-			return fmt.Errorf("git merge %s ended with exit %d and was undone: %s", b, out.Exit, strings.TrimRight(string(out.Stderr), "\n"))
-		}
-		line := StoryIntegrateConflict + " " + b
-		if files != "" {
-			for _, f := range storyIntegrateLines(files) {
-				line += " " + base.ShownName(f)
-			}
-		} else { // no file is in conflict: git's own words are the only account of it
-			fmt.Fprintf(r.w.Stderr, "%s: git merge %s: %s%s", StoryIntegrateVerb, b, out.Stdout, out.Stderr)
-		}
-		r.finding(line)
+		taken.Store(nil)
 	}
 	if r.a.Base == "" {
 		return nil
@@ -158,6 +104,91 @@ func (r *storyIntegrateRun) merges() error {
 		return fmt.Errorf("--base %s named %s before the merges and names another commit now; give the sprint's base as a commit", r.a.Base, r.base)
 	}
 	return nil
+}
+
+// mergeOne merges one branch. merged is false, with no error, for one that is left out with a finding.
+func (r *storyIntegrateRun) mergeOne(b, sha string, under *atomic.Pointer[storyIntegrateMerge], moved *[]string) (merged bool, err error) {
+	m, inWay, err := r.look(b, r.head, sha)
+	if err != nil {
+		return false, err
+	}
+	if inWay != "" { // git writes over an ignored file without a word
+		why := "git does not track it"
+		if m.leftOut[inWay] {
+			why = "git's index flags it as left out of the tree"
+		}
+		fmt.Fprintf(r.w.Stderr, "%s: %s was not merged: %s is in the merge's way and %s\n", StoryIntegrateVerb, b, base.ShownName(inWay), why)
+		r.finding(StoryIntegrateConflict + " " + b)
+		return false, nil
+	}
+	m.moved = *moved
+	if left := storyIntegrateSettled(r.w, r.top, m.moved); left != nil { // something wrote to it since the last look
+		return false, fmt.Errorf("before the merge of %s, %w", b, left)
+	}
+	if err := r.still(); err != nil {
+		return false, fmt.Errorf("before the merge of %s, %w", b, err)
+	}
+	under.Store(&m)
+	// --commit: the repository's configuration may ask for merges that stop before the commit.
+	out := base.Git(r.w, r.top, "merge", "--commit", "--no-ff", "--no-edit", "-m", "Merge "+b+" into sprint branch", sha)
+	if out.Err == nil && out.Exit == 0 {
+		if err := r.landed(b, sha); err != nil {
+			left, undo := storyIntegrateUndo(r.w, r.top, under)
+			if undo != nil {
+				return false, fmt.Errorf("%w; it was not undone: %w", err, undo)
+			}
+			if left != nil {
+				return false, fmt.Errorf("%w; after it was undone, %w", err, left)
+			}
+			return false, err
+		}
+		under.Store(nil)
+		*moved = slices.Concat(*moved, m.moves)
+		r.note(StoryIntegrateMerged + " " + b)
+		if r.head, err = r.commit("HEAD"); err != nil { // the merge moved it
+			return false, err
+		}
+		return true, nil
+	}
+	// Without a refresh: git would note as unchanged a file that only the story's attributes make read as HEAD's.
+	files, err := r.must("-c", "diff.autoRefreshIndex=false", "diff", "--name-only", "--diff-filter=U")
+	if err != nil {
+		return false, err
+	}
+	stopped, err := r.stopped(out)
+	if err != nil {
+		return false, err
+	}
+	if stopped {
+		under.Store(nil) // what the merge did not write is not put back, whatever comes next
+		if m, err = r.wrote(b, m); err != nil {
+			return false, fmt.Errorf("git did not end the merge of %s, and what it wrote cannot be told: %w", b, err)
+		}
+		under.Store(&m)
+	}
+	left, err := storyIntegrateUndo(r.w, r.top, under)
+	if err != nil {
+		return false, fmt.Errorf("the merge of %s failed and was not undone: %w", b, err)
+	}
+	if left != nil { // not the merge's: the next merge would start on it
+		return false, fmt.Errorf("after the merge of %s failed and was undone, %w", b, left)
+	}
+	if out.Err != nil {
+		return false, fmt.Errorf("git merge did not run: %w", out.Err)
+	}
+	if out.Exit > 2 { // 1: a conflict or a hook, 2: a file it could not write; git died with any other
+		return false, fmt.Errorf("git merge %s ended with exit %d and was undone: %s", b, out.Exit, strings.TrimRight(string(out.Stderr), "\n"))
+	}
+	line := StoryIntegrateConflict + " " + b
+	if files != "" {
+		for _, f := range storyIntegrateLines(files) {
+			line += " " + base.ShownName(f)
+		}
+	} else { // no file is in conflict: git's own words are the only account of it
+		fmt.Fprintf(r.w.Stderr, "%s: git merge %s: %s%s", StoryIntegrateVerb, b, out.Stdout, out.Stderr)
+	}
+	r.finding(line)
+	return false, nil
 }
 
 // still is an error when HEAD is no longer where the run left it. It is asked directly before each merge: another process

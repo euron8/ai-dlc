@@ -6,8 +6,9 @@ import (
 	"ai-dlc/internal/base"
 )
 
-// PullUncommitted is `pull uncommitted`: whether this checkout holds an update that no commit holds, which a change of branch would take
-// along. None is exit 0 and says nothing. It writes nothing.
+// PullUncommitted is `pull uncommitted`: whether a change of branch may be made here. It may not in the middle of an operation of git, nor
+// where this checkout holds an update that no commit holds, which the change would take along. Neither is exit 0 and says nothing. It
+// writes nothing.
 func PullUncommitted(w base.World, args []string) base.Result {
 	if len(args) != 0 {
 		return pullUsage(w, PullUncommittedVerb, "")
@@ -15,6 +16,15 @@ func PullUncommitted(w base.World, args []string) base.Result {
 	p, gitDir, err := pullProject(w)
 	if err != nil {
 		return pullRefuse(w, "uncommitted", 2, err)
+	}
+	// Asked first: no way on of an update is taken in the middle of an operation.
+	what, err := pullOpen(w, gitDir)
+	if err != nil {
+		return pullRefuse(w, "uncommitted-midway", 2, fmt.Errorf("whether an operation of git is open in this checkout could not be read, so nothing was written: %w", err))
+	}
+	if what != "" {
+		state, way := pullOpenState(what)
+		return pullRefuse(w, "uncommitted-midway", 1, fmt.Errorf("a %s is %s in this checkout, so no branch is changed here. Nothing was written. How it ends is for whoever began it to decide. %s", what, state, way))
 	}
 	theirs, held, err := pullUncommittedOf(w, p, gitDir)
 	if err != nil {

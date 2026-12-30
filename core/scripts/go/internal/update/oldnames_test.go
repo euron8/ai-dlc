@@ -163,6 +163,19 @@ func TestOldNames(t *testing.T) {
 	}
 	stamp("1234567890123456789012345678901234567890")
 	refused("a stamp of a release nobody has", "cannot be told", "--dist", dist)
+
+	// With the project's own clone, the project is opened once.
+	stamp(installed)
+	_, err := CloneFetch(w, CloneSpec{Project: w.Root, Upstream: "file://" + dist})
+	must(t, err)
+	counted, count := startsOf(w)
+	if r := OldNames(counted, nil); r.Exit != 0 || r.Values["outcome"] != "found" {
+		t.Errorf("with the project's clone: %+v %s", r, c.Stderr())
+	}
+	placedOnce(t, w.Root, count)
+	if n := count(" rev-parse -q --verify --end-of-options " + installed + "^{commit}"); n != 1 {
+		t.Errorf("the installed release's id was asked for %d times, want once", n)
+	}
 }
 
 // A name is the project's own when the project has that file, as written or beside the file that names it; never when it

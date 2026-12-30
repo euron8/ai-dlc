@@ -412,3 +412,50 @@ func TestHeldDecide(t *testing.T) {
 		t.Errorf("close command: %s", got)
 	}
 }
+
+// A file of one number gives `story-<M>` and `s<N>-<M>`; a bare number names nothing. Another story's longer stem
+// is not this story's name.
+func TestHeldOneNumber(t *testing.T) {
+	t.Parallel()
+	story := func(key, file string) heldStory {
+		return heldStoryOf(record.SprintStory{Key: key, Status: heldReady, File: "plan/s7/stories/" + file}, heldTestPlace)
+	}
+	st := []heldStory{story("alpha", "story-1-greet.md"), story("fa", "story-2-2fa.md"), story("beta", "story-3-4.md"), story("gamma", "story-3-4-5-x.md")}
+	for i, want := range []struct{ stem, label, record string }{
+		{"story-1", "alpha (1)", "s7-1"}, {"story-2", "fa (2)", "s7-2"}, {"story-3-4", "beta (3.4)", "s7-3-4"}, {"story-3-4-5", "gamma (3.4.5)", "s7-3-4-5"},
+	} {
+		if st[i].Stem != want.stem || st[i].label() != want.label || st[i].record() != want.record {
+			t.Errorf("story %d: %q %q %q, want %+v", i, st[i].Stem, st[i].label(), st[i].record(), want)
+		}
+	}
+	for id, want := range map[string]int{"s7-1": 0, "story-1": 0, "1": -1, "s8-1": -1, "s7-3-4": 2, "3.4.5": 3, "s7-3-4-5": 3} {
+		if got := heldResolve(st, id); got != want {
+			t.Errorf("%q names %d, want %d", id, got, want)
+		}
+	}
+	for _, c := range []struct {
+		cell  string
+		story int
+		want  bool
+	}{
+		{"dev story-1", 0, true},
+		{"out/story-1-greet" + ".md", 0, true},
+		{"story-1-2fa", 0, true},
+		{"story-1-4", 0, false}, // of no story of the sprint
+		{"story-1-4.md", 0, false},
+		{"story-3-4", 2, true},
+		{"story-3-4-login", 2, true},
+		{"story-3-4-5-x.md", 2, false},
+		{"story-3-4-5-x.md", 3, true},
+	} {
+		if got := heldRowNames([]string{c.cell}, st, c.story, false); got != c.want {
+			t.Errorf("the cell %q names story %d: %v", c.cell, c.story, got)
+		}
+	}
+	// An authorization line is read the same way.
+	for line, want := range map[string]bool{"story-3-4 is out": true, "story-3-4-5 is out": false} {
+		if got := heldAuthorizes(heldRuling{Auth: []string{line}}, st, heldMember{Story: 2}); got != want {
+			t.Errorf("%q authorizes 3.4: %v", line, got)
+		}
+	}
+}

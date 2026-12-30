@@ -123,6 +123,16 @@ func TestClassifyVerbs(t *testing.T) {
 		t.Errorf("a refused comparison: %+v\n%s%s", res, out, said)
 	}
 
+	// With the project's own clone, the project is opened once.
+	_, err := CloneFetch(w, CloneSpec{Project: w.Root, Upstream: "file://" + r.Dist.Dir()})
+	must(t, err)
+	counted, count := startsOf(w)
+	res, out, said = classifyCall(t, counted, c, ClassifyVerb, "--base", r.Base, "--theirs", r.Theirs, "--only", "buckets")
+	if res.Exit != 0 || res.Values["outcome"] != "classified" || !strings.HasSuffix(out, "\nDETECTOR\tbuckets\tran\t1 rows\n") {
+		t.Errorf("the project's own clone: %+v\n%s%s", res, out, said)
+	}
+	placedOnce(t, w.Root, count)
+
 	// The shell answers for the repository GIT_DIR names, or fails; here only the project's own is let through.
 	for at, refused := range map[string]bool{w.Root + "/nowhere": true, r.Dist.Dir() + "/.git": true, w.Root + "/.git": false} {
 		w := inheriting(w, "GIT_DIR="+at)

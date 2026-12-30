@@ -38,7 +38,7 @@ func TestSprintEdgesStoriesPlace(t *testing.T) {
 		if shape == "" {
 			shape = "s<N>/tales/"
 		}
-		if r, out, errOut = x.run(SprintEdgesVerb); r.Exit != 1 || out != "" || !strings.Contains(errOut, "no file shaped "+shape+"story-<e>-<i>-*.md (resolved: docs/story-3-1-a.md)") {
+		if r, out, errOut = x.run(SprintEdgesVerb); r.Exit != 1 || out != "" || !strings.Contains(errOut, "no file shaped "+shape+"story-<index>-*.md (resolved: docs/story-3-1-a.md)") {
 			t.Errorf("%s, elsewhere: exit %d %q %q", c.name, r.Exit, out, errOut)
 		}
 	}

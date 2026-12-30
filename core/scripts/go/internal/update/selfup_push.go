@@ -30,6 +30,7 @@ type selfupPush struct {
 	record      []byte // the gate record's bytes
 	made        bool   // the self-update's commit exists
 	here        bool   // its branch exists
+	left        string // the branch of a stopped push that recover took back and did not drop, because it has moved
 	pushRecord  string
 	remade      bool                 // mend put back a file this very program is built from
 	texts       map[string][2]string // taughtMade's answer for a commit gone on with
@@ -80,7 +81,12 @@ func selfupPushWith(w base.World, ask selfupAsk, args []string) base.Result {
 		return p.rows(stopped)
 	}
 	if err := p.remotes(); err != nil {
-		return base.Refuse(w, "%s: %v", SelfupPushVerb, err)
+		// No answer is printed here, and the note of the push that was taken back is gone: the branch it left is named now or never.
+		kept := ""
+		if p.left != "" {
+			kept = fmt.Sprintf(". The branch %s, which an earlier push left and which has moved since, was kept", base.ShownName(p.left))
+		}
+		return base.Refuse(w, "%s: %v%s", SelfupPushVerb, err, kept)
 	}
 	p.again = NextStep(SelfupPushVerb, "--dist", d.refs.Dist.Dir(), d.refs.Base, d.refs.Theirs, d.refs.Proj.Root(), p.remote)
 	return p.whole(resumed)
@@ -415,9 +421,14 @@ func (p *selfupPush) to(branch string) (moved bool, words string, err error) {
 
 // openOperation is an error when an operation of git is open in the project, or when that could not be read: a push that
 // was begun is then neither gone on with nor taken back. where is what the caller knows of the project, and again the
-// command that takes the push up once the operation has ended.
+// command that takes the push up once the operation has ended. The git directory is taken from the project's opening, which forgets it
+// when a command of the project has run, as the pre-push file does: that file may have moved it.
 func (p *selfupPush) openOperation(where, again string) error {
-	what, err := pullOpen(p.w, p.gitDir)
+	dir, err := p.refs.Proj.GitDir()
+	what := ""
+	if err == nil {
+		what, err = pullOpen(p.w, dir)
+	}
 	if err != nil {
 		return fmt.Errorf("%swhether an operation of git is open in the project could not be read, so nothing was changed. See to that, then run `%s`: %w", where, again, err)
 	}
@@ -428,18 +439,22 @@ func (p *selfupPush) openOperation(where, again string) error {
 	return fmt.Errorf("%sa %s is %s in the project, so the push that was begun here was left as it stands and nothing was changed. How it ends is for whoever began it to decide. %s Then run `%s`", where, what, state, way, again)
 }
 
-// back returns the project to the branch it was on, with the gate record in the tree, and drops the self-update's
-// own branch. What it cannot undo it leaves whole and says. In the middle of an operation of git it changes nothing.
-func (p *selfupPush) back() error {
-	run := p.refs.Proj.Run
-	on, err := selfupHead(run)
-	// The pre-push file runs for minutes, and an operation can begin in that time. During a rebase HEAD names no
-	// branch, so the operation is asked for before that is an error.
+// begun is openOperation of a project that a push stands on, and where the project is. The pre-push file runs for minutes, and an
+// operation can begin in that time. During a rebase HEAD names no branch, so the operation is asked for before err is an error.
+func (p *selfupPush) begun() (on string, open, err error) {
+	on, err = selfupHead(p.refs.Proj.Run)
 	where := "the project is on " + base.ShownName(on) + ", and "
 	if err != nil {
 		where = err.Error() + ", and "
 	}
-	if open := p.openOperation(where, p.note.Again); open != nil {
+	return on, p.openOperation(where, p.note.Again), err
+}
+
+// back returns the project to the branch it was on, with the gate record in the tree, and drops the self-update's
+// own branch. What it cannot undo it leaves whole and says. In the middle of an operation of git it changes nothing.
+func (p *selfupPush) back() error {
+	on, open, err := p.begun()
+	if open != nil {
 		return open
 	}
 	if err != nil {
@@ -555,8 +570,12 @@ func (p *selfupPush) recover() (resumed bool, again string, err error) {
 	if err := p.mend(); err != nil {
 		return false, again, err
 	}
+	moved := !p.here && tip != ""
 	if err := p.restore(); err != nil {
 		return false, again, err
+	}
+	if moved {
+		p.left = note.Branch
 	}
 	p.note, p.record, p.made, p.here = selfupNote{}, nil, false, false
 	return false, again, nil
@@ -763,6 +782,10 @@ func (p *selfupPush) hook() (hook string, set bool, err error) {
 
 // push sends one commit to one branch: no tag, no other ref, whatever git's settings say.
 func (p *selfupPush) push() base.Result {
+	// Nothing is pushed in the middle of an operation, however the pre-push file answered.
+	if _, open, _ := p.begun(); open != nil {
+		return p.unsure(p.note.Branch, open)
+	}
 	run := p.refs.Proj.Run
 	out := run(base.Cmd{Argv: []string{"git", "push", "--no-verify", "--no-follow-tags", "--recurse-submodules=no", p.remote, p.note.Commit + ":refs/heads/" + p.note.Branch}, Stdout: p.w.Stderr, Stderr: p.w.Stderr})
 	if out.Err != nil || out.Exit != 0 {
@@ -859,6 +882,13 @@ func (p *selfupPush) end(line, outcome string, exit int) base.Result {
 		say("branch", p.note.Branch)
 	case onErr != nil:
 		say("branch", "unread")
+	}
+	// Apart from `branch`, which is this call's: an earlier push's branch that was kept, while it is there. One that cannot be looked
+	// up is named too.
+	if p.left != "" {
+		if refs, err := selfupGit(p.refs.Proj.Run, base.Cmd{}, "for-each-ref", "--format=%(objectname)", "refs/heads/"+p.left); err != nil || refs != "" {
+			say("left_branch", p.left)
+		}
 	}
 	if outcome == "pushed" || outcome == "no-remote" {
 		say("sha", p.note.Commit)

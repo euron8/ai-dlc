@@ -62,6 +62,10 @@ func TestAnUpdateIsNotCarriedAlong(t *testing.T) {
 		basetest.Beside(t)
 		k := newAppliedKit(t)
 		k.stays("applied")
+		// The operation is named first: no way on of the update is taken in the middle of it.
+		put(t, k.gitDir, "CHERRY_PICK_HEAD", k.b+"\n")
+		k.midway("an update and a cherry-pick", 1)
+		must(t, os.Remove(filepath.Join(k.gitDir, "CHERRY_PICK_HEAD")))
 		text := k.types("applied", []string{PullUncommittedVerb}, 1)
 		k.printed("applied", text, pair(k, PullFinishVerb), pair(k, PullDeliverVerb))
 		k.types("the finish", pair(k, PullFinishVerb), 0)
@@ -130,10 +134,29 @@ func TestAnUpdateIsNotCarriedAlong(t *testing.T) {
 			put(t, k.w.Root, ".claude/skills/ai-dlc/steps/plain.md", "mine\n")
 			k.leaves(branch)
 		}
+		// An operation of git that is open stops the check whatever the checkout holds, and so does one that cannot be looked for.
+		mark := filepath.Join(k.gitDir, "CHERRY_PICK_HEAD")
+		must(t, os.WriteFile(mark, []byte(k.b+"\n"), 0o644))
+		k.midway("a cherry-pick", 1)
+		must(t, os.Remove(mark))
+		k.leaves("the operation ended")
+		if os.Getuid() != 0 {
+			shut := filepath.Join(k.gitDir, "rebase-apply")
+			must(t, os.Mkdir(shut, 0))
+			k.midway("a mark that cannot be looked for", 2)
+			must(t, os.Remove(shut))
+		}
 		if r, _, said := k.run(k.verb([]string{PullUncommittedVerb, "x"})); r.Exit != 2 || !strings.Contains(said, "usage: ") {
 			t.Errorf("an argument: exit %d %s", r.Exit, said)
 		}
 	})
+}
+
+func (k *newerKit) midway(name string, exit int) {
+	k.t.Helper()
+	if out := k.leaving(exit); !strings.HasPrefix(out, "REFUSED uncommitted-midway rc="+strconv.Itoa(exit)+"\nSTOP ") {
+		k.t.Errorf("%s: the check lets it go: %q", name, out)
+	}
 }
 
 func (k *newerKit) unread(name string) {

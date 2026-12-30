@@ -393,3 +393,34 @@ func TestStoryIntegrateWords(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestStoryIntegrateCopied(t *testing.T) {
+	t.Parallel()
+	const stamp = "<!-- SKILL_INVOCATION_PROVENANCE v1\n-->\n"
+	const record = storyIntegrateRecordHeading + "\n\n- Summary: s.\n\n### Scope\n\nin scope.\n"
+	was := "# Story\n\nbody\n\n" + stamp
+	copied := "# Story\n\nbody\n\n" + record + stamp
+	tip := "# Story\n\nbody, more\n\n" + record + "\n" + stamp
+	for name, c := range map[string]struct {
+		was, sprint, tip string
+		held             []string
+		want             bool
+	}{
+		"the copy":                   {was, copied, tip, []string{tip}, true},
+		"the copy and blank lines":   {was, "# Story\n\nbody\n\n\n" + record + "\n\n" + stamp, tip, []string{tip}, true},
+		"a stub record filled":       {"# Story\n\n" + storyIntegrateRecordHeading + "\n\n## Next\n", "# Story\n\n" + record + "## Next\n", tip, []string{tip}, true},
+		"one more line":              {was, strings.Replace(copied, "body", "body!", 1), tip, []string{tip}, false},
+		"a line after the stamp":     {was, copied + "more\n", tip, []string{tip}, false},
+		"a section after the record": {was, "# Story\n\nbody\n\n" + record + "## Extra\n\n" + stamp, tip, []string{tip}, false},
+		"a record never held":        {was, strings.Replace(copied, "s.", "t.", 1), tip, []string{tip}, false},
+		"no record on the sprint":    {was, "# Story\n\nbody\n" + stamp, tip, []string{tip}, false},
+		"two records on the sprint":  {was, "# Story\n\nbody\n\n" + record + record + stamp, tip, []string{tip}, false},
+		"the tip has none":           {was, copied, was, []string{tip}, false},
+		"the record is the base's":   {copied, copied, tip, []string{tip}, false},
+		"not text":                   {was, copied + "\x00", tip, []string{tip}, false},
+	} {
+		if got := storyIntegrateCopied(c.was, c.sprint, c.tip, c.held); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

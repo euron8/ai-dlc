@@ -79,6 +79,8 @@ func StoryTransition(w base.World, args []string) base.Result {
 		if res, ok := storyTransitionSync(w, call); !ok {
 			return res
 		}
+	} else if why := storyTransitionUnknown(w, call.Story); why != "" {
+		return storyTransitionRefuse(w, "%s; nothing written", why)
 	}
 	row := w.Now().UTC().Format("2006-01-02T15:04Z") + " " + storyTransitionRow(call.Story, call.From, call.To, call.Teammate)
 	res := record.SnapshotUpdate(storyTransitionGitWorld(w), append([]string{"--activity", row}, call.Ops...))
@@ -95,6 +97,46 @@ func StoryTransition(w base.World, args []string) base.Result {
 	line, seam := storyTransitionSeam(storyTransitionReadSettings(w))
 	fmt.Fprintln(w.Stdout, line)
 	return base.Result{Values: map[string]string{StoryTransitionSeamKey: seam}}
+}
+
+// storyTransitionUnknown is why the id names no story of the project's own implementation view, "" when it names
+// one and when the project has no such view. An entry's key is in the view whether or not its story file resolves;
+// an id read from a file's name needs the file. A view that is there and cannot be read answers for no id.
+func storyTransitionUnknown(w base.World, id string) string {
+	_, there, err := record.SprintViewBytes(w, w.Root, record.SprintImplementation)
+	if !there && err == nil {
+		return ""
+	}
+	at := record.SprintViewPath(w.Root, record.SprintImplementation)
+	var listed, stories []record.SprintStory
+	var view record.SprintFile
+	if err == nil {
+		listed, err = record.SprintStories(w, w.Root, false)
+	}
+	if err == nil {
+		if slices.ContainsFunc(listed, func(s record.SprintStory) bool { return s.Key == id }) {
+			return ""
+		}
+		stories, err = record.SprintStories(w, w.Root, true)
+	}
+	if err == nil {
+		view, _, err = record.SprintRead(w, w.Root, record.SprintImplementation)
+	}
+	if err != nil {
+		return fmt.Sprintf("the implementation view %s cannot be read, so whether '%s' is a story of it is not known: %v. Mend that file, which needs a `sprint:` line and a `stories:` block of entry keys, and run this again",
+			base.ShownName(at), id, err)
+	}
+	if _, bad := storyTransitionPick(id, view.Sprint, storyTransitionEntries(stories)); bad != "" {
+		return fmt.Sprintf("%s (%s)", bad, base.ShownName(at))
+	}
+	return ""
+}
+
+func storyTransitionEntries(stories []record.SprintStory) (entries []storyTransitionEntry) {
+	for _, s := range stories {
+		entries = append(entries, storyTransitionEntry{Key: s.Key, File: s.Resolved})
+	}
+	return entries
 }
 
 // storyTransitionReadSettings reads the two settings. A project with no settings file has neither.
@@ -206,11 +248,7 @@ func storyTransitionSync(w base.World, call storyTransitionCall) (res base.Resul
 	if err != nil {
 		return refuse("the implementation view of %s cannot be read: %v", wt, err)
 	}
-	var entries []storyTransitionEntry
-	for _, s := range stories {
-		entries = append(entries, storyTransitionEntry{Key: s.Key, File: s.Resolved})
-	}
-	story, bad := storyTransitionPick(call.Story, view.Sprint, entries)
+	story, bad := storyTransitionPick(call.Story, view.Sprint, storyTransitionEntries(stories))
 	if bad != "" {
 		return refuse("%s (%s)", bad, wt)
 	}

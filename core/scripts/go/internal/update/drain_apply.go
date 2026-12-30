@@ -42,7 +42,8 @@ func ledgerDrainApplyRun(w base.World, args []string) base.Result {
 		words = append(words, "--dist", dist)
 	}
 	drain := applyRun(LedgerDrainVerb, words...)
-	if dist, theirs, err = ledgerClone(w, dist, theirs); err != nil {
+	had, _ := ProjOpen(w, w.Root) // for the three openings below; one that does not open: each of them says why
+	if dist, theirs, err = ledgerClone(w, had, dist, theirs); err != nil {
 		return end(2, "%v", err)
 	}
 	if !ledgerIsDigest(digest) {
@@ -51,11 +52,12 @@ func ledgerDrainApplyRun(w base.World, args []string) base.Result {
 	if why := ledgerFileID(id); why != "" {
 		return end(2, "%s", why)
 	}
-	release, err := DistOpen(w, dist).Commit(theirs)
+	d := DistOpen(w, dist)
+	release, err := d.Commit(theirs)
 	if err != nil {
 		return end(2, "%v", err)
 	}
-	rows, _, err := ledgerDrain(w, dist, release)
+	rows, _, err := ledgerDrain(w, d, had, release)
 	if err != nil {
 		return end(2, "%v", err)
 	}
@@ -68,7 +70,7 @@ func ledgerDrainApplyRun(w base.World, args []string) base.Result {
 	}
 
 	r := ledgerRotatorOf(w)
-	// The drain asked for the project's git directory too and does not hand it on; what it read since ends no answer.
+	r.lockDir = had.OwnGit // the opening that the drain read through, which is open or the drain had refused
 	dir, err := r.lockDir()
 	if err != nil {
 		return end(2, "%v", err)

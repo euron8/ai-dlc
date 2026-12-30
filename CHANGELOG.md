@@ -19,6 +19,37 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1563.0] - 2026-12-30
+
+### Stories are held, named and integrated as the steps write them (BL-1611, BL-1614)
+
+- A story edited after review is now refused in a sprint with two or more stories. Check 24 arm J2 holds every story that the terminal pass lists with its sha, also when the pass names the stories directory. Recorded repairs pass as before, and so does a stamped story whose reviewed bytes are as a stamp leaves them; the stories step now strips the stories before each review pass, and the resolution procedure and item 1 of the amendment procedure strip them before they take a sha, so that they are. A sprint whose first pass predates this release reads UNJUDGED (legacy) instead of failing.
+- `provenance stamp --strip <story>...` writes a story as its body without provenance blocks. The amendment procedure runs it before the verify pass over stamped stories and stamps them again afterwards.
+- A story file with one number, `story-<M>-<slug>.md`, now reads as story M in `check held-stories`, `sprint edges` and `story transition`; `s<N>-<M>` names it. `story-1-2fa.md` now reads as story 1, and `story-1-1-2.md` as 1-1-2. A slug that begins with a number is read as part of the index, as before: `story-1-2-factor-auth.md` reads 1-2.
+- `story transition` without `--worktree`, and `story dispatch` before it creates anything, refuse an id that the project's implementation view does not hold, and refuse when that view cannot be read. An id equal to an entry's key is held whether or not its story file resolves. With no view, nothing changes.
+- `story integrate` takes the story branch's `--story-file` whole when the sprint branch's only change to it is a copy of that branch's Dev Agent Record, so the record is no longer there twice.
+
+### An update changes no branch in the middle of an operation of git, and asks git less (BL-1508)
+
+- **The self-update's push stops for an operation that began while the pre-push file ran**, also when that file succeeded. Nothing is
+  pushed or moved. After the operation is aborted the same command goes on; one that was finished on the self-update's branch has moved
+  it, and the command then says what to do.
+- **`pull uncommitted` stops in the middle of an operation of git** with `REFUSED uncommitted-midway`, so the return to the working
+  branch after an update does not run there. The update's instructions say to report it and ask.
+- **A branch that an earlier, stopped push left is named** when the push is taken back and that branch has moved, which is kept: on a
+  `left-branch:` line of the answer, or in the error text where the call is then refused for the remote.
+- **Fewer repeated git starts.** The directory that worktrees share is asked for once, and `reread`, `classify`, `report render`,
+  `old names`, the gates after an apply, the ledger verbs and `pull resolve` no longer open the project, or ask for a commit by its
+  full id, a second time where they already had the answer.
+
+### An update is not stamped while a setup value is still blank (BL-1396)
+
+A finish that stamped before is withheld now: `pull finish` no longer stamps a project where a place that setup fills in still holds its `{token}`. Those places are the deploy and smoke commands in `steps/deploy-validate.md`, the smoke command in `steps/implementation.md`, and the ownership paths in `team-roles/dev.md` and `team-roles/qa.md`. Every finish looks, not only one that follows a restored file.
+
+Each such line gets a `finish-token-unfilled` row that names the file, the line and the token. Fill the line with the project's value, asking the operator where the project has nothing of that kind, then run `pull finish` again. A token in prose or in a comment holds nothing, and neither does a filled value that itself holds braces. The finish refuses, naming the file, when such a file cannot be read, when it holds a NUL, or when the release's copy no longer has the place.
+
+A line that was reworded around its token is not caught, and a token outside those places of a step file is not looked for. `pull deliver` of an already stamped project does not look.
+
 ## [0.1562.0] - 2026-12-30
 
 ### Commands that a hook message told the lead to run did not work as printed (BL-1612)

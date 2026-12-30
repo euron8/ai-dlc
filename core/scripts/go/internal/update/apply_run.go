@@ -211,7 +211,7 @@ func (a *applyPull) restore(f applyFile) string {
 	if !slices.Contains(ClassifySited(), f.Core) {
 		return "Restore it from the project's root: `" + cmd + "`"
 	}
-	then := "read it for a {token} of setup left on a live line, for no program looks for one there"
+	then := "read the restored file for a {token} left in a place that setup fills in"
 	if strings.HasPrefix(f.Project, ".claude/team-roles/") {
 		then = "run `" + NextStep(ApplyTokensVerb) + "`, which must find none"
 	}

@@ -19,6 +19,7 @@ type Proj struct {
 	w      base.World
 	root   string
 	gitDir *atomic.Pointer[string] // what GitDir found, for every holder of this opening; nil in it: nothing, or no more
+	common *atomic.Pointer[string] // what CommonDir found, held and ended as gitDir is
 	blobs  *projBlobs
 }
 
@@ -38,15 +39,15 @@ func ProjOpen(w base.World, root string) (Proj, error) {
 	if !info.IsDir {
 		return Proj{}, fmt.Errorf("%s is not a directory", base.ShownName(root))
 	}
-	return Proj{w: w, root: real, gitDir: new(atomic.Pointer[string]), blobs: &projBlobs{}}, nil
+	return Proj{w: w, root: real, gitDir: new(atomic.Pointer[string]), common: new(atomic.Pointer[string]), blobs: &projBlobs{}}, nil
 }
 
 // projShared is ProjOpen for a caller handed had, an opening of the same project (or none: Proj{}): the two are one opening then. What
-// had found out, the git directory and the blobs read, is not asked again, and what ends it for one ends it for both.
+// had found out, the git directories and the blobs read, is not asked again, and what ends it for one ends it for both.
 func projShared(w base.World, had Proj, root string) (Proj, error) {
 	p, err := ProjOpen(w, root)
 	if err == nil && had.root == p.root && had.gitDir != nil {
-		p.gitDir, p.blobs = had.gitDir, had.blobs
+		p.gitDir, p.common, p.blobs = had.gitDir, had.common, had.blobs
 	}
 	return p, err
 }
@@ -235,21 +236,24 @@ func (p Proj) gitPath(flag string) (string, error) {
 
 // GitDir is this worktree's own git directory. It is kept until Run starts anything that may run a command or a hook of the project,
 // which may move or break it; a failure is not kept. Whoever starts such a thing past Run calls moved, or asks gitPath afterwards.
-func (p Proj) GitDir() (string, error) {
-	if p.gitDir != nil {
-		if at := p.gitDir.Load(); at != nil {
+func (p Proj) GitDir() (string, error) { return p.kept(p.gitDir, "--absolute-git-dir") }
+
+// CommonDir is the git directory that the project's worktrees share, kept as GitDir is.
+func (p Proj) CommonDir() (string, error) { return p.kept(p.common, "--git-common-dir") }
+
+// kept is the directory held, or else what git names now, which is then held. A failure is not.
+func (p Proj) kept(held *atomic.Pointer[string], flag string) (string, error) {
+	if held != nil {
+		if at := held.Load(); at != nil {
 			return *at, nil
 		}
 	}
-	at, err := p.gitPath("--absolute-git-dir")
-	if err == nil && p.gitDir != nil {
-		p.gitDir.Store(&at)
+	at, err := p.gitPath(flag)
+	if err == nil && held != nil {
+		held.Store(&at)
 	}
 	return at, err
 }
-
-// CommonDir is the git directory that the project's worktrees share.
-func (p Proj) CommonDir() (string, error) { return p.gitPath("--git-common-dir") }
 
 // OwnGit is GitDir for a verb that judges or writes the project, asked before anything else: base.OwnGitDir refuses a
 // caller whose GIT_DIR is not the project's. Every other call here drops the variable.
@@ -286,10 +290,14 @@ func (p Proj) Run(c base.Cmd) base.Out {
 	return out
 }
 
-// moved ends what GitDir found, for every holder of this opening. Whoever starts a program in the project past Run calls it, or asks gitPath afterwards.
+// moved ends what GitDir and CommonDir found, for every holder of this opening. Whoever starts a program in the project past Run calls
+// it, or asks gitPath afterwards.
 func (p Proj) moved() {
 	if p.gitDir != nil {
 		p.gitDir.Store(nil)
+	}
+	if p.common != nil {
+		p.common.Store(nil)
 	}
 }
 

@@ -108,12 +108,12 @@ func TestStoryTransitionPick(t *testing.T) {
 		"1-4":      "does not resolve to one story file",
 		"nowhere":  "is no entry key and not an",
 		"1":        "is no entry key and not an",
-		"1.1.1":    "is no entry key and not an",
-		"1-1-1":    "is no entry key and not an",
+		"1.1.1":    "matches no entry",
+		"1-1-1":    "matches no entry",
 		"-1-1":     "is no entry key and not an",
 		"S9-1-1":   "is no entry key and not an",
 		"Gamma":    "is no entry key and not an",
-		"s9-1-1-1": "is no entry key and not an",
+		"s9-1-1-1": "matches no entry",
 	} {
 		if got, bad := storyTransitionPick(id, 9, entries); !strings.Contains(bad, want) || got.Key != "" {
 			t.Errorf("%s: %q %q, want %q", id, got.Key, bad, want)
@@ -284,5 +284,26 @@ func TestStoryTransitionOthers(t *testing.T) {
 	}
 	if said := storyTransitionMixed("/w", views, nil, nil, errors.New("no leave")); !strings.Contains(said, "is not known (no leave)") || strings.Contains(said, "checkout") {
 		t.Errorf("%q", said)
+	}
+}
+
+// An id names the file whose index is the id's, whole: no index names a file of a longer one.
+func TestStoryTransitionPickIndex(t *testing.T) {
+	t.Parallel()
+	entries := []storyTransitionEntry{
+		{"one", "p/story-1-greet.md"},
+		{"fa", "p/story-2-2fa.md"},
+		{"factor", "p/story-3-2-factor-auth.md"},
+		{"deep", "p/story-4-1-2.md"},
+	}
+	for id, want := range map[string]string{"s8-1": "one", "s8-2": "fa", "s8-3-2": "factor", "3.2": "factor", "s8-4-1-2": "deep", "4.1.2": "deep"} {
+		if got, bad := storyTransitionPick(id, 8, entries); bad != "" || got.Key != want {
+			t.Errorf("%s: %q %q, want %q", id, got.Key, bad, want)
+		}
+	}
+	for _, id := range []string{"s8-2-2", "2-2", "s8-4-1", "4-1", "s8-3", "8-1"} {
+		if got, bad := storyTransitionPick(id, 8, entries); !strings.Contains(bad, "matches no entry") || got.Key != "" {
+			t.Errorf("%s: %q %q", id, got.Key, bad)
+		}
 	}
 }

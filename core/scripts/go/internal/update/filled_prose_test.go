@@ -24,6 +24,12 @@ func TestFilledProseAtEachReader(t *testing.T) {
 	k.at(k.typedRelease(tree, classifyFiles{siteDeploy: theirs}), k.b)
 	fill := strings.NewReplacer("{x}", "make one", "{deploy_command}", "make one\nmake two", "{smoke_command}", "make smoke").Replace
 	put(t, k.w.Root, at, fill(from))
+	// The other files that setup fills in are filled too, or the finish would be held for them.
+	roles := strings.Replace(siteDevText, "{own_paths}", "src", 1)
+	for core, text := range map[string]string{siteImpl: fill(siteImplText), siteDev: roles, siteQA: roles} {
+		to, _ := base.MapToInstalled(core)
+		put(t, k.w.Root, to, text)
+	}
 	k.commit()
 	pair := []string{k.b, k.th}
 	read := func() string { return k.read(filepath.Join(k.w.Root, at)) }

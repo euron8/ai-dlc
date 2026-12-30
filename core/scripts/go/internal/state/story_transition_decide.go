@@ -115,12 +115,13 @@ type storyTransitionEntry struct {
 
 var (
 	storyTransitionSprintRE = regexp.MustCompile(`^s([0-9]+)-`)
-	storyTransitionIndexRE  = regexp.MustCompile(`^[0-9]+-[0-9]+$`)
+	storyTransitionIndexRE  = regexp.MustCompile(`^[0-9]+([.-][0-9]+)*$`)
 )
 
 // storyTransitionPick finds the one entry a story id names: the entry whose key is the id, else the entry whose
-// story file is story-<e>-<i>.md or opens with story-<e>-<i>-, for an id <e>.<i>, <e>-<i> or s<N>-<e>-<i>. An id
-// that carries a sprint names only a story of the view's own sprint. bad says why there is no such entry.
+// story file gives the id's index (record.StoryIndex). The id is s<N>-<index>, or an index of several numbers
+// written with dots or hyphens. An id that carries a sprint names only a story of the view's own sprint. bad says
+// why there is no such entry.
 func storyTransitionPick(id string, sprint int, entries []storyTransitionEntry) (e storyTransitionEntry, bad string) {
 	var hits []storyTransitionEntry
 	for _, e := range entries {
@@ -129,9 +130,9 @@ func storyTransitionPick(id string, sprint int, entries []storyTransitionEntry) 
 		}
 	}
 	if len(hits) == 0 {
-		idx := id
+		idx, sprinted := id, false
 		if m := storyTransitionSprintRE.FindStringSubmatch(id); m != nil {
-			idx = id[len(m[0]):]
+			idx, sprinted = id[len(m[0]):], true
 			n := strings.TrimLeft(m[1], "0")
 			if n == "" {
 				n = "0"
@@ -140,14 +141,13 @@ func storyTransitionPick(id string, sprint int, entries []storyTransitionEntry) 
 				return e, fmt.Sprintf("story '%s' is of sprint %s and the implementation view is of sprint %d", id, m[1], sprint)
 			}
 		}
-		idx = strings.Replace(idx, ".", "-", 1)
-		if !storyTransitionIndexRE.MatchString(idx) {
-			return e, "story '" + id + "' is no entry key and not an <e>.<i> or s<N>-<e>-<i> id"
+		if !storyTransitionIndexRE.MatchString(idx) || !sprinted && !strings.ContainsAny(idx, ".-") {
+			return e, "story '" + id + "' is no entry key and not an <e>.<i> or s<N>-<index> id"
 		}
-		stem := "story-" + idx
+		idx = strings.ReplaceAll(idx, ".", "-")
 		for _, e := range entries {
 			name := e.File[strings.LastIndex(e.File, "/")+1:]
-			if name == stem+".md" || strings.HasPrefix(name, stem+"-") {
+			if record.StoryIndex(name) == idx {
 				hits = append(hits, e)
 			}
 		}

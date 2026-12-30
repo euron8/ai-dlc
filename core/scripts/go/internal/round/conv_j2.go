@@ -2,6 +2,7 @@ package round
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -46,7 +47,8 @@ func convJ2Judged(w base.World, file string) (bool, error) {
 }
 
 // convArmJ2 holds what a met series notarized against the bytes on disk. The last pass names one file with one
-// sha256, or its sprint's requirements subject with one sha per file.
+// sha256, its sprint's requirements subject with one sha per file, or the sprint's stories as a `<stem>@<sha>`
+// list, whatever `artifact:` names.
 func (r *convRun) convArmJ2() *base.Result {
 	if len(r.passes) == 0 {
 		return nil
@@ -63,24 +65,37 @@ func (r *convRun) convArmJ2() *base.Result {
 		return r.convHFault("the artifact %s of %s cannot be looked at: %v", art, last.File, err)
 	}
 	name := convBase(last.File)
+	var judged bool
+	at := [2]string{}
+	if file != "" {
+		judged, err = convJ2Judged(r.w, file)
+		if err == nil {
+			at, err = convFileBoth(r.w, file)
+		}
+		if err != nil {
+			return r.convHFault("the artifact %s of %s cannot be resolved: %v", file, last.File, err)
+		}
+	}
+	subject := file != "" && (convBase(at[0]) == convJ2Manifest || convBase(at[1]) == convJ2Manifest) &&
+		!(judged && convJ2IsSha(base.LowerASCII(base.TrimSpaceC(convElicSpaced(list)))))
+	// A list of stems with their shas is the stories of the pass's sprint.
+	// The strategy's and the specification's own series keep their one file.
+	own := judged && (convBase(file) == convJ2Strategy || convBase(file) == convJ2Spec)
+	if !subject && !own && convBase(art) != convJ2Manifest {
+		if noted := convJ2StoryList(list); noted != nil {
+			return r.convJ2Listing(last, noted)
+		}
+	}
 	if file == "" {
 		if convJ2IsSha(sha) && strings.HasSuffix(art, ".md") && convJ2InSubject("/"+art) {
 			r.unjudge("J2", convWhySubjectMoved, name+" notarized "+art+", and no such file is found from the pass upward")
 		}
 		return nil
 	}
-	judged, err := convJ2Judged(r.w, file)
-	at := [2]string{}
-	if err == nil {
-		at, err = convFileBoth(r.w, file)
-	}
-	if err != nil {
-		return r.convHFault("the artifact %s of %s cannot be resolved: %v", file, last.File, err)
-	}
 	switch {
 	case judged && convJ2IsSha(sha):
-		return r.convJ2One(last, file, sha)
-	case (convBase(at[0]) == convJ2Manifest || convBase(at[1]) == convJ2Manifest) && !(judged && convJ2IsSha(base.LowerASCII(base.TrimSpaceC(convElicSpaced(list))))):
+		return r.convJ2One(last, file, sha, convJ2Release, false)
+	case subject:
 		return r.convJ2Subject(last, file, list)
 	case judged && convElicPlain(list):
 		r.unjudge("J2", convWhyUnreadable, name+" notarized "+file+" with an artifact_sha that is not one sha256, so the bytes on disk cannot be held against it")
@@ -124,8 +139,81 @@ func (r *convRun) convJ2Stamped(file string, data []byte) (sha string, ok bool, 
 	return sha, ok, nil
 }
 
-// convJ2One judges one notarized file.
-func (r *convRun) convJ2One(last convPass, file, sha string) *base.Result {
+// convJ2Looked says a listed word is a story and its one sha256, so a file is looked for it.
+func convJ2Looked(n convJ2Noted) bool {
+	return n.Stem != "" && !strings.Contains(n.Stem, "/") && convJ2IsSha(n.Sha)
+}
+
+// convJ2Listing judges each story of a list against its file under the stories directory of the pass's sprint.
+func (r *convRun) convJ2Listing(last convPass, noted []convJ2Noted) *base.Result {
+	name := convBase(last.File)
+	// The stories lie where the schema declares them; it is asked once, and only for a list that names a story.
+	stories := ""
+	placed := false
+	if slices.ContainsFunc(noted, convJ2Looked) {
+		// The sprint is taken from the directory's last name. The path is read as spelled, so that a link on the way keeps
+		// the names above it; where that names no sprint directory, the path with its links resolved is read.
+		dir, err := convSpelledDir(r.w, last.File)
+		if err != nil {
+			return r.convHFault("%v", err)
+		}
+		if !convKSprint.MatchString(convBase(dir)) {
+			dirs, err := convDirBoth(r.w, last.File)
+			if err != nil {
+				return r.convHFault("the directory of %s cannot be resolved: %v", last.File, err)
+			}
+			if dir = convEither(dirs, convKSprint.MatchString); dir == "" {
+				dir = dirs[1]
+			}
+		}
+		placed = convKSprint.MatchString(convBase(dir))
+		at, err := mergeAdvStoriesDir(r.w, dir, mergeAdvStories)
+		if err != nil {
+			return r.convHFault("the stories %s lists cannot be read: %v", name, err)
+		}
+		stories = at
+	}
+	for _, n := range noted {
+		if !convJ2Looked(n) {
+			found := fmt.Sprintf("%s lists %+q, which is not a story and its one sha256, so no file can be held against it", name, n.Word)
+			if convElicPlain(n.Word) {
+				r.unjudge("J2", convWhyUnreadable, found)
+			} else if res := r.convJ2Answer(convJ2ListRelease, last.File, found, "run one more pass of this series, whose artifact_sha is one `<stem>@<sha256>` per story and nothing else"); res != nil {
+				return res
+			}
+			continue
+		}
+		file := stories + "/" + n.Stem + ".md"
+		is, err := mergeAdvPlaceIsFile(r.w, file)
+		if err != nil {
+			return r.convHFault("%s cannot be looked at: %v", file, err)
+		}
+		if !is {
+			if !placed || convJ2InSubject(file) {
+				r.unjudge("J2", convWhySubjectMoved, name+" notarized "+n.Stem+", and its file "+file+" is not there")
+			}
+			continue
+		}
+		judged, err := convJ2Judged(r.w, file)
+		if err != nil {
+			return r.convHFault("%s cannot be resolved: %v", file, err)
+		}
+		if !judged {
+			if !placed {
+				r.unjudge("J2", convWhyAmbiguous, name+" notarized "+n.Stem+", and the pass stands in no sprint directory, so its file cannot be placed")
+			}
+			continue
+		}
+		if res := r.convJ2One(last, file, n.Sha, convJ2ListRelease, true); res != nil {
+			return res
+		}
+	}
+	return nil
+}
+
+// convJ2One judges one notarized file, binding from the release given. A repair record names it as the pass does, or,
+// where anySpelling, by any path that is the same file.
+func (r *convRun) convJ2One(last convPass, file, sha, release string, anySpelling bool) *base.Result {
 	data, err := r.w.FS.ReadFile(file)
 	if err != nil {
 		return r.convHFault("the notarized file %s cannot be read: %v", file, err)
@@ -140,7 +228,7 @@ func (r *convRun) convJ2One(last convPass, file, sha string) *base.Result {
 		return r.convHFault("the repair records in %s cannot be read: %v", dir, err)
 	}
 	unread := func(why string) *base.Result {
-		return r.convJ2Answer(convJ2Release, file,
+		return r.convJ2Answer(release, file,
 			fmt.Sprintf("%s notarized %s at %s, the file on disk is %s, and the repair records cannot all be read: %s", convBase(last.File), file, sha, disk, why), convJ2TextFix)
 	}
 	if lost != "" {
@@ -155,7 +243,15 @@ func (r *convRun) convJ2One(last convPass, file, sha string) *base.Result {
 			return nil
 		}
 		at, err := convJ2Resolve(r.w, convHJoin(dir, rec.Name), artifact)
-		if err == nil && at == file {
+		if err != nil || at == "" {
+			return err
+		}
+		// A record may spell a listed story another way than the arm did, as through a link: it is the same file.
+		same := at == file
+		if !same && anySpelling {
+			same, err = r.w.FS.SameFile(at, file)
+		}
+		if same {
 			links = append(links, l)
 		}
 		return err
@@ -221,7 +317,7 @@ func (r *convRun) convJ2One(last convPass, file, sha string) *base.Result {
 	}
 	name := convBase(last.File)
 	if end != convJ2Complete {
-		return r.convJ2Answer(convJ2Release, file,
+		return r.convJ2Answer(release, file,
 			fmt.Sprintf("%s notarized %s at %s, the file on disk is %s, and %s", name, file, sha, disk, convJ2What(end, forks)),
 			fmt.Sprintf("record a repair on unchanged scope as structured repair records in %s that name this file in `artifact:` and run by `artifact_sha_before:` and `artifact_sha_after:` from %s to %s, or record a scope change as one %s resolution from the first to the second, with the operator's authorization, and run one verify pass of this series that cites it", dir, sha, disk, convJ2Reopen))
 	}
