@@ -19,7 +19,7 @@ func TestARunOutOfTurnIsRefused(t *testing.T) {
 		{"", "", false},
 	} {
 		why := outOfTurn(strings.Fields(c.args), c.cache)
-		if (why != "") != c.refused || c.refused && !strings.Contains(why, "core/scripts/go/ai-dlc-release release go-test ") {
+		if (why != "") != c.refused || c.refused && (!strings.Contains(why, "core/scripts/go/ai-dlc-release release go-test ") || !strings.Contains(why, "not bounded to two packages")) {
 			t.Errorf("%q with cache %q: %q", c.args, c.cache, why)
 		}
 	}

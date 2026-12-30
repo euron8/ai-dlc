@@ -147,6 +147,9 @@ type Out struct {
 	Stdout, Stderr []byte
 	Exit           int
 	Err            error
+	// User and System are the processor time of the command and of every process under it that was waited for, also when the command was
+	// stopped. Zero for one that did not start.
+	User, System time.Duration
 }
 
 // ErrTimeout is Out.Err for a command stopped because its Timeout passed.

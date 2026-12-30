@@ -3,9 +3,10 @@
 # line a ref on standard input: <local ref> <local sha> <remote ref> <remote sha>.
 #
 # A push that only deletes refs delivers no tree and runs nothing. Any other push runs these stages, the short ones
-# first: ai-dlc-push, ai-dlc-release check, go vet, go test, and ai-dlc-release check pushed-tree once more, for a
-# file that changed while the tests ran. The two programs are given those lines. Each stage runs whatever the ones
-# before it answered and says how long it took; the push is refused at the end when any did not exit 0.
+# first: ai-dlc-push, ai-dlc-release check, go vet, go test (through ai-dlc-release release go-gate), and
+# ai-dlc-release check pushed-tree once more, for a file that changed while the tests ran. The first two and the last
+# are given those lines. Each stage runs whatever the ones before it answered and says how long it took; the push is
+# refused at the end when any did not exit 0.
 # A stage that is missing or cannot start is a red one. A run by hand, with no arguments, runs the same stages on
 # no line.
 set -uo pipefail
@@ -66,19 +67,19 @@ if [ -n "$lines" ]; then
   printf '%s %s\n' "$$" "$(LC_ALL=C TZ=UTC ps -o lstart= -p "$$")" > "$held" || refuse "the marker $held could not be written"
 fi
 
-# go, without the names that tell git which repository to use: a test's git answers about the test's own.
+# A Go command, without the names that tell git which repository to use: a test's git answers about the test's own.
 go_alone() {
   /usr/bin/env -u GIT_DIR -u GIT_REFERENCE_BACKEND -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_PREFIX \
     -u GIT_NAMESPACE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_IMPLICIT_WORK_TREE \
     -u GIT_GRAFT_FILE -u GIT_SHALLOW_FILE -u GIT_REPLACE_REF_BASE -u GIT_LITERAL_PATHSPECS -u GIT_GLOB_PATHSPECS \
     -u GIT_NOGLOB_PATHSPECS -u GIT_ICASE_PATHSPECS GOPROXY=off GOTOOLCHAIN=local AI_DLC_GO_CACHE="$cache" GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath" \
-    go -C core/scripts/go "$@" < /dev/null
+    "$@" < /dev/null
 }
 
-go_stage() { # <go argument>...
+go_stage() { # <command>...
   [ -f core/scripts/go/go.mod ] || { echo "   NOTHING TO RUN -- core/scripts/go/go.mod is absent: this tree has no Go. Not a pass of any Go test."; return 0; }
-  command -v go > /dev/null 2>&1 || { echo "   core/scripts/go/go.mod is present and no go is on PATH: go $1 did not run"; return 1; }
-  [ -n "$cache" ] || cache="$(mktemp -d "${TMPDIR:-/tmp}/go-tests.XXXXXX")" || { echo "   no temporary directory for the programs the tests build: go $1 did not run"; return 1; }
+  command -v go > /dev/null 2>&1 || { echo "   core/scripts/go/go.mod is present and no go is on PATH: $* did not run"; return 1; }
+  [ -n "$cache" ] || cache="$(mktemp -d "${TMPDIR:-/tmp}/go-tests.XXXXXX")" || { echo "   no temporary directory for the programs the tests build: $* did not run"; return 1; }
   go_alone "$@"
 }
 
@@ -106,10 +107,8 @@ stage() { # <name> <command>...
 
 stage "ai-dlc-push" program ai-dlc-push "$@"
 stage "ai-dlc-release check" program ai-dlc-release check
-stage "go vet" go_stage vet ./...
-# With -count=1 no result comes from the cache: what the join tests read lies outside the module, where Go sees no
-# change.
-stage "go test" go_stage test -count=1 ./...
+stage "go vet" go_stage go -C core/scripts/go vet ./...
+stage "go test" go_stage core/scripts/go/ai-dlc-release release go-gate
 stage "ai-dlc-release check pushed-tree" program ai-dlc-release check pushed-tree
 [ -z "$red" ] || refuse "did not pass: $red"
 echo "pre-push: passed"

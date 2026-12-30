@@ -214,10 +214,8 @@ tests, and is no catalogue of what a script still in use lets through.
    under the session's scratchpad, and stops when a library it loads is missing.
 4. A session runs at most three hands at once. Tests run as `core/scripts/go/ai-dlc-release release go-test <package>...`, two
    packages at a time: on the changed packages while building, and as `CLAUDE.md`, "Build process", builder step 5 states
-   before READY. It gives way to a push: while a push gate runs it starts nothing, and it stops what runs and runs that again
-   afterwards. Leave the tree as it is until it ends. A flag and its value are one word (`-run=TestX`). A `go test` started by
-   hand is refused. A `verify:` line of the backlog calls `go test` itself: the push gate runs those lines, and the verb would
-   wait there for its own gate. Package update whole is `./internal/update/...`: `./internal/update`, run alone, leaves out the tests that the packages below it run.
+   before READY. It runs beside a push, and neither waits for the other. Leave the tree as it is until it ends. A flag and its value are one word (`-run=TestX`). A `go test` started by
+   hand is refused. A `verify:` line of the backlog calls `go test` itself. Package update whole is `./internal/update/...`: `./internal/update`, run alone, leaves out the tests that the packages below it run.
    `internal/basetest/share` holds the table of which package runs which.
    A `go vet`, `go build` or `go test -c` typed by hand takes `-trimpath`, as the hook and the verb give it to theirs: without it the
    shared build cache holds everything twice, and once more for each worktree. After its last package, at most once an hour and never
@@ -247,8 +245,7 @@ tests, and is no catalogue of what a script still in use lets through.
      recorded groups with the program's, and sends each of them the same TERM and KILL.
    - The time limit is 120 seconds for one mutant. For a generated-input or comparison program, and for a run of a
      whole package or of the whole module, the session sets the limit and writes it down before the run. Each is
-     stopped at its limit. The time `release go-test` waits for a push gate is not counted: the session starts the watch again when the
-     wait has used the limit up.
+     stopped at its limit, also while a push runs.
    - A mutant that removes a loop's advance, a bound, a termination test or a size cap runs last and alone, or is
      skipped and named as not run.
    - Both stops, memory and time, are proved once on a harmless program before the first real run.

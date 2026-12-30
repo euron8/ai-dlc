@@ -6,7 +6,7 @@ import (
 	"slices"
 )
 
-// A run of `go test` that the push hook or `release go-test` did not start runs beside a push gate, and nothing stops it.
+// A run of `go test` that neither the push hook nor `release go-test` started is not bounded to two packages at a time.
 // Both of those set AI_DLC_GO_CACHE. go test alone gives a test binary the flag looked for here: a copy of itself that a test
 // starts, and a binary built with -c and started by hand, have none.
 func init() {
@@ -21,6 +21,6 @@ func outOfTurn(args []string, cache string) string {
 	if cache != "" || !slices.ContainsFunc(args, func(a string) bool { return a == "-test.paniconexit0" || a == "-test.paniconexit0=true" }) {
 		return ""
 	}
-	return "these tests are not started with go test itself: a push goes first, and that run would not give way to it.\n" +
+	return "these tests are not started with go test itself: such a run is not bounded to two packages at a time.\n" +
 		"From the root of the repository: core/scripts/go/ai-dlc-release release go-test [-run=<pattern>] ./internal/<package>"
 }

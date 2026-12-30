@@ -12,7 +12,7 @@ import (
 
 // TestOwnPushHook: this repository's own push hook, with stand-ins for go and the two programs. A push typed outside
 // the checkout, whose git directory and working tree are named from there, runs every stage in the checkout; the
-// programs are given both names whole, and go is given none of the names that point git at a repository.
+// programs are given both names whole, and the Go stages are given none of the names that point git at a repository.
 func TestOwnPushHook(t *testing.T) {
 	basetest.Beside(t)
 	p := newPushProject(t)
@@ -35,13 +35,13 @@ func TestOwnPushHook(t *testing.T) {
 	out, exit := p.git(filepath.Dir(p.dir), "--git-dir="+at+"/.git", "--work-tree="+at, "-c", "core.hooksPath="+p.hooks, "push", p.remote, "HEAD:refs/heads/outside")
 	names := "GIT_DIR=" + p.dir + "/.git\nGIT_WORK_TREE=" + p.dir + "\n"
 	check := "ai-" + "dlc-release check " + p.dir + "\n" + names // of the check, and of its look at the pushed tree
-	want := "ai-" + "dlc-push " + p.remote + " " + p.dir + "\n" + names + check + "go -C " + p.dir + "\ngo -C " + p.dir + "\n" + check
+	want := "ai-" + "dlc-push " + p.remote + " " + p.dir + "\n" + names + check + "go -C " + p.dir + "\nai-" + "dlc-release release " + p.dir + "\n" + check
 	if b, _ := os.ReadFile(given); exit != 0 || !p.arrived("outside") || string(b) != want {
 		t.Errorf("exit %d: %s\nthe stages were given\n%s\nwant\n%s", exit, out, b, want)
 	}
 	for _, name := range base.GitVars() {
 		if !strings.Contains(string(text), " -u "+name+" ") {
-			t.Errorf("go is started with %s as the push has it", name)
+			t.Errorf("the Go tests are started with %s as the push has it", name)
 		}
 	}
 }
