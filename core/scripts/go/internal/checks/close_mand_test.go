@@ -322,8 +322,21 @@ func TestCloseMandatoryRulesInputs(t *testing.T) {
 		t.Errorf("the project's own words are lost: %v", res.Findings)
 	}
 	// The shell read both streams as one: what came first stands first, whichever stream it came on.
-	p.setPrereq("#!/bin/sh\necho the reason >&2\n(sleep 3; echo a late row) &\nexit 1\n", 0o755)
+	// What its child prints after its end is heard only by a call that reads to the output's end.
+	p.setPrereq("#!/bin/sh\necho the reason >&2\n(while kill -0 $$ 2>/dev/null; do sleep 0.05; done; echo a late row) &\nexit 1\n", 0o755)
+	run, calls := p.w.Run, 0
+	p.w.Run = func(c base.Cmd) base.Out {
+		if c.Argv[0] == p.prereq() {
+			if calls++; !c.ToOutputEnd {
+				t.Errorf("%q is not read to its output's end", c.Argv)
+			}
+		}
+		return run(c)
+	}
 	res := p.want("what it left prints late", 1, "", "CHECK 4: FAIL")
+	if p.w.Run = run; calls != 1 {
+		t.Errorf("its call was seen %d times", calls)
+	}
 	if why, late, _ := strings.Cut(res.Findings[0].Text, "the reason"); why == res.Findings[0].Text || !strings.Contains(late, "a late row") {
 		t.Errorf("the late words are lost, or stand first: %v", res.Findings)
 	}

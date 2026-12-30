@@ -217,7 +217,7 @@ func TestLockLeavesNothingBeside(t *testing.T) {
 	if names := listNames(t, parent); len(names) != 0 {
 		t.Errorf("after a clean take and release: %v", names)
 	}
-	plantLock(t, dir, deadPid(t))
+	plantLock(t, dir, deadPid)
 	unlock, err = lock(LockSpec{Dir: dir})
 	if err != nil {
 		t.Fatalf("a dead holder's lock was not broken: %v", err)
@@ -249,7 +249,7 @@ func listNames(t *testing.T, dir string) []string {
 // back, and the lock is not taken.
 func TestBreakPutsBackALockRetakenByAnOutsider(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "the.lock")
-	plantLock(t, dir, deadPid(t))
+	plantLock(t, dir, deadPid)
 	const newcomer = 4242
 	alive := func(p int) (time.Time, bool) {
 		if p == newcomer || p == os.Getpid() {
@@ -608,6 +608,7 @@ func signalChild(dir string) {
 			note("error", err.Error())
 			return Result{Exit: 2}
 		}
+		note("ignored", fmt.Sprintf("HUP %v, INT %v", signal.Ignored(syscall.SIGHUP), signal.Ignored(syscall.SIGINT)))
 		switch mode {
 		case "between":
 			// The verb is between two commands when the signal comes, again and again. Each command looks,
@@ -709,7 +710,7 @@ func signalSet(ignore string) {
 }
 
 func TestMain(m *testing.M) {
-	if os.Getenv("AI_DLC_SIGNAL_CHILD")+os.Getenv("AI_DLC_READER_CHILD")+os.Getenv("AI_DLC_GROUP_CHILD") != "" {
+	if os.Getenv("AI_DLC_SIGNAL_CHILD")+os.Getenv("AI_DLC_READER_CHILD")+os.Getenv("AI_DLC_GROUP_CHILD")+os.Getenv("AI_DLC_TERMINAL_CHILD") != "" {
 		go endWithParent(os.Getppid())
 	}
 	if set := os.Getenv("AI_DLC_SIGNAL_SET"); set != "" {
@@ -813,17 +814,19 @@ func TestSignal(t *testing.T) {
 			waitForFile(t, filepath.Join(dir, "ready"))
 			switch c.ignore {
 			case "HUP", "INT":
-				// An ignored signal is dropped by the system: the program is still there for the TERM. The
-				// pause gives a program that wrongly took it the time to end on it, with the wrong exit.
+				// An ignored signal is dropped by the system: the program is still there for the TERM. That the
+				// program had not taken it is what it wrote itself, below: no time has to pass for that.
 				first := map[string]syscall.Signal{"HUP": syscall.SIGHUP, "INT": syscall.SIGINT}[c.ignore]
 				cmd.Process.Signal(first)
-				time.Sleep(100 * time.Millisecond)
 			}
 			cmd.Process.Signal(c.sig)
 			err := <-exited
 			var ee *exec.ExitError
 			if !errors.As(err, &ee) || ee.ExitCode() != c.exit {
 				t.Errorf("exit: %v, want %d (stderr %q)", err, c.exit, errb.String())
+			}
+			if got, want := read("ignored"), fmt.Sprintf("HUP %v, INT %v", c.ignore == "HUP", c.ignore == "INT"); got != want {
+				t.Errorf("what the program still ignored while the verb ran: %q, want %q", got, want)
 			}
 			if got := read("order"); got != c.order {
 				t.Errorf("the exit functions: %q, want %q", got, c.order)

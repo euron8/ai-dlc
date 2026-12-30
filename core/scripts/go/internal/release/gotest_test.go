@@ -142,7 +142,7 @@ func TestGoTestRunsBesideAPush(t *testing.T) {
 		t.Errorf("the gate has not run all the time: %v %v", live, err)
 	}
 	for _, name := range l.asked {
-		if !strings.HasPrefix(name, "git ") && name != "go list" && name != "go test" {
+		if !strings.HasPrefix(name, "git ") && name != "go list" && name != "go test" && name != "go env" {
 			t.Errorf("it started %s", name)
 		}
 	}

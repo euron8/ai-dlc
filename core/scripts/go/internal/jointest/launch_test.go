@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/basetest/routine"
 )
 
 // moduleRoot is the directory that holds go.mod, found by walking up from this package.
@@ -486,23 +487,44 @@ func TestLaunchHookMode(t *testing.T) {
 	}
 }
 
-// A test ends only when the build a call left behind has ended: here one that takes a second and then writes a
-// file outside the tree.
+// A test ends only when the build a call left behind has ended: here one that ends once the tree's clean-up is seen to wait for it,
+// and writes a file outside the tree then.
 func TestLaunchTreeWaitsForWhatACallLeavesBehind(t *testing.T) {
 	basetest.Beside(t)
-	ended := filepath.Join(t.TempDir(), "ended")
-	t.Run("the call", func(t *testing.T) {
+	outside := t.TempDir()
+	ended, end := filepath.Join(outside, "ended"), filepath.Join(outside, "end")
+	over, told, waited := make(chan struct{}), make(chan struct{}), false
+	if !t.Run("the call", func(t *testing.T) {
+		t.Cleanup(func() { close(over) }) // the last of the clean-ups: the tree's are done
 		tr := newTree(t)
-		slow := "#!/bin/sh\n[ \"$1\" != env ] || { echo go1.99; exit 0; }\nsleep 1\necho x > '" + ended + "'\nexit 1\n"
+		t.Cleanup(func() { // before the tree's, on the goroutine that runs them all
+			cleaner := routine.Self()
+			go func() {
+				defer close(told)
+				routine.Until(func() bool { waited = cleaner.In("io.Copy"); return waited }, func() bool {
+					select {
+					case <-over:
+						return true
+					default:
+						return false
+					}
+				})
+				os.WriteFile(end, nil, 0o644)
+			}()
+		})
+		slow := "#!/bin/sh\n[ \"$1\" != env ] || { echo go1.99; exit 0; }\nwhile [ ! -e '" + end + "' ] && kill -0 " + strconv.Itoa(os.Getpid()) + " 2>/dev/null; do sleep 0.05; done\necho x > '" + ended + "'\nexit 1\n"
 		if err := os.WriteFile(filepath.Join(tr.gobin, "go"), []byte(slow), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if r := tr.run(true, "{}", "launch", "ai-dlc-hook", "PreToolUse"); r.exit != 2 || !strings.Contains(r.stderr, "ai-dlc hooks are building; retry") {
 			t.Fatalf("the build goes behind the call: %+v", r)
 		}
-	})
-	if _, err := os.Stat(ended); err != nil {
-		t.Errorf("the test ended before the build it had started: %v", err)
+	}) {
+		return // it has said why, and may have ended before anything could close told
+	}
+	_, err := os.Stat(ended)
+	if <-told; err != nil || !waited {
+		t.Errorf("the test ended before the build it had started: %v; its clean-up waited: %v", err, waited)
 	}
 }
 

@@ -631,14 +631,25 @@ func TestSelfupPushHookShapes(t *testing.T) {
 	x := selfupPushWorldMake(t)
 	again := x.save()
 	at := filepath.Join(x.w.Root, ".git/hooks/pre-push")
+	run, toEnd := x.w.Run, 0
+	x.w.Run = func(c base.Cmd) base.Out {
+		if c.Argv[0] == at { // what a child prints after the file has ended is heard only by a call like this
+			if toEnd++; !c.ToOutputEnd {
+				t.Errorf("%q is not read to its output's end", c.Argv)
+			}
+		}
+		return run(c)
+	}
 	for name, k := range map[string]struct {
 		lay         func()
 		first, says string
 	}{
 		"none":           {func() { os.Remove(at) }, "PUSHED\n", "git runs no pre-push file here"},
 		"not executable": {func() { os.Chmod(at, 0o644) }, "PUSHED\n", "git runs no pre-push file here"},
-		"late":           {func() { x.hook("#!/bin/sh\nsleep 1\necho late >&2\nexit 5\n") }, "HOOK-REFUSED 5 ", "late\n"},
-		"a child left":   {func() { x.hook("#!/bin/sh\n(sleep 3; echo from the child) &\necho mine\n") }, "PUSHED\n", "from the child\n"},
+		"late":           {func() { x.hook("#!/bin/sh\necho late >&2\nexit 5\n") }, "HOOK-REFUSED 5 ", "late\n"},
+		"a child left": {func() {
+			x.hook("#!/bin/sh\n(while kill -0 $$ 2>/dev/null; do sleep 0.05; done; echo from the child) &\necho mine\n")
+		}, "PUSHED\n", "from the child\n"},
 		"in the settings too": {func() {
 			x.git("config", "hook.mine.event", "pre-push")
 			x.git("config", "hook.mine.command", "sed 's/^/mine: /'; :")
@@ -652,6 +663,9 @@ func TestSelfupPushHookShapes(t *testing.T) {
 		if r, out := x.push(); !strings.HasPrefix(out, k.first) || !strings.Contains(x.c.Stderr(), k.says) || (x.remote() != "") != (r.Exit == 0) {
 			t.Errorf("%s: %+v\n%s\n%s", name, r, out, x.c.Stderr())
 		}
+	}
+	if toEnd == 0 {
+		t.Error("the pre-push file's own call was never seen")
 	}
 	// The branch is on the remote already: git feeds its pre-push file nothing, and so do we.
 	again()

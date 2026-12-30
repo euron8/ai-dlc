@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -63,8 +64,18 @@ func askInit(options ...string) ([]madeFile, error) {
 	return made, err
 }
 
-// initRepo makes root an empty git repository on branch main.
+// initRepo makes root an empty git repository on branch main, with all that git init makes but the sample hooks.
 func initRepo(root string) error { return layEmpty(filepath.Join(root, ".git"), emptyRepo) }
+
+// needed is what of it git asks for before it takes a directory for a repository, and the settings. git makes what it needs of the
+// rest when it first writes there, but never description, hooks or info/exclude: a test that puts a file into .git/hooks or
+// .git/info makes that directory.
+var needed = []string{"", "/HEAD", "/config", "/objects", "/refs"}
+
+var neededRepo = sync.OnceValues(func() ([]madeFile, error) {
+	made, err := emptyRepo()
+	return slices.DeleteFunc(slices.Clone(made), func(f madeFile) bool { return !slices.Contains(needed, f.path) }), err
+})
 
 // layEmpty writes an empty repository's git directory at gitDir, which is not there yet.
 func layEmpty(gitDir string, asked func() ([]madeFile, error)) error {

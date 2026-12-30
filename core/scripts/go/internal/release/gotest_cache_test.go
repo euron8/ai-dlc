@@ -65,13 +65,13 @@ func TestGoCacheDue(t *testing.T) {
 			t.Errorf("a stamp %v old: due %v from %x, %v; want %v from a7", age, got, from, err, want)
 		}
 	}
-	for text, want := range map[string]int{"1\n": 0, "1": 0, "1 00\n": 0, "1 09\n": 9, "1 1e\n": 0x1e, "1 ff\n": 255} {
+	for text, want := range map[string]int{"1 1f": 0x1f, "1 00\n": 0, "1 09\n": 9, "1 1e\n": 0x1e, "1 ff\n": 255} {
 		if got, from, err := goCacheDue([]byte(text), now); err != nil || !got || from != want {
 			t.Errorf("%q: due %v from %x, %v; want it due from %x", text, got, from, err, want)
 		}
 	}
 	for _, bad := range []string{
-		"", "\n", "yesterday\n", "1\n2\n", strings.Repeat("9", 10000), " ab\n", "x ab\n",
+		"", "\n", "yesterday\n", "1", "1\n", "1\n2\n", strings.Repeat("9", 10000), " ab\n", "x ab\n",
 		"1 \n", "1 a\n", "1 AB\n", "1 aB\n", "1 0ab\n", "1 100\n", "1 +a\n", "1 zz\n", "1  ab\n", "1 ab \n", "1 ab 2\n", "1 ab\n\n", "1\tab\n", "1 ab\x00\n", "1 " + strings.Repeat("a", 10000),
 	} {
 		if _, _, err := goCacheDue([]byte(bad), now); err == nil || !strings.HasPrefix(err.Error(), "it holds no time and place: ") || len(err.Error()) > 90 {
@@ -101,16 +101,13 @@ func TestGoTestFlags(t *testing.T) {
 // cacheLab is a goTestLab with a Go cache of its own in the test's directory.
 type cacheLab struct {
 	*goTestLab
-	cache, stamp, main string
+	cache, stamp, main string                        // the cache by its physical path, the stamp beside it
 	later              func(call, path string) error // set by a case for the calls after its own
 }
 
 func newCacheLab(t *testing.T) *cacheLab {
 	l := &cacheLab{goTestLab: newGoTestLab(t)}
 	l.main = l.w.Root
-	keep := l.dir() + "/keep"
-	l.c.SetEnv(goTestCacheEnv, keep)
-	l.stamp = keep + "/" + goCacheStamp
 	l.use(l.dir() + "/go-build")
 	return l
 }
@@ -131,7 +128,7 @@ func (l *cacheLab) must(err error) {
 // use makes a cache at dir, with one entry to remove, and has `go env GOCACHE` name it.
 func (l *cacheLab) use(dir string) {
 	l.Helper()
-	l.cache = dir
+	l.cache, l.stamp = dir, dir+goCacheStamp
 	l.file("trim.txt", 0, 0)
 	l.file("README", 0, 0)
 	l.file("00/old-a", 0, 30*time.Hour)
@@ -281,13 +278,13 @@ func TestGoTestAnswersWithoutATrim(t *testing.T) {
 	}
 }
 
-// Every reason not to trim, each a small step from a cache that is trimmed. A refused trim says one line, removes nothing and leaves no stamp.
-// Beside a live gate go is not even asked: its failure would be the reason given.
+// Every reason not to trim, each a small step from a cache that is trimmed. A refused trim says one line, removes nothing and leaves no stamp
+// and no lock, neither beside the cache nor beside the path that go printed.
 func TestGoCacheRefusals(t *testing.T) {
 	t.Parallel()
 	moved := func(l *cacheLab, to string) {
 		l.must(os.Rename(l.cache, to))
-		l.cache = to
+		l.cache, l.stamp = to, to+goCacheStamp
 	}
 	linked := func(l *cacheLab, from string) {
 		l.must(os.Symlink(l.cache, from))
@@ -323,16 +320,16 @@ func TestGoCacheRefusals(t *testing.T) {
 			l.must(os.Mkdir(l.main, 0o755))
 			l.use(filepath.Dir(l.main) + "/go-build")
 		}, ""},
-		"it holds the main checkout":   {func(l *cacheLab) { l.main = l.cache + "/x/main"; l.must(os.MkdirAll(l.main, 0o755)) }, "or holds it"},
-		"the checkout by another name": {func(l *cacheLab) { l.w.FS = base.FSOver(oneDir{l.w.FS, filepath.Dir(l.cache), l.w.Root}, l.w.FS) }, "is in this repository"},
-		"the checkout cannot be asked": {func(l *cacheLab) { l.main = l.dir() + "/none" }, "cannot be read"},
-		"no place for the stamp":       {func(l *cacheLab) { l.c.SetEnv(goTestCacheEnv, "keep") }, "is 'keep', no absolute path"},
-		"the stamp cannot be read":     {func(l *cacheLab) { l.must(os.MkdirAll(l.stamp, 0o755)) }, "cannot be read"},
+		"it holds the main checkout":      {func(l *cacheLab) { l.main = l.cache + "/x/main"; l.must(os.MkdirAll(l.main, 0o755)) }, "or holds it"},
+		"the checkout by another name":    {func(l *cacheLab) { l.w.FS = base.FSOver(oneDir{l.w.FS, filepath.Dir(l.cache), l.w.Root}, l.w.FS) }, "is in this repository"},
+		"the checkout cannot be asked":    {func(l *cacheLab) { l.main = l.dir() + "/none" }, "cannot be read"},
+		"the programs' place is relative": {func(l *cacheLab) { l.c.SetEnv(goTestCacheEnv, "keep") }, ""},
+		"the stamp cannot be read":        {func(l *cacheLab) { l.must(os.MkdirAll(l.stamp, 0o755)) }, "cannot be read"},
 		"the stamp holds no time": {func(l *cacheLab) {
 			l.setStamp("x")
 		}, "holds no time"},
 		"the stamp cannot be written": {func(l *cacheLab) { l.asked(failing("write", goCacheStamp)) }, "cannot be written: refused"},
-		"a gate is live":              {func(l *cacheLab) { l.gate(true); l.goEnv.Exit = 2 }, "a push gate runs (pid " + itoa(goTestGate) + ")"},
+		"a gate is live":              {func(l *cacheLab) { l.gate(true) }, "a push gate runs (pid " + itoa(goTestGate) + ")"},
 		"a gate begins before the work": {func(l *cacheLab) {
 			l.asked(func(call, path string) error {
 				if call == "lstat" && strings.HasSuffix(path, "/trim.txt") {
@@ -350,6 +347,8 @@ func TestGoCacheRefusals(t *testing.T) {
 			t.Parallel()
 			l := newCacheLab(t)
 			c.set(l)
+			_, err := os.Lstat(l.stamp + ".lock")
+			held := err == nil
 			said := l.trim()
 			if c.want == "" {
 				if !strings.Contains(said, "0.0 GiB after, 1 file(s) removed\n") || l.there("00/old-a") {
@@ -365,6 +364,13 @@ func TestGoCacheRefusals(t *testing.T) {
 			}
 			if st, err := os.Stat(l.stamp); err == nil && st.Mode().IsRegular() && st.Size() > 1 {
 				t.Error("a stamp was left")
+			}
+			if _, err := os.Lstat(l.stamp + ".lock"); err == nil && !held {
+				t.Error("a lock was left")
+			}
+			printed := strings.TrimSuffix(string(l.goEnv.Stdout), "\n")
+			if left, err := filepath.Glob(printed + goCacheStamp + "*"); err != nil || strings.HasPrefix(printed, "/") && printed != l.cache && len(left) > 0 {
+				t.Errorf("left beside the path that go printed: %v %v", left, err)
 			}
 		})
 	}
@@ -400,7 +406,70 @@ func (f oneDir) SameFile(a, b string) (bool, error) {
 	return f.FS.SameFile(a, b)
 }
 
-// One trim an hour, for every run that keeps its stamp in the same place; between two trims nothing is said and nothing removed.
+// home gives the runs that follow a HOME of their own, and no other place for their programs.
+func (l *cacheLab) home() {
+	l.c.SetEnv("HOME", l.dir())
+	l.c.SetEnv(goTestCacheEnv, "")
+}
+
+// The hour is the cache's, not that of a HOME: of two runs with a HOME each and one cache the second does nothing and says nothing. It finds
+// the lock of the first too. Another cache has an hour of its own, and a cache asked for through a link is the same cache.
+func TestGoCacheHourIsTheCaches(t *testing.T) {
+	t.Parallel()
+	l := newCacheLab(t)
+	one := l.cache
+	trims := func(what string, want bool) {
+		t.Helper()
+		l.file("00/old-a", 0, 100*time.Hour)
+		said := l.trim()
+		if l.there("00/old-a") == want || strings.Contains(said, "1 file(s) removed\n") != want || !want && said != "" {
+			t.Errorf("%s: trimmed is not %v: %q", what, want, said)
+		}
+	}
+	l.home()
+	trims("the first run", true)
+	l.home()
+	trims("a run with another HOME", false)
+
+	up := l.dir() + "/up"
+	l.must(os.Symlink(filepath.Dir(one), up))
+	l.goEnv.Stdout = []byte(up + "/go-build\n")
+	trims("a link above the cache", false)
+	link := l.dir() + "/go-build"
+	l.must(os.Symlink(one, link))
+	l.goEnv.Stdout = []byte(link + "\n")
+	trims("a link to the cache", false)
+	if left, err := filepath.Glob(link + goCacheStamp + "*"); err != nil || len(left) > 0 {
+		t.Errorf("left beside the link: %v %v", left, err)
+	}
+
+	l.use(l.dir() + "/go-build")
+	trims("another cache", true)
+	trims("another cache again", false)
+	l.c.Advance(time.Hour - time.Second)
+	l.cache, l.stamp = one, one+goCacheStamp
+	l.goEnv.Stdout = []byte(one + "\n")
+	trims("the first cache, just within its hour", false)
+	l.c.Advance(time.Second)
+
+	l.home()
+	other, met, inner := l.w.Lock, false, ""
+	l.w.Lock = func(s base.LockSpec) (func(), error) {
+		unlock, err := other(s)
+		if err == nil && !met { // while this run holds the lock, one with another HOME comes
+			met = true
+			l.home()
+			inner = l.trim()
+		}
+		return unlock, err
+	}
+	trims("an hour later", true)
+	if !strings.Contains(inner, "did not trim Go's build cache: another run is at it") || strings.Count(inner, "\n") != 1 {
+		t.Errorf("a run beside one that holds the lock said %q", inner)
+	}
+}
+
+// One trim an hour; between two trims nothing is said and nothing removed.
 func TestGoCacheTrimsOnceAnHour(t *testing.T) {
 	t.Parallel()
 	l := newCacheLab(t)
@@ -426,6 +495,13 @@ func TestGoCacheTrimsOnceAnHour(t *testing.T) {
 	}
 	if said := l.trim(); !met || said != "" || !l.there("00/old-a") {
 		t.Errorf("a second trim in the hour: lock taken %v, said %q", met, said)
+	}
+	// Another run is still at the trim that wrote the stamp: this one does not ask for the lock.
+	l.setStamp(goCacheStampText(l.w.Now(), 0))
+	l.locked(true)
+	met = false
+	if said := l.trim(); met || said != "" || !l.there("00/old-a") {
+		t.Errorf("a run beside the hour's trim: lock asked %v, said %q", met, said)
 	}
 }
 
@@ -575,7 +651,7 @@ func TestGoCacheGoesRound(t *testing.T) {
 		stamps string // the place in the stamp after it
 	}{
 		"no stamp":                    {"", "", 0, "", "256 of its 256 directories done, from 00 on: they held 0.0 GiB before, 0.0 GiB after, 5 file(s) removed\n", "00"},
-		"a stamp of the old form":     {"1\n", "00", 0, "fd/old-a fe/old-a ff/old-a 01/old-a", "1 of its 256 directories done, from 00 on: ", "01"},
+		"stopped after the first":     {"1 00\n", "00", 0, "fd/old-a fe/old-a ff/old-a 01/old-a", "1 of its 256 directories done, from 00 on: ", "01"},
 		"a place in the middle":       {"1 fe\n", "", 0, "", "256 of its 256 directories done, from fe on: they held 0.0 GiB before, 0.0 GiB after, 5 file(s) removed\n", "fe"},
 		"past ff":                     {"1 fe\n", "00", 0, "fd/old-a 01/old-a", "3 of its 256 directories done, from fe on: ", "01"},
 		"up to ff":                    {"1 fe\n", "ff", 0, "fd/old-a 00/old-a 01/old-a", "2 of its 256 directories done, from fe on: ", "00"},
