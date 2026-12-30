@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
 
 // The rule binds a review from the commit that brought it. Two things may have brought it, each in either
@@ -29,9 +30,9 @@ type carriedRepo struct {
 	why    string   // gitignored or untracked
 }
 
-// carriedGit runs git in dir, blind to a repository the caller's environment names.
+// carriedGit runs git in dir, blind to a repository the caller's environment names, with git's words untranslated.
 func carriedGit(w base.World, dir string, args ...string) base.Out {
-	return w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git"}, args...),
+	return w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git"}, args...), Env: []string{"LC_ALL=C"},
 		Unset: base.GitVars()})
 }
 
@@ -47,6 +48,9 @@ func carriedLocate(w base.World, file string) (r carriedRepo, refused string) {
 	out := carriedGit(w, carriedDir(file), "rev-parse", "--show-toplevel")
 	r.top = strings.TrimSuffix(string(out.Stdout), "\n")
 	if !carriedRan(out) || r.top == "" {
+		if !carriedRan(out) && !record.NoRepository(w, carriedDir(file), out) {
+			return carriedRepo{}, carriedDir(file) + ": git does not say which repository this is" + base.GitSaid(out)
+		}
 		return carriedRepo{}, ""
 	}
 	out = carriedGit(w, r.top, "rev-parse", "--is-shallow-repository")
@@ -56,17 +60,27 @@ func carriedLocate(w base.World, file string) (r carriedRepo, refused string) {
 	if carriedFirst(out.Stdout) == "true" {
 		return r, r.top + " is a shallow repository; the commit that first added this rule cannot be found in a truncated history (git fetch --unshallow)"
 	}
-	first := func(paths []string) (string, bool) {
+	unborn := false
+	first := func(paths []string) (string, string) {
 		out := carriedGit(w, r.top, append([]string{"-c", "log.showSignature=false", "log", "--diff-filter=A", "--reverse", "--format=%H", "HEAD", "--"}, paths...)...)
-		return carriedFirst(out.Stdout), carriedRan(out)
+		if !carriedRan(out) {
+			if head := carriedGit(w, r.top, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); head.Err == nil && head.Exit == 1 {
+				if _, unread := record.RefUnread(func(args ...string) base.Out { return carriedGit(w, r.top, args...) }, "HEAD"); !unread {
+					unborn = true // no commit yet: nothing was added before the rule
+					return "", ""
+				}
+			}
+			return "", r.top + ": git does not read the history, so the commit that first added this rule cannot be found" + base.GitSaid(out)
+		}
+		return carriedFirst(out.Stdout), ""
 	}
-	old, ok := first(carriedOldPaths)
-	if !ok {
-		return r, ""
+	old, refused := first(carriedOldPaths)
+	if refused != "" || unborn {
+		return r, refused
 	}
-	module, ok := first(carriedGoPaths)
-	if !ok {
-		return r, ""
+	module, refused := first(carriedGoPaths)
+	if refused != "" {
+		return r, refused
 	}
 	r.known, r.older = true, old != ""
 	for _, c := range []string{old, module} {
@@ -103,39 +117,47 @@ func (r *carriedRepo) carriedLoose(w base.World, paths []string) (refused string
 }
 
 // carriedBefore says whether a file (a physical path) was added by a commit from before the rule, and which. A
-// file no commit adds is new, and a question git cannot answer never puts a file before the rule.
-func (r carriedRepo) carriedBefore(w base.World, file string) (added string, before bool) {
+// file no commit adds is new. refused is why git does not say.
+func (r carriedRepo) carriedBefore(w base.World, file string) (added string, before bool, refused string) {
 	if !r.known || r.loose != "" || len(r.epochs) == 0 || !strings.HasPrefix(file, r.top+"/") {
-		return "", false
+		return "", false, ""
+	}
+	unsaid := func(out base.Out) string {
+		return r.top + ": git does not say whether " + file + " is from before this rule" + base.GitSaid(out)
 	}
 	out := carriedGit(w, r.top, "-c", "log.showSignature=false", "log", "--diff-filter=A", "--format=%H", "-1", "HEAD", "--", file)
-	if added = carriedFirst(out.Stdout); !carriedRan(out) || added == "" {
-		return "", false
+	if !carriedRan(out) {
+		return "", false, unsaid(out)
+	}
+	if added = carriedFirst(out.Stdout); added == "" {
+		return "", false, ""
 	}
 	for _, e := range r.epochs {
-		if out := carriedGit(w, r.top, "merge-base", "--is-ancestor", e, added); out.Err != nil || out.Exit != 1 {
-			return added, false
+		if out := carriedGit(w, r.top, "merge-base", "--is-ancestor", e, added); carriedRan(out) {
+			return added, false, ""
+		} else if out.Err != nil || out.Exit != 1 {
+			return "", false, unsaid(out)
 		}
 	}
-	return added, true
+	return added, true, ""
 }
 
-// carriedPending is why a review predates the rule; "" when the rule binds it.
-func (r carriedRepo) carriedPending(w base.World, file string) string {
+// carriedPending is why a review predates the rule; "" when the rule binds it. refused is why git does not say.
+func (r carriedRepo) carriedPending(w base.World, file string) (why, refused string) {
 	if !r.known || r.loose != "" {
-		return ""
+		return "", ""
 	}
 	if len(r.epochs) == 0 {
-		return "no commit on the history of HEAD in " + r.top + " adds it"
+		return "no commit on the history of HEAD in " + r.top + " adds it", ""
 	}
-	added, before := r.carriedBefore(w, file)
+	added, before, refused := r.carriedBefore(w, file)
 	if !before {
-		return ""
+		return "", refused
 	}
 	if len(r.epochs) == 2 {
-		return fmt.Sprintf("the review was added at %.12s, which descends from neither %.12s nor %.12s (the commits that first added the rule)", added, r.epochs[0], r.epochs[1])
+		return fmt.Sprintf("the review was added at %.12s, which descends from neither %.12s nor %.12s (the commits that first added the rule)", added, r.epochs[0], r.epochs[1]), ""
 	}
-	return fmt.Sprintf("the review was added at %.12s, which does not descend from %.12s (the first commit that added the rule)", added, r.epochs[0])
+	return fmt.Sprintf("the review was added at %.12s, which does not descend from %.12s (the first commit that added the rule)", added, r.epochs[0]), ""
 }
 
 // carriedLegacy says which role file a gate-2 pass ran against, when that file asks for no carried: lines; "" when
@@ -149,8 +171,8 @@ func (r carriedRepo) carriedLegacy(w base.World, review []byte) (legacy, refused
 	sha, why := carriedSha(review)
 	if why == "" {
 		out := carriedGit(w, r.top, "rev-parse", "-q", "--verify", sha+"^{commit}")
-		if out.Err != nil || out.Exit > 1 {
-			return "", r.top + ": git does not say whether " + carriedShaField + " " + sha + " names a commit"
+		if out.Err != nil || out.Exit > 1 || out.Exit == 1 && record.ObjectUnread(out) {
+			return "", r.top + ": git does not say whether " + carriedShaField + " " + sha + " names a commit" + base.GitSaid(out)
 		}
 		if out.Exit != 0 {
 			why = "its " + carriedShaField + " " + sha + " names no commit in " + r.top

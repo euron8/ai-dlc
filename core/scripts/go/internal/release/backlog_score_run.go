@@ -28,17 +28,21 @@ type backlogScorer struct {
 
 // backlogScoreStart resolves the base and records what the caller's checkout looks like.
 func backlogScoreStart(r *backlogRun) (*backlogScorer, error) {
-	out := backlogGit(r.W, r.L.Top, "rev-parse", "--verify", "--quiet", r.Base+"^{commit}")
-	if out.Err != nil || out.Exit != 0 {
+	at, is, err := backlogCommit(r.W, r.L.Top, r.Base)
+	if err != nil {
+		return nil, fmt.Errorf("%w; nothing was judged", err)
+	}
+	if !is {
 		return nil, fmt.Errorf("the base ref %s names no commit; nothing was judged", r.Base)
 	}
-	s := &backlogScorer{r: r, base: strings.TrimRight(string(out.Stdout), "\n")}
+	s := &backlogScorer{r: r, base: at}
 	ls := backlogGit(r.W, r.L.Top, "ls-tree", "-r", "--name-only", r.Head)
-	s.first, _, _ = strings.Cut(string(ls.Stdout), "\n")
-	if ls.Err != nil || ls.Exit != 0 || s.first == "" {
+	if ls.Err != nil || ls.Exit != 0 {
+		return nil, fmt.Errorf("git did not list the files of the commit %s%s; nothing was judged", r.Head, base.GitSaid(ls))
+	}
+	if s.first, _, _ = strings.Cut(string(ls.Stdout), "\n"); s.first == "" {
 		return nil, fmt.Errorf("the commit %s holds no file, so no checkout of it can be shown to be whole; nothing was judged", r.Head)
 	}
-	var err error
 	s.before, err = s.caller()
 	return s, err
 }
@@ -151,14 +155,13 @@ const (
 
 // backlogScoreReason says why a receipt that ran in tree measured nothing, or "" when it measured: "exit-<n>",
 // "own-shell", or one of the three answers above about a script the receipt was to run and that is not in tree.
-// l3base is the commit asked whether it holds that script, "" for none. What cannot be told is never the
-// answer that excuses the receipt.
-func backlogScoreReason(w base.World, exit int, stderr []byte, tree, receipt, l3base string) string {
+// l3base is the commit asked whether it holds that script, "" for none. The error is a git that did not say.
+func backlogScoreReason(w base.World, exit int, stderr []byte, tree, receipt, l3base string) (string, error) {
 	if m := backlogScoreNoAnswer(exit, stderr); m != "" {
-		return m
+		return m, nil
 	}
 	if exit != 1 && exit != 127 {
-		return ""
+		return "", nil
 	}
 	for _, op := range backlogScoreDriverOps(receipt) {
 		if exit == 1 && !op.Opt {
@@ -168,34 +171,36 @@ func backlogScoreReason(w base.World, exit int, stderr []byte, tree, receipt, l3
 			continue
 		}
 		if l3base == "" {
-			return backlogScoreNoBase
+			return backlogScoreNoBase, nil
 		}
 		p, ok := backlogScoreTreePath(op.Path)
 		if !ok {
-			return backlogScoreRemoved
+			return backlogScoreRemoved, nil
 		}
 		_, had, err := backlogScoreAt(w, tree, l3base, p)
 		switch {
 		case err != nil:
-			return backlogScoreNoBase
+			return "", err
 		case had:
-			return backlogScoreRemoved
+			return backlogScoreRemoved, nil
 		}
-		return backlogScoreNeverBuilt
+		return backlogScoreNeverBuilt, nil
 	}
-	return ""
+	return "", nil
 }
 
 // noAnswer is backlogScoreReason against both the base ref's commit and the merge-base: a script either of
 // them holds is not one that was never built. why is the reason in words, "" when the run measured.
-func (s *backlogScorer) noAnswer(dir, text string, out base.Out) (member, why string) {
+func (s *backlogScorer) noAnswer(dir, text string, out base.Out) (member, why string, err error) {
 	for _, rev := range []string{s.base, s.r.MergeBase} {
-		member = backlogScoreReason(s.r.W, out.Exit, out.Stderr, dir, text, rev)
+		if member, err = backlogScoreReason(s.r.W, out.Exit, out.Stderr, dir, text, rev); err != nil {
+			return "", "", err
+		}
 		if member != backlogScoreNeverBuilt {
 			break
 		}
 	}
-	return member, backlogScoreSay(member, out.Exit, out.Stderr)
+	return member, backlogScoreSay(member, out.Exit, out.Stderr), nil
 }
 
 // files returns the paths a one-liner names that are files in a checkout.
@@ -288,7 +293,10 @@ func (s *backlogScorer) score(e backlogEntry) (backlogScoreRow, error) {
 	if err != nil {
 		return fail(err)
 	}
-	member, why := s.noAnswer(first, text, one)
+	member, why, err := s.noAnswer(first, text, one)
+	if err != nil {
+		return fail(err)
+	}
 	paths := s.files(first, text)
 
 	// The second run is no retry: two exits at one commit are the finding.
@@ -546,7 +554,10 @@ func (s *backlogScorer) confirm(e backlogEntry) (why, kind string, err error) {
 	if out.Exit == 0 {
 		return "", backlogScoreRan, nil
 	}
-	member, said := s.noAnswer(dir, plan.Text, out)
+	member, said, err := s.noAnswer(dir, plan.Text, out)
+	if err != nil {
+		return "", "", err
+	}
 	if member == "" {
 		return fmt.Sprintf("its receipt exits %d at the pushed commit, where a close needs 0", out.Exit), backlogScoreRan, nil
 	}

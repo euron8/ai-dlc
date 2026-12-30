@@ -66,22 +66,37 @@ func CloseCycleCommits(w base.World, args []string) base.Result {
 		return base.Refuse(w, "%s: cannot tell which sprint is under validation: %v", CloseCycleCommitsVerb, err)
 	}
 	f := closeCycleFacts{Branch: branch, Trunk: trunk, Log: log, LogPath: logPath, Range: rng, Sprint: sprint}
-	exists := map[string]bool{}
+	var shas []string
 	for _, group := range closeCycleToLook(f) {
-		for _, sha := range group {
-			if _, known := exists[sha]; !known {
-				o := closeGit(w, w.Root, "cat-file", "-e", sha)
-				if o.Err != nil {
-					return closeCycleGitBroken(w, "look for commit "+sha, o)
-				}
-				exists[sha] = o.Exit == 0
-			}
-			if !exists[sha] {
-				break
-			}
-		}
+		shas = append(shas, group...)
+	}
+	exists, o, ok := closeCycleThere(w, shas)
+	if !ok {
+		return closeCycleGitBroken(w, "look for the commits that the log cites", o)
 	}
 	return closeCycleEnd(w, closeCycleJudge(f, exists))
+}
+
+// closeCycleThere says which of the ids name a commit of the repository. ok is false when git did not say it of each:
+// it ends with 0 also for an id that names none, or several.
+func closeCycleThere(w base.World, shas []string) (exists map[string]bool, o base.Out, ok bool) {
+	exists = map[string]bool{}
+	if len(shas) == 0 {
+		return exists, o, true
+	}
+	// With "^{commit}", for without it git calls a commit whose file it cannot read missing.
+	o = w.Run(base.Cmd{Dir: w.Root, Argv: []string{"git", "cat-file", "--batch-check"}, Env: []string{"LC_ALL=C"}, Unset: closeGitUnset,
+		Stdin: []byte(strings.Join(shas, "^{commit}\n") + "^{commit}\n")})
+	lines := strings.Split(strings.TrimSuffix(string(o.Stdout), "\n"), "\n")
+	if o.Err != nil || o.Exit != 0 || len(lines) != len(shas) {
+		return nil, o, false
+	}
+	all := true
+	for i, sha := range shas {
+		exists[sha] = strings.Contains(lines[i], " commit ")
+		all = all && exists[sha]
+	}
+	return exists, o, all || !record.ObjectUnread(o)
 }
 
 // closeCycleUnder is the sprint under validation: the branch's name, then the implementation copy of the
@@ -115,13 +130,20 @@ func closeCycleUnder(w base.World, branch string, log record.CloseCycleLog) (clo
 }
 
 // closeCycleCount is how many commits a name leads to, "" when it leads to none. An error is a git that did
-// not run.
+// not say.
 func closeCycleCount(w base.World, name string) (string, error) {
 	o := closeGit(w, w.Root, "rev-list", "--count", "--end-of-options", name, "--")
-	if o.Err != nil || o.Exit != 0 {
-		return "", o.Err
+	if o.Err == nil && o.Exit == 0 {
+		return strings.TrimRight(string(o.Stdout), "\n"), nil
 	}
-	return strings.TrimRight(string(o.Stdout), "\n"), nil
+	// It ends alike for a name that leads to none and for a git that failed.
+	if none := closeGit(w, w.Root, "rev-parse", "--verify", "--quiet", "--end-of-options", name+"^{commit}"); o.Err == nil && none.Err == nil && none.Exit == 1 && !record.ObjectUnread(none) {
+		if o, unread := record.RefUnread(func(args ...string) base.Out { return closeGit(w, w.Root, args...) }, name); unread {
+			return "", fmt.Errorf("git could not read %s%s", name, base.GitSaid(o))
+		}
+		return "", nil
+	}
+	return "", fmt.Errorf("git could not count the commits of %s%s", name, base.GitSaid(o))
 }
 
 func closeCycleGitBroken(w base.World, what string, o base.Out) base.Result {

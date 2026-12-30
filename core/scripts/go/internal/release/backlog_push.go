@@ -36,12 +36,22 @@ func backlogRunOpen(w base.World, baseRef string, lim backlogLimits) (*backlogRu
 	if r.Common, err = backlogCommonDir(w, l.Top); err != nil {
 		return nil, err
 	}
-	head := backlogGit(w, l.Top, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
-	if head.Err != nil || head.Exit != 0 {
+	head, is, err := backlogCommit(w, l.Top, "HEAD")
+	if err != nil {
+		return nil, fmt.Errorf("the tree %s: %w", l.Top, err)
+	}
+	if !is {
 		return nil, fmt.Errorf("the tree %s has no commit, so nothing can be checked out or compared", l.Top)
 	}
-	r.Head = strings.TrimRight(string(head.Stdout), "\n")
-	if mb := backlogGit(w, l.Top, "merge-base", baseRef, "HEAD"); mb.Err == nil && mb.Exit == 0 {
+	r.Head = head
+	mb := backlogGit(w, l.Top, "merge-base", baseRef, r.Head)
+	if mb.Err != nil || mb.Exit > 1 { // with 1 git says that they share none
+		if _, is, err := backlogCommit(w, l.Top, baseRef); err != nil {
+			return nil, err
+		} else if is || mb.Err != nil {
+			return nil, fmt.Errorf("git could not look for the commit that %s and HEAD share%s", baseRef, base.GitSaid(mb))
+		}
+	} else {
 		r.MergeBase = strings.TrimRight(string(mb.Stdout), "\n")
 	}
 	if key := w.Env(backlogReentryEnv); key != "" && key == backlogReentryKey(r.Common, l.Top, l.Path) {

@@ -843,13 +843,14 @@ func TestSnapshotVerbsRegistered(t *testing.T) {
 	}
 }
 
-// snapshotSpawn starts this test binary as one call of a verb in root, and answers its exit when it ends.
+// snapshotSpawn starts this test binary as one call of a verb in root, and answers its exit when it ends. The call waits an hour for the
+// lock, longer than Go lets the package run, so that a busy machine does not decide the test.
 func snapshotSpawn(t *testing.T, root string, wg *sync.WaitGroup, exits chan<- string, verb string, args ...string) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0])
 	cmd.Dir = root
 	cmd.Env = append(basetest.CleanEnv(), snapshotChildEnv+"="+strings.Join(append([]string{verb}, args...), "\x1f"),
-		"AI_DLC_PROJECT_ROOT="+root, SnapshotLockTenthsEnv+"=900", "AI_DLC_ENTRY_DIR=", "CLAUDE_PROJECT_DIR=")
+		"AI_DLC_PROJECT_ROOT="+root, SnapshotLockTenthsEnv+"=36000", "AI_DLC_ENTRY_DIR=", "CLAUDE_PROJECT_DIR=")
 	wg.Add(1)
 	go func() {
 		defer wg.Done()

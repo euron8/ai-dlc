@@ -3,9 +3,11 @@ package state
 import (
 	"bytes"
 	"errors"
+	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
 
 // Moving whole entries of a file to its archive.
@@ -19,6 +21,7 @@ type retroArchiveRule struct {
 	label, live, archive string // the word it prints, and the two files from the root
 	min, max             int
 	head                 string
+	stays                string // the status of an entry that never leaves the live file; "" is none
 }
 
 // retroBlock is the text from one start to the next, with the listed ids its heading carries.
@@ -163,6 +166,52 @@ func retroArchiveDecide(live, archive []byte, r retroArchiveRule, ids []string) 
 		}
 	}
 	return p
+}
+
+// retroStaying is each record of the listed live entries whose status keeps it where it is (held), and each other one
+// with a status field below a heading of level one (cut), where its entry ends: that field would stay behind and become
+// the status of the entry above. Each is given as the ids of its entry and a line. The whole file is read as
+// `check suppressions` reads it, and only when it holds a listed entry; an error means its entries cannot be told apart.
+func retroStaying(live []byte, r retroArchiveRule, ids []string) (held, cut []string, err error) {
+	if r.stays == "" {
+		return nil, nil, nil
+	}
+	listed := map[string]bool{}
+	for _, id := range ids {
+		listed[id] = true
+	}
+	var owner []string // per line: the listed ids of the entry it is in
+	hit := false
+	for _, b := range retroBlocks(live, r, listed) {
+		hit = hit || len(b.ids) > 0
+		for n := retroLineCount(b.text); n > 0; n-- {
+			owner = append(owner, strings.Join(b.ids, " "))
+		}
+	}
+	if !hit {
+		return nil, nil, nil
+	}
+	doc, err := record.SuppressEntriesParse(live)
+	if err != nil {
+		return nil, nil, err
+	}
+	at := func(ids string, line int) string { return ids + " (line " + strconv.Itoa(line) + ")" }
+	for _, e := range doc.Group(record.SuppressGroupField) {
+		ids := owner[e.Line-1]
+		if ids == "" {
+			continue
+		}
+		if e.Status == r.stays {
+			held = append(held, at(ids, e.Line))
+			continue
+		}
+		for _, s := range e.Statuses {
+			if owner[s.Line-1] == "" {
+				cut = append(cut, at(ids, s.Line))
+			}
+		}
+	}
+	return held, cut, nil
 }
 
 // retroAppend is a file with text added at its end, each on lines of its own.

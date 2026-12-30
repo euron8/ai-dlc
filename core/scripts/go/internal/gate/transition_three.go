@@ -140,6 +140,7 @@ func (t *transitionRun) arms(row transitionRow) {
 	}
 	o := transitionArms(t.w, armsAsk{Gate: GateImplementation3, Sprint: t.ask.Sprint, Step: transitionStep, Base: t.ask.Base, Sha: t.sha,
 		TranscriptDir: t.ask.Transcripts, Worktree: t.tree, Review: review, Stories: []string{t.ask.Story}})
+	t.said = append(t.said, armsReused(o)...)
 	if o.Exit != 0 {
 		t.armsFailed(o)
 		return
@@ -166,7 +167,7 @@ func (t *transitionRun) arms(row transitionRow) {
 		t.cannotRun("gate-run", t.again(), "%s ended with exit 0 and the nonce '%s'", ArmsVerb, oneLine(o.Nonce))
 		return
 	}
-	if _, _, err := record.CheckpointRecord(t.w, o.Nonce, "22", row.Verdict, oneLine(row.Note)); err != nil {
+	if _, _, err := record.CheckpointRecord(t.w, o.Nonce, checkSpawnLedger, row.Verdict, oneLine(row.Note)); err != nil {
 		t.cannotRun("check-22", "repair the ledger directory, then "+t.again(), "row 22 %s cannot be recorded at nonce %s: %v", row.Verdict, o.Nonce, err)
 		return
 	}

@@ -36,3 +36,16 @@ the same two `CLAUDE.md` lists under "## Deployment Commands".
 
 <!-- {smoke_test_command}: Your project's live smoke test command -->
 - Smoke test command: `{smoke_test_command}`
+
+## Deployment Verification Commands
+
+Read by `.claude/skills/ai-dlc/steps/deploy-validate.md` after a deploy. Both
+only read; neither changes the deployed system.
+
+<!-- {running_digest_command}: Prints the content digest of the artifact now
+     running in the target environment, or `none` when there is none to read -->
+- Running digest command: `{running_digest_command}`
+
+<!-- {function_verification_command}: Reads the record of the work the
+     deployed system has completed -->
+- Function verification command: `{function_verification_command}`

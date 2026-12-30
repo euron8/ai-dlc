@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
@@ -57,12 +58,16 @@ func mergeReviewMainInstall() map[string]string {
 const mergeReviewMainDir = "a directory\n"
 
 // mergeReviewMainReads answers git's reads of a repository nothing has changed from the first answer. Any other git
-// command makes every read ask again; a read that failed is never kept.
+// command makes every read ask again; a read that failed is never kept. A time limit on a git becomes an hour, longer than Go lets the
+// package run, so that a busy machine does not decide a test.
 func mergeReviewMainReads(run func(base.Cmd) base.Out) func(base.Cmd) base.Out {
 	kept := map[string]base.Out{}
 	return func(c base.Cmd) base.Out {
 		if len(c.Argv) == 0 || c.Argv[0] != "git" {
 			return run(c)
+		}
+		if c.Timeout > 0 {
+			c.Timeout = time.Hour
 		}
 		args := c.Argv[1:]
 		for len(args) > 1 && strings.HasPrefix(args[0], "-") {

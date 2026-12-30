@@ -1,6 +1,7 @@
 package record
 
 import (
+	"bytes"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -56,17 +57,59 @@ func NoRepository(w base.World, dir string, out base.Out) bool {
 	if out.Err != nil || !strings.HasPrefix(string(out.Stderr), "fatal: not a git repository (or any") {
 		return false
 	}
+	there, err := RepositoryAbove(w, dir)
+	return err == nil && !there
+}
+
+// RefUnread says whether git could not read what stands behind a name: a branch, a remote's branch or HEAD. It is asked
+// after a git that ended with 1 for the name, which it does alike for a name that leads to no commit, for a branch whose
+// file it cannot read, and for one that holds an id with nothing behind it: a branch that is there leads to a commit. The
+// words it looks for are git's own, so git is run with LC_ALL=C. out holds the reason. A git before 2.43 does not know
+// the question, and the name then leads to none.
+func RefUnread(git func(args ...string) base.Out, name string) (out base.Out, unread bool) {
+	refs := []string{"refs/heads/" + name, "refs/remotes/" + name}
+	if name == "HEAD" {
+		if out = git("symbolic-ref", "--quiet", "HEAD"); out.Err != nil || out.Exit != 0 {
+			return out, true
+		}
+		refs = []string{strings.TrimRight(string(out.Stdout), "\n")}
+	}
+	for _, ref := range refs {
+		out = git("show-ref", "--exists", ref)
+		// It ends with 1 too for a name below a branch's own file and for one that no file can have: no branch has them.
+		none := bytes.Contains(out.Stderr, []byte("Not a directory")) || bytes.Contains(out.Stderr, []byte("File name too long"))
+		if out.Err == nil && out.Exit == 0 { // git had no words for this
+			return base.Out{Exit: 1, Stderr: []byte(ref + " is there and leads to no commit\n")}, true
+		}
+		if out.Err != nil || out.Exit == 1 && !none {
+			return out, true
+		}
+	}
+	return out, false
+}
+
+// ObjectUnread says whether git could not look among its objects while it answered. For a short id it then says that there
+// is no such object, with this on Stderr alone; it says the same beside a good answer, so it is asked after a "no". Git is
+// run with LC_ALL=C.
+func ObjectUnread(out base.Out) bool {
+	return bytes.Contains(append([]byte("\n"), out.Stderr...), []byte("\nerror: unable to open "))
+}
+
+// RepositoryAbove says whether dir or a directory above it holds a repository's entry, by the disk alone. An error means
+// that it cannot be told.
+func RepositoryAbove(w base.World, dir string) (bool, error) {
 	at, err := base.PhysicalPath(w.FS, w.Cwd, dir)
 	if err != nil {
-		return false
+		return false, err
 	}
-	for {
-		if there, err := AdjudThere(w, at+"/.git"); err != nil || there {
-			return false
+	for ; ; at = at[:strings.LastIndexByte(at, '/')] {
+		if _, err := w.FS.Lstat(at + "/.git"); err == nil {
+			return true, nil
+		} else if !base.NothingThere(err) {
+			return false, err
 		}
 		if at == "" {
-			return true
+			return false, nil
 		}
-		at = at[:strings.LastIndexByte(at, '/')]
 	}
 }

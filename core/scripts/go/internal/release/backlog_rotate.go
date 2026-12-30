@@ -200,12 +200,12 @@ func BacklogRotate(w base.World, args []string) base.Result {
 		named := ""
 		switch {
 		case sha != "":
-			got := backlogGit(w, l.Dir, "cat-file", "-e", sha+"^{commit}")
-			if got.Err != nil {
-				return backlogCannot(w, verb, "git could not be started: %v", got.Err)
+			_, is, err := backlogCommit(w, l.Dir, sha)
+			if err != nil {
+				return backlogCannot(w, verb, "%v", err)
 			}
 			named = "sha " + sha + " resolves"
-			if got.Exit != 0 {
+			if !is {
 				named = "sha " + sha + " does not resolve"
 				refused = append(refused, e.Label+"  its close line's "+named+", so it attests to no commit of this repository")
 				worse("sha")

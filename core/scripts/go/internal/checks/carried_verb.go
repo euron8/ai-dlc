@@ -94,14 +94,17 @@ func (r carriedRepo) carriedNotes() []string {
 
 // carriedFrom reads a prior's findings. The prior is held to the heading form when it carries a reviewed sha and
 // was not added by a commit from before the rule. Only the older program's epoch lets a prior off: where the module
-// alone brought the rule, every review with a reviewed sha is held.
-func carriedFrom(w base.World, repo carriedRepo, prior carriedReview) []carriedPrior {
+// alone brought the rule, every review with a reviewed sha is held. refused is why git does not say when it was added.
+func carriedFrom(w base.World, repo carriedRepo, prior carriedReview) (priors []carriedPrior, refused string) {
 	held := carriedMarked(prior.data)
 	if held && repo.older {
-		_, before := repo.carriedBefore(w, prior.path)
+		_, before, no := repo.carriedBefore(w, prior.path)
+		if no != "" {
+			return nil, no
+		}
 		held = !before
 	}
-	return carriedPriors(prior.data, held)
+	return carriedPriors(prior.data, held), ""
 }
 
 // CarriedPair checks a pair: args are the review of pass M-1 and the review of pass M. Exit 0 when every finding
@@ -124,7 +127,11 @@ func CarriedPair(w base.World, args []string) base.Result {
 		return carriedRefuse(w, no)
 	}
 	skip := base.Result{Status: "SKIP", Reason: "pre-adoption"}
-	if why := repo.carriedPending(w, cur.path); why != "" {
+	why, no := repo.carriedPending(w, cur.path)
+	if no != "" {
+		return carriedRefuse(w, no)
+	}
+	if why != "" {
 		checksSay(w.Stdout, "PENDING: %s predates the carried-findings rule; %s\n", cur.name, why)
 		return skip
 	}
@@ -143,7 +150,11 @@ func CarriedPair(w base.World, args []string) base.Result {
 			return skip
 		}
 	}
-	a := carriedDecidePair(prior.name, cur.name, carriedFrom(w, repo, prior), cur.data)
+	from, no := carriedFrom(w, repo, prior)
+	if no != "" {
+		return carriedRefuse(w, no)
+	}
+	a := carriedDecidePair(prior.name, cur.name, from, cur.data)
 	a.Notes = append(repo.carriedNotes(), a.Notes...)
 	if a.Refused != "" {
 		res := carriedRefuse(w, a.Refused)
@@ -174,7 +185,11 @@ func carriedAsk(w base.World, args []string, classes bool) (rows []string, res b
 	if no != "" {
 		return nil, carriedRefuse(w, no)
 	}
-	rows, fails, notes := carriedRows(prior.name, carriedFrom(w, repo, prior), classes)
+	from, no := carriedFrom(w, repo, prior)
+	if no != "" {
+		return nil, carriedRefuse(w, no)
+	}
+	rows, fails, notes := carriedRows(prior.name, from, classes)
 	carriedSay(w, fails, append(repo.carriedNotes(), notes...))
 	if len(fails) > 0 {
 		return rows, base.Result{Exit: 1, Values: map[string]string{"outcome": "uncarryable"}}

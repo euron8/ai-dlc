@@ -215,12 +215,9 @@ Documented so a future author doesn't add them:
   it like any role, including correcting the model on a `/bmad-party-mode`
   spawn; absent, `/bmad-party-mode` controls the model. Either way it is
   consumer config. Nothing to declare.
-- **`{running_digest_command}` / `{function_verification_command}`** in
-  `steps/deploy-validate.md`. These look identical to `{deploy_command}` /
-  `{smoke_test_command}` (same `<!-- {token}: ... -->` comment shape) but
-  have zero hits in `ai-dlc-setup/SKILL.md`'s STEP 2/3/4 "Files to replace
-  in" lists — they are not wired to any setup step. Ordinary content, not
-  exemption sites.
+- **`{running_digest_command}` / `{function_verification_command}`.** Setup fills
+  them in the project's own `docs/operator-runbooks/deploy-protocol.md`, which no
+  update writes. No step file or role file carries either token.
 - **The local-model (Ollama) line in `core/team-roles/dev.md`.** It documents a
   launch-time choice — the lead starts that teammate with the local model on the
   command line — so there is no `/model` switch and no value to preserve.

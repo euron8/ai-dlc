@@ -235,10 +235,7 @@ grep -rn '{[a-z_]*}' .claude/skills/ai-dlc/ .claude/team-roles/ \
 
 Replace the names the setup wizard asks about (`.claude/skills/ai-dlc-setup/SKILL.md`).
 Leave the others, such as `{sprint}`, `{planning_artifacts}` and `{skill}`: they are part of
-the pipeline's own text. `{running_digest_command}` and `{function_verification_command}` in
-`.claude/skills/ai-dlc/steps/deploy-validate.md` stand for commands of your project, but do
-not edit that file for them, because the gate counts it as a change to core. Give your
-commands in an override (`.claude/skills/ai-dlc/overrides/README.md`).
+the pipeline's own text.
 
 Key variables:
 
@@ -246,6 +243,8 @@ Key variables:
 |----------|------------|
 | `{deploy_command}` | Your deployment command |
 | `{smoke_test_command}` | Your smoke/integration test command |
+| `{running_digest_command}` | Command that prints the content digest of the running build, or `none` (in `deploy-protocol.md`) |
+| `{function_verification_command}` | Read-only command that shows the work the deployed system has completed (in `deploy-protocol.md`) |
 | `{ownership_paths}` | Source directories the dev role owns |
 | `{qa_ownership_paths}` | Test directories the QA role owns |
 

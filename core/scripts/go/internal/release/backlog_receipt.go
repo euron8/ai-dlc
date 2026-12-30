@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
 
 // Running receipts: the one place a `verify:` line is acted on.
@@ -18,12 +19,29 @@ import (
 var backlogGitUnset = append(base.GitVars(), "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0")
 
 // backlogGitEnv is what every git this package starts is given: an object is read as it is, never as what `git
-// replace` or a grafts file puts in its place.
-var backlogGitEnv = []string{"GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE=/dev/null/ai-dlc-no-grafts"}
+// replace` or a grafts file puts in its place, and git's words are not translated.
+var backlogGitEnv = []string{"LC_ALL=C", "GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE=/dev/null/ai-dlc-no-grafts"}
 
 // backlogGit runs git in dir with the caller's git variables dropped.
 func backlogGit(w base.World, dir string, args ...string) base.Out {
 	return w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git"}, args...), Unset: backlogGitUnset, Env: backlogGitEnv})
+}
+
+// backlogCommit is the full id of the commit a name leads to; is is false when it leads to none. The error is a git that
+// did not say: it ends with 1 for a name that leads to no commit, and with more when it fails.
+func backlogCommit(w base.World, dir, name string) (id string, is bool, err error) {
+	out := backlogGit(w, dir, "rev-parse", "--verify", "--quiet", name+"^{commit}")
+	switch {
+	case out.Err == nil && out.Exit == 0:
+		return strings.TrimRight(string(out.Stdout), "\n"), true, nil
+	case out.Err == nil && out.Exit == 1 && !record.ObjectUnread(out):
+		o, unread := record.RefUnread(func(args ...string) base.Out { return backlogGit(w, dir, args...) }, name)
+		if !unread {
+			return "", false, nil
+		}
+		out = o
+	}
+	return "", false, fmt.Errorf("git could not look for the commit %s%s", name, base.GitSaid(out))
 }
 
 // backlogLedger is a ledger found and read: where it is, the tree it belongs to, and its parse.
@@ -66,7 +84,7 @@ func backlogLedgerOpen(w base.World, name string) (backlogLedger, error) {
 	l.Path, l.Dir, l.Raw = p, filepath.Dir(p), raw
 	top := backlogGit(w, l.Dir, "rev-parse", "--show-toplevel")
 	if top.Err != nil || top.Exit != 0 {
-		return l, fmt.Errorf("the ledger %s is in no git tree, so no receipt and no sha can be judged", p)
+		return l, fmt.Errorf("git does not say which tree the ledger %s is in, so no receipt and no sha can be judged%s", p, base.GitSaid(top))
 	}
 	l.Top = strings.TrimRight(string(top.Stdout), "\n")
 	vf, err := w.FS.ReadFile(filepath.Join(l.Top, "VERSION"))

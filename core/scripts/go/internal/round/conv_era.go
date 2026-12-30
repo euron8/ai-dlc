@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
 
 // ConvEraResolve answers which side of a rule a series stands on: token is the rule's sentence, firstPass the
@@ -119,16 +120,6 @@ func convEraRepoOf(w base.World, root string) (convEraRepo, error) {
 // convEraHasGit says whether a repository is named in a directory or above it, so that a git that fails there
 // failed over a repository and did not say there is none. A directory that cannot be asked counts as one.
 func convEraHasGit(w base.World, dir string) bool {
-	at, err := mergePhysical(w, dir)
-	if err != nil {
-		return true
-	}
-	for ; ; at = at[:strings.LastIndex(at, "/")] {
-		if _, err := w.FS.Lstat(at + "/.git"); err == nil || !mergePathGone(err) {
-			return true
-		}
-		if at == "" {
-			return false
-		}
-	}
+	there, err := record.RepositoryAbove(w, dir)
+	return there || err != nil
 }

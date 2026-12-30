@@ -94,9 +94,9 @@ func newGoTestRun(d *leadDesk, queue []string, width int, start func(pkg string)
 	return &goTestRun{leadDesk: d, queue: queue, width: width, start: start, ends: make(chan goTestEnd, width), ended: func(goTestEnd) {}}
 }
 
-// goTestCmd is `go <words> <package>`.
+// goTestCmd is `go <words> <package>`. A signal ends go at once and leaves its test program, which then ends the commands of its tests.
 func goTestCmd(w base.World, words, env []string, pkg string) base.Cmd {
-	return base.Cmd{Dir: goTestModule(w), Argv: append(append([]string{"go"}, words...), pkg), Env: env, OwnGroup: true}
+	return base.Cmd{Dir: goTestModule(w), Argv: append(append([]string{"go"}, words...), pkg), Env: env, OwnGroup: true, EndsOwn: true}
 }
 
 func (r *goTestRun) tell(format string, a ...any) {

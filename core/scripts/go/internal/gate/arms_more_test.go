@@ -68,8 +68,8 @@ func TestArmsWhereAProjectKeepsItsArms(t *testing.T) {
 	}
 	armsPutOurs(t, w, "core/skills/ai-dlc/core-manifest"+".md", "x\nconsumer_machinery_home: tools/own/\n")
 	list, _, err := record.LookWorklistRead(w, o.Nonce)
-	if err != nil || list[0].Entry != "extensions/ours.md" || list[1].Entry != "" {
-		t.Errorf("the entry of a check an extension words again: %+v %v", list, err)
+	if err != nil || len(list) != 2 || list[0].Entry != "" || list[1].Entry != "" {
+		t.Errorf("a core check whose number an extension reuses names no file: %+v %v", list, err)
 	}
 	if err := os.Remove(w.Root + "/tools/own/a.sh"); err != nil {
 		t.Fatal(err)

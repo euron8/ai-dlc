@@ -174,6 +174,10 @@ func Run(t *testing.T) {
 	c.WaitDelay = 5 * time.Second
 	out, failed := c.CombinedOutput()
 	if c.Process != nil {
+		// go ends at once by the TERM. Its test program ends the commands of its tests first, which takes the grace of package base, 2 seconds.
+		for end := time.Now().Add(8 * time.Second); syscall.Kill(-c.Process.Pid, 0) == nil && time.Now().Before(end); {
+			time.Sleep(10 * time.Millisecond)
+		}
 		syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
 	}
 	said, ended, skipped := results(out)

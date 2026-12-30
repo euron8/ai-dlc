@@ -299,14 +299,17 @@ func TestMergeReviewBindExemption(t *testing.T) {
 	}
 	// a run of an earlier pass: code changed since; its commit is not there
 	f := shared[waiver+"/"]
-	for sha, exit := range map[string]int{f.base: 1, strings.Repeat("9", 40): 2} {
+	for _, c := range []struct { // the missing one first: judging the other empties the fixture's kept reads of git
+		sha  string
+		exit int
+	}{{strings.Repeat("9", 40), 2}, {f.base, 1}} {
 		f.reset()
 		f.put()
 		k := "run.other."
-		mergeRecordPut(t, filepath.Join(f.w.Root, ".git", "ai-dlc", "stories", "s1-1-1"), k+"sha: "+sha+"\n"+k+"invocation: python3 -m pytest\n"+k+"result: 812 passed, 3 skipped\n")
+		mergeRecordPut(t, filepath.Join(f.w.Root, ".git", "ai-dlc", "stories", "s1-1-1"), k+"sha: "+c.sha+"\n"+k+"invocation: python3 -m pytest\n"+k+"result: 812 passed, 3 skipped\n")
 		res, out := f.merge("--story", stories+"/"+own)
-		if res.Exit != exit || !strings.Contains(out, "no earlier pass's run is reusable") {
-			t.Errorf("a run at %s: exit %d %q", sha, res.Exit, out)
+		if res.Exit != c.exit || !strings.Contains(out, "no earlier pass's run is reusable") {
+			t.Errorf("a run at %s: exit %d %q", c.sha, res.Exit, out)
 		}
 	}
 }

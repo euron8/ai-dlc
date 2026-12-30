@@ -16,7 +16,7 @@ import (
 func init() { Attach("precompact", evPreC, 1, lifePrecompact) }
 
 const (
-	lifeGitWait     = 5 * time.Second  // for each of the three git commands
+	lifeGitWait     = 5 * time.Second  // for each git command: three, and six at most
 	lifeLookWait    = 30 * time.Second // for the look at the round
 	lifeRoundMargin = 5 * time.Second  // kept back for writing what was read
 )
@@ -45,12 +45,27 @@ func lifePrecompact(w base.World, p Payload) Answer {
 }
 
 func lifeSidecarRead(w base.World, trigger string) lifeSidecar {
+	run := func(args ...string) base.Out {
+		return w.Run(base.Cmd{Dir: w.Root, Argv: append([]string{"git", "--no-optional-locks"}, args...), Env: []string{"LC_ALL=C"}, Timeout: lifeGitWait})
+	}
+	// none is written where git says that there is nothing to tell: in no repository, and for a commit where there is none
+	// yet. A git that failed is written down as that.
 	git := func(none string, args ...string) string {
-		out := w.Run(base.Cmd{Dir: w.Root, Argv: append([]string{"git", "--no-optional-locks"}, args...), Timeout: lifeGitWait})
-		if out.Err != nil || out.Exit != 0 {
+		out := run(args...)
+		if out.Err == nil && out.Exit == 0 {
+			return string(out.Stdout)
+		}
+		if record.NoRepository(w, w.Root, out) {
 			return none
 		}
-		return string(out.Stdout)
+		if args[0] == "log" && out.Err == nil {
+			if head := run("rev-parse", "--verify", "--quiet", "HEAD^{commit}"); head.Err == nil && head.Exit == 1 {
+				if _, unread := record.RefUnread(run, "HEAD"); !unread {
+					return none
+				}
+			}
+		}
+		return "(git did not answer" + base.GitSaid(out) + ")"
 	}
 	file := func(path string) (string, bool) {
 		data, err := w.FS.ReadFile(path)

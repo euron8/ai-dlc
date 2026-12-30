@@ -62544,3 +62544,139 @@ Provenance: batch 286, cluster PUSHSTAGES (ai-dlc-64), from the census of ai-dlc
 **LANDED (v0.1535.0).** Batch 286, cluster PUSHSTAGES. Items 1 to 6.
 
 verify: manual
+## BL-1509 — the setup wizard never asks how to read the running digest or how to prove that a deployed feature works
+
+**LANDED (v0.1541.0).** Batch 286, cluster SETUPASK. Items 1 to 4.
+
+Filed 2026-12-27 (batch 286). DEFECT. Owner: `core/skills/ai-dlc-setup/SKILL.md`. Older than the Go port and not caused by it.
+
+Goal, one done condition: no project is left with a bare `{running_digest_command}` or `{function_verification_command}` in `core/skills/ai-dlc/steps/deploy-validate.md`: setup asks for each and fills it, or the step no longer holds it.
+
+Baseline, read on 0.1475.0: the setup skill names neither token (0 lines each; control: `{deploy_command}` 4 lines, `{smoke_test_command}` 4). The step holds `{running_digest_command}` on lines 151, 160 and 173, in the freshness gate after a deploy, and `{function_verification_command}` on line 315, in the check that the deployed feature has done its work. `core/skills/ai-dlc-update/reconcile/setup-sites.md` lines 219-224 record that no setup step fills them.
+
+What it costs: at both gates the session meets a placeholder and has to work out for itself how this project reads its running artifact and its work telemetry. The step's own way on without a digest, the rollout time, is only for a deploy that has no digest to read.
+
+Work list:
+
+1. BUILT. Setup asks for both commands, and the answers stand in the project's own `docs/operator-runbooks/deploy-protocol.md`, not in the step. The step holds neither token and names the two lines. A project with no digest to read answers `none` and takes the step's rollout-time check. A project that can name no record of completed work gets no line for the second command, and the step looks for a probe at every deploy: that gate cannot be skipped.
+2. BUILT. The two questions and the file are in Step 3 of the setup skill. No setup site is added: `install.sh` creates that file once and no update writes it. The sweep for tokens left over, in the routing and in Step 9, now reads that file too.
+3. BUILT. In a project that is already set up the lines are absent: the step says how to find each command and records it in the gate log. `/ai-dlc-setup deploy` asks both questions and adds the lines to a project's own file on the user's yes only.
+4. BUILT, found on the way. The sweep of Step 9 could already meet `{running_digest_command}` in the step (two lines of prose) and have it filled there as an undeclared change to core. In a scratch project with the old step filled so, an update onto this release leaves the file as it is and hands it back (`WORK classify`), its report shows the command, and `pull finish` is withheld (`finish-filled-unmerged`) until the file is merged. Its remedy took the release's text, which has no place for the command, so after the merge only the report named it. `mask-reinject.md` now has the session name the command and tell the operator which line takes it.
+
+Also found: `deploy freshness` compares its two digests as texts, so `none none` with a rollout after the merge prints `PASS freshness`. The step now says never to pass `none` to it. The verb is unchanged.
+
+Not checked: whether a session follows the new sentences. They are read by a model, and no program enforces them.
+
+Step: n/a
+
+Provenance: batch 286; found by ai-dlc-a8, confirmed by ai-dlc-56 [29c3ca]; id allocated by lead ai-dlc-manager.
+
+verify: sh s=core/skills/ai-dlc-setup/SKILL.md; d=core/skills/ai-dlc/steps/deploy-validate.md; grep -q 'smoke_test_command' "$s" || exit 9; grep -q 'smoke_test_command' "$d" || exit 9; for t in running_digest_command function_verification_command; do grep -q "$t" "$s" || ! grep -q "$t" "$d" || exit 1; done
+
+## BL-1510 — a gate records core's verdict under a project's file name when the project's check reuses core's number
+
+**DEFECT.** Filed 2026-12-27 (batch 286), found by readers of W3 and W8. Owner: `core/scripts/go/internal/gate/` (`arms.go`, `arms_decide.go`, `arms_native_decide.go`, `table_decide.go`, `transition_three.go`).
+
+A file under `extensions/` that hooks `steps/gate-validation.md` can define a check, with a `CHECK_LOADED` line and no `GATE_ARM` line, whose number core also runs at that gate. `armsExtensions` leaves the project's check out of the rows (`arms_native_decide.go:219`). The run record still lists it, because `open` fills that list from the plan (`arms.go:453-455`). `closeRows` then finds the file by the number and puts it on core's row (`close_rows_decide.go:29-39`). So:
+
+- the gate log has core's verdict as `[ext:<file>] <n>`, and no `[core] <n>` row (`close_entry_decide.go:145-148`);
+- the metrics row has the catalog `extension:<file>` (`close_metrics_decide.go:73-75`);
+- a suppression of `[core] <n>` does not match that row (`core/scripts/go/internal/checks/suppress_rows_decide.go:264`, `suppress_check_decide.go:99`);
+- the metrics row has the size of the project's file as `tok_slice`, not that of core's check (`sizes` in `close_facts.go`);
+- the project's own check has no row, and nothing says so.
+
+Where the number is one of a judgment check, the adjudicator's worklist also names the project's file for core's check (`arms_decide.go:179-196`), and `gate arms` and `gate close` demand a lead record for core's row (`close_refuse_decide.go:31-35`). A check with a `GATE_ARM` line and such a number is refused, exit 2. `ai-dlc check layer-entries` reports the number (E15); no gate step was found that stops on it.
+
+By reading at 6be81d35c on the cutover branch; run on 0.1538.0 by the test of item 2 before the change: checks 20 and 24 of a planning gate stood under the project's files in the log and the metrics, and `gate close` waited for a lead record of 20. `core/scripts/gate_run.py`, which 0.1475.0 deletes, had the same chain (`:636-638`, `:697`, `:1033`, `:1100`), so the shell had the same defect; for a judgment check it also logged the lead's word instead of the adjudicator's (`:1046-1047`).
+
+Goal, one done condition: where a project's check without a `GATE_ARM` line has the number of a core row of the gate, core's row is recorded as core's in the gate log, the metrics and the adjudicator's worklist, no lead record is demanded for a core row that is not the lead's, and the gate prints a line that names the project's check that got no row.
+
+Work list:
+
+1. BUILT. `armsExtensions` answers with the checks it dropped beside the rows it made, and the run record lists the project's checks from those rows. The worklist names no file: every row the adjudicator judges is core's. `gate arms`, and `gate transition` at implementation gate 3, print `NO-ROW check <id> of <file>` with the number to give it, from `LayerOutOfBand`, which also has an answer for an id of letters.
+   Found by the reader of the tip and built with it: core's check 22 at implementation gate 3 is no row of the gate's table, for the transition records it at the gate's nonce, so a project's check 22 still took over core's row there. `GateRows` (`table_decide.go`) now names such a check as `Beside`, and its number is taken like that of a row. So a project's check 22 with a `GATE_ARM` line, which that gate ran before, is refused there with exit 2, by the rule that already held for the number of every core row.
+2. BUILT. `TestArmsACoreNumberReused`, `TestArmsReusedIsSaid` and `TestArmsReusedBesideTheTable`: an unarmed extension check 24 at a planning gate, then `gate close`, gives a `[core] 24` row and the catalog `core`. The same for one judgment check: the worklist names no project file for it, and the lead rows do not list it. In both, the gate prints the line that names the project's check. A project's check with a number of its own keeps its row and its file name.
+
+Left as it is: a gate opened by an older program and closed by this one has the old run record, so its core row still has the project's file.
+
+**LANDED (v0.1541.0).** Batch 286, cluster EXTNUMBER. Both items are built.
+
+Step: n/a
+
+Provenance: batch 286, units W3 and W8, by ai-dlc-f9 and ai-dlc-f4; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1586 — a git that fails is read as an answer in ten files
+
+Filed 2026-12-29 (batch 286). DEFECT. Found by the search of BL-1585 for programs that keep an answer of git too long.
+
+A program asks git a question, git fails, and the program goes on as if git had said no. `docs/go-unit-standards.md` 1.3 forbids it. Item 1 can let through what Rule 28 forbids. In the other places the program then refuses or reports more than it should, or prints a wrong reason; none of those was seen to let a wrong change through. The three places that could stay silent or give a wrong reason to a lead were changed by the release that filed this entry: `check audit-backfill` in `checks/close_anchors.go`, `sync ignore`, and `session handoff-finish`.
+
+Work list, each under `core/scripts/go/internal/`:
+
+1. BUILT. `hooks/remed_phys.go` (`remedProductOf`): a failed `git worktree list` was "there is no other worktree". A lead's edit of product code in a linked worktree, outside the project or under its `.claude/worktrees/`, was then no product code, and `hooks/remed_check.go` did not refuse it and wrote nothing about it. This was a choice, and `TestRemedProductWorktrees` pinned it: its row "git failing, another tree" held that the edit is allowed. The choice is reversed, and the row now holds that the edit is refused. When git fails, `hooks/remed_tree.go` reads the records from which git makes that list: the project's own `.git` entry, and the file `gitdir` that git keeps for each worktree in the shared directory. The project's trees are then those of git's list, and a file in no such tree is free as before, so a lead whose git is broken is stopped at product code in those trees alone. A record that cannot be read refuses nothing; the flow log of a pipeline session says LEAD_PRODUCT_EDIT_UNCHECKED, with the reason. While git answers, no record is read and no further process starts.
+2. BUILT. `checks/close_cycle.go`: the ids that the log cites are asked for in one `cat-file --batch-check`, with `^{commit}`; a git that fails there ends the check with exit 2. Changed with it: an id that names a tree or a file is no commit any more. `closeCycleCount` looks the name up after a count that failed: a name that leads to no commit is told as before, and a git that failed is exit 2.
+3. BUILT. `checks/carried_epoch.go`: a git that does not say which repository the review is in, does not read the history, or does not say when the review was added, is exit 2. In no repository, and on a branch with no commit yet, the rule binds as before. A short `reviewed-sha:` that git could not look for is exit 2 too: it was read as no commit, and the review could go unchecked. Reversed with it: `TestCarriedNoHistoryBinds` pinned that the rule binds where git does not start; its row now wants exit 2.
+4. BUILT. `release/backlog_push.go`, and `backlogLedgerOpen` before it, whose refusal now holds git's reason: HEAD and the base are told apart from a git that failed, by `backlogCommit`; `merge-base` says with exit 1 that there is no common commit.
+5. BUILT. `release/backlog_eff_rules.go`: a `git log -S` that ends with another exit than 0 is an error. A phrase that no commit touched is exit 0 with no line.
+6. BUILT. `release/backlog_text_rules.go`: by `backlogCommit`.
+7. BUILT. `release/backlog_rotate.go`: by `backlogCommit`; a git that fails is exit 2, and no entry is refused for it.
+8. BUILT. `release/backlog_score_run.go`: a git that does not list the files at the base ends the judgement, also in `backlog_trace.go`; so do the two questions at the start of the scorer. Deleted with it: the row of `TestBacklogScoreReason` with a base that names no commit. No caller hands one over: the base is resolved before, and the merge base and HEAD come from git.
+9. BUILT. `hooks/life_precompact.go`: the note says "(git did not answer: <reason>)". "(not a git repo)" and "(none)" stay for a project in no repository and a branch with no commit yet.
+10. RIGHT AS IT IS. `hooks/life_postcompact.go`: "(unknown)" is true of both, the field holds a branch's name, and nothing is decided on it. The reason stands beside the call.
+11. BUILT. `record.RepositoryAbove` is the walk; `record.NoRepository` and `round/conv_era.go` call it. `round/join_ask.go` keeps a walk of its own for its words, and says so.
+
+Items 2 to 4 and 6 to 9 ask `record.RefUnread` after a git that ended with 1. A branch that is there and gives no commit, for its file cannot be read or the object it names is gone, is then a git that failed; so is a remote's HEAD that leads to a branch that is gone. It does not look at tags, at full names such as `refs/remotes/origin/main`, or at a name such as `X^`: those are still "no". A short id that git could not look for among its objects is a git that failed (`record.ObjectUnread`).
+
+Done when in each of the places a git that failed is told from a git that said no, each shown by a test that fails on the code of today; or when the place is shown to be right as it is, with the reason beside the call.
+
+What tells them apart, from runs by hand with git on this machine:
+
+- `git cat-file -e <id>^{commit}` exits 128 both for a commit that is not there and for a git that failed. `git cat-file --batch-check` exits 0 and prints `<name> missing` for the first, and 128 for the second.
+- `git rev-parse --verify --quiet HEAD` exits 1 where there is no commit yet and 128 in a damaged repository. It also exits 1 when git cannot read the branch's file. `checks/adopt.go` tells the two apart: `git symbolic-ref`, then `git show-ref --exists` (git 2.43), where only exit 2 says that there is no such ref.
+- Git says "not a git repository" of a damaged repository too. `record.NoRepository` tells the two apart: it takes git's answer and looks for the repository's entry on disk.
+
+Limits: the places come from a search by reading, not from a check, so there can be more. In item 10 no case was run. A git before 2.43 does not know `show-ref --exists`; a branch that it cannot read is then a name that leads to no commit.
+
+Step: n/a
+
+Provenance: batch 286, cluster ANSWERSEARCH (ai-dlc-fd); id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1541.0).** Batch 286, cluster GITFAILS. Items 2 to 11; item 1 is in 0.1530.0.
+
+verify: manual
+
+## BL-1588 — a test run that is stopped can leave the commands of its tests running
+
+**DEFECT.** On 2026-12-29 at 17:52 `release go-test` stopped a run for the push gate of 0.1523.0. An awk that a test of package derive had started, a loop that counts to 1e11, went on beside that gate for more than three minutes and used 2 min 10 s of processor time. The verb named the processes and waited; the session that had started the run ended them by hand.
+
+Cause: a command that a test starts through package base's World has a process group of its own as a rule. A signal to the group of `go test` does not reach it. The test program ended by the signal, and with it the limit and the clean-up that would have ended the awk.
+
+Work list:
+
+1. REMOVED by BL-1591: `release go-test` no longer stops for a push, so it looks for no process. In 0.1527.0 the verb sent TERM to every process group that it found under a run.
+2. BUILT. The command in `TestUnrun` of package derive reads a pipe that the test program holds open, and is handed it open. It ends by itself when that program is gone.
+3. BUILT. The two commands of `TestSignal` in package base that ignore TERM look for the test's own process and end when it is gone.
+4. DROPPED, without a subject since item 1 is removed. It was about a command that a test starts between the verb's look at the processes and its TERM.
+5. BUILT. A test program that go test started takes TERM, INT and HUP. It ends the commands of the Worlds that package basetest made for it, TERM first and KILL after 2 seconds, and exits. Package base starts a command and stops a World under one lock, so a command that is started meanwhile is ended too or never starts.
+6. BUILT. go dies of TERM at once, and package base then killed its test program, which was still ending its commands. `release go-test` and `release go-gate` now start go with a new field of `base.Cmd`, `EndsOwn`: what is left of the command's group has up to 20 seconds to end by itself. The four shares of package update start a go test themselves and wait up to 8 seconds in the same way.
+7. BUILT. In `base/terminal_darwin_test.go` two loops that run in a group of their own look for the test's own process and end when it is gone: the child of the rows with `holds`, and the command of `TestPassOn` that handles TERM.
+
+Not reached:
+
+- A KILL or a QUIT of the test program itself, and Go's ten-minute limit, which ends it from inside. Items 2, 3 and 7 hold there too.
+- What a program that a World runs has started in a group of its own and that ignores TERM: the program is killed after the same 2 seconds as it would give it.
+- A test program that prints after go has died and before it has noticed the signal: the lost output ends it at once.
+- A command that a test starts in a group of its own without a World of package basetest (`base.OSRun`, `base.RealWorld`, `os/exec`), and one that an exit function of a World starts.
+- A command whose test has ended while it still ran.
+- The directories of a test program that is stopped stay, as before.
+
+Read, not run: the other endless loops in `base/terminal_darwin_test.go`. Those that run in the group in front of the test's terminal, or in that of the program that leads its session, end by the HUP that the system sends when the test program, which alone holds the terminal open, is gone; none of them ignores HUP. The loop in `TestINTWhileTheWatcherStarts` is in the test program's own group and gets the signal with it. The one of the row "own group, TERM to the program" ends by the TERM that its program passes on.
+
+Done when: after `release go-test` or `release go-gate`, or a test program that `go test` started, was ended by TERM, INT or HUP, no command is left that a test started through a World of package basetest, one that ignores TERM included; and the child of the `holds` rows in `base/terminal_darwin_test.go` ends when its test program is gone, however that ended. Shown by a test that ends the real verb while such commands run and while the test starts more of them, and by one that kills the test program of a `holds` row.
+
+**LANDED (v0.1541.0).** Batch 286, cluster GOTESTLEFT. Items 1 to 3 came with 0.1527.0, items 5 to 7 with this release.
+
+verify: sh cd core/scripts/go || exit 9; grep -q "^func TestGoTestStoppedLeavesNoCommand(" internal/release/gotest_ending_test.go || exit 9; n="$(go test -count=1 -v -run "^(TestGoTestStoppedLeavesNoCommand|TestTerminalLeavesNoLoop)$" ./internal/release ./internal/base | grep -cE "^--- PASS: (TestGoTestStoppedLeavesNoCommand|TestTerminalLeavesNoLoop) ")" || n=0; [ "$n" -eq 2 ]
+

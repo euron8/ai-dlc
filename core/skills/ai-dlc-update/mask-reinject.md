@@ -35,6 +35,18 @@ For each file with a declared site, before overwriting with `theirs`:
    ask the operator where the value goes — do not drop the
    value, and do not guess a new location for it.
 
+**A project's command that `theirs` has no place for.** `ours` can hold a command of the
+project where an older release had a `{token}` that `theirs` no longer has. Take the text
+of `theirs`, and before the old text goes, name the command in the report of the pull and
+tell the operator where to put it:
+- in place of `{running_digest_command}` in `deploy-validate.md` §2b: the
+  `Running digest command` line of `docs/operator-runbooks/deploy-protocol.md`;
+- a probe written into §3b, for `{function_verification_command}`: the
+  `Function verification command` line of that file.
+
+Where the project has no such file, the line goes in the `## Deployment Commands` section of
+`CLAUDE.md`. For any other token, ask the operator where the command goes.
+
 **Setup site inside an overridden section.** A setup site can sit inside a
 section that ALSO has a consumer `overrides/` entry shadowing it. These are two
 independent layers. **Core** is still restored to `theirs` verbatim and the
@@ -71,6 +83,10 @@ marks the substitution point. The reconcile of each file is a three-way merge:
 5. **Anchor-drift STOP.** If a token or marker of base-template cannot be located in
    `ours`, STOP and ask the operator where the value goes. Never best-effort-place
    a preserved value.
+
+A `Running digest command` or `Function verification command` line in the
+`## Deployment Commands` section of `ours` is the project's, though the template has no
+such line: carry it into the rebuilt file unchanged.
 
 The apply hands each such file back as a `WORKLIST template-prose-merge` row and records
 its bytes and mode on a `template:` line in `.claude/.ai-dlc-applying`. The finish withholds

@@ -31,11 +31,12 @@ func RetroArchiveBacklog(w base.World, args []string) base.Result {
 		min: 2, max: 3, head: "CO-"})
 }
 
-// RetroArchiveEscalations moves the listed entries of the escalation file to its archive.
+// RetroArchiveEscalations moves the listed entries of the escalation file to its archive. It refuses a list that
+// names a SUPPRESSED entry, in force or not.
 func RetroArchiveEscalations(w base.World, args []string) base.Result {
 	paths := record.DecPendingPaths(w)
 	return retroArchive(w, RetroArchiveEscalationsVerb, args, retroArchiveRule{label: "escalations",
-		live: strings.TrimPrefix(paths[0], w.Root+"/"), archive: strings.TrimPrefix(paths[1], w.Root+"/"), min: 2, max: 2})
+		live: strings.TrimPrefix(paths[0], w.Root+"/"), archive: strings.TrimPrefix(paths[1], w.Root+"/"), min: 2, max: 2, stays: "SUPPRESSED"})
 }
 
 func retroLineCount(b []byte) int {
@@ -81,6 +82,18 @@ func retroArchive(w base.World, verb string, args []string, r retroArchiveRule) 
 	if len(p.unknown) > 0 {
 		say("HARD_BLOCK %s — listed id(s) match no heading in %s or %s: %s; nothing written", r.label, r.live, r.archive, strings.Join(p.unknown, " "))
 		return retroAnswer(1, "unknown-id")
+	}
+	held, cut, err := retroStaying(live, r, ids)
+	if err != nil {
+		return fail(fmt.Errorf("%s: %w; nothing moved", r.live, err))
+	}
+	if len(held) > 0 {
+		say("HARD_BLOCK %s — listed id(s) name a %s entry, which stays in %s: %s; nothing written", r.label, r.stays, r.live, strings.Join(held, ", "))
+		return retroAnswer(1, "suppressed")
+	}
+	if len(cut) > 0 {
+		say("HARD_BLOCK %s — listed id(s) name an entry with a status line below a `# ` heading, which ends the entry: %s; nothing written", r.label, strings.Join(cut, ", "))
+		return retroAnswer(1, "cut-entry")
 	}
 	if len(p.both) > 0 {
 		say("HARD_BLOCK %s — listed id(s) head an entry in both %s and %s, and the two differ: %s; nothing written", r.label, r.live, r.archive, strings.Join(p.both, " "))

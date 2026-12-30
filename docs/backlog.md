@@ -1431,7 +1431,7 @@ Owed on item 6b from the 0.1311.0 tip review (batch 274 close; D6's READY, rulin
 - (49) Open, not built: fixing the underlying failure does not clear an expired-suppression `2t` FAIL by itself. Only `gate-run.sh close` records a check's row (`core/scripts/gate_run.py:914`), and a script-row FAIL ends `arms` with no nonce (`core/scripts/gate_run.py:647-652`), so while the expired entry stands, no gate that runs the script can record the check as passing; the documented way through is a fresh `SUPPRESSED` entry. Implementation gate 3 already behaves this way. Needed: a way to record a repaired check while `2t` is red.
 - (50) BUILT (the PORTFILES paragraph below). As filed: Gate Failure step 1 sends a `2t` or `2c` FAIL to a remediator (`core/skills/ai-dlc/steps/gate-validation.md:3660-3675`, whose one exemption is the two pipeline-snapshot files), and the guard denies a remediator's edit to `docs/escalations/pending.md` (`core/hooks/ai-dlc-gate-remediation-guard.sh:784-821`). It predates this release for `2c`. Needed: route these two rows to the lead, or exempt that file.
 - (51) BUILT (the batch 286 GATERECS paragraph below): an expired suppression that is deleted, archived or rewritten under another status no longer passes. When a check's latest metrics row is a plain `FAIL` with the evidence `verdict.json`, the row written only when Check 26 adopts a FAIL under an in-force suppression, `docs/escalations/pending.md` must hold a `SUPPRESSED` entry for that check. With none, `core/scripts/validate-suppression-lifetime.sh` (section 6c, `:1274`) fails and names the check, and the archive when it holds the entry. As filed: on a plain `FAIL` row the script exited 0 when the expired entry was rewritten as `RESOLVED` with its suppression fields removed and no check number in its body, or was deleted, whether or not the check was repaired; on a `FAIL_WAIVED` row both edits already failed. It predated row `2t`, and Check 26 still blocked a `FAIL` with no in-force entry at a gate that loads the check.
-- (52) Open, not built: `core/scripts/retro-close.sh` `archive-escalations` (`:762`, the function at `:294`) moves every entry it is given with no status test, so an in-force `SUPPRESSED` entry can be archived at retro, and the next gate then fails Check 2t until the lead moves it back. On record: the consumer's archive holds two `Status: SUPPRESSED` entries (`pending-archive.md:17718` and `:20157`). Needed: refuse a `SUPPRESSED` entry there. Not built here because another release is editing that script.
+- (52) BUILT (the RETROSUPP paragraph below), and too broad as filed: the next gate fails Check 2t when the check's latest row is a plain `FAIL` that Check 26 adopted, or when the archived entry was standing down an expired one for the same check; on a `FAIL_WAIVED` row whose archived entry is still in force, 2t passes with a `NOTE`, and the entry only stops covering the check. As filed: `core/scripts/retro-close.sh` `archive-escalations` (`:762`, the function at `:294`) moves every entry it is given with no status test, so an in-force `SUPPRESSED` entry can be archived at retro, and the next gate then fails Check 2t until the lead moves it back. On record: the consumer's archive holds two `Status: SUPPRESSED` entries (`pending-archive.md:17718` and `:20157`). Needed: refuse a `SUPPRESSED` entry there. Not built here because another release is editing that script.
 - (53) Open, not built: two in-place edits to an expired suppression still pass: its `expiry` raised, or its authorization timestamp moved later. It cannot be built from what is on disk, because each edited file is byte-identical to a legitimate one: an entry written with the larger expiry from the start, or the NEW entry the cure tells the lead to file. Needed: the covering entry's header, expiry and authorization stored on the adopted FAIL row by `write_metrics` in `core/scripts/gate_run.py`. `core/scripts/gate_adjudication.py:2603-2610` already holds the header and the expiry and only prints them.
 
 **Owed.**
@@ -1481,6 +1481,13 @@ Recorded with item 50, not built:
 - Item 43, built. A line replaced by one that ties with it in `en_US.UTF-8` read 0 lost before and reads 1 now, at all four comparison sites. A history with no final newline, followed by the archive, read 1 falsely lost before and reads 0 now.
 - Process starts: the suppression validator's count for one run is unchanged with an entry present (19 before and after) and goes from 4 to 6 on a blank file with metrics present. I139 adds one awk to each `scripts/validate-enforcement-map.sh` run.
 - BL-868: no load-dependent test is added. Owed: items 52 and 53, and every earlier owed line.
+
+**PARTIAL (v0.1541.0).** Batch 286, cluster RETROSUPP, owner ai-dlc-7z; the entry stays open, `verify: manual` unchanged, no LANDED line. Item 52 is built; the script it names is gone, and the code is `ai-dlc retro archive-escalations` (`core/scripts/go/internal/state/retro_archive.go`).
+- The verb refuses a list that names a `SUPPRESSED` entry: exit 1, `ARCHIVE: HARD_BLOCK` with the id and line, nothing written. The status is read by the parser and grouping that `check suppressions` uses (`record.SuppressEntriesParse`, `SuppressGroupField`), over the whole file, so a `### ` record that would travel with its entry counts.
+- Expired entries are refused too, by the lead's ruling: an expired entry behind an adopted `FAIL` fails 2t the same way once archived, with no metrics file the in-force list is empty, and `escalations.md` keeps an expired entry in `pending.md`.
+- An entry with a status line below a `# ` heading is refused too (exit 1): the move leaves that line behind, and it became the status of the entry above, which could end that entry's suppression.
+- New exit 2: a `pending.md` that holds a listed entry and whose entries cannot be told apart. An id that only the archive holds still passes.
+- Not measured: how the two archived entries on record came to be moved, and whether either was in force then. BL-868: no load-dependent test is added. Owed: item 53, and every earlier owed line.
 
 Step: pipeline
 
@@ -5317,56 +5324,6 @@ Provenance: batch 286, ai-dlc-70; id allocated by lead ai-dlc-manager.
 
 verify: manual
 
-## BL-1509 — the setup wizard never asks how to read the running digest or how to prove that a deployed feature works
-
-Filed 2026-12-27 (batch 286). DEFECT, OPEN, nothing built. Owner: `core/skills/ai-dlc-setup/SKILL.md`. Older than the Go port and not caused by it.
-
-Goal, one done condition: no project is left with a bare `{running_digest_command}` or `{function_verification_command}` in `core/skills/ai-dlc/steps/deploy-validate.md`: setup asks for each and fills it, or the step no longer holds it.
-
-Baseline, read on 0.1475.0: the setup skill names neither token (0 lines each; control: `{deploy_command}` 4 lines, `{smoke_test_command}` 4). The step holds `{running_digest_command}` on lines 151, 160 and 173, in the freshness gate after a deploy, and `{function_verification_command}` on line 315, in the check that the deployed feature has done its work. `core/skills/ai-dlc-update/reconcile/setup-sites.md` lines 219-224 record that no setup step fills them.
-
-What it costs: at both gates the session meets a placeholder and has to work out for itself how this project reads its running artifact and its work telemetry. The step's own way on without a digest, the rollout time, is only for a deploy that has no digest to read.
-
-Work list:
-
-1. OPEN. Decide for each token whether setup asks for it or the step says without a token how to find the command. A project with no digest to read must be able to answer so.
-2. OPEN. For a token that setup fills: the question and the file in the setup skill's lists, and the line in the update's lists of setup sites, so that an update keeps the filled value.
-3. OPEN. Say what a project that is already set up does, since it is not asked again.
-
-Step: n/a
-
-Provenance: batch 286; found by ai-dlc-a8, confirmed by ai-dlc-56 [29c3ca]; id allocated by lead ai-dlc-manager.
-
-verify: sh s=core/skills/ai-dlc-setup/SKILL.md; d=core/skills/ai-dlc/steps/deploy-validate.md; grep -q 'smoke_test_command' "$s" || exit 9; grep -q 'smoke_test_command' "$d" || exit 9; for t in running_digest_command function_verification_command; do grep -q "$t" "$s" || ! grep -q "$t" "$d" || exit 1; done
-
-## BL-1510 — a gate records core's verdict under a project's file name when the project's check reuses core's number
-
-**DEFECT.** Filed 2026-12-27 (batch 286), found by readers of W3 and W8. Not built. Owner: `core/scripts/go/internal/gate/` (`arms.go`, `arms_native_decide.go`, `close_rows_decide.go`).
-
-A file under `extensions/` that hooks `steps/gate-validation.md` can define a check, with a `CHECK_LOADED` line and no `GATE_ARM` line, whose number core also runs at that gate. `armsExtensions` leaves the project's check out of the rows (`arms_native_decide.go:219`). The run record still lists it, because `open` fills that list from the plan (`arms.go:453-455`). `closeRows` then finds the file by the number and puts it on core's row (`close_rows_decide.go:29-39`). So:
-
-- the gate log has core's verdict as `[ext:<file>] <n>`, and no `[core] <n>` row (`close_entry_decide.go:145-148`);
-- the metrics row has the catalog `extension:<file>` (`close_metrics_decide.go:73-75`);
-- a suppression of `[core] <n>` does not match that row (`core/scripts/go/internal/checks/suppress_rows_decide.go:264`, `suppress_check_decide.go:99`);
-- the project's own check has no row, and nothing says so.
-
-Where the number is one of a judgment check, the adjudicator's worklist also names the project's file for core's check (`arms_decide.go:179-196`), and `gate arms` and `gate close` demand a lead record for core's row (`close_refuse_decide.go:31-35`). A check with a `GATE_ARM` line and such a number is refused, exit 2. `ai-dlc check layer-entries` reports the number (E15); no gate step was found that stops on it.
-
-By reading at 6be81d35c on the cutover branch; not run. `core/scripts/gate_run.py`, which 0.1475.0 deletes, had the same chain (`:636-638`, `:697`, `:1033`, `:1100`), so the shell had the same defect; for a judgment check it also logged the lead's word instead of the adjudicator's (`:1046-1047`).
-
-Goal, one done condition: where a project's check without a `GATE_ARM` line has the number of a core row of the gate, core's row is recorded as core's in the gate log, the metrics and the adjudicator's worklist, no lead record is demanded for a core row that is not the lead's, and the gate prints a line that names the project's check that got no row.
-
-Work list:
-
-1. OPEN. Drop such checks once, right after `armsExtensions` has answered, and use that one list for the run record and for the worklist. Print the check's file and number, and say that its number has to move to 900 or above.
-2. OPEN. A test: an unarmed extension check 24 at a planning gate, then `gate close`, gives a `[core] 24` row and the catalog `core`. The same for one judgment check: the worklist names no project file for it, and the lead rows do not list it. In both, the gate prints the line that names the project's check. A project's check with a number of its own keeps its row and its file name.
-
-Step: n/a
-
-Provenance: batch 286, units W3 and W8, by ai-dlc-f9 and ai-dlc-f4; id allocated by lead ai-dlc-manager.
-
-verify: manual
-
 ## BL-1517 — installing, updating or uninstalling removes text that a project wrote itself
 
 **PARTIAL (v0.1476.0).** Batch 286. Items 1 to 3 are built. Item 4 waits for the operator's ruling.
@@ -5707,7 +5664,8 @@ Work list:
 16. BUILT. `release window open` reads the release's stamp and branch again under the lock, and stops when a restack or a void changed them meanwhile. `release void` does the same.
 17. BUILT. `release restack` that moves a stamp does all of it under the lock, the rebase too, and looks at the release and its worktree again first. Before, a restack beside another one could leave the worktree at a commit that is not the recorded stamp, and an edit made in the worktree in that moment was dropped.
 18. BUILT. A new release name goes to one release. A stamp looks for the name again, under the lock, when it records, and a restack that moves a stamp before its first change; before, both could take one name, and later steps refused with "2 releases answer". A second stamp of a name that is being stamped is refused at once (W1); before, both built in one directory, and one lost its work. A restack, an opening of the window and `release push` that find the worktree off its stamp look again under the lock: beside a restack that moves the stamp they say "run the same command again", not "put the worktree back". Seen beside them and left: `release landed` removes the release's worktree outside the lock, which does no harm to what landed.
-19. OPEN. The number of `ps` starts of package record moves with timing: 345 and 343 in two counts of the same tests. They come from the tests with many writers on one lock (`TestCheckpointManyPuts`, `TestCheckpointOpenAgainstReopen`, `TestGatelogManyClosers`, `TestMergeLeadManyFirsts`, `TestMergeLeadManyPuts`, `TestPrepushManyAppends`, `TestProvenanceManyMints`) and from the package's `TestMain`. No verdict was seen to move. To settle: whether one of them can (BL-868). Beside it, `TestMergeReviewBindExemption` of package round starts 23 gits in its last loop when the commit that exists comes first and 3 when the missing one does, because it walks a Go map: in ten runs, five on each side of the count of item 4, nine read 23 and one 3. Its verdict was the same in all ten. A list in a fixed order settles that.
+19. BUILT, but for a: none of the tests named here is known to have a time limit of its own that a slow box can reach, and `TestMergeReviewBindExemption` starts the same gits in each run. Five could change their verdict, three with load (BL-868) and two when a pid is given out again; none was seen to. Go's limit of ten minutes on a whole package stays, and does move with load: it ended package round in two runs for this item, with no test failed before it. `TestSnapshotUpdateManyWriters` and `TestSnapshotRotateWhileWritersMove` start up to twenty writers of one lock through the package's `TestMain`, and gave each 90 seconds for it; now an hour, longer than Go lets the package run, as the other tests of this kind do. `TestCheckpointManyPuts` and `TestCheckpointOpenAgainstReopen` planted a lock with the pid of a process that had just ended, and the system can give that pid to a later one; now with a pid that neither macOS nor Linux gives out. `TestMergeReviewBindExemption` of package round would fail when one of the seal's two questions to git took more than 20 seconds; its fixture, which other tests of the review merge use too, now lets a git take an hour. Looked at in package record, and no way found: `TestGatelogManyClosers`, `TestMergeLeadManyFirsts`, `TestMergeLeadManyPuts`, `TestPrepushManyAppends`, `TestProvenanceManyMints`, two that were missing here, `TestHistoryFirstCreation` and `TestProvenanceManyFirstReads`, `TestAdjudWriteOnceTwoWriters`, and `TestSpawnManyProcesses` and `TestStatefileVerdictManyProcesses`, whose processes take no lock. The same test of package round walked a Go map in its last loop and started 23 gits or 3 by the order; it is a list now, the missing commit first: 3 in each of three runs, and 23 in three with the list turned round.
+    - a. OPEN. The number of `ps` starts of package record still moves with timing: 345 and 343 in two counts of the same tests. A process that takes a lock starts one `ps`, and one more at each look at a lock that a live process holds, with 25 ms between two looks, so the number goes with the waiting. No test of the package reads it. Holding it still would take the real question whether the holder lives out of the tests that exercise it. The operator decides whether it stays.
 20. BUILT. Package seal asks a directory once whether it lists a name, for each file it judges and each state directory it judges it in (`base.NamesKept`). Five profiles showed 66 processor seconds in the path check, 48 of them under a function of seal. Kept for longer, over all the files of one call, the answer would let a marker through that is refused today, when another program changes the spelling of a directory in between; `TestARenameInTheMiddleOfACallIsSeen` holds that.
 21. BUILT. `base.Replaced` keeps its index, and adds each new row to it, in place of making it at each question: up to 6 processor seconds in package update.
 22. BUILT. Memory in the test programs: 94 processor seconds in the five profiles, 43 of them the collector's own goroutines. A memory profile of the tests of package update, with items 20 and 21 built: one run asks for about 3,000 MiB; about 720 of them make the environment and the arguments of each command, 490 are the buffers that copy a directory tree (`os.CopyFS`), and 459 were in `base.Replaced`, which made the installed path of up to every old name at each question (BUILT: it is one look-up now). `basetest.CleanEnv` is still built once for each command that a World starts, which was up to 5 processor seconds before a. That stays, as a decision and not from a measurement: a test may change its environment (`t.Setenv`) after it made the World, and the next command must see that.
@@ -5716,7 +5674,7 @@ Work list:
 23. OPEN. Deleting the tests' directories: 47 processor seconds in the five profiles, 42 of them Go's own cleanup of `t.TempDir`. Only fewer files lower it. 6,973 of the 12,150 Worlds of the module never start a program, and each gets a whole `.git` written.
     - Tried and not built, on the operator's question of 2026-12-29 whether another kind of volume would take some of this away: the tests of seal, round and update with their directories on an APFS volume in memory, with longer paths than in a normal run on both sides, each run back to back with one on the disk. System seconds, tests and what they start: seal 48.0 and 45.4 on the disk, 45.2 and 41.2 in memory; round 232.3 and 220.0; update 357.2 and 353.2. That is 1 to 9% less; round and update were run once each, and two runs of seal on the disk differ by 2.6 seconds themselves. The code was that with items 20 and 21 built. The volume was not encrypted and had no owners, and Go's build directory stayed on the disk. The whole gate was not measured on it.
 25. OPEN, not built. Every start of the hook program sets up its packages before `main` runs, and that alone allocates about 10.5 MB and takes about 20 ms. Measured by ai-dlc-78 on a1cf99173 (0.1531.0): `ai-dlc-hook` with no arguments and an empty standard input, `GODEBUG=inittrace=1`, summed over 49 packages, three runs: 10.49 MB in each, and 19.7 to 23.5 ms of clock time on a box that other sessions used. With the index that 0.1534.0 brought it is 10.54 MB, and these runs cannot tell the times apart. By package, one further run on a1cf99173 with the session's own home directory, in bytes: `checks` 3,309,184; `record` 1,345,016; `hooks` 1,275,280; `state` 1,208,888; `round` 1,123,424; `steer` 680,032. These are bytes allocated, not memory held afterwards. The other programs were not measured, and how much of it can go is not known.
-26. OPEN. After a write to a file that is there and has the form of a review shard, but that `seal.RecordTool` answers is not to be recorded, without an error (no git worktree holds it, or it is no shard under its worktree's root), the same hook row asks git the seal's questions a second time: `writeSealMissed` in `hooks/write_seal.go`, by `seal.ReviewLocate`. A recorded write asks them once. By 3.6 the answer is handed on, or a comment there says why it is asked again. By reading; not counted.
+26. BUILT. After a write to a file that is there and has the form of a review shard, but that `seal.RecordTool` did not record, the same hook row asked git the seal's questions a second time, by `seal.ReviewLocate` in `writeSealMissed` (`hooks/write_seal.go`). There are four such cases: git's answer does not place the file (no worktree holds it, or it is not under the worktree's root by the names it was asked for); it is in a worktree but is no shard under that worktree's root; it is a shard by its stored names only, not by those it was asked for; or it was gone when the recorder read it and is back when the hook looks. `RecordTool` now hands on what git said, with the file it asked about (`Recorded.Placed`), and the hook decides from that. The hook still asks for itself when the recorder did not ask git, or asked about another spelling of the file: a relative path in a project whose root is reached through a link. The feedback prints the hook's spelling. If git's answer, or the names or directories on the path, change between the two looks, the first answer now stands. That can go either way: feedback where there was none before, or none where there was some.
 
 Items 6 to 9 are built against 3.6.
 
@@ -5776,69 +5734,11 @@ Counted for the seal's part of item 4, whole packages, one run on each side, the
 
 **PARTIAL (v0.1540.0).** Batch 286, cluster COPYBUF (ai-dlc-e8). Item 22 b is built; its test is `TestSelfupKeptTree` in `internal/update/kept_tree_test.go`. With it item 22 is built.
 
-verify: manual
+The saving of item 26, by reading: each such write asks git 2 questions in place of 4, and 1 in place of 2 where git's answer does not place the file. The test counts these, but for a file that is not under the worktree's root by the names it was asked for: its 1 in place of 2 is read from the code. The push gate saves about none. How often such a write happens in real sessions was not counted, and no processor time is claimed.
 
-## BL-1586 — a git that fails is read as an answer in ten files
+**PARTIAL (v0.1541.0).** Batch 286, cluster SEALTWICE. Item 26 is built; its test is `TestWriteSealAsksGitOnce` in `internal/hooks/write_seal_asked_test.go`.
 
-Filed 2026-12-29 (batch 286). DEFECT, OPEN. Found by the search of BL-1585 for programs that keep an answer of git too long.
-
-A program asks git a question, git fails, and the program goes on as if git had said no. `docs/go-unit-standards.md` 1.3 forbids it. Item 1 can let through what Rule 28 forbids. In the other places the program then refuses or reports more than it should, or prints a wrong reason; none of those was seen to let a wrong change through. The three places that could stay silent or give a wrong reason to a lead were changed by the release that filed this entry: `check audit-backfill` in `checks/close_anchors.go`, `sync ignore`, and `session handoff-finish`.
-
-Work list, each under `core/scripts/go/internal/`:
-
-1. BUILT. `hooks/remed_phys.go` (`remedProductOf`): a failed `git worktree list` was "there is no other worktree". A lead's edit of product code in a linked worktree, outside the project or under its `.claude/worktrees/`, was then no product code, and `hooks/remed_check.go` did not refuse it and wrote nothing about it. This was a choice, and `TestRemedProductWorktrees` pinned it: its row "git failing, another tree" held that the edit is allowed. The choice is reversed, and the row now holds that the edit is refused. When git fails, `hooks/remed_tree.go` reads the records from which git makes that list: the project's own `.git` entry, and the file `gitdir` that git keeps for each worktree in the shared directory. The project's trees are then those of git's list, and a file in no such tree is free as before, so a lead whose git is broken is stopped at product code in those trees alone. A record that cannot be read refuses nothing; the flow log of a pipeline session says LEAD_PRODUCT_EDIT_UNCHECKED, with the reason. While git answers, no record is read and no further process starts.
-2. OPEN. `checks/close_cycle.go`, two places: `cat-file -e` with any exit but 0 is "the commit is not there", and `closeCycleCount` with any exit but 0 is "the name leads to no commit".
-3. OPEN. `checks/carried_epoch.go` (`carriedLocate`): any failure of `rev-parse --show-toplevel` is "in no repository".
-4. OPEN. `release/backlog_push.go`: any failure for HEAD is "the tree has no commit", and any failure of `merge-base` is "no common commit".
-5. OPEN. `release/backlog_eff_rules.go` (`Touched`): a `git log -S` with any exit but 0 is "the phrase was not touched".
-6. OPEN. `release/backlog_text_rules.go`: any exit but 0 of `rev-parse --verify` is "does not name a commit".
-7. OPEN. `release/backlog_rotate.go`: any exit but 0 of `cat-file -e` is "does not resolve", and the rotation is refused with that reason.
-8. OPEN. `release/backlog_score_run.go`: any error at the base is "no base".
-9. OPEN. `hooks/life_precompact.go`: any failure is written into the note as "(not a git repo)", "(none)" or "(not readable)".
-10. OPEN. `hooks/life_postcompact.go`: any failure is "(unknown)". The word is true; git's reason is lost.
-11. OPEN. No failed git, but the same subject: `round/conv_era.go` (`convEraHasGit`): it holds its own copy of the walk that `record.NoRepository` makes. It calls that function instead, or says beside the walk why not. No wrong answer of it was seen.
-
-Done when in each of the places a git that failed is told from a git that said no, each shown by a test that fails on the code of today; or when the place is shown to be right as it is, with the reason beside the call.
-
-What tells them apart, from runs by hand with git on this machine:
-
-- `git cat-file -e <id>^{commit}` exits 128 both for a commit that is not there and for a git that failed. `git cat-file --batch-check` exits 0 and prints `<name> missing` for the first, and 128 for the second.
-- `git rev-parse --verify --quiet HEAD` exits 1 where there is no commit yet and 128 in a damaged repository. It also exits 1 when git cannot read the branch's file. `checks/adopt.go` tells the two apart: `git symbolic-ref`, then `git show-ref --exists` (git 2.43), where only exit 2 says that there is no such ref.
-- Git says "not a git repository" of a damaged repository too. `record.NoRepository` tells the two apart: it takes git's answer and looks for the repository's entry on disk.
-
-Limits: the places come from a search by reading, not from a check, so there can be more. In items 8, 9 and 10 no case was run. What follows from the answer in items 3 and 8 was not checked by the second reader.
-
-Step: n/a
-
-Provenance: batch 286, cluster ANSWERSEARCH (ai-dlc-fd); id allocated by lead ai-dlc-manager.
-
-**PARTIAL (v0.1530.0).** Batch 286, cluster GITFAILS. Item 1 is built; items 2 to 11 are open and are the same session's next release.
-
-verify: manual
-
-## BL-1588 — a test run that gives way to a push can leave a command running beside it
-
-**DEFECT.** On 2026-12-29 at 17:52 `release go-test` stopped a run for the push gate of 0.1523.0. An awk that a test of package derive had started, a loop that counts to 1e11, went on beside that gate for more than three minutes and used 2 min 10 s of processor time. The verb named the processes and waited; the session that had started the run ended them by hand.
-
-Cause: a command that a test starts through package base's World has a process group of its own as a rule. The verb sent TERM to the group of `go test` alone. The test program ended by it, and with it the limit and the clean-up that would have ended the awk.
-
-Work list:
-
-1. REMOVED by BL-1591: `release go-test` no longer stops for a push, so it looks for no process. The done condition below still speaks of such a stop, here and in item 4; the next release on this entry rewords it. What had been built: when a run gives way to a gate, the verb sends TERM to every process group that it finds under it, the group of `go test` first, once each, and to those that show up at a later look under a process it had recorded. It sends none to its own group, nor to a group that a process outside the run leads. It sends no KILL.
-2. BUILT. The command in `TestUnrun` of package derive reads a pipe that the test program holds open, and is handed it open. It ends by itself when that program is gone.
-3. BUILT. The two commands of `TestSignal` in package base that ignore TERM look for the test's own process and end when it is gone.
-4. WITHOUT A SUBJECT since item 1 is removed. The race: a command that a test starts between the verb's look at the processes and its TERM is in no list. Its parent ends, and the verb no longer finds it.
-5. OPEN, closes item 4. A test program that gets TERM ends the commands of the Worlds that package basetest made for it, then exits. Package base starts a command and stops a World under one lock, so none slips through. It is built after the test-repository helper of BL-1585 has landed, which changes the same file.
-6. OPEN. When the verb itself gets TERM, package base ends the groups of its `go test` runs alone, with a KILL after its grace. Item 5 covers the commands of basetest's Worlds there, unless that KILL comes before the test program has ended them.
-7. OPEN. In `base/terminal_darwin_test.go` the child of the rows with `holds` runs in a group of its own, behind, and loops until a file of the test's directory is gone. A test program that is stopped does not remove it, the terminal's end sends that group no HUP, and the child's parent has ended, so the verb does not find it. It has to look for the test's own process, as in item 3.
-
-Not reached by any item: a process whose parent had ended before the stop and whose group holds no process that is under the run.
-
-Read, not run: the other endless loops in `base/terminal_darwin_test.go`. Those that run in the group in front of the test's terminal, or in that of the program that leads its session, end by the HUP that the system sends when the test program, which alone holds the terminal open, is gone; none of them ignores HUP. The loop in `TestINTWhileTheWatcherStarts` is in the test program's own group and gets the verb's TERM. The one of `TestPassOn` that has a group of its own is found by the verb while its parent lives. The one of the row "own group, TERM to the program" ends by the TERM that its program passes on.
-
-Done when: a run stopped for a push leaves no process that a test started through a World of package basetest, shown by a test that starts a command after the look at the processes.
-
-**PARTIAL (v0.1527.0).** Batch 286, cluster GOTESTLEFT. Items 1 to 3 are built; items 4 to 7 are open.
+**PARTIAL (v0.1541.0).** Batch 286, cluster PSCOUNT. Item 19 is built but for its part a, the number of `ps` starts, which waits for the operator. Only tests changed.
 
 verify: manual
 
@@ -5916,9 +5816,11 @@ Cause: of its 107 tests 8 called `basetest.Beside`. Go ran the other 99 one afte
 Work list:
 
 1. BUILT. Those 26 tests call `basetest.Beside`: the 14 of `launch_test.go`, the 4 of `frame_join_test.go`, the 2 of `remed_join_test.go`, and `TestInstallJoin`, `TestPullJoin`, `TestAgentJoinBuiltProgram`, `TestLifeJoinBuiltProgram`, `TestOperJoinBuiltProgram` and `TestShcmdJoinBuiltProgram`. No check, row or limit changes. The total work stays the same. The package already ran up to eight tests at a time, for its last 8 alone; now 34 run that way. What bounds it at eight is the channel `besides` in `core/scripts/go/internal/basetest/beside.go`, on every computer; where Go's own `-parallel`, by default the number of processors, is lower, that holds. It bounds tests, not processes: a test may run a `go build`, and two of the 26 start 6 and 12 calls at once.
-2. OPEN. The outcome, from the record of the gate that delivers this (`ai-dlc-gate-readings.jsonl` in the common git directory): the wall, user and system seconds of `jointest` and the idle share of the box, against the gates before it. In the gate of 0.1537.0, the first with four packages at once, `jointest` took 366.4 s (53.6 s user, 214.4 s system), and the box was 5.5% idle on average; in that of 0.1538.0 it took 250.0 s (60.5 s user, 170.8 s system), with 14.4% idle. A session's run says it is not enough by itself: on 2026-12-29 at 23:11, with item 1 built, one run beside at least six other sessions' runs passed in 563.3 s. The 73 tests that item 1 leaves alone took 131.0 s in it, against 17.4 and 19.4 s in two runs before it, of 72.5 and 129.4 s. In the three recorded runs above, the 99 tests took 6.2 to 8.2 times as long as these 73, so without item 1 that run would have needed more than 800 s; this is an estimate, not a measurement.
-3. OPEN. `TestInstallSteps` was the longest test in the three recorded runs. It and the three others that call `newStepsWorld` each write out and commit the stand-in distribution anew; one that is prepared once and copied (`docs/go-unit-standards.md` 5.10, degree 3) would do.
-4. OPEN. The package still comes near the limit when many sessions test at once, as the run in item 2 shows. The tests are to do less work, item 3 first. Dividing the package is not taken: it adds test programs and load.
+2. OPEN. The outcome, from the record of the gate that delivers this (`ai-dlc-gate-readings.jsonl` in the common git directory): the wall, user and system seconds of `jointest` and the idle share of the box, against the gates before it. In the gate of 0.1537.0, the first with four packages at once, `jointest` took 366.4 s (53.6 s user, 214.4 s system), and the box was 5.5% idle on average; in that of 0.1538.0 it took 250.0 s (60.5 s user, 170.8 s system), with 14.4% idle. A session's run says it is not enough by itself: on 2026-12-29 at 23:11, with item 1 built, one run beside at least six other sessions' runs passed in 563.3 s. The 73 tests that item 1 leaves alone took 131.0 s in it, against 17.4 and 19.4 s in two runs before it, of 72.5 and 129.4 s. In the three recorded runs above, the 99 tests took 6.2 to 8.2 times as long as these 73, so without item 1 that run would have needed more than 800 s; this is an estimate, not a measurement. The content of 0.1539.0, the first with item 1, was pushed twice as commit 58106f788. In the first gate, on 2026-12-29 at 23:27, `jointest` passed in 156.7 s (56.2 s user, 223.4 s system) with the box 50% idle on average; that gate was refused, because five other packages ran into the limit. In the second, on 2026-12-30 at 00:15 with the other sessions' runs held, it passed in 74.6 s (50.5 s user, 144.6 s system) with the box 22.3% idle, and 0.1539.0 landed. A second run of a session, on 2026-12-29 from 23:49, with items 1 and 5 built and beside the first of these gates, was cut off after 660.0 s with no failed test: 104 of the 107 tests had passed, and `TestInstallJoin`, `TestInstallSteps` and `TestPullJoin` had begun and not ended. The 73 tests took 171.7 s in it. `TestPullJoin`, run alone after it, passed.
+3. DROPPED on the operator's word, 2026-12-30. `TestInstallSteps` was the longest test in the three recorded runs. It and the three others that call `newStepsWorld` each write out and commit the stand-in distribution anew; one that is prepared once and copied (`docs/go-unit-standards.md` 5.10, degree 3) was the proposal. By count, one prepared world copied four times writes its 168 files five times in place of four, and saves 18 of its 24 git starts, which the gate's record does not count.
+4. OPEN. The package still comes near the limit when many sessions test at once, as the run in item 2 shows. The tests are to do less work: items 5 and 6 are built, item 3 is dropped. Neither is shown to keep the package inside the limit on a busy box. Why the 73 tests of item 2 took nine to ten times as long in its second run is not known. Dividing the package is not taken: it adds test programs and load.
+5. BUILT. A launcher or hook test wrote out the whole Go module: 2,859 files, 23.2 MB, 29 times in a run of the package. The copy now leaves out the `_test.go` files and the `testdata` directories, 1,485 files, which `go build` puts into no program, and which `launch` could only see as newer than a program that it built after the copy was made. The five projects of `frame_join_test.go` that bring their own files or none get no copy. By count, these copies come to 32,976 files (231 MB) a run in place of 82,911 (674 MB), each written and later deleted. The files are counted on 0.1539.0. No time is claimed; it shows in the record of the gate, as in item 2.
+6. BUILT. `TestInstallJoin` commits the project it installed and makes a clone and a second worktree of it. The commit now leaves out the `_test.go` files and the `testdata` directories of the Go module, 1,485 of 2,859 files, so the two trees hold 2,970 files fewer; both are compared with the expected list less those files, and the project with the whole list, as before. No longer shown: that git takes the test files into a commit, and brings them into a clone and a worktree unchanged. The exclusion of the fixtures that stood there matched no tracked file any more, and is gone. The files are counted on 0.1539.0. No time is claimed.
 
 With more tests beside it, one old race in `TestLaunchHookMode` was nearer: a build started behind a call could end before that call looked for the program. The build now waits until the call has answered.
 
@@ -5927,5 +5829,7 @@ Left as they are: the other 73 tests, 14 to 33 s together in those runs. Those o
 Done when: the record of item 2 shows `jointest` well inside the limit, item 3 is built or refused with its reason, and item 4 is settled by a change or by a decision with its reason. One good gate alone does not close this entry.
 
 **PARTIAL (v0.1539.0).** Batch 286, cluster JOINTESTLIMIT. Item 1 is built; items 2 to 4 are open.
+
+**PARTIAL (v0.1541.0).** Batch 286, cluster JOINTESTLIMIT, second and third part. Items 1, 5 and 6 are built and item 3 is dropped; items 2 and 4 are open.
 
 verify: manual

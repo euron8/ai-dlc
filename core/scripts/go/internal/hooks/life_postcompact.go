@@ -46,6 +46,8 @@ func lifePostRow(w base.World, p Payload) Answer {
 func lifePostBranch(w base.World) string {
 	out := w.Run(base.Cmd{Dir: w.Root, Argv: []string{"git", "branch", "--show-current"}, Unset: shcmdGitUnset, Timeout: 10 * time.Second})
 	if out.Err != nil || out.Exit != 0 {
+		// True of a git that failed and of a project in no repository alike: the field holds a branch's name, and nothing
+		// here is decided on it.
 		return "(unknown)"
 	}
 	return strings.TrimRight(string(out.Stdout), "\n")

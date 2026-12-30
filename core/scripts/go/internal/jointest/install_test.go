@@ -161,11 +161,14 @@ func TestInstallJoin(t *testing.T) {
 		t.Fatal(err)
 	}
 	version := strings.TrimSpace(string(stamped))
-	// The clone and the second worktree hold all that was installed but the fixtures. Only the listing below read them
-	// there: that running the program changes no file name is checked for the fixtures in the project alone.
-	add := []string{"add", "-A", "--", "."}
-	if fixtures, ok := base.MapToInstalled("core/fixtures/"); ok {
-		add = append(add, ":(exclude)"+fixtures)
+	// The clone and the second worktree hold all that was installed but the Go module's own tests and their data, which go into no
+	// program. It is therefore not checked that git takes those files in and brings them there unchanged; the project itself is compared with all.
+	add := []string{"add", "-A", "--", ".", ":(exclude,glob)" + goInstalled + "/**/*_test.go", ":(exclude,glob)" + goInstalled + "/**/testdata/**"}
+	sent := map[string]installFact{}
+	for name, fact := range want {
+		if !strings.HasSuffix(name, "_test.go") && !strings.Contains("/"+name, "/testdata/") {
+			sent[name] = fact
+		}
 	}
 	gitIn(proj, add...)
 	gitIn(proj, "commit", "-q", "-m", "install")
@@ -182,7 +185,11 @@ func TestInstallJoin(t *testing.T) {
 		if after := installListing(t, tree); after != before {
 			t.Errorf("running the program changed the files of %s", tree)
 		}
-		if d := installDiff(want, installOnDisk(t, filepath.Join(tree, goInstalled))); d != nil {
+		expect := sent
+		if tree == proj {
+			expect = want
+		}
+		if d := installDiff(expect, installOnDisk(t, filepath.Join(tree, goInstalled))); d != nil {
 			t.Errorf("%s after the program ran:\n%s", tree, strings.Join(d, "\n"))
 		}
 	}

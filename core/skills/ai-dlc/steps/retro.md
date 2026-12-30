@@ -730,6 +730,11 @@ heading; an id already a heading in the archive prints `already archived` and pa
 found in neither file is refused with `ARCHIVE: HARD_BLOCK` naming it and writes nothing: correct the id list and
 re-run.
 
+A listed escalation that is `SUPPRESSED`, or that holds a `SUPPRESSED` record, is refused with `ARCHIVE: HARD_BLOCK` naming
+its id and line, and nothing is written: take the id off the list, leave the entry in `pending.md` as it is, and re-run.
+A listed escalation with a status line below a `# ` heading is refused the same way: move that line up under the entry's own
+heading, and re-run.
+
 **Record results in the retro doc** under a `## Close-Out Sweep`
 section: carry-over items closed/partial, escalations resolved or
 deferred, any status-yaml drift caught and corrected. If everything

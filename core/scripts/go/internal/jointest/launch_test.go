@@ -35,10 +35,10 @@ func moduleRoot(t *testing.T) string {
 	}
 }
 
-// tree is a private copy of the module with its own build cache and a `go` that counts its builds.
+// tree is a private place for the module, with its own build cache and a `go` that counts its builds.
 type tree struct {
 	t      *testing.T
-	src    string // the copied module: the entry files' directory
+	src    string // the copied module, the entry files' directory; not there after newEmptyTree
 	cache  string // AI_DLC_GO_CACHE
 	gobin  string // a directory whose `go` logs one line per build, then runs the real one
 	golog  string
@@ -48,10 +48,19 @@ type tree struct {
 	tmp    string // TMPDIR
 	goc    string // the Go build cache of the machine, named outright because the home is not the real one
 
-	held *os.File // open in everything a call of this tree starts: see newTree
+	held *os.File // open in everything a call of this tree starts: see newEmptyTree
 }
 
+// newTree is a tree with the module in it.
 func newTree(t *testing.T) *tree {
+	t.Helper()
+	tr := newEmptyTree(t)
+	tr.copyModule()
+	return tr
+}
+
+// newEmptyTree is a tree whose src is not there yet: for a test that brings its own files, or none.
+func newEmptyTree(t *testing.T) *tree {
 	t.Helper()
 	realGo, err := exec.LookPath("go")
 	if err != nil {
@@ -96,26 +105,6 @@ func newTree(t *testing.T) *tree {
 			t.Fatal(err)
 		}
 	}
-	from := moduleRoot(t)
-	err = filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(from, p)
-		to := filepath.Join(tr.src, rel)
-		if d.IsDir() {
-			return os.MkdirAll(to, 0o755)
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		st, _ := d.Info()
-		return os.WriteFile(to, b, st.Mode().Perm())
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	os.MkdirAll(tr.gobin, 0o755)
 	// The stand-in go: reports the version in the file gover when that file exists, logs one line per
 	// `go build`, and otherwise is the real go.
@@ -125,6 +114,39 @@ func newTree(t *testing.T) *tree {
 		t.Fatal(err)
 	}
 	return tr
+}
+
+// copyModule writes the module to src without its tests: no _test.go file and no testdata directory. Neither can change what a
+// call does. go build puts neither into a program, and launch looks for .go files, go.mod and directories newer than one it built,
+// which is made after this copy.
+func (tr *tree) copyModule() {
+	tr.t.Helper()
+	from := moduleRoot(tr.t)
+	err := filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(from, p)
+		to := filepath.Join(tr.src, rel)
+		if d.IsDir() {
+			if d.Name() == "testdata" {
+				return filepath.SkipDir
+			}
+			return os.MkdirAll(to, 0o755)
+		}
+		if strings.HasSuffix(p, "_test.go") {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		st, _ := d.Info()
+		return os.WriteFile(to, b, st.Mode().Perm())
+	})
+	if err != nil {
+		tr.t.Fatal(err)
+	}
 }
 
 // env is the environment of one call: the counting go first on the path, or no go at all.
