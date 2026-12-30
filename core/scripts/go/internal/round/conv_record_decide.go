@@ -367,7 +367,7 @@ func convAfterJudge(in convAfterIn) (bad, fix string) {
 	case in.Next != "":
 		// A value copied from a pass that did not read the repaired bytes is never the fix: that pass goes aside.
 		aside := "move " + in.Next + " out of " + in.NextDir + "/ into a subdirectory"
-		again := "dispatch the verification pass under the next free pass number (`" + mergeCommand(shard.PartDirVerb) + "` names it)"
+		again := "dispatch the verification pass under the next free pass number (`" + mergeCommand(shard.PartDirVerb, "<artifact>", "<M>") + "` names it)"
 		restore := "restore the bytes of the pass whose sha artifact_sha_after names"
 		if f.shaPending() {
 			restore = revert

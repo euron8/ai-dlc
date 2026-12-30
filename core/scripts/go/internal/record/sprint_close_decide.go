@@ -2,7 +2,10 @@ package record
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // sprintCloseView is one view that is there, as close reads it.
@@ -32,7 +35,7 @@ type sprintCloseWrite struct {
 // A refusal is line by line: a command, or a line to add, stands alone on its own.
 func sprintClosePlan(s *SprintSchema, views []sprintCloseView, want int, hasWant bool, evidence, closedAt, retroDoc, root string) (writes []sprintCloseWrite, refusal []string) {
 	if len(views) == 0 {
-		return nil, []string{"no status file exists to close. A sprint is rolled before it can be closed (`ai-dlc sprint roll`)."}
+		return nil, []string{"no status file exists to close. A sprint is rolled before it can be closed (`" + sprintRollFirst(want, hasWant, root) + "`)."}
 	}
 	var owed, broken, repair []string // broken: the stories whose list cannot be read, each once
 	for _, v := range views {
@@ -84,7 +87,7 @@ func sprintClosePlan(s *SprintSchema, views []sprintCloseView, want int, hasWant
 // sprintListCommand is the whole command that writes one list of a story into every view, whatever stands there. root is ""
 // for none.
 func sprintListCommand(key string, sprint int, hasSprint bool, root string) string {
-	line := "scripts/ai-dlc/go/ai-dlc sprint set --story " + sprintSetWord(key) + " --deferred-acs <ids>"
+	line := base.Command(SprintSetVerb, "--story", sprintSetWord(key), "--deferred-acs <ids>")
 	if hasSprint {
 		line += fmt.Sprintf(" --sprint %d", sprint)
 	}
@@ -112,4 +115,17 @@ func sprintNoStatusLine(path string) []string {
 		}
 	}
 	return []string{"No `status:` line with a value was found at the left margin of " + path + ". Write this line there, above `stories:`, over any other `status:` line at the margin:", add, "Then make the same call again."}
+}
+
+// sprintRollFirst is the roll that has to come before a sprint's status files are there, with the sprint and the root
+// that are known.
+func sprintRollFirst(sprint int, known bool, root string) string {
+	words := []string{"--sprint", "<N>"}
+	if known {
+		words[1] = strconv.Itoa(sprint)
+	}
+	if root != "" {
+		words = append(words, "--root", sprintSetWord(root))
+	}
+	return base.Command(SprintRollVerb, words...)
 }

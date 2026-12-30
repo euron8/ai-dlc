@@ -230,8 +230,8 @@ var (
 		{Name: "a write before the window and one after", Parts: map[string][]string{"1.md": {"a.md", "b.md"}},
 			Writes: []string{joinWrTestRow("B", "$S/b.md", 12), joinWrTestRow("A", "$S/a.md", 3), joinWrTestRow("C", "$S/a.md", 5), joinWrTestRow("D", "$S/a.md", 55), joinWrTestRow("E", "$S/a.md", 52)},
 			Refused: []string{"1.md cites a.md, which no dispatched agent wrote under $S in the window -- the ledger's last write of $S/a.md was at " + joinWrTestAt(5) + " by C, before --since " + joinWrTestAt(10) +
-				": the part cites an edit it did not make in this window; rewrite the part record through a re-dispatch writing with Write, an entry whose fix was already in place taking `edit: n/a`, then re-run the join with the same --since and a new --until, or re-dispatch that shard if the edit is still owed; also the ledger's first write of $S/a.md after the window was at " +
-				joinWrTestAt(52) + " by E, after --until " + joinWrTestAt(50) + ": take a new --until after the shard reports and re-run the join"}},
+				": the part cites an edit it did not make in this window; rewrite the part record through a re-dispatch writing with Write, an entry whose fix was already in place taking `edit: n/a`, then run `scripts/ai-dlc/go/ai-dlc round join <the arguments of this round's join>` with the same --since and a new --until, or re-dispatch that shard if the edit is still owed; also the ledger's first write of $S/a.md after the window was at " +
+				joinWrTestAt(52) + " by E, after --until " + joinWrTestAt(50) + ": take a new --until after the shard reports and re-run `scripts/ai-dlc/go/" + "ai-dlc round join <the arguments of this round's join>`"}},
 		{Name: "a list among the rows", Parts: joinWrTestTwoParts, Fault: "does not parse as JSON lines",
 			Writes: []string{joinWrTestRow("A", "$S/a.md", 11), joinWrTestRow("B", "$S/b.md", 12), `["x"]`}},
 		{Name: "a cut row", Parts: joinWrTestTwoParts, Fault: "does not parse as JSON lines",

@@ -337,9 +337,9 @@ func (j *waitMarkJob) remedy(root, again string) string {
 	case !j.part && waitMarkShardFile(j.path):
 		const lead = "a lead Edit re-seals the bytes but leaves a shard last written by the top-level session, which the merge refuses."
 		if again != "" {
-			return "have an adversary dispatched" + from + " write the shard again" + same + ", then mark, and merge with a re-run of it (--rerun <shard>.md@<ISO>); " + lead
+			return "have an adversary dispatched" + from + " write the shard again" + same + ", then mark, and merge with a re-run of it (`" + base.Command(MergeAdversarialVerb, "<the arguments of this round's merge>", "--rerun", "<shard>.md@<ISO>") + "`); " + lead
 		}
-		return "re-dispatch the adversary for that shard" + from + ", then merge with a re-run of it (--rerun <shard>.md@<ISO>); " + lead
+		return "re-dispatch the adversary for that shard" + from + ", then merge with a re-run of it (`" + base.Command(MergeAdversarialVerb, "<the arguments of this round's merge>", "--rerun", "<shard>.md@<ISO>") + "`); " + lead
 	case again != "":
 		return who + " writes the file again" + same + ", then mark."
 	case root != "":

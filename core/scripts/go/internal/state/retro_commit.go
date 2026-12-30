@@ -98,7 +98,7 @@ func RetroCommit(w base.World, args []string) base.Result {
 		for _, f := range audit.Findings { // the rest of what the audit prints does not hold the commit
 			fmt.Fprintln(w.Stdout, "  "+base.FindingLine(f))
 		}
-		fmt.Fprintln(w.Stdout, "COMMIT: fix each finding in the working tree, then re-run commit")
+		fmt.Fprintf(w.Stdout, "COMMIT: fix each finding in the working tree, then re-run `%s`\n", base.Command(RetroCommitVerb, args[0]))
 		return retroAnswer(1, "rule-files")
 	default:
 		retroShow(w, audit)

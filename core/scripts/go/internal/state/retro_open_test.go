@@ -211,7 +211,7 @@ func TestRetroOpenRecordRefused(t *testing.T) {
 	basetest.Beside(t)
 	x := openNew(t, true, basetest.BetweenRuns)
 	x.record("prose\n")
-	x.open("a record with a line below", 1, "underivable", "the record has 2 lines", "`ai-dlc deploy record-merge 7 12 "+x.head+" "+x.squash+"`")
+	x.open("a record with a line below", 1, "underivable", "the record has 2 lines", "`scripts/ai-dlc/go/ai-dlc deploy record-merge 7 12 "+x.head+" "+x.squash+"`")
 	x.retry()
 	x.put(deployMergeRel("7"), "12 "+x.head+" "+x.head+"\n")
 	x.commit("another squash")

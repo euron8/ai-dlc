@@ -424,7 +424,7 @@ func BriefCross(w base.World, args []string) base.Result {
 		}
 	}
 	if len(bad) > 0 {
-		return briefEnd(w, BriefCrossVerb, briefRefuse(BriefRefusedPlan, "--plan-file %s: a cross finding needs exactly one CROSS item in the plan (a LANE-ITEM or FANIN line): %s; the route file the first run wrote was overwritten or deleted before the join: re-run `%s %s` and the join, or brief each cross finding by hand", base.ShownName(planFile), strings.Join(bad, "; "), briefProgram, BriefRepairVerb))
+		return briefEnd(w, BriefCrossVerb, briefRefuse(BriefRefusedPlan, "--plan-file %s: a cross finding needs exactly one CROSS item in the plan (a LANE-ITEM or FANIN line): %s; the route file the first run wrote was overwritten or deleted before the join: re-run `%s %s <the arguments of this round's first run>` and `%s`, or brief each cross finding by hand", base.ShownName(planFile), strings.Join(bad, "; "), briefProgram, BriefRepairVerb, base.Command(JoinVerb, "<the arguments of this round's join>")))
 	}
 	note := briefCrossNote(r.artifact, r.sprint, r.axis, pass, r.findDir, cross, item)
 	if no := r.write([]briefFile{{"cross.brief", note}}); no != nil {

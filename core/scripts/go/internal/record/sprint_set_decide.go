@@ -92,7 +92,7 @@ func sprintSetWord(value string) string {
 // command is the whole line that does what was asked for, after change has changed it.
 func (a sprintSetAsk) command(change func(*sprintSetAsk)) string {
 	change(&a)
-	words := []string{"scripts/ai-dlc/go/ai-dlc", "sprint", "set"}
+	words := []string{base.Command(SprintSetVerb)}
 	add := func(flag, value string) {
 		if value != "<id>" && value != "<ids>" {
 			value = sprintSetWord(value)
@@ -593,7 +593,7 @@ func (a sprintSetAsk) adding() string {
 
 // deriving is the command that takes the entry's status from the story file.
 func (a sprintSetAsk) deriving() string {
-	line := "  scripts/ai-dlc/go/ai-dlc sprint derive --story " + sprintSetWord(a.Name)
+	line := "  " + base.Command(SprintDeriveVerb, "--story", sprintSetWord(a.Name))
 	if a.HasSprint {
 		line += fmt.Sprintf(" --sprint %d", a.Sprint)
 	}
@@ -679,7 +679,7 @@ func sprintSetDecide(s *SprintSchema, all []sprintStoryView, ask sprintSetAsk, r
 		views = append(views, v)
 	}
 	if len(views) == 0 {
-		return sprintSetRefuse("there is no status file in " + ask.Tree + ". A sprint is rolled first (`ai-dlc sprint roll`).")
+		return sprintSetRefuse("there is no status file in " + ask.Tree + ". A sprint is rolled first (`" + sprintRollFirst(ask.Sprint, ask.Sprint > 0, ask.Root) + "`).")
 	}
 
 	key := ""

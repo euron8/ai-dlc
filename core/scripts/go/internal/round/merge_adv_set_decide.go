@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/shard"
 )
 
@@ -85,6 +86,18 @@ func mergeAdvSetWalk(m mergeAdvMapped, groups []shard.PartCrossGroup, entries []
 	no := func(owner, format string, a ...any) {
 		f.Refusals = append(f.Refusals, mergeAdvMainRefusal{owner, fmt.Sprintf(format, a...)})
 	}
+	// What the map needs to derive the set of this merge: its mode and its shard directory.
+	again := []string{"--derived"}
+	switch m.Mode {
+	case mergeAdvDeriveDocument:
+		again = append(again, "--document", base.ShellWord(m.Document))
+	case mergeAdvDeriveSubject:
+		again = append(again, "--subject", m.Subject)
+		if m.Base != "" {
+			again = append(again, "--base", base.ShellWord(m.Base))
+		}
+	}
+	again = append(again, base.ShellWord(dir))
 	count := map[string]int{}
 	for _, e := range entries {
 		path := dir + "/" + e.Name
@@ -108,8 +121,8 @@ func mergeAdvSetWalk(m mergeAdvMapped, groups []shard.PartCrossGroup, entries []
 		case draft:
 			no("", "%s is a draft of %s, which is no shard of this set (the shards are: %s and one cross.md or %s)", path, key, owedText, tableText)
 		case !cross && m.From != "" && !slices.Contains(m.Owed, key):
-			no(key, "%s is shard %s, outside the derived set {%s} this pass owes after %s (THE DERIVED SET: the parts the repair changed and the parts its CRITICAL and MAJOR findings cite); a pass after the first reviews the repair, not the whole subject -- remove the shard or re-derive with %s",
-				path, key, owedText, m.From, mergeCommand(MergeMapVerb, "--derived"))
+			no(key, "%s is shard %s, outside the derived set {%s} this pass owes after %s (THE DERIVED SET: the parts the repair changed and the parts its CRITICAL and MAJOR findings cite); a pass after the first reviews the repair, not the whole subject -- remove the shard or re-derive with `%s`",
+				path, key, owedText, m.From, mergeCommand(MergeMapVerb, again...))
 		default:
 			f.Shards = append(f.Shards, mergeAdvSetShard{key, path})
 			count[key]++

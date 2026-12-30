@@ -25,7 +25,7 @@ import (
 // asked is one call a push made of a rule.
 type asked struct{ verb, args, stdin string }
 
-const blockedWords = "ai-dlc session handoff-blocked"
+const blockedWords = "scripts/ai-dlc/go/ai-dlc session handoff-blocked"
 
 // calls stands in for every rule. A verb with no answer passes.
 type calls struct {
@@ -357,7 +357,7 @@ func TestMidPull(t *testing.T) {
 			t.Error("a test ran")
 		}
 		got := step(t, ctl.Stdout(), "fixture suite")
-		has(t, got, "ai-dlc-update pull finish", "\n   FAIL\n")
+		has(t, got, "scripts/ai-dlc/go/ai-dlc-update pull finish", "\n   FAIL\n")
 		wantRecord(t, w, "BLOCKED")
 	}
 }

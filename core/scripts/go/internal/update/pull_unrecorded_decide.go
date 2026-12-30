@@ -37,20 +37,20 @@ func (o pullOther) said(pair pullPair) (out string) {
 }
 
 // pullOnce is the steps that make the update here.
-func pullOnce(pair pullPair, staged bool, first string) string {
+func pullOnce(pair pullPair, whole []string, staged bool, first string) string {
 	reset := ""
 	if staged {
 		reset = "first take the update's files out of the index, or the delivery leaves them out: `git reset -q -- .` (it unstages everything, and a staged version that is not the file on the disk is lost, so save such a one before); then "
 	}
-	return reset + first + "run " + applyRun(PullApplyVerb, pair.from, pair.theirs) + ", then " + applyRun(PullFinishVerb, pair.from, pair.theirs) + ", and then deliver again."
+	return reset + first + "run " + applyRun(PullApplyVerb, pair.from, pair.theirs) + ", then " + applyRun(PullFinishVerb, pair.from, pair.theirs) + ", and then run " + pullDeliverAgain(pair, whole) + "."
 }
 
-func pullUnrecordedWords(pair pullPair, other pullOther, staged bool) string {
+func pullUnrecordedWords(pair pullPair, whole []string, other pullOther, staged bool) string {
 	out := pullNoRecord + ", and its stamp does not name the release, so no update to it was finished here. Nothing was written."
 	if other.Ready {
 		return out + other.said(pair)
 	}
-	return out + other.said(pair) + " If the update was made in another copy of the project, deliver it from there. If none was made, " + pullOnce(pair, staged, "")
+	return out + other.said(pair) + " If the update was made in another copy of the project, deliver it from there. If none was made, " + pullOnce(pair, whole, staged, "")
 }
 
 // pullAbort holds for every operation; what each of them takes is not said.
@@ -106,7 +106,7 @@ func pullLeftRows(left []pullNotIn) (out []string) {
 }
 
 // was is where the stamp of before the update stands: HEAD, an older commit when the update is committed already, or "" when it is in none.
-func pullNotWholeWords(pair pullPair, n int, other pullOther, was string, staged bool) string {
+func pullNotWholeWords(pair pullPair, whole []string, n int, other pullOther, was string, staged bool) string {
 	back := "its commit is " + pair.from
 	switch was {
 	case "HEAD":
@@ -116,7 +116,7 @@ func pullNotWholeWords(pair pullPair, n int, other pullOther, was string, staged
 		back = "`" + nextShowTo("git", was+":"+StampRel, StampRel) + "`"
 	}
 	return fmt.Sprintf("the stamp names this release, %s, and %d file(s) above are not as the update leaves them, so it is not whole here. Nothing was written.", pullNoRecord, n) +
-		other.said(pair) + " To make it whole here, do first what a line above says of its file. Then " + pullOnce(pair, staged, "put the stamp back ("+back+") and ")
+		other.said(pair) + " To make it whole here, do first what a line above says of its file. Then " + pullOnce(pair, whole, staged, "put the stamp back ("+back+") and ")
 }
 
 func pullBothRows(both, marked []string) (out []string) {
@@ -138,8 +138,8 @@ func pullTemplateLeft(path string) string {
 }
 
 // pullTakenBackWords: the records are of a finished update, and the tree is not.
-func pullTakenBackWords(pair pullPair, staged bool) string {
-	return "the records here are of the update to " + pair.theirs + ", and the project's stamp does not name that release: the update was taken back, by an abort or by hand. Nothing was written. To make it again, " + pullOnce(pair, staged, "")
+func pullTakenBackWords(pair pullPair, whole []string, staged bool) string {
+	return "the records here are of the update to " + pair.theirs + ", and the project's stamp does not name that release: the update was taken back, by an abort or by hand. Nothing was written. To make it again, " + pullOnce(pair, whole, staged, "")
 }
 
 // pullBaseUnsure: from is the release of before the update, where it was told.

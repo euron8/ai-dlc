@@ -185,7 +185,7 @@ func (r *handoffRun) judgeBlock(t handoffTree, s handoffStory) (state handoffBlo
 		r.stop("%v", err)
 		return handoffBlockNone, ""
 	}
-	at, again := handoffShort(t.sha), "ai-dlc "+HandoffDarVerb+" "+s.path+" HEAD"
+	at, again := handoffShort(t.sha), base.Command(HandoffDarVerb, base.ShellWord(s.path), "HEAD")
 	state, why = handoffBlockJudge(s.lines, handoffBlock(heads))
 	if state == handoffBlockSame && doubt != "" {
 		r.refuse("capture-in-doubt %s: %s, so what the block shows of it at %s is in doubt; mend the capture or take it again, then paste the output of '%s'", s.path, doubt, at, again)

@@ -91,7 +91,7 @@ func TestConvArmR(t *testing.T) {
 			}
 			switch {
 			case c.finding == "" && len(r.findings) == 0:
-			case len(r.findings) != 1 || c.finding == "" || r.findings[0].Rule != "converge-r" || !strings.Contains(r.findings[0].Text, c.finding):
+			case len(r.findings) != 1 || c.finding == "" || r.findings[0].Rule != "converge-r" || !strings.Contains(r.findings[0].Text, c.finding) || !strings.Contains(r.findings[0].Text, "merge the pass again from its shards with `scripts/ai-dlc/go/ai-dlc round merge adversarial <the arguments of this round's merge>`, or"):
 				t.Errorf("%s: %+v, want %q", c.name, r.findings, c.finding)
 			}
 		}

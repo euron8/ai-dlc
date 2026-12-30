@@ -197,7 +197,7 @@ func shcmdCommitReason(l shcmdCommitLive) string {
 		dispatched[o.name]++
 	}
 
-	update := shcmdEntry + " " + record.SnapshotUpdateVerb + " "
+	update := shcmdProgram + " " + record.SnapshotUpdateVerb + " "
 	var live, clear strings.Builder
 	joined := map[string]bool{}
 	ambiguous := false

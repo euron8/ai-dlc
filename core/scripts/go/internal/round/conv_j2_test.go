@@ -8,6 +8,7 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/prov"
 )
 
 func convJ2TestSha(c string) string { return strings.Repeat(c, 64) }
@@ -625,6 +626,54 @@ func TestConvArmJ2SubjectUnreadable(t *testing.T) {
 		}
 		if seen, res := convJ2TestRun(t, w, nil); (res != nil) != c.fault || seen != "UNJUDGED " {
 			t.Errorf("%s: %+v %s", c.closed, res, seen)
+		}
+	}
+}
+
+// A sprint's story that stands as a stamp leaves it is held without its block, and only that.
+func TestConvArmJ2Stamped(t *testing.T) {
+	basetest.Beside(t)
+	const story = convHTestDir + "stories/story-1.md"
+	const outside = convHTestDir + "notes/story-1.md"
+	schema, err := os.ReadFile("../../../../schemas/" + prov.SchemaFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := "one\n"
+	stamped := body + "\n<!-- " + prov.Marker + "\nverdict: EXIT_CONDITION_MET\n" + prov.MarkerEnd + " -->\n"
+	was, mid, other := convSha([]byte(body)), convJ2TestSha("c"), convJ2TestSha("d")
+	earlier := convJ2TestSha("e")
+	chain := convJ2TestTriple(story, earlier, mid) + convJ2TestTriple(story, mid, was)
+	for _, c := range []struct {
+		name, artifact, sha, record string
+		noSchema, passes            bool
+	}{
+		{"stamped", story, was, "", false, true},
+		{"a chain to the body", story, earlier, chain, false, true},
+		{"a fork below a fence left open", story, earlier, chain + "```\n" + convJ2TestTriple(story, mid, other), false, false},
+		{"not a story", outside, was, "", false, false},
+		{"no schema", story, was, "", true, false},
+	} {
+		w, control := basetest.World(t)
+		if !c.noSchema {
+			convTestPut(t, w, "core/schemas/"+prov.SchemaFile, string(schema))
+		}
+		convTestPut(t, w, c.artifact, stamped)
+		if c.record != "" {
+			convTestPut(t, w, convHTestDir+"a-repair-p1.md", c.record)
+		}
+		convJ2TestMet(t, w, c.artifact, c.sha)
+		var asked []string
+		seen, res := convJ2TestRun(t, w, convHTestReader(convHTestStamp, "ok", &asked))
+		switch {
+		case c.noSchema:
+			if said := control.Stdout() + control.Stderr(); res == nil || res.Exit != 2 || !strings.Contains(said, "cannot be held against its provenance block") {
+				t.Errorf("%s: %+v %s", c.name, res, said)
+			}
+		case res != nil || (c.passes && seen != "UNJUDGED "):
+			t.Errorf("%s: %+v %s", c.name, res, seen)
+		case !c.passes:
+			convHTestWant(t, c.name, seen, "FAIL converge-j2", "no chain of repair records")
 		}
 	}
 }

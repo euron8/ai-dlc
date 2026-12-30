@@ -74,7 +74,7 @@ func convNFrom(value string) string {
 }
 
 // convNFix is the one remedy of every finding of the arm.
-const convNFix = " Fix: dispatch the parts `ai-dlc " + MergeMapVerb + " --derived <shard directory>` prints and the cross shard, merge them with `ai-dlc " + MergeAdversarialVerb + "`, and write the result as the next pass number."
+const convNFix = " Fix: dispatch the parts `" + base.ProgramPath + " " + MergeMapVerb + " --derived <the mode and the shard directory of this round's merge>` prints and the cross shard, merge them with `" + base.ProgramPath + " " + MergeAdversarialVerb + " <the arguments of this round's merge>`, and write the result as the next pass number."
 
 // convNHeader judges the predecessor a sharded pass names: from is its shard_set_derived_from value, pred the
 // name of the pass before it in the series. "" when they agree.

@@ -163,7 +163,7 @@ func deployFacts(w base.World, n string) (string, error) {
 		return "", err
 	}
 	if !found {
-		out = "- smoke record absent: run `ai-dlc " + DeploySmokeVerb + "`\n"
+		out = "- smoke record absent: run `" + base.Command(DeploySmokeVerb, base.ShellWord(n), "<first.xml>") + "`\n"
 	}
 	for _, l := range retroLines(string(smoke)) {
 		out += "- " + l + "\n"

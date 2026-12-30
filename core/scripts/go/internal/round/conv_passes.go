@@ -216,7 +216,7 @@ func (r *convRun) readPasses() error {
 				}
 			}
 			if opened {
-				r.say("NOTE (ATTESTATION): %s has no row of the merge in a readable write ledger, and its series opened under the era token, where the merge writes one for every pass it writes; its findings_major_underived=%s and findings_major_repair_introduced=%s are not believed and read 0: every MAJOR blocks. Fix: move the file aside and merge the pass again from its shards with `ai-dlc %s`.", f, underived, repair, MergeAdversarialVerb)
+				r.say("NOTE (ATTESTATION): %s has no row of the merge in a readable write ledger, and its series opened under the era token, where the merge writes one for every pass it writes; its findings_major_underived=%s and findings_major_repair_introduced=%s are not believed and read 0: every MAJOR blocks. Fix: move the file aside and merge the pass again from its shards with `%s`.", f, underived, repair, base.Command(MergeAdversarialVerb, "<the arguments of this round's merge>"))
 				underived, repair = "0", "0"
 			} else {
 				r.unjudge("ATTESTATION", convWhyUnattested, f+" has no row of the merge in the write ledger (merged before the merge wrote one, or no ledger), so its findings_major_underived="+underived+" and findings_major_repair_introduced="+repair+" are believed as recorded")
@@ -238,7 +238,7 @@ func (r *convRun) readPasses() error {
 				}
 			} else {
 				if underived != "0" || repair != "0" {
-					r.say("NOTE (ATTESTATION): %s is not attested (the merge's newest row for it in the write ledger records other bytes), so its findings_major_underived=%s and findings_major_repair_introduced=%s are not believed and read 0: every MAJOR blocks. Fix: move the file aside and merge the pass again from its shards with `ai-dlc %s`, or restore the bytes the merge wrote.", f, underived, repair, MergeAdversarialVerb)
+					r.say("NOTE (ATTESTATION): %s is not attested (the merge's newest row for it in the write ledger records other bytes), so its findings_major_underived=%s and findings_major_repair_introduced=%s are not believed and read 0: every MAJOR blocks. Fix: move the file aside and merge the pass again from its shards with `%s`, or restore the bytes the merge wrote.", f, underived, repair, base.Command(MergeAdversarialVerb, "<the arguments of this round's merge>"))
 				}
 				underived, repair, paired = "0", "0", "0"
 			}

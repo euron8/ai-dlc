@@ -136,7 +136,7 @@ func (f *retroFinishing) backfill(sha string) error {
 		return fmt.Errorf("%s: %w", rel, err)
 	}
 	if held.Sha == "" || strings.HasPrefix(held.Sha, retroAnchorsAsIs) {
-		return fmt.Errorf("the entry of sprint %s in %s gives no commit after the backfill: a line in it that is no `name: value`, or a carriage return, stands before its sha; take that out, commit the file, then run finish again", f.n, rel)
+		return fmt.Errorf("the entry of sprint %s in %s gives no commit after the backfill: a line in it that is no `name: value`, or a carriage return, stands before its sha; take that out, commit the file, then run `%s` again", f.n, rel, f.again())
 	}
 	if err := retroAnchorWrite(w, rel, text, true, out); err != nil {
 		return fmt.Errorf("%s: %w", rel, err)
@@ -175,5 +175,5 @@ func (f *retroFinishing) anchorsClean(text, label string, was record.RetroAnchor
 	if filled, _, err := record.RetroAnchorsFill(string(head), label, f.n, was.Sha, was.ClosedAt); err == nil && filled == text {
 		return nil
 	}
-	return fmt.Errorf("%s holds a change that is not this sprint's backfill: commit it or put it back, then run finish again", rel)
+	return fmt.Errorf("%s holds a change that is not this sprint's backfill: commit it or put it back, then run `%s` again", rel, f.again())
 }

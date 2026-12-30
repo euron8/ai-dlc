@@ -263,7 +263,7 @@ func TestShcmdAdvPushWithoutTheHook(t *testing.T) {
 	x.stamp()
 	p := x.bash("git push --no-verify")
 	p.TranscriptPath += ".gone.jsonl"
-	if first, _ := x.both(p); !strings.Contains(first.Deny, shcmdEntry+" "+state.SessionHandoffBlockedVerb) {
+	if first, _ := x.both(p); !strings.Contains(first.Deny, shcmdProgram+" "+state.SessionHandoffBlockedVerb) {
 		t.Errorf("with no transcript to read: %q", first.Deny)
 	} else {
 		// Every command it tells the caller to type is a registered verb.
@@ -272,7 +272,7 @@ func TestShcmdAdvPushWithoutTheHook(t *testing.T) {
 			known[v.Name] = true
 		}
 		named := map[string]bool{}
-		for _, after := range strings.Split(first.Deny, shcmdEntry+" ")[1:] {
+		for _, after := range strings.Split(first.Deny, shcmdProgram+" ")[1:] {
 			w := base.FieldsBlank(after)
 			if len(w) < 2 || !known[strings.Trim(w[0]+" "+w[1], "`,;.")] {
 				t.Fatalf("no such command: %.60q", after)

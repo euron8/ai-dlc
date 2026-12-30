@@ -26,10 +26,10 @@ func TestVerdictLines(t *testing.T) {
 		"a pass that skipped a part": {ruleRun{Lines: []string{"ok a", "SKIP b"}}, "PASS  check x|1:ok a|2:SKIP b"},
 		"a skip is no pass":          {ruleRun{Result: base.Result{Status: "SKIP", Reason: "empty"}, Lines: []string{"none"}}, "SKIP  check x  reason=empty|1:none"},
 		"six are shown whole":        {ruleRun{Lines: many(6, "ok")}, "PASS  check x|1:ok 0|2:ok 1|3:ok 2|4:ok 3|5:ok 4|6:ok 5"},
-		"the seventh is counted":     {ruleRun{Lines: many(7, "ok")}, "PASS  check x|1:ok 0|2:ok 1|3:ok 2|4:ok 3|5:ok 4|6:ok 5|… 1 more matching line(s); run ai-dlc check x directly for all"},
+		"the seventh is counted":     {ruleRun{Lines: many(7, "ok")}, "PASS  check x|1:ok 0|2:ok 1|3:ok 2|4:ok 3|5:ok 4|6:ok 5|… 1 more matching line(s); run scripts/ai-dlc/go/" + "ai-dlc check x directly for all"},
 		"a failure":                  {ruleRun{Result: base.Result{Exit: 1}, Lines: []string{"ok a", "FAIL b", "note"}}, "FAIL  check x  (exit 1)|2:FAIL b"},
 		"a finding is shown":         {ruleRun{Result: base.Result{Exit: 1, Findings: []base.Finding{{}}}, Lines: []string{"note", "check x: f:3: b"}, First: 2}, "FAIL  check x  (exit 1)|2:check x: f:3: b"},
-		"a failure in plain words":   {ruleRun{Result: base.Result{Exit: 2}, Lines: many(7, "said")}, "FAIL  check x  (exit 2)|2:said 1|3:said 2|4:said 3|5:said 4|6:said 5|7:said 6|… 1 more earlier line(s); run ai-dlc check x directly for all"},
+		"a failure in plain words":   {ruleRun{Result: base.Result{Exit: 2}, Lines: many(7, "said")}, "FAIL  check x  (exit 2)|2:said 1|3:said 2|4:said 3|5:said 4|6:said 5|7:said 6|… 1 more earlier line(s); run scripts/ai-dlc/go/" + "ai-dlc check x directly for all"},
 		"a panic":                    {ruleRun{Panic: "nil map", Result: base.Result{Exit: 2}}, "FAIL  check x  (it panicked: nil map)"},
 	} {
 		if got := strings.ReplaceAll(strings.Join(verdictLines("check x", c.run), "|"), "      ", ""); got != c.want {

@@ -161,7 +161,7 @@ func pullApplySnapshot(r *pullRun, pair pullPair, marked bool, artifacts pullArt
 		return nil, err
 	}
 	always = pullAlwaysOf(added)
-	took, err := pullSnapshotTake(r, kept, pair.theirs, again, marked, always, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) {
+	took, err := pullSnapshotTake(r, kept, pair.theirs, again, pullDeliverAgain(pair, nil), marked, always, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) {
 		rows, side, err := pullOwn(r.Proj, rows)
 		return rows, pullOverridesFormat(pullOverridesRecord{Theirs: pair.theirs, Run: r.Name, Rows: side}), err
 	})

@@ -201,6 +201,10 @@ func TestArtifactPathsVerb(t *testing.T) {
 	r := base.Call(w, ArtpathVerb)
 	artpathWant(t, r, 1, "", "box/one/s7-kind.md log/rec/s9-a.md",
 		"examined", "6", "blocking", "2", "ambiguous", "1", "no_area", "1", "story_no_sprint", "1", "unsafe", "0")
+	const move = "run `scripts/ai-dlc/go/ai-dlc sync artifact-paths` to print the plan, read the plan, then run `scripts/ai-dlc/go/ai-dlc sync artifact-paths --apply` to apply it.\n"
+	if said := string(r.Printed) + string(r.PrintedErr); !strings.Contains(said, "The artifact-path migration moves the paths refused here, and names any it cannot move with the reason: "+move) {
+		t.Errorf("the migration is not named:\n%s", said)
+	}
 	for _, name := range []string{"box/one/s7/kind-s8.md", "box/s7/kind.md", "box/one/stories/notes.md"} {
 		if !strings.Contains(string(r.Printed), name) {
 			t.Errorf("%s is not refused and not named either:\n%s", name, r.Printed)

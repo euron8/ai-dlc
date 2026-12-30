@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/prov"
 )
 
 // convJ2Resolve is the file an `artifact:` value names, as spelled: an absolute value is that file; a relative
@@ -106,6 +108,22 @@ func (r *convRun) convJ2Answer(release, path, found, fix string) *base.Result {
 	return nil
 }
 
+// convJ2Story is the path of a sprint's story.
+var convJ2Story = regexp.MustCompile(`/s[0-9]+/stories/[^/]*\.md$`)
+
+// convJ2Stamped is the sha a stamp wrote into data, for a sprint's story that stands exactly as a stamp leaves it.
+func (r *convRun) convJ2Stamped(file string, data []byte) (sha string, ok bool, bad *base.Result) {
+	if !convJ2Story.MatchString(file) || !strings.Contains(string(data), prov.Marker) {
+		return "", false, nil
+	}
+	s, err := prov.LoadSchema(r.w)
+	if err != nil {
+		return "", false, r.convHFault("%s cannot be held against its provenance block: %v", file, err)
+	}
+	sha, ok = prov.StampedBodySha(s, data)
+	return sha, ok, nil
+}
+
 // convJ2One judges one notarized file.
 func (r *convRun) convJ2One(last convPass, file, sha string) *base.Result {
 	data, err := r.w.FS.ReadFile(file)
@@ -151,6 +169,16 @@ func (r *convRun) convJ2One(last convPass, file, sha string) *base.Result {
 			return r.convHFault("the artifact of %s cannot be looked at: %v", rec.Name, err)
 		}
 	}
+	addLater := func(entries func(text []byte) []convJ2Entry) *base.Result {
+		for _, rec := range records {
+			for _, e := range entries(rec.Data) {
+				if err := add(rec, e.Artifact, convJ2Head(e.Before), convJ2Head(e.After)); err != nil {
+					return r.convHFault("the artifact of %s cannot be looked at: %v", rec.Name, err)
+				}
+			}
+		}
+		return nil
+	}
 	end, forks := convJ2Walk(sha, disk, links)
 	if end != convJ2Complete {
 		// Such a mark opens and closes no fence, so which later entries the record only quotes cannot be told.
@@ -158,16 +186,6 @@ func (r *convRun) convJ2One(last convPass, file, sha string) *base.Result {
 			if nr := convJ2OddFence(rec.Data); nr > 0 {
 				return unread(convHJoin(dir, rec.Name) + ": line " + convItoa(nr) + " holds a code fence behind a blank that is no plain space")
 			}
-		}
-		addLater := func(entries func(text []byte) []convJ2Entry) *base.Result {
-			for _, rec := range records {
-				for _, e := range entries(rec.Data) {
-					if err := add(rec, e.Artifact, convJ2Head(e.Before), convJ2Head(e.After)); err != nil {
-						return r.convHFault("the artifact of %s cannot be looked at: %v", rec.Name, err)
-					}
-				}
-			}
-			return nil
 		}
 		if res := addLater(func(text []byte) []convJ2Entry { return convJ2Entries(text, true) }); res != nil {
 			return res
@@ -180,6 +198,24 @@ func (r *convRun) convJ2One(last convPass, file, sha string) *base.Result {
 			}
 			if again, at := convJ2Walk(sha, disk, convJ2Once(links)); again == convJ2Fork {
 				end, forks = again, at
+			}
+		}
+	}
+	// A stamp appends its block to a story after the last pass read it: the story is held without the block.
+	if end != convJ2Complete {
+		body, ok, bad := r.convJ2Stamped(file, data)
+		if bad != nil {
+			return bad
+		}
+		if ok {
+			if to, _ := convJ2Walk(sha, body, convJ2Once(links)); to == convJ2Complete {
+				// An entry below a fence left open completes no chain here either, and its fork counts.
+				if res := addLater(convJ2OpenEntries); res != nil {
+					return res
+				}
+				if again, _ := convJ2Walk(sha, body, convJ2Once(links)); again != convJ2Fork {
+					return nil
+				}
 			}
 		}
 	}

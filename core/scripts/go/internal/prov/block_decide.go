@@ -177,3 +177,29 @@ func BodySha(s Schema, text string) string {
 	sum := sha256.Sum256([]byte(storyBody(s, text)))
 	return hex.EncodeToString(sum[:])
 }
+
+// StampedBodySha is the artifact_sha a stamp would write for data, and whether data is a story exactly as a
+// stamp leaves one: its body, an empty line, one block and a newline, each line of the block a field the schema
+// declares, none twice. Bytes that Text would change are not that.
+func StampedBodySha(s Schema, data []byte) (sha string, ok bool) {
+	text, valid := Text(data)
+	if !valid || text != string(data) {
+		return "", false
+	}
+	blocks := Blocks(s, text)
+	if len(blocks) != 1 || text != storyBody(s, text)+"\n"+text[blocks[0].Start:blocks[0].End]+"\n" {
+		return "", false
+	}
+	seen := map[string]bool{}
+	for _, l := range lines(blocks[0].Body) {
+		m := keyLine.FindStringSubmatch(l)
+		if m == nil || seen[m[1]] {
+			return "", false
+		}
+		if _, declared := s.Field(m[1]); !declared {
+			return "", false
+		}
+		seen[m[1]] = true
+	}
+	return BodySha(s, text), true
+}

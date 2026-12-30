@@ -145,7 +145,7 @@ func TestSessionReplaced(t *testing.T) {
 				}
 				continue
 			}
-			if verb, ok := strings.CutPrefix(r.Verb, sessionProgram); !ok || !slices.Contains(names, verb) {
+			if verb, ok := strings.CutPrefix(r.Verb, "ai-"+"dlc "); !ok || !slices.Contains(names, verb) {
 				t.Errorf("%s %q: no verb %q", old, r.Form, r.Verb)
 			}
 		}

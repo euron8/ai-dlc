@@ -132,7 +132,7 @@ func RetroBlocked(w base.World, args []string) base.Result {
 		return retroPushPause(retroWorld(w), "PUSH", retroPushNoVerdict, "no verdict recorded for HEAD: "+err.Error())
 	}
 	// The push was another command's: which commit it sent is not known here, so the one checked out is asked about.
-	r := RetroPushDecide(w, "PUSH", "", "Push once more: git push -u origin HEAD (foreground, timeout 600000, nothing chained); if it exits non-zero, run `ai-dlc "+RetroBlockedVerb+"` again.")
+	r := RetroPushDecide(w, "PUSH", "", "Push once more: git push -u origin HEAD (foreground, timeout 600000, nothing chained); if it exits non-zero, run `"+base.Command(RetroBlockedVerb)+"` again.")
 	if r.Values["outcome"] == retroPushRefused {
 		r.Exit = 0
 	}

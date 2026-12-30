@@ -141,10 +141,10 @@ func storyDispatchOwed(call storyDispatchCall, at storyDispatchPlace, recordPath
 		if st.Branch {
 			clear = ", once the branch " + at.Branch + " is removed"
 		}
-		return []string{"the whole dispatch: ai-dlc " + StoryDispatchVerb + " " + call.Name + " <base>" + clear}
+		return []string{"the whole dispatch: " + base.Command(StoryDispatchVerb, base.ShellWord(call.Name), "<base>") + clear}
 	}
 	if _, ok := st.Has[storyDispatchShaKey]; !ok && st.HasErr == nil {
-		out = append(out, fmt.Sprintf("the dispatch commit: ai-dlc %s %s <the commit %s was cut from> (<base> names %s now)", round.MergeRecordDispatchVerb, call.Name, at.Worktree, sha))
+		out = append(out, fmt.Sprintf("the dispatch commit: %s <the commit %s was cut from> (<base> names %s now)", base.Command(round.MergeRecordDispatchVerb, base.ShellWord(call.Name)), at.Worktree, sha))
 	}
 	for _, l := range []record.MergeLeadLine{
 		{Key: storyDispatchWorktreeKey, Value: at.Worktree},
@@ -155,7 +155,7 @@ func storyDispatchOwed(call storyDispatchCall, at storyDispatchPlace, recordPath
 		}
 	}
 	if !st.Row && st.RowErr == nil {
-		out = append(out, fmt.Sprintf("the snapshot row: ai-dlc %s %s %s %s %s --no-seam", StoryTransitionVerb, call.Name, storyDispatchFrom, storyDispatchTo, call.Teammate))
+		out = append(out, fmt.Sprintf("the snapshot row: %s", base.Command(StoryTransitionVerb, base.ShellWord(call.Name), storyDispatchFrom, storyDispatchTo, base.ShellWord(call.Teammate), "--no-seam")))
 	}
 	return append(out, "the brief to the teammate, its first line `"+StoryDispatchDeliverable+at.Deliverable+"`")
 }

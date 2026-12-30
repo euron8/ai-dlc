@@ -323,7 +323,7 @@ func TestStoryDispatchProbe(t *testing.T) {
 func TestStoryDispatchExistingWorktree(t *testing.T) {
 	f := newStoryDispatchFx(t)
 	f.put(f.wt+"/mine", "kept\n")
-	owed := []string{"owed: the dispatch commit: ", "owed: the line `worktree: ", "owed: the line `deliverable: ", "owed: the snapshot row: ai-dlc story transition s3-1-1 ", "owed: the brief to the teammate"}
+	owed := []string{"owed: the dispatch commit: ", "owed: the line `worktree: ", "owed: the line `deliverable: ", "owed: the snapshot row: scripts/ai-dlc/go/ai-dlc story transition s3-1-1 ", "owed: the brief to the teammate"}
 	check := func(name string, want ...string) {
 		t.Helper()
 		e := len(f.c.Stderr())

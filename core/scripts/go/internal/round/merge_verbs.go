@@ -1,8 +1,13 @@
 package round
 
+import (
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/seal"
+)
+
 // The verbs of the merges (unit D1). Each is registered by the file that holds its function.
 const (
-	MergeAdversarialVerb      = "round merge adversarial"
+	MergeAdversarialVerb      = seal.MergeAdversarialVerb
 	MergeMapVerb              = "round merge map"
 	MergeCheckKeysVerb        = "round merge check-keys"
 	MergeRepairIntroducedVerb = "round merge repair-introduced"
@@ -24,15 +29,11 @@ const (
 )
 
 // mergeProgram is how a printed command names the program: the entry file's installed place.
-const mergeProgram = "scripts/ai-dlc/go/ai-dlc"
+const mergeProgram = base.ProgramPath
 
 // mergeCommand is a printed command line for one of our verbs: the program, the verb, then the words.
 func mergeCommand(verb string, words ...string) string {
-	out := mergeProgram + " " + verb
-	for _, w := range words {
-		out += " " + w
-	}
-	return out
+	return base.Command(verb, words...)
 }
 
 // MergeBackdateTolerance is how many seconds a recorded time may stand before the time it is held against

@@ -196,7 +196,7 @@ func (a *ReviewAsked) Shard(w base.World, file string, legacy bool) (ReviewAnswe
 		return ReviewAnswer{}, fault(CauseEnvironment, "%s cannot be looked at: %v", file, err)
 	}
 	if err != nil || info.IsDir {
-		return ReviewAnswer{Status: ReviewRefused, Text: file + " is not a file; " + remedy("", reviewRemedyPath)}, nil
+		return ReviewAnswer{Status: ReviewRefused, Text: file + " is not a file; " + remedy("", reviewRemedyPath, "")}, nil
 	}
 	loc, _, err := reviewLocate(w, file, a)
 	if err != nil {

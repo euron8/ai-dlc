@@ -699,7 +699,8 @@ func TestConvStateLedgerUnread(t *testing.T) {
 			found := false
 			r := Converge(s.w, s.args())
 			for _, f := range r.Findings {
-				found = found || strings.Contains(f.Text, "a part cannot exceed the whole")
+				found = found || strings.Contains(f.Text, "a part cannot exceed the whole") &&
+					(strings.Contains(field, "underived") || strings.Contains(f.Text, "Fix: merge the pass again from its shards with `scripts/ai-dlc/go/ai-dlc round merge adversarial <the arguments of this round's merge>`."))
 			}
 			if r.Exit != 1 || !found {
 				t.Errorf("%s, line %q: %+v", field, line, r)

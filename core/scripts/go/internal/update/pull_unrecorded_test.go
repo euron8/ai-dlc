@@ -86,7 +86,7 @@ func TestDeliverWithoutRecords(t *testing.T) {
 	}
 	again := func(k *world, text string) {
 		k.t.Helper()
-		for _, c := range k.printed("refused", text, append([]string{PullApplyVerb}, k.pair...), append([]string{PullFinishVerb}, k.pair...)) {
+		for _, c := range k.printed("refused", text, append([]string{PullApplyVerb}, k.pair...), append([]string{PullFinishVerb}, k.pair...), append([]string{PullDeliverVerb}, k.pair...))[:2] {
 			k.types("the way on", c, 0)
 		}
 	}
@@ -424,7 +424,7 @@ func TestDeliverWithoutRecords(t *testing.T) {
 			case c.first == "ready" && c.part == "nothing":
 				k.printed("refused", text, deliver)
 			case c.first == "ready":
-				k.printed("refused", text, deliver, apply, finish)
+				k.printed("refused", text, deliver, apply, finish, deliver)
 			default: // the way here
 				if c.part != "nothing" { // the kit's own files need a .git that is a directory
 					if out := (typedProject{t: t, w: k.w}).shell(second, lineOf(t, text, "git checkout HEAD -- ")); out.Exit != 0 {
@@ -703,7 +703,7 @@ func TestDeliverACaseRename(t *testing.T) {
 				want = append(want, "NOTE deliver-state-unfiltered open <root>/.claude/schemas/pipeline-state-paths.json: no such file or directory -- pipeline state files changed since the first apply may be in this commit, and so may files of yours made, removed or edited since the last step: none is looked for")
 			}
 			if len(spelled) > 0 {
-				want = append(want, pullSpelledNote(spelled, ""))
+				want = append(want, pullSpelledNote(spelled, "", pullDeliverAgain(pullPair{from: pair[0], theirs: pair[1]}, nil)))
 			}
 			slices.Sort(notes)
 			slices.Sort(want)

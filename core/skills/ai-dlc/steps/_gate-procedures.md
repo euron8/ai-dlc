@@ -719,7 +719,8 @@ SKILL_INVOCATION_PROVENANCE_END -->
    pass may close on the same subtraction; numbered 3 or more and not met, it caps the series. A pass
    whose header carries no `repair_share_measure:` is never provisional.
 4. Append the step's changelog ("Where a changelog is written" below), then proceed to
-   the step's next action.
+   the step's next action. A story file's changelog is written by each repair pass instead. Nothing is
+   appended to a story file after the terminal pass except by a recorded repair.
 
 **A script, gate or hook refusal the lead cannot clear, which no step routes elsewhere, is put to the operator under Rule 11's dispatch-then-ask (`rule-bodies/rule-11.md` "Operator decisions: dispatch, then ask"); a gate STOP keeps its adjudication route.**
 
@@ -1029,6 +1030,11 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    stem: every stem's after sha equals that stem's sha in one earlier pass's `artifact_sha`.
    Write the separator as `@`; `=` is accepted when read.
 
+   **For the stories series**, after the resolution's edit and before `artifact_sha_after` is filled, run
+   `scripts/ai-dlc/go/ai-dlc strategy bind --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories`,
+   with the `--letters` of `stories-test-strategy.md` section 5: the next pass's dispatch runs it too, and it
+   must find nothing left to write.
+
    **A `CHANGE_APPROACH` or `CUT_SCOPE` record is written BEFORE its repair, with its after fields
    `PENDING`.** Follow this order:
    1. Write the record with the literal `PENDING`, alone, as the whole value of
@@ -1124,6 +1130,18 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
       notarized bytes and the bytes on disk, it is a scope change for the test strategy: follow
       items 3 and 4 (one `REOPEN_AFTER_MET` record plus ONE verify pass). Check 24 arm J2 refuses
       a repair chain that changes that set.
+
+      A story repaired after its series met, stamped or not, goes to ONE unsharded remediator. After its last
+      edit, while every story's `Kind` and `Resolves to` cells are empty, it runs
+      `scripts/ai-dlc/go/ai-dlc strategy bind --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories`,
+      with one `--letters <story id>:AC<label>=<k>` for each criterion whose table rows carry case letters,
+      `<k>` being its count of rows, read from the stories' tables as they stand. Leave out of `--letters` every
+      criterion this repair edited, unless its new text names a case it does not letter; for that one give the
+      new count. It takes
+      `artifact_sha_after` only after that. For a story that carries its provenance block both shas are the
+      block's `artifact_sha`: the same remediator then runs
+      `scripts/ai-dlc/go/ai-dlc provenance stamp --series <the stories pass prefix> <story-file>...`, and the
+      after one is the new block's. For an unstamped story both are `shasum -a 256 <file>`.
    2. A scope change — a later step rewording a capability: append a `(decision)` entry to the
       spec's `.memlog.md` and re-derive `SPEC.md` WHOLE from `.memlog.md` under the instructions Read
       from `.claude/skills/bmad-spec/SKILL.md`; update the `prd.md` sprint-block FR in the same dispatch.
@@ -1202,6 +1220,9 @@ Agent tool, bound to
 `.claude/team-roles/remediator.md` per SKILL.md Rule 19 (both bindings: `model`, and the
 standing role-contract Read line only when the dispatch does not select the role's rendered definition). Together the remediators take that pass's WHOLE set: every
 finding of the adversarial pass, or every FAILED check of the gate pass.
+
+**A story repaired after its series met is not sharded:** ONE unsharded remediator takes it, as "THE AMENDMENT
+PROCEDURE" item 1 says.
 
 **Adversarial repair name.** The adversarial repair record carries no round word: its shard dir is `shards/<artifact>-repair-p<M>/` and its record `<artifact>-repair-p<M>.md`, never `<artifact>-adversarial-repair-p<M>` or `<artifact>-adversarial-p<k>-repair-p<M>`, and the join refuses an artifact ending in `-adversarial`, since arm H of `round converge` reads only the first name.
 

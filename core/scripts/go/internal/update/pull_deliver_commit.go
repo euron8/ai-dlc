@@ -233,7 +233,7 @@ func (d *pullDelivery) commit() error {
 			return pullUnknown("deliver-records", err)
 		}
 	}
-	done, failed := pullCommit(p, s, message)
+	done, failed := pullCommit(p, s, message, pullDeliverAgain(d.pair, d.ask.Whole))
 	if len(done.Said) > 0 {
 		if err := d.W.FS.WriteFile(d.Dir+"/commit.log", []byte(done.Said), 0o644); err != nil {
 			fmt.Fprintf(d.W.Stderr, "pull: what the commit printed could not be kept: %v\n", err)
@@ -268,7 +268,7 @@ func (d *pullDelivery) commit() error {
 		}
 	}
 	if failed != nil {
-		return pullUnknown("deliver-index-reset", fmt.Errorf("the update is committed, and not all that follows the commit was done. Run deliver again: %w", failed))
+		return pullUnknown("deliver-index-reset", fmt.Errorf("the update is committed, and not all that follows the commit was done. Run %s: %w", pullDeliverAgain(d.pair, d.ask.Whole), failed))
 	}
 	d.delivered()
 	return nil
@@ -389,7 +389,7 @@ func (d *pullDelivery) releaseNotes(s pullStaged, ships map[string]applySide, tr
 	}
 	slices.Sort(spelt)
 	slices.Sort(composed)
-	if err := errors.Join(d.noteList("deliver.spelled", spelt, pullSpelledNote), d.noteList("deliver.composed", composed, pullComposedNote)); err != nil {
+	if err := errors.Join(d.noteList("deliver.spelled", spelt, d.withAgain(pullSpelledNote)), d.noteList("deliver.composed", composed, d.withAgain(pullComposedNote))); err != nil {
 		return err
 	}
 	none, err := asShipped(bare)
@@ -419,7 +419,7 @@ func (d *pullDelivery) releaseNotes(s pullStaged, ships map[string]applySide, tr
 		}
 		return &pullRefused{What: "deliver-not-whole", Exit: 1, Told: pullGoCutWords(cut, blind, sparse, pullDeliverAgain(d.pair, d.ask.Whole))}
 	}
-	if err := d.noteList("deliver.lacks", out, pullLacksNote); err != nil {
+	if err := d.noteList("deliver.lacks", out, d.withAgain(pullLacksNote)); err != nil {
 		return err
 	}
 	before, err := pullShips(d.W, pullPair{dist: d.pair.dist, theirs: d.pair.from, rel: d.pair.rel})
@@ -441,7 +441,7 @@ func (d *pullDelivery) releaseNotes(s pullStaged, ships map[string]applySide, tr
 		}
 	}
 	slices.Sort(out)
-	if err := d.noteList("deliver.keeps", out, pullKeepsNote); err != nil {
+	if err := d.noteList("deliver.keeps", out, d.withAgain(pullKeepsNote)); err != nil {
 		return err
 	}
 	slices.Sort(links)
@@ -530,6 +530,13 @@ func (d *pullDelivery) noteList(name string, files []string, note func([]string,
 	return nil
 }
 
+// withAgain is a note that ends in the deliver this run is, ready for noteList.
+func (d *pullDelivery) withAgain(note func([]string, string, string) string) func([]string, string) string {
+	return func(files []string, list string) string {
+		return note(files, list, pullDeliverAgain(d.pair, d.ask.Whole))
+	}
+}
+
 // overrideNotes makes the notes on overrides and on the files the operator was asked about, and gives how many overrides that were
 // resolved before the first apply are in the update.
 func (d *pullDelivery) overrideNotes(g pullGathered, m pullMerged) (int, error) {
@@ -538,7 +545,7 @@ func (d *pullDelivery) overrideNotes(g pullGathered, m pullMerged) (int, error) 
 	}
 	snap := d.kept.Snapshot
 	said, err := pullOverrideNotes(d.Proj, pullOverrideNotesIn{Base: d.pair.from, Theirs: d.pair.theirs, Snapshot: snap, Overrides: g.Overrides,
-		NewOverrides: g.Selected.NewOverrides, Merged: m.Entries, Now: g.Now, Take: g.Selected.Take})
+		NewOverrides: g.Selected.NewOverrides, Merged: m.Entries, Now: g.Now, Take: g.Selected.Take, Whole: d.ask.Whole})
 	if err != nil {
 		return 0, err
 	}
@@ -639,7 +646,7 @@ func (d *pullDelivery) body(stands string) (file string, err error) {
 func (d *pullDelivery) publish() base.Result {
 	w := d.W
 	again := pullDeliverAgain(d.pair, d.ask.Whole)
-	bodyFile, err := d.body("The update is committed and not pushed, and a deliver run again goes on from the commit")
+	bodyFile, err := d.body("The update is committed and not pushed, and the command named here goes on from the commit")
 	if err != nil {
 		return d.stop(err, "committed")
 	}
@@ -668,7 +675,7 @@ func (d *pullDelivery) publish() base.Result {
 	push := d.Proj.Run(base.Cmd{Argv: []string{"git", "push", "-u", "origin", ref + ":" + ref}, OutputFile: log})
 	switch {
 	case push.Err != nil:
-		return d.stop(pullUnknown("deliver-push", fmt.Errorf("the update is committed, and the push did not run. Run deliver again: %w", push.Err)), "")
+		return d.stop(pullUnknown("deliver-push", fmt.Errorf("the update is committed, and the push did not run. Run %s: %w", pullDeliverAgain(d.pair, d.ask.Whole), push.Err)), "")
 	case push.Exit != 0:
 		fmt.Fprintf(d.W.Stderr, "pull: git push ended with %d; what it and the hook said is in %s\n", push.Exit, log)
 		return d.pending("DECIDE push-red "+log, "push-red")

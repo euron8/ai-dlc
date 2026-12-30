@@ -255,7 +255,7 @@ func StrategyHandoffCheck(w base.World, args []string) base.Result {
 	files := []strategyFile{{Path: path, Data: data}}
 	c := &strategyChecks{w: w}
 	c.print("strategy handoff-check: story %s alone", base.ShownName(path))
-	c.print("  not owed at handoff: spec-join, check-stories, convergence (planning checks; `%s` runs them)", StrategySelfCheckVerb)
+	c.print("  not owed at handoff: spec-join, check-stories, convergence (planning checks; `%s` runs them)", base.Command(StrategySelfCheckVerb, "--sprint", "<N>", "--stories-dir", "<dir>"))
 	c.run("ac-falsifiability", strategyFalsify, []string{path})
 	c.anchors(files)
 	c.kinds(files, true)

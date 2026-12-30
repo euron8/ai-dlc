@@ -70,7 +70,7 @@ func (r *joinRound) setup() *base.Result {
 		if is, res := r.isFile(at); res != nil {
 			return res
 		} else if !is {
-			return r.stop("no subject split record at %s; run ai-dlc %s %s %s before dispatching the remediators", at, shard.PartSubjectSplitVerb, a.Sprint, r.shardDir)
+			return r.stop("no subject split record at %s; run %s before dispatching the remediators", at, base.Command(shard.PartSubjectSplitVerb, base.ShellWord(a.Sprint), base.ShellWord(r.shardDir)))
 		}
 		data, err := w.FS.ReadFile(at)
 		if err != nil {
@@ -138,7 +138,7 @@ func (r *joinRound) setup() *base.Result {
 		if is, res := r.isFile(manifest); res != nil {
 			return res
 		} else if !is {
-			return r.stop("no split manifest at %s; run ai-dlc %s <doc> %s before dispatching the section remediators", manifest, shard.PartSplitVerb, r.shardDir)
+			return r.stop("no split manifest at %s; run %s before dispatching the section remediators", manifest, base.Command(shard.PartSplitVerb, "<doc>", base.ShellWord(r.shardDir)))
 		}
 		doc := a.Document
 		if !joinHasPrefix(doc, "/") {
@@ -440,7 +440,7 @@ func (r *joinRound) replay(docRel string) *base.Result {
 	if joinHasPrefix(shown, r.w.Root+"/") {
 		shown = shown[len(r.w.Root)+1:]
 	}
-	return r.stop("%s is reassembled, and these parts of %s carry a derivation that does not hold over it (each finding above names the part, the line and the command):%s. No repair record was written. In each named part correct the fence against %s as it now is, state 'derivations: replayed <n>' and mark it again; edit neither %s nor any other part; then run this same join again", docRel, shown, named, docRel, docRel)
+	return r.stop("%s is reassembled, and these parts of %s carry a derivation that does not hold over it (each finding above names the part, the line and the command):%s. No repair record was written. In each named part correct the fence against %s as it now is, state 'derivations: replayed <n>' and run `%s`; edit neither %s nor any other part; then run this same join again", docRel, shown, named, docRel, WaitCommand(WaitMarkVerb, "<the part>", "<step>", WaitRemediatorSeat, "<shard>", WaitFindingsField+"<n>"), docRel)
 }
 
 // laneMode is the kind of round the lanes are cut for.

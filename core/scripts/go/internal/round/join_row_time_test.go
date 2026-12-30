@@ -75,7 +75,7 @@ func TestJoinRowWithNoTime(t *testing.T) {
 	const by, held, other = `,"agent_id":"b2"`, `"` + slot + `/tree/a.md"`, `"` + record.OutputName + `/planning-artifacts/s8/x.md"`
 	const older = `{"kind":"artifact-write","ts":"2001-01-01T00:00:00Z","path":"x","agent_id":""}` + "\n"
 	in := s.args[9]
-	remedy := "so whether it was made in this round cannot be told; find in that agent's transcript what it wrote and when, and correct the line (where no time can be found, give this round's --until: the write then counts); take the line out only when the write was made outside this round; then run the join again"
+	remedy := "so whether it was made in this round cannot be told; find in that agent's transcript what it wrote and when, and correct the line (where no time can be found, give this round's --until: the write then counts); take the line out only when the write was made outside this round; then run `scripts/ai-dlc/go/" + "ai-dlc round join <the arguments of this round's join>` again"
 	clean := ""
 	for _, c := range []struct{ name, before, after, fault, note string }{
 		{"no such row", "", "", "", ""},

@@ -3,6 +3,7 @@ package checks
 import (
 	"strings"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
 )
 
@@ -10,7 +11,7 @@ import (
 // moved loses the record the history exists to keep.
 
 const (
-	artifactBudgetWriter = "`ai-dlc " + record.SnapshotUpdateVerb
+	artifactBudgetWriter = "`" + base.ProgramPath + " " + record.SnapshotUpdateVerb
 
 	artifactBudgetFutureLine = " carries stamp(s) later than the current UTC time -- rewrite each FUTURE stamp below in place (keep line order)" +
 		" -- a Recent Activity stamp to `date -u`, an In-Flight dispatched-at cell to its dispatch's ledger ts, verbatim" +

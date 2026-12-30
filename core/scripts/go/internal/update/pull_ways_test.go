@@ -545,11 +545,11 @@ func TestDeliverNotesAreTyped(t *testing.T) {
 	line := pullOverrideLine{pullOverride: pullOverride{typedOdd, pullLate, "a"}, Blob: "a", Changed: true}
 	stamp := []string{"apply readopt-stamp", "--theirs", "T", typedOdd, "readopt"}
 	record := []string{"pull record", "B", "T", "--", typedOdd}
-	unsure, _ := pullOverrideNote(line, "B", "T")
+	unsure, _ := pullOverrideNote(line, "B", "T", "")
 	line.Live = OvrMerged
-	merged, _ := pullOverrideNote(line, "B", "T")
+	merged, _ := pullOverrideNote(line, "B", "T", "")
 	line.Head, line.Blob = "-", "-"
-	fresh, _ := pullOverrideNote(line, "B", "T")
+	fresh, _ := pullOverrideNote(line, "B", "T", "")
 	p := typedProject{t: t, w: w}
 	for _, c := range []struct {
 		text string
@@ -686,14 +686,14 @@ func TestPullLinesAreTyped(t *testing.T) {
 
 	const left = "kept/it's left.md"
 	put(t, w.Root, left, "left\n")
-	lacks := pullLacksNote([]string{left}, "list")
+	lacks := pullLacksNote([]string{left}, "list", "")
 	does(lacks, "git --literal-pathspecs add -f -- ", left, "index:"+left)
 	does(lacks, "git --literal-pathspecs commit -- ", left, typedHead)
 	if got := g("show", "HEAD:"+left); got != "left" {
 		t.Errorf("the commit holds %q", got)
 	}
 	must(t, os.Remove(filepath.Join(w.Root, "gone.md")))
-	does(pullKeepsNote([]string{"gone.md"}, "list"), "git --literal-pathspecs commit -- ", "gone.md", typedHead, "index:gone.md")
+	does(pullKeepsNote([]string{"gone.md"}, "list", ""), "git --literal-pathspecs commit -- ", "gone.md", typedHead, "index:gone.md")
 	if got := g("ls-tree", "-r", "--name-only", "HEAD", "--", "gone.md"); got != "" {
 		t.Errorf("still in the commit: %s", got)
 	}

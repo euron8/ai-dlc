@@ -92,7 +92,13 @@ func (d *selfupDesk) advise(carry string) (string, []SelfupRow) {
 	}
 	_, applying, err := d.refs.Proj.Lstat(KeyApplyingRel)
 	if err != nil || applying {
-		return stop, row(stop, "pull to %s FIRST. The stamp says its machinery is here already (%s), but an apply was left unfinished, so the tree may be partial: finish that apply, then run the gate again.", name, d.skill)
+		that := applyForms{Base: "<base>", Theirs: "<theirs>"}
+		looked := d.w // the mark of the project that was looked at
+		looked.Root = d.refs.Proj.Root()
+		if m, marked, err := applyMarkerRead(looked); err == nil && marked {
+			that = applyForms{Base: m.Base, Theirs: m.Theirs}
+		}
+		return stop, row(stop, "pull to %s FIRST. The stamp says its machinery is here already (%s), but an apply was left unfinished, so the tree may be partial: finish that apply (run %s, do what it hands back, then run %s), then run the gate again.", name, d.skill, that.next(applyNextApply)+applyCarriedHint, that.next(applyNextFinish)+applyCarriedHint)
 	}
 	return "", row(stop, "SPLIT BUYS NOTHING HERE: the project's machinery is at or past %s already (%s). Leave the machinery to the apply.", name, d.skill)
 }

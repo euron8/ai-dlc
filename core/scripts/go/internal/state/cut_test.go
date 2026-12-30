@@ -62,7 +62,7 @@ func TestCommitCut(t *testing.T) {
 
 	w, c := sessionTestWorld(t)
 	syncTestPut(t, w, "work.txt", "two\n")
-	check("session handoff-commit", w, c, "run ai-dlc session handoff-commit again; never --no-verify\n", func(w base.World) base.Result {
+	check("session handoff-commit", w, c, "run scripts/ai-dlc/go/ai-dlc session handoff-commit again; never --no-verify\n", func(w base.World) base.Result {
 		return SessionHandoffCommit(w, nil)
 	})
 }

@@ -18,6 +18,6 @@ func convRiJudge(name, digits, keys string, got mergeAdvRepairOut) string {
 	if digits == n && keys == derived {
 		return ""
 	}
-	return fmt.Sprintf("%s declares findings_major_repair_introduced=%s with keys {%s}, but its own bytes and the snapshots derive %s with keys {%s} (`ai-dlc %s %s`). Fix: merge the pass again from its shards with `ai-dlc %s`, or restore the block the merge wrote.",
-		name, digits, keys, n, derived, MergeRepairIntroducedVerb, name, MergeAdversarialVerb)
+	return fmt.Sprintf("%s declares findings_major_repair_introduced=%s with keys {%s}, but its own bytes and the snapshots derive %s with keys {%s} (`%s`). Fix: merge the pass again from its shards with `%s`, or restore the block the merge wrote.",
+		name, digits, keys, n, derived, base.Command(MergeRepairIntroducedVerb, base.ShellWord(name)), base.Command(MergeAdversarialVerb, "<the arguments of this round's merge>"))
 }

@@ -147,7 +147,7 @@ func TestDriveReportRows(t *testing.T) {
 	s.has(next(head+"1 a.md UNASSESSED: no reader\n"), "NEXT dispatch …", "UNASSESSED 1 items of "+dir+"/.join-plan could not be assessed; none of them is passed")
 	for _, good := range []string{"", record.JoinPlanLaneItemWord + "1 fix a.md\n", record.JoinPlanLaneItemWord + "1 " + record.JoinPlanCrossWord + "1.md-F-1 x\n"} {
 		out = next("JOINED: r (1 parts, 1 writers)\n" + record.JoinPlanLaneWord + "99999999999999999999 files: a.md\n" + record.JoinPlanLaneItemWord + "1x F-1 a\n" + good)
-		s.has(out, "NEXT nothing is dealt from "+dir+"/.join-plan: 2 of its lines name a lane that cannot be read; …")
+		s.has(out, "NEXT nothing is dealt from "+dir+"/.join-plan: 2 of its lines name a lane that cannot be read; run scripts/ai-dlc/go/ai-dlc round join <the arguments of this round's join> again or repair the plan")
 		s.hasNot(out, "NEXT dispatch", round.BriefCrossVerb)
 	}
 	s.has(next(head+"1 "+record.JoinPlanCrossWord+"1.md-F-1 x\n"),

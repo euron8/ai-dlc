@@ -24,7 +24,7 @@ const (
 const syncIgnoreFile = ".gitignore"
 
 // syncIgnoreProgram is how a printed command names the program: its entry file in a project, from the root.
-const syncIgnoreProgram = "scripts/ai-dlc/go/ai-dlc-update"
+const syncIgnoreProgram = base.UpdateProgramPath
 
 func init() {
 	base.Register(base.Verb{Name: SyncIgnoreVerb, Usage: "[--check | --remove]", Run: SyncIgnore})

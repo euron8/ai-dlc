@@ -61,7 +61,7 @@ func TestRetroBlocked(t *testing.T) {
 	}
 	verb("no record", 1, retroPushNoVerdict, "PUSH: HARD_BLOCK push failed and the pre-push hook recorded no refusal", "REPORT to the operator in ONE line")
 	records("1 REFUSED " + head + "\n")
-	verb("refused once", 1, retroPushAgain, "PUSH: REPUSH ", "run `ai-dlc retro blocked` again")
+	verb("refused once", 1, retroPushAgain, "PUSH: REPUSH ", "run `scripts/ai-dlc/go/ai-dlc retro blocked` again")
 	verb("the push again never reached the hook", 1, retroPushNoVerdict, "already answered with a re-push")
 	records("1 REFUSED " + head + "\n2 REFUSED " + head + "\n")
 	verb("refused twice", 0, retroPushRefused, "PUSH: HARD_BLOCK push refused by the pre-push hook")

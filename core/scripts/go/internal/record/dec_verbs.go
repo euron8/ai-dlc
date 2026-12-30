@@ -112,7 +112,7 @@ func decStart(w base.World, verb string, args []string) (r *decRun, a decArgs, r
 	if bad != "" {
 		return nil, a, decUsage(w, verb, bad), true
 	}
-	r = &decRun{w: w, id: a.id, closed: a.closed, pend: a.pending, also: a.also, cflag: a.cflag, cval: a.cval}
+	r = &decRun{w: w, id: a.id, closed: a.closed, pend: a.pending, also: a.also, rel: a.rel, cflag: a.cflag, cval: a.cval}
 	if len(r.pend) == 0 {
 		r.pend = DecPendingPaths(w)
 	}
@@ -159,7 +159,7 @@ func DecProceed(w base.World, args []string) base.Result {
 		return ans.result(w)
 	}
 	if !r.undo && r.e.Performer != "operator" {
-		return decRefuse("TIMED-WRONG-MODE " + r.id + " names an act that cannot be undone; run decision pre-act " + r.id).result(w)
+		return decRefuse("TIMED-WRONG-MODE " + r.id + " names an act that cannot be undone; run " + base.Command(DecPreActVerb, r.id)).result(w)
 	}
 	none := len(a.rel) == 1 && a.rel[0] == "NONE"
 	again := r.e.Proceeded != ""

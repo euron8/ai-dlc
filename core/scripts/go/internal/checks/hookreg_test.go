@@ -196,7 +196,7 @@ func TestHookRegistrationVerb(t *testing.T) {
 	}
 	artpathPut(t, w.Root, settings, hookregText(t, hookregAll()))
 	if r := run(1); r.Values["dangling"] != base.FrameHookFile || r.Values["unregistered"] != "" || !strings.Contains(r.Findings[0].Text, "not there") ||
-		!strings.Contains(string(r.Printed), "settings merge") || strings.Contains(string(r.Printed), "older hooks") || strings.Contains(string(r.Printed), "NOTE") {
+		!strings.Contains(string(r.Printed), "`scripts/ai-dlc/go/"+"ai-dlc-update settings merge --theirs <ref>`") || strings.Contains(string(r.Printed), "older hooks") || strings.Contains(string(r.Printed), "NOTE") {
 		t.Errorf("no entry file: %v", r.Values)
 	}
 	artpathPut(t, w.Root, entry, "x\n")

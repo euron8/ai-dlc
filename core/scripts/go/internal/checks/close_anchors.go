@@ -211,7 +211,7 @@ func ClosePriorAnchor(w base.World, args []string) base.Result {
 		if count > len(shown) {
 			more = " …"
 		}
-		io.WriteString(w.Stderr, verb+": PENDING: no entry for "+strconv.Itoa(count)+" sprint(s) between "+strconv.Itoa(floor)+" and prior "+strconv.Itoa(prior)+": "+strings.Join(names, ", ")+more+". The prior anchor resolved and the answer stands; record each with "+CloseAuditCloseVerb+" if that sprint closed without a retro\n")
+		io.WriteString(w.Stderr, verb+": PENDING: no entry for "+strconv.Itoa(count)+" sprint(s) between "+strconv.Itoa(floor)+" and prior "+strconv.Itoa(prior)+": "+strings.Join(names, ", ")+more+". The prior anchor resolved and the answer stands; record each with "+base.Command(CloseAuditCloseVerb, "<file>", "<sprint>", "<reason>", "<sha>")+" if that sprint closed without a retro\n")
 	}
 	io.WriteString(w.Stderr, verb+": resolved: "+strconv.Itoa(len(f.Doc.Entries))+" "+closeAnchorsNoun(len(f.Doc.Entries))+" read, sprint "+strconv.Itoa(prior)+" is "+resolved+"\n")
 	io.WriteString(w.Stdout, resolved+"\n")

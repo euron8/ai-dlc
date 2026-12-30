@@ -5,6 +5,7 @@ import (
 	"path"
 	"strings"
 
+	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
 )
 
@@ -128,21 +129,34 @@ func windowClosed(kind, role string) bool {
 }
 
 func bodyDiffersText(file string, m marker, have string) string {
-	return fmt.Sprintf("%s ends in a %s: marker whose sha=%s is not the body above it (%s): the file changed after it was marked; restore it, then mark it again",
-		file, m.Kind, orWord(m.Sha, "<empty>"), orWord(have, "<unreadable>"))
+	return fmt.Sprintf("%s ends in a %s: marker whose sha=%s is not the body above it (%s): the file changed after it was marked; restore it, then mark it again with `%s`",
+		file, m.Kind, orWord(m.Sha, "<empty>"), orWord(have, "<unreadable>"), markAgain(file, m))
 }
 
 func noRoleText(file string, m marker, root string) string {
-	return fmt.Sprintf("%s ends in a bare %s: marker (no sha=) and no readable role file for seat '%s' resolves under %s (.claude/team-roles/ or core/team-roles/), so the legacy window for a bare marker cannot be shown open; mark it again, which seals it",
-		file, m.Kind, m.Seat, root)
+	return fmt.Sprintf("%s ends in a bare %s: marker (no sha=) and no readable role file for seat '%s' resolves under %s (.claude/team-roles/ or core/team-roles/), so the legacy window for a bare marker cannot be shown open; run `%s`, which seals it",
+		file, m.Kind, m.Seat, root, markAgain(file, m))
 }
 
 func closedText(file string, m marker, roleFile string) string {
-	return fmt.Sprintf("%s ends in a bare %s: marker (no sha=), and %s already instructs the mark, so the legacy window is closed and any writer could have appended this line; mark it again, which seals it",
-		file, m.Kind, roleFile)
+	return fmt.Sprintf("%s ends in a bare %s: marker (no sha=), and %s already instructs the mark, so the legacy window is closed and any writer could have appended this line; run `%s`, which seals it",
+		file, m.Kind, roleFile, markAgain(file, m))
 }
 
 // roleFiles is where a seat's role file may be, in the order tried.
 func roleFiles(root, seat string) []string {
 	return []string{root + "/.claude/team-roles/" + seat + ".md", root + "/core/team-roles/" + seat + ".md"}
+}
+
+// markAgain is the command that closes a seat's file with its mark; the words that only its seat knows are
+// placeholders.
+func markAgain(file string, m marker) string {
+	if m.Kind == markerRepair {
+		return base.Command(MarkVerb, "--repair", base.ShellWord(file), "<pass>")
+	}
+	seat := "<seat>"
+	if m.Seat != "" {
+		seat = base.ShellWord(m.Seat)
+	}
+	return base.Command(MarkVerb, base.ShellWord(file), "<step>", seat, "<shard>...", "findings=<n>")
 }

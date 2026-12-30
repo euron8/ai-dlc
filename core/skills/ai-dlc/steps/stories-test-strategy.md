@@ -388,7 +388,7 @@ row's `Resolves to` is the collectable test node id
 (`<path>::<test name>`); a `predicate` row's is the shell predicate that
 discharges it; a `deploy-time` row's is the deploy-validate step and the
 probe that discharges it. `Case` is the letter, or `-` for an id with no
-lettered cases. The lead writes the first two columns at Step 5; the dev
+lettered cases. `strategy bind` (§4 and §5) writes the first two columns; the dev
 writes the last two before QA handoff. A case letter with no row, or a
 `test` row whose node is not on disk, fails gate-validation Check 21.
 
@@ -510,6 +510,10 @@ does (`deploy-validate.md` section 5). Then remove, for the withdrawn sprint and
 `_bmad-output/planning-artifacts/s<N>/architecture-spine/`, `<N>` here being the number of the withdrawn sprint.
 
 ### 2a. Propagate Locked Requirements to Stories (Rule 13)
+
+**Every story's frontmatter carries `id: S<N>-<epic>.<story>`**, `<N>` being the
+sprint id: the file's line 1 is exactly `---`, the `id:` line stands before the closing `---` with a
+blank after the colon, and no two story files share `<epic>.<story>`.
 
 **Every story MUST carry a `capabilities:` frontmatter field** listing the
 `CAP-<n>` identifiers it delivers, e.g. `capabilities: [CAP-3, CAP-7]`. A capability
@@ -715,12 +719,23 @@ sprint's stories — its passes use the **Adversarial review dispatch** and
   `scripts/ai-dlc/go/ai-dlc round merge adversarial` and `scripts/ai-dlc/go/ai-dlc round join`.
 - **source-fidelity check:** for each story derived from a carry-over item or user
   instruction, verify every AC preserves the specific details from the source.
+- **strategy tables:** before each review pass's dispatch the lead runs
+  `scripts/ai-dlc/go/ai-dlc strategy bind --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories`,
+  with `--letters` as §5 says and the same ones every time, but for a criterion edited since the last bind,
+  whose value is decided again from its new text. After a repair of a story whose series met, drop the earlier
+  `--letters` values and give one for each criterion whose table rows carry case letters: its count of rows
+  as the table stands. So the reviewed bytes hold each story's
+  `## Strategy Test IDs` table.
 - **adversarial focus:** missing acceptance criteria, untestable criteria, scope
   creep, missing NFRs, and over-engineering (Rule 26: ACs demanding mechanism no
   locked requirement needs — propose removals).
+  Empty `Kind` and `Resolves to` cells in a `## Strategy Test IDs` table are expected at this stage.
 - **`Seam D` label:** `stories-test-strategy adversarial pass <N>`.
-- **on convergence:** append a changelog to each story file, then stamp story
-  provenance (below).
+- **changelog:** each repair pass writes its changelog entry into each story file it edits, so the
+  next pass reviews it. When one story's repair is sharded by section, the lead appends that story's
+  entry after the join and after the serial remediator, never between them, and before the next pass.
+- **on convergence:** stamp story provenance (below). Nothing is appended to a story file after the
+  terminal pass except by a recorded repair.
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: per story, the party round catches AC and
 edge-case defects no later pass raises; the cross-story party catches a defect between stories,
@@ -878,14 +893,14 @@ highest-numbered `_bmad-output/planning-artifacts/s<N>/stories-adversarial-p*.md
 
    **Bind every strategy case to a story row.** Run
    `scripts/ai-dlc/go/ai-dlc strategy bind --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories`,
-   adding `--letters <story id>:AC<label>=<k>` for an acceptance criterion whose text names a case it does not letter. It writes each story's
+   adding `--letters <story id>:AC<label>=<k>` for an acceptance criterion whose text names a case it does not letter (the values of a later bind: the strategy tables bullet above). It writes each story's
    `## Strategy Test IDs` table (the Strategy Test IDs Table section above) from the acceptance criteria: the id `ST<N>-<epic>.<story>-AC<label>`, and
    one row per lettered case, `Kind` and `Resolves to` left empty for the dev, who fills them before QA handoff; an
    empty cell or a `test` node that does not resolve is refused by
    `scripts/ai-dlc/go/ai-dlc check handoff strategy` before gate 1
    and again before the sprint-review gate. `strategy bind` refuses (exit 1) a table whose `Kind` or `Resolves to` is filled, and a story with no `## Strategy Test IDs` heading.
    Then run `scripts/ai-dlc/go/ai-dlc strategy check --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories --strategy _bmad-output/planning-artifacts/s<N>/test-strategy.md`,
-   with the same `--letters` when bind took any;
+   with the same `--letters` when bind took any (the strategy tables bullet above);
    exit 0 is the case-count match, except with a `PENDING` line, which compared nothing: when it says `test-strategy.md` carries no mapping row, paste the `strategy rows` output there and run it again. On exit 1, `< row` and `> row` lines are a difference, repaired in `test-strategy.md`; any other finding is repaired in the file it names, a story or `test-strategy.md`.
 
    **Authoring self-check.** Lint the spine before every run of this check, a re-run after a repair included:
@@ -897,9 +912,11 @@ highest-numbered `_bmad-output/planning-artifacts/s<N>/stories-adversarial-p*.md
 
    **When done, immediately proceed to Commit Planning Artifacts:**
 
-**Escalation vocabulary check, the step's last action before the gate.** Run `scripts/ai-dlc/go/ai-dlc gate verdict check escalation-status docs/escalations/pending.md`; the required result is exit 0 with the line `PASS  check escalation-status`, or `SKIP  check escalation-status  reason=empty`, which it prints when the file is absent or blank. A `FAIL` names every escalation header whose status is outside the derived vocabulary, and a dated entry with no status line is one of them: repair each named entry (`escalations.md`) and re-run before the gate, because Check 2's script arm refuses the same file and the gate then fails with no adjudicator running.
+**Escalation vocabulary check, before the gate.** Run `scripts/ai-dlc/go/ai-dlc gate verdict check escalation-status docs/escalations/pending.md`; the required result is exit 0 with the line `PASS  check escalation-status`, or `SKIP  check escalation-status  reason=empty`, which it prints when the file is absent or blank. A `FAIL` names every escalation header whose status is outside the derived vocabulary, and a dated entry with no status line is one of them: repair each named entry (`escalations.md`) and re-run before the gate, because Check 2's script arm refuses the same file and the gate then fails with no adjudicator running.
 
-**Spec-join check, the last action of this step's story work.** Lint the spine before every run of this check, a re-run after a repair included: `uv run .claude/skills/bmad-architecture/scripts/lint_spine.py --workspace _bmad-output/planning-artifacts/s<N>/architecture-spine/ -o _bmad-output/planning-artifacts/s<N>/architecture-spine-lint.json`. It must exit 0. Then run `scripts/ai-dlc/go/ai-dlc gate verdict check spec-join --spec <spec-folder> --prd <prd> --story <each story file> --spine _bmad-output/planning-artifacts/s<N>/architecture-spine/ARCHITECTURE-SPINE.md --spine-lint _bmad-output/planning-artifacts/s<N>/architecture-spine-lint.json --locked-requirements <this sprint's locked-requirements.md>` (one `--story` per story the sprint carries; `--locked-requirements` whenever the sprint has that file); the required result is a `PASS` line and exit 0, and a sprint below the Check 28 floor makes neither run. Check 30 runs the same command at the gate.
+**Spec-join check, the last check of this step's story work.** Lint the spine before every run of this check, a re-run after a repair included: `uv run .claude/skills/bmad-architecture/scripts/lint_spine.py --workspace _bmad-output/planning-artifacts/s<N>/architecture-spine/ -o _bmad-output/planning-artifacts/s<N>/architecture-spine-lint.json`. It must exit 0. Then run `scripts/ai-dlc/go/ai-dlc gate verdict check spec-join --spec <spec-folder> --prd <prd> --story <each story file> --spine _bmad-output/planning-artifacts/s<N>/architecture-spine/ARCHITECTURE-SPINE.md --spine-lint _bmad-output/planning-artifacts/s<N>/architecture-spine-lint.json --locked-requirements <this sprint's locked-requirements.md>` (one `--story` per story the sprint carries; `--locked-requirements` whenever the sprint has that file); the required result is a `PASS` line and exit 0, and a sprint below the Check 28 floor makes neither run. Check 30 runs the same command at the gate.
+
+**Story provenance stamp, the last write to the sprint's stories in this step.** After the spec-join check, the lead runs `scripts/ai-dlc/go/ai-dlc provenance stamp --series <this-sprint's-stories-adversarial-pass-prefix> <story-file>...`, the command of §4, over the same story list: a folded bug-fix story is left out. Then, for each folded bug-fix story, it runs `scripts/ai-dlc/go/ai-dlc provenance stamp --terminal _bmad-output/planning-artifacts/s<N>/bug-fix-oneshot-<slug>.md --profile bug-story-provenance <story-file>`, the write form of gate-validation's bug-fix story check. The required result of each command is exit 0.
 
 ### 6. Commit Planning Artifacts
 

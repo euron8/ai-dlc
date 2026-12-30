@@ -133,7 +133,7 @@ func TestConvPassNumberHuge(t *testing.T) {
 		huge := len(n) > 18
 		said := len(s.c.Stderr())
 		r := s.state()
-		if told := s.c.Stderr()[said:]; huge != strings.Contains(told, "are not believed") || huge == strings.Contains(r.Values[ConvValueUnjudged], "ATTESTATION\t") {
+		if told := s.c.Stderr()[said:]; huge != strings.Contains(told, "are not believed") || huge != strings.Contains(told, "merge the pass again from its shards with `scripts/ai-dlc/go/ai-dlc round merge adversarial <the arguments of this round's merge>`") || huge == strings.Contains(r.Values[ConvValueUnjudged], "ATTESTATION\t") {
 			t.Errorf("%s, the discounts: %q %q", n, told, r.Values[ConvValueUnjudged])
 		}
 		r = s.full()

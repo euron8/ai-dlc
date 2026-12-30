@@ -481,11 +481,11 @@ func TestJoinSubjSplitRefusals(t *testing.T) {
 	if err := s.w.FS.Remove(s.at(at)); err != nil {
 		t.Fatal(err)
 	}
-	s.refuses(1, "REFUSED: no subject split record at R/"+at+"; run ai-dlc "+shard.PartSubjectSplitVerb+" 7 R/"+s.dir()+" before dispatching the remediators\n")
+	s.refuses(1, "REFUSED: no subject split record at R/"+at+"; run scripts/ai-dlc/go/"+"ai-dlc "+shard.PartSubjectSplitVerb+" 7 R/"+s.dir()+" before dispatching the remediators\n")
 	kept := s.split
 	kept.Parts = nil
 	s.put(at, string(record.PartSubjectSplitEncode(kept)))
-	s.refuses(1, "REFUSED: R/"+at+" lists no part; run ai-dlc "+shard.PartSubjectSplitVerb+" 7 R/"+s.dir()+" again before dispatching the remediators\n")
+	s.refuses(1, "REFUSED: R/"+at+" lists no part; run scripts/ai-dlc/go/"+"ai-dlc "+shard.PartSubjectSplitVerb+" 7 R/"+s.dir()+" again before dispatching the remediators\n")
 
 	s.put(at, split)
 	s.joins(s.plan("LANE-ARTIFACT: requirements-serial --pass 1\n"), "", "--base", s.head[:12], s.at(s.dir()))

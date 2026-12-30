@@ -254,7 +254,7 @@ func (d *pullDelivery) decide() error {
 		}
 	}
 	if err != nil {
-		fmt.Fprintf(d.W.Stderr, "pull: the rows of the layer verdicts were NOT rendered from %s: %v\npull: FALLBACK: add the row of each verdict on an override or an extension to %s yourself (six columns, a tab between them, decider model) before deliver is run again\n", KeyRegisterRel, err, KeyDecisionsRel)
+		fmt.Fprintf(d.W.Stderr, "pull: the rows of the layer verdicts were NOT rendered from %s: %v\npull: FALLBACK: add the row of each verdict on an override or an extension to %s yourself (six columns, a tab between them, decider model) before you run %s\n", KeyRegisterRel, err, KeyDecisionsRel, pullDeliverAgain(d.pair, d.ask.Whole))
 	}
 	d.approval = pullApproval(d.W, d.Proj, d.GitDir, d.pair.theirs)
 	var row *ApplyDecision
@@ -289,7 +289,7 @@ func (d *pullDelivery) gather() (pullGathered, error) {
 // splitNames refuses a file whose name a list of one path to a line cannot hold.
 func (d *pullDelivery) splitNames(g pullGathered) error {
 	if odd := pullSplitNames(g.Selected.Take); len(odd) > 0 {
-		return pullUnknown("deliver-path-name", fmt.Errorf("a file of the update has a tab or a line end in its name, and the lists that later steps read cannot hold one: %s. Rename it, or commit its removal by itself when it is gone, then run deliver again. Nothing was committed", strings.Join(odd, ", ")))
+		return pullUnknown("deliver-path-name", fmt.Errorf("a file of the update has a tab or a line end in its name, and the lists that later steps read cannot hold one: %s. Rename it, or commit its removal by itself when it is gone, then run %s. Nothing was committed", strings.Join(odd, ", "), pullDeliverAgain(d.pair, d.ask.Whole)))
 	}
 	return nil
 }
@@ -301,7 +301,7 @@ func (d *pullDelivery) pick(g pullGathered) (m pullMerged, notes []string, err e
 		return m, nil, err
 	}
 	if p := pullUnmerged(g.Selected.Take); p != "" {
-		return m, nil, pullNo("deliver-unmerged "+base.ShownName(p), "%s is not merged: resolve it and stage it, then run deliver again. Nothing was committed.", base.ShownName(p))
+		return m, nil, pullNo("deliver-unmerged "+base.ShownName(p), "%s is not merged: resolve it and stage it, then run %s. Nothing was committed.", base.ShownName(p), pullDeliverAgain(d.pair, d.ask.Whole))
 	}
 	if notes, err = d.leftNotes(g); err != nil {
 		return m, nil, pullUnknown("deliver-status", err)
@@ -443,7 +443,7 @@ func (d *pullDelivery) pullRequest() error {
 			open, d.merged, err = pullPRList(out.Stdout)
 		}
 		if err != nil {
-			return pullUnknown("deliver-gh-pr-lookup", fmt.Errorf("the branch's pull requests could not be listed, and nothing was written: origin must be a GitHub remote that gh can find and sign in to. Mend that and run deliver again. %w", err))
+			return pullUnknown("deliver-gh-pr-lookup", fmt.Errorf("the branch's pull requests could not be listed, and nothing was written: origin must be a GitHub remote that gh can find and sign in to. Mend that and run %s. %w", pullDeliverAgain(d.pair, d.ask.Whole), err))
 		}
 	}
 	switch len(open) {
@@ -463,7 +463,7 @@ func (d *pullDelivery) pullRequest() error {
 		for _, o := range open {
 			urls = append(urls, o.URL)
 		}
-		return pullNo("deliver-gh-pr-multiple", "the branch has %d open pull requests (%s): close all but the one to update, then run deliver again. Nothing was written.", len(open), strings.Join(urls, " "))
+		return pullNo("deliver-gh-pr-multiple", "the branch has %d open pull requests (%s): close all but the one to update, then run %s. Nothing was written.", len(open), strings.Join(urls, " "), pullDeliverAgain(d.pair, d.ask.Whole))
 	}
 	return nil
 }
@@ -529,10 +529,10 @@ func (d *pullDelivery) probe() error {
 		fmt.Fprintln(w.Stdout, d.bmad.Note)
 	}
 	if d.bmad.Stop {
-		return pullNo("deliver-bmad-invocations", "%s%s Nothing was written.", said.String(), pullBmadWords)
+		return pullNo("deliver-bmad-invocations", "%s%s Nothing was written.", said.String(), pullBmadWords(pullDeliverAgain(d.pair, d.ask.Whole)))
 	}
 	if d.bmad.Tell {
-		fmt.Fprintf(w.Stderr, "%spull: %s\n", said.String(), pullBmadWords)
+		fmt.Fprintf(w.Stderr, "%spull: %s\n", said.String(), pullBmadWords(pullDeliverAgain(d.pair, d.ask.Whole)))
 	}
 	return nil
 }

@@ -64,3 +64,27 @@ func provenanceWord(s string) string {
 		return r
 	}, s)
 }
+
+// provenanceMarked is the nonce of the marker that is the text's first line; ok is false when that line is none.
+func provenanceMarked(text string) (nonce string, ok bool) {
+	line, _, _ := strings.Cut(text, "\n")
+	if !strings.HasPrefix(line, provenanceToken+" ") {
+		return "", false
+	}
+	for _, f := range base.FieldsAwk(line) {
+		if nonce, ok = strings.CutPrefix(f, "nonce="); ok {
+			return nonce, true
+		}
+	}
+	return "", false
+}
+
+// provenanceHolds says whether a line of the store has the nonce as its last field, which is how the lead reads it.
+func provenanceHolds(store []byte, nonce string) bool {
+	for _, line := range strings.Split(string(store), "\n") {
+		if f := base.FieldsAwk(line); len(f) > 0 && f[len(f)-1] == nonce {
+			return true
+		}
+	}
+	return false
+}

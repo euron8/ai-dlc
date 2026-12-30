@@ -113,16 +113,16 @@ type pullCommitted struct {
 	Unsure  bool     // git was asked to commit, and whether HEAD moved could not be read
 }
 
-// pullCommit makes the commit, then puts the selected paths of the project's index at the new HEAD. A file that was
+// pullCommit makes the commit (again is the deliver that a refusal names), then puts the selected paths of the project's index at the new HEAD. A file that was
 // taken apart keeps the version, the mode or the removal the operator had staged, the commit's change merged in.
-func pullCommit(p Proj, s pullStaged, message []byte) (pullCommitted, error) {
+func pullCommit(p Proj, s pullStaged, message []byte, again string) (pullCommitted, error) {
 	var done pullCommitted
 	head, err := pullHeadCommit(p)
 	if err != nil {
 		return done, err
 	}
 	if head != s.Head {
-		return done, errors.New("HEAD moved while the commit was being made ready; run deliver again")
+		return done, fmt.Errorf("HEAD moved while the commit was being made ready; run %s", again)
 	}
 	var failed error
 	if len(s.Changed) > 0 {

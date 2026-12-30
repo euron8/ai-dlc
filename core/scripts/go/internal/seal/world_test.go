@@ -873,6 +873,8 @@ func TestAdmitMarker(t *testing.T) {
 		bare := seatMarker + "step-3 adversary shard=a"
 		role := func(text string) { tPut(t, filepath.Join(roles, "adversary.md"), text) }
 		f := tShard(w, "a.md")
+		// The mark that each refusal of this seat's marker names.
+		marks := "`scripts/ai-dlc/go/" + "ai-dlc round mark " + f + " <step> adversary <shard>... findings=<n>`"
 
 		_, err := AdmitMarker(w, nil)
 		tFault(t, "no file", err, CauseUsage)
@@ -896,7 +898,7 @@ func TestAdmitMarker(t *testing.T) {
 
 		// A bare marker under seal: no role file refuses.
 		tPut(t, f, "text\n"+bare+"\n\n")
-		if a := tAdmit(t, w, f); a.Admitted || !strings.Contains(a.Text, "no readable role file") {
+		if a := tAdmit(t, w, f); a.Admitted || !strings.Contains(a.Text, "no readable role file") || !strings.Contains(a.Text, marks) {
 			t.Errorf("no role file: %+v", a)
 		}
 		role("Write the shard.\n")
@@ -908,7 +910,7 @@ func TestAdmitMarker(t *testing.T) {
 			t.Errorf("role text with the fallback: %+v", a)
 		}
 		role("Run " + oldMarkText + "<shard> when done.\n")
-		if a := tAdmit(t, w, f); a.Admitted || !strings.Contains(a.Text, "legacy window is closed") {
+		if a := tAdmit(t, w, f); a.Admitted || !strings.Contains(a.Text, "legacy window is closed") || !strings.Contains(a.Text, marks) {
 			t.Errorf("role text with the old instruction: %+v", a)
 		}
 		role("Run ai-dlc " + MarkInstruction + "<shard> when done.\n")
@@ -954,7 +956,7 @@ func TestAdmitMarker(t *testing.T) {
 			t.Errorf("a sealed marker, no row: %+v", a)
 		}
 		tPut(t, f, sealed(Sha([]byte("other"))))
-		if a := tAdmit(t, w, f); a.Admitted || !strings.Contains(a.Text, "is not the body above it") {
+		if a := tAdmit(t, w, f); a.Admitted || !strings.Contains(a.Text, "is not the body above it") || !strings.Contains(a.Text, marks) {
 			t.Errorf("a sealed marker over a changed body: %+v", a)
 		}
 		tPut(t, f, sealed(""))

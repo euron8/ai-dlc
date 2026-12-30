@@ -7,17 +7,17 @@ import (
 )
 
 // NextProgram is this program's entry file in a project, from the project's root.
-const NextProgram = "scripts/ai-dlc/go/ai-dlc-update"
+const NextProgram = base.UpdateProgramPath
 
 // NextStep is the whole command a verb prints for what to do next. It runs as it stands from the project's root.
 // The verb is written as it is, all its words in one string; each other word is quoted when a shell would read it as
 // anything but itself.
 func NextStep(verb string, words ...string) string {
-	out := NextProgram + " " + verb
-	for _, w := range words {
-		out += " " + nextQuote(w)
+	quoted := make([]string, len(words))
+	for i, w := range words {
+		quoted[i] = nextQuote(w)
 	}
-	return out
+	return base.UpdateCommand(verb, quoted...)
 }
 
 func nextQuote(w string) string {

@@ -16,7 +16,7 @@ import (
 func (r *convRun) convKLast() convPass { return r.passes[len(r.passes)-1] }
 
 // convKReopen clears a pass whose directory holds no sound map record.
-const convKReopen = "open the next pass with `ai-dlc " + shard.PartDirVerb + "`, which writes the record, review the artifact again and write it as the next pass number."
+const convKReopen = "open the next pass with `" + base.ProgramPath + " " + shard.PartDirVerb + " <artifact> <M>`, which writes the record, review the artifact again and write it as the next pass number."
 
 // convArmTwice: the last pass gives no key two values, neither in one provenance block nor in two that differ. An
 // earlier pass that does is named and refuses nothing: to correct it can move a count that the pass after it was
@@ -113,7 +113,7 @@ func (r *convRun) convArmK() *base.Result {
 	}
 	saw := name + " reviews " + dir + ", a directory of " + convItoa(n) + " story files, and carries no shard_tool_use_ids"
 	if stamp, ok := r.convKBinds("K", convKRelease, saw); ok {
-		r.fail("K", p.File, saw+". The series opened ("+r.passes[0].At+") after "+convKRelease+" was installed ("+stamp+"), so one adversary reviews each file and one more looks across them. Fix: review the files that way, join the shards with `ai-dlc "+MergeAdversarialVerb+"` and write the next pass number.")
+		r.fail("K", p.File, saw+". The series opened ("+r.passes[0].At+") after "+convKRelease+" was installed ("+stamp+"), so one adversary reviews each file and one more looks across them. Fix: review the files that way, join the shards with `"+base.Command(MergeAdversarialVerb, "<shard-dir>")+"` and write the next pass number.")
 	}
 	return nil
 }
@@ -151,7 +151,7 @@ func (r *convRun) convArmK2() *base.Result {
 	}
 	saw := name + " reviews " + doc + ", which had " + convItoa(len(rec.Rows)) + " parts when the pass was opened, and carries no shard_tool_use_ids"
 	if stamp, ok := r.convKBinds("K2", convKSectionsRelease, saw); ok {
-		r.fail("K2", p.File, saw+". The series opened ("+r.passes[0].At+") after "+convKSectionsRelease+" was installed ("+stamp+"), so one adversary reviews each part and one more looks across them. Fix: review the document that way, join the shards with `ai-dlc "+MergeAdversarialVerb+"` and write the next pass number.")
+		r.fail("K2", p.File, saw+". The series opened ("+r.passes[0].At+") after "+convKSectionsRelease+" was installed ("+stamp+"), so one adversary reviews each part and one more looks across them. Fix: review the document that way, join the shards with `"+base.Command(MergeAdversarialVerb, "--document", base.ShellWord(doc), "<shard-dir>")+"` and write the next pass number.")
 	}
 	return nil
 }
@@ -161,7 +161,6 @@ func (r *convRun) convArmK2() *base.Result {
 // its own, so pass 1's map record, sha and time are the ones read.
 func (r *convRun) convKFirstOfCarryOver(p convPass, name string) *base.Result {
 	const opened = "coe-adversarial-p1" + ".md"
-	const sectioned = "review the document sectioned, join the shards with `ai-dlc " + MergeAdversarialVerb + "` and write the next pass number."
 	first := convDir(p.File) + "/" + opened
 	who := name + ", written by one adversary, stands on its series' pass 1 (" + opened + ")"
 	_, err := r.w.FS.Lstat(first)
@@ -197,6 +196,7 @@ func (r *convRun) convKFirstOfCarryOver(p convPass, name string) *base.Result {
 		r.unjudge("K2", convWhyUnreadable, who+", whose artifact '"+token+"' resolves to no file.")
 		return nil
 	}
+	sectioned := "review the document sectioned, join the shards with `" + base.Command(MergeAdversarialVerb, "--document", base.ShellWord(doc), "<shard-dir>") + "` and write the next pass number."
 	rec, ok, fault := r.convKMap("K2", p.File, who, first, ConvBlockField(data, "invoked_at"), ConvBlockField(data, "artifact_sha"), doc, record.PartMapDocument, sectioned)
 	if !ok {
 		return fault
@@ -309,8 +309,13 @@ func (r *convRun) convKOffSubject(p convPass, name, token, file, manifest, relea
 
 // convKSubjectFail records a finding of arm K3, dated against a release.
 func (r *convRun) convKSubjectFail(p convPass, saw, release string) {
+	sprint := "<N>"
+	_, dir := mergeAdvPlaceSplit(convDir(p.File))
+	if n, ok := strings.CutPrefix(dir, "s"); ok && convDigits(n) {
+		sprint = n
+	}
 	if stamp, ok := r.convKBinds("K3", release, saw); ok {
-		r.fail("K3", p.File, saw+". The series opened ("+r.passes[0].At+") after "+release+" was installed ("+stamp+"), so the subject is reviewed by one adversary for each part and one across them, or by one alone when it is one part. Fix: map the subject with `ai-dlc "+shard.PartSubjectMapVerb+"`, review it that way, join the shards with `ai-dlc "+MergeAdversarialVerb+"` and write the next pass number.")
+		r.fail("K3", p.File, saw+". The series opened ("+r.passes[0].At+") after "+release+" was installed ("+stamp+"), so the subject is reviewed by one adversary for each part and one across them, or by one alone when it is one part. Fix: map the subject with `"+base.Command(shard.PartSubjectMapVerb, sprint)+"`, review it that way, join the shards with `"+base.Command(MergeAdversarialVerb, "--subject", sprint, "<shard-dir>")+"` and write the next pass number.")
 	}
 }
 

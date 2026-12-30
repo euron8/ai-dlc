@@ -198,7 +198,7 @@ func TestBriefCrossWritesTheNoteAndNothingElse(t *testing.T) {
 		note := tWaitRead(t, filepath.Join(w.Root, out, "cross.brief"))
 		for _, want := range []string{
 			"CROSS NOTE of the AI/DLC stories repair (sprint 7, files axis, pass 2): append this text to the brief of every lane remediator",
-			"These cross findings are listed in in/find/cross.txt:\n" + cross + " the seam\n\nThe cross findings were written against the bytes from BEFORE the parallel part repairs, and the lane remediators' edits come after those: they are two rounds of edits stale. Before applying a CROSS item, run `" + briefProgram + " ",
+			"These cross findings are listed in in/find/cross.txt:\n" + cross + " the seam\n\nThe cross findings were written against the bytes from BEFORE the parallel part repairs, and the lane remediators' edits come after those: they are two rounds of edits stale. Before applying a CROSS item, run `" + briefProgram + " derivation check <file-or-dir>...` on each source file",
 			"so the join's CROSS-OPEN report closes it.\n",
 		} {
 			if !strings.Contains(note, want) {
@@ -295,6 +295,10 @@ func TestBriefCrossRefusesAPlanThatDoesNotOwnEachFindingOnce(t *testing.T) {
 			}
 			before := tWaitTree(t, w)
 			tBriefRefused(t, row.name, BriefCross(w, append(args, "--plan-file", plan)), row.exit, row.word)
+			if said := c.Stderr(); row.name == "no owner" && !strings.Contains(said,
+				"re-run `scripts/ai-dlc/go/ai-dlc round brief repair <the arguments of this round's first run>` and `scripts/ai-dlc/go/ai-dlc round join <the arguments of this round's join>`, or brief each") {
+				t.Errorf("the way on: %s", said)
+			}
 			tWaitSameTree(t, row.name, before, tWaitTree(t, w))
 			if c.Stdout() != "" {
 				t.Errorf("a refused run printed:\n%s", c.Stdout())

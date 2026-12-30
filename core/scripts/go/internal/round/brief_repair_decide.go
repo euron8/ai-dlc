@@ -185,7 +185,7 @@ func briefCrossNote(artifact, sprint, axis, lanePass, findDir, cross string, lan
 	if !strings.HasSuffix(cross, "\n") {
 		out += "\n"
 	}
-	return out + "\nThe cross findings were written against " + stale + ". Before applying a CROSS item, run `" + briefProgram + " " + briefDeriveCheck + "` on each source file from the project root and re-derive every finding it reports STALE; re-read every finding's cited text in the current files before editing on it.\n" +
+	return out + "\nThe cross findings were written against " + stale + ". Before applying a CROSS item, run `" + briefProgram + " " + briefDeriveCheck + " <file-or-dir>...` on each source file from the project root and re-derive every finding it reports STALE; re-read every finding's cited text in the current files before editing on it.\n" +
 		"Each entry you write for a CROSS item carries a `source:` line naming that finding's token, so the join's CROSS-OPEN report closes it.\n"
 }
 

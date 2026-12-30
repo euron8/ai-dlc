@@ -202,7 +202,7 @@ func briefCapClause(edit bool) string {
 	if edit {
 		return head + " `SPEC.md` is a subject of this repair, so you make the `CAP-<m>` change in this dispatch, by a `(decision)` entry in its `" + record.JoinMemlogName + "` and the Render, never by an Edit to SPEC.md."
 	}
-	return head + " you do not edit `SPEC.md` or its `" + record.JoinMemlogName + "`; the hand-off to the SPEC owner is a second entry of your record, disposition `escalated`, carrying the same `source:` token and naming the FR, the `CAP-<m>` and what it must now state, which the lead reads with `" + briefProgram + " " + JoinEscalationsVerb + "`."
+	return head + " you do not edit `SPEC.md` or its `" + record.JoinMemlogName + "`; the hand-off to the SPEC owner is a second entry of your record, disposition `escalated`, carrying the same `source:` token and naming the FR, the `CAP-<m>` and what it must now state, which the lead reads with `" + briefProgram + " " + JoinEscalationsVerb + " <record>`."
 }
 
 // briefMarkClose is a remediator part's write-early rule and the one command that closes its record.

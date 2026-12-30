@@ -90,10 +90,10 @@ type pullSnapTaken struct {
 	Gone     []string // the records of the delivered pull, to remove once its decisions are gone too
 }
 
-// pullSnapshotTake records the project's own changes before a pull's first write. again is the command of the apply it is part of. always is pullAlways's answer; own takes what
+// pullSnapshotTake records the project's own changes before a pull's first write. again is the command of the apply it is part of, and deliver the one that delivers it. always is pullAlways's answer; own takes what
 // this pull resolved in an override out of the rows, and gives the overrides' record. The snapshot is the last file
 // that says "this theirs": a step that fails before it is written is repeated whole by the next try.
-func pullSnapshotTake(r *pullRun, k pullKept, theirs, again string, marked bool, always []string, own func([]pullStatusRow) ([]pullStatusRow, []byte, error)) (pullSnapTaken, error) {
+func pullSnapshotTake(r *pullRun, k pullKept, theirs, again, deliver string, marked bool, always []string, own func([]pullStatusRow) ([]pullStatusRow, []byte, error)) (pullSnapTaken, error) {
 	w, file := r.W, func(name string) string { return pullRunsFile(r.GitDir, name) }
 	branch, err := pullBranch(r.Proj)
 	if err != nil {
@@ -116,7 +116,7 @@ func pullSnapshotTake(r *pullRun, k pullKept, theirs, again string, marked bool,
 		return t, nil
 	}
 	if t.Step == pullSnapAgain {
-		t.Rows = append(t.Rows, "NOTE pull-delivered-retry an update to this theirs is committed already; its record of the pull's writes is dropped and a fresh snapshot is taken. If a branch "+pullBranchPrefix+"… still holds that commit and its pull request is not merged, do not go on here: `git stash push -u` puts what this run wrote aside, with your own uncommitted changes; where the project ignores "+applyMarkerRel+", `rm -f -- "+applyMarkerRel+"` too; then check that branch out and run `pull deliver` there, with the base and theirs of this apply. After it, take back from the stash the files that you had changed yourself and the update had not: `git --literal-pathspecs restore --source='stash@{0}' -- <path>`, or `git --literal-pathspecs restore --source='stash@{0}^3' -- <path>` for one that was untracked. Where the update had changed the file too, make your edit again by hand once the pull request is merged, for a deliver refuses while such a file is edited: `git show 'stash@{0}:<path>'` prints the file with both")
+		t.Rows = append(t.Rows, "NOTE pull-delivered-retry an update to this theirs is committed already; its record of the pull's writes is dropped and a fresh snapshot is taken. If a branch "+pullBranchPrefix+"… still holds that commit and its pull request is not merged, do not go on here: `git stash push -u` puts what this run wrote aside, with your own uncommitted changes; where the project ignores "+applyMarkerRel+", `rm -f -- "+applyMarkerRel+"` too; then check that branch out and run "+deliver+" there. After it, take back from the stash the files that you had changed yourself and the update had not: `git --literal-pathspecs restore --source='stash@{0}' -- <path>`, or `git --literal-pathspecs restore --source='stash@{0}^3' -- <path>` for one that was untracked. Where the update had changed the file too, make your edit again by hand once the pull request is merged, for a deliver refuses while such a file is edited: `git show 'stash@{0}:<path>'` prints the file with both")
 	}
 	rows, err := pullStatusNow(r.Proj, true)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
 
 // frameNoteEnv carries, from `launch`, the line that an earlier build of the program is answering.
@@ -204,6 +205,16 @@ func (fr frameRunner) row(sel frameSel, p Payload, total *frameTotal) (res frame
 		default:
 			res.Failed = frameTimeUp
 		}
+	}
+	// A block whose nonce is not stored fails the check the lead is told to make; the hook that wrote it drops
+	// that error, so it is said here, to the operator.
+	if res.Failed == "" && record.ProvenanceUnstored(fr.w, res.Answer.Context) {
+		line := "AI/DLC: the context block just given carries a provenance nonce that is not in " +
+			record.ProvenancePath(fr.w) + " (or that file cannot be read), so it will not verify, although an AI/DLC hook wrote it."
+		if res.Answer.Message != "" {
+			line = res.Answer.Message + "\n" + line
+		}
+		res.Answer.Message = line
 	}
 	return res, true
 }

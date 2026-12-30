@@ -276,7 +276,7 @@ func TestBriefRepairOfTheSubjectReadsEachPartFromTheSplit(t *testing.T) {
 	}
 	prd := tWaitRead(t, filepath.Join(w.Root, out, prdOrd+".brief"))
 	for _, want := range []string{"you do not edit `SPEC.md` or its `" + record.JoinMemlogName + "`; the hand-off to the SPEC owner is a second entry of your record,",
-		"which the lead reads with `" + briefProgram + " " + JoinEscalationsVerb + "`.\n\n" + tBriefFindHead + "\nx/2.md#F-2\n\nEdit with Write or Edit, never Bash."} {
+		"which the lead reads with `" + briefProgram + " " + JoinEscalationsVerb + " <record>`.\n\n" + tBriefFindHead + "\nx/2.md#F-2\n\nEdit with Write or Edit, never Bash."} {
 		if !strings.Contains(prd, want) {
 			t.Errorf("the requirements part's brief does not hold %q:\n%s", want, prd)
 		}

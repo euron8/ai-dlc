@@ -290,3 +290,10 @@ func TestConvArmNParentStep(t *testing.T) {
 		}
 	}
 }
+
+func TestConvNFixIsWhole(t *testing.T) {
+	const want = " Fix: dispatch the parts `scripts/ai-dlc/go/ai-dlc round merge map --derived <the mode and the shard directory of this round's merge>` prints and the cross shard, merge them with `scripts/ai-dlc/go/ai-dlc round merge adversarial <the arguments of this round's merge>`, and write the result as the next pass number."
+	if convNFix != want {
+		t.Errorf("%q, want %q", convNFix, want)
+	}
+}

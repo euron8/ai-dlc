@@ -148,6 +148,14 @@ func TestPullOverridesJudged(t *testing.T) {
 			t.Errorf("%s: no %s note", name, want)
 		}
 	}
+	_, tail, found := strings.Cut(said, ") and run ")
+	if !found {
+		t.Fatal(said)
+	}
+	tail, _, _ = strings.Cut(tail, ";")
+	for _, fault := range (typedProject{t: t, w: g.w}).typed(tail, []string{PullDeliverVerb, "b", "t"}) {
+		t.Error(fault)
+	}
 	if noted.Before != 2 || len(noted.Join) != 1 || noted.Join[0].Path != at("later") {
 		t.Errorf("before %d, to join %v", noted.Before, noted.Join)
 	}

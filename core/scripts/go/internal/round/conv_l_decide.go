@@ -178,7 +178,7 @@ func convElicOddFinding(sprint, line string) string {
 // convElicRevision judges a current sprint at carry-over-single: what it says about its k stories and its
 // variant, a finding each.
 func convElicRevision(sprint string, k int, dir, variant string) (texts []string) {
-	fix := " Fix: record the intensity the stories owe with `ai-dlc " + record.SnapshotUpdateVerb + " --set validation_intensity <value> '" + record.SnapshotSectionSprint + "'`"
+	fix := " Fix: record the intensity the stories owe with `" + base.Command(record.SnapshotUpdateVerb) + " --set validation_intensity <value> '" + record.SnapshotSectionSprint + "'`"
 	if k > 2 {
 		texts = append(texts, fmt.Sprintf("s%s: validation_intensity is %s with %d story files in %s; that intensity ends past 2 stories.%s (full when 3 or more stories touch service code paths, standard otherwise), or move a .md file that is no story out of that directory.", sprint, convElicSingle, k, dir, fix))
 	}
@@ -710,5 +710,5 @@ func convElicFinding(in convElicIn, out convElicOut, at, from, stamp string) str
 	case k == 1:
 		return text + fmt.Sprintf(" Fix: elicit the story again with one adversary at `shard: 1/1` that writes %s/01.md.", dir)
 	}
-	return text + fmt.Sprintf(" Fix: elicit again with one adversary for each story ordinal of 1 to %d and one across all the stories, writing %s/<ordinal>.md and cross.md there (or every cross-<g>.md of `ai-dlc %s %d`).", k, dir, shard.PartCrossGroupsVerb, k)
+	return text + fmt.Sprintf(" Fix: elicit again with one adversary for each story ordinal of 1 to %d and one across all the stories, writing %s/<ordinal>.md and cross.md there (or every cross-<g>.md of `%s`).", k, dir, base.Command(shard.PartCrossGroupsVerb, convItoa(k)))
 }

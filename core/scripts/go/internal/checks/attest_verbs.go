@@ -79,7 +79,7 @@ func Attest(w base.World, args []string) base.Result {
 	fmt.Fprint(w.Stdout, "\nItems (1) and (3) are judged by the lead. Nothing here has judged them: drive their seeds now and record\n"+
 		"the verdicts beside the line below. Each seed is written into an empty directory by\n\n")
 	for _, kind := range []string{attestH1, attestManifest} {
-		fmt.Fprintf(w.Stdout, "    ai-dlc %s %s <empty directory>\n", AttestSeedVerb, kind)
+		fmt.Fprintf(w.Stdout, "    %s <empty directory>\n", base.Command(AttestSeedVerb, kind))
 	}
 	for _, kind := range []string{attestH1, attestManifest} {
 		fmt.Fprintf(w.Stdout, "\n%s", seeds[kind+".txt"])

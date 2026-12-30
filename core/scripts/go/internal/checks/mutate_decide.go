@@ -21,7 +21,7 @@ const MutateVerb = "check mutation-red"
 const MutateUsage = "[--syntax-check <cmd>] [--] <target-file> <line-number> <replacement-line> <test-cmd...>"
 
 // mutateProgram is how a capture names the program that replays it.
-const mutateProgram = "scripts/ai-dlc/go/ai-dlc"
+const mutateProgram = base.ProgramPath
 
 // MutateEvidenceLines is how many closing lines of a run's output a capture or a refusal shows.
 const MutateEvidenceLines = 20

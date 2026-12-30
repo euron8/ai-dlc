@@ -262,7 +262,7 @@ func joinWrUntimed(r joinWrRow) string {
 	} else {
 		what += " by agent " + r.Agent
 	}
-	return fmt.Sprintf(" holds at line %d a write %s that %s, so whether it was made in this round cannot be told; find in that agent's transcript what it wrote and when, and correct the line (where no time can be found, give this round's --until: the write then counts); take the line out only when the write was made outside this round; then run the join again", r.Line, what, r.NoTime)
+	return fmt.Sprintf(" holds at line %d a write %s that %s, so whether it was made in this round cannot be told; find in that agent's transcript what it wrote and when, and correct the line (where no time can be found, give this round's --until: the write then counts); take the line out only when the write was made outside this round; then run `"+base.Command(JoinVerb, "<the arguments of this round's join>")+"` again", r.Line, what, r.NoTime)
 }
 
 // joinWrUntimedNote names the rows whose time cannot be read and that are no write of this round to a file it holds: "" for none.
@@ -488,10 +488,10 @@ func joinWrRemedy(all []joinWrRow, s joinWrScope, token string, rerun bool) stri
 	}
 	var out []string
 	if before != nil {
-		out = append(out, fmt.Sprintf("the ledger's last write of %s was at %s by %s, before --since %s: the part cites an edit it did not make in this window; rewrite the part record through a re-dispatch writing with Write, an entry whose fix was already in place taking `edit: n/a`, then re-run the join with the same --since and a new --until, or re-dispatch that shard if the edit is still owed", before.Path, before.TS, before.Agent, s.Since))
+		out = append(out, fmt.Sprintf("the ledger's last write of %s was at %s by %s, before --since %s: the part cites an edit it did not make in this window; rewrite the part record through a re-dispatch writing with Write, an entry whose fix was already in place taking `edit: n/a`, then run `"+base.Command(JoinVerb, "<the arguments of this round's join>")+"` with the same --since and a new --until, or re-dispatch that shard if the edit is still owed", before.Path, before.TS, before.Agent, s.Since))
 	}
 	if after != nil {
-		out = append(out, fmt.Sprintf("the ledger's first write of %s after the window was at %s by %s, after --until %s: take a new --until after the shard reports and re-run the join", after.Path, after.TS, after.Agent, s.Until))
+		out = append(out, fmt.Sprintf("the ledger's first write of %s after the window was at %s by %s, after --until %s: take a new --until after the shard reports and re-run `"+base.Command(JoinVerb, "<the arguments of this round's join>")+"`", after.Path, after.TS, after.Agent, s.Until))
 	}
 	if len(out) == 0 {
 		return lost

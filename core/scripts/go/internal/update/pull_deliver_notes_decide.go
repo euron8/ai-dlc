@@ -195,22 +195,22 @@ func pullGoCutWords(cut []string, blind, sparse bool, again string) string {
 }
 
 // pullSpelledNote: how the old name comes to stay is a directory that is spelled another way, or a version of the project's under it.
-func pullSpelledNote(files []string, list string) string {
+func pullSpelledNote(files []string, list, again string) string {
 	return fmt.Sprintf("NOTE deliver-old-spelling the update's commit holds %d file(s) of the release under another spelling of the name, and this volume takes the two names for one: %s (full list: %s). "+
-		"Where a volume tells them apart, the release's files are missing. Look that git has the text you want under the old names, rename them in git, by way of a third name, commit that on this branch, and run the deliver again, which pushes it", len(files), pullSomeNames(files), list)
+		"Where a volume tells them apart, the release's files are missing. Look that git has the text you want under the old names, rename them in git, by way of a third name, commit that on this branch, and run %s, which pushes it", len(files), pullSomeNames(files), list, again)
 }
 
 // pullComposedNote: git on a Mac takes a name of its command line and of the disk in the composed form alone.
-func pullComposedNote(files []string, list string) string {
-	return fmt.Sprintf("NOTE deliver-composed-mode git holds the names of %d file(s) of the release in the composed form, and not in the mode of the release that stands beside each: %s (full list: %s). Give git's entries those modes, commit that on this branch, and run the deliver again, which pushes it", len(files), pullSomeNames(files), list)
+func pullComposedNote(files []string, list, again string) string {
+	return fmt.Sprintf("NOTE deliver-composed-mode git holds the names of %d file(s) of the release in the composed form, and not in the mode of the release that stands beside each: %s (full list: %s). Give git's entries those modes, commit that on this branch, and run %s, which pushes it", len(files), pullSomeNames(files), list, again)
 }
 
-func pullLacksNote(files []string, list string) string {
-	return fmt.Sprintf("NOTE deliver-not-in-commit %d file(s) are on disk as the release ships them, and the update's commit does not hold them so, because they were staged, taken out of git's index or ignored: %s (full list: %s). `git --literal-pathspecs add -f -- <path>` and then `git --literal-pathspecs commit -- <path>` on this branch put one in; then run the deliver again, which pushes it", len(files), pullSomeNames(files), list)
+func pullLacksNote(files []string, list, again string) string {
+	return fmt.Sprintf("NOTE deliver-not-in-commit %d file(s) are on disk as the release ships them, and the update's commit does not hold them so, because they were staged, taken out of git's index or ignored: %s (full list: %s). `git --literal-pathspecs add -f -- <path>` and then `git --literal-pathspecs commit -- <path>` on this branch put one in; then run %s, which pushes it", len(files), pullSomeNames(files), list, again)
 }
 
-func pullKeepsNote(files []string, list string) string {
-	return fmt.Sprintf("NOTE deliver-not-removed %d file(s) that the release takes away are not on disk, and the update's commit still holds them, because the update did not remove them: %s (full list: %s). `git --literal-pathspecs commit -- <path>` on this branch takes one out; then run the deliver again, which pushes it", len(files), pullSomeNames(files), list)
+func pullKeepsNote(files []string, list, again string) string {
+	return fmt.Sprintf("NOTE deliver-not-removed %d file(s) that the release takes away are not on disk, and the update's commit still holds them, because the update did not remove them: %s (full list: %s). `git --literal-pathspecs commit -- <path>` on this branch takes one out; then run %s, which pushes it", len(files), pullSomeNames(files), list, again)
 }
 
 // pullModeLeft is of a core file whose text is the release's, or the project's own by an answer, and whose mode is not the release's, which
@@ -433,7 +433,9 @@ func pullBmadDecide(rec, now string, exit int, said string) pullBmad {
 	return pullBmad{Note: "NOTE bmad-probe pass", Write: true}
 }
 
-const pullBmadWords = "the BMAD manifest changed and an invocation the rulebook makes no longer resolves (see the lines above). Run npx bmad-method install, or revert the BMAD change, then run deliver again."
+func pullBmadWords(again string) string {
+	return "the BMAD manifest changed and an invocation the rulebook makes no longer resolves (see the lines above). Run npx bmad-method install, or revert the BMAD change, then run " + again + "."
+}
 
 func pullBmadParse(text []byte) (string, error) {
 	h, lines, err := pullRecordSplit(text, pullBmadWord)

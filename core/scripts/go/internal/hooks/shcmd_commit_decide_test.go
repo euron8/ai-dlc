@@ -216,7 +216,7 @@ func TestShcmdCommitReason(t *testing.T) {
 	spawn := func(id, name string) record.SpawnRow {
 		return record.SpawnRow{ToolUseID: id, Name: name, Role: "dev", TS: "2026-01-02T03:04:05Z", MarkFile: "out/it's.md"}
 	}
-	const update = "`ai-dlc snapshot update "
+	const update = "`scripts/ai-dlc/go/ai-dlc snapshot update "
 	for name, c := range map[string]struct {
 		live shcmdCommitLive
 		want []string // all in the reason; none: the commit passes

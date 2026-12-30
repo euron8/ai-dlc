@@ -560,7 +560,8 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 			}
 			return base.Out{}, false
 		}
-		g.ends("not settled", 2, "REFUSED deliver-index-reset rc=2")
+		_, errOut := g.ends("not settled", 2, "REFUSED deliver-index-reset rc=2")
+		g.typed("not settled", errOut, []string{PullDeliverVerb, g.base, g.ships})
 		g.run = nil
 		g.git("update-ref", "HEAD", g.git("commit-tree", "-m", "mine", "-p", "HEAD", "HEAD^{tree}")) // the operator went on from it
 		out, _ := g.ends("again", 0, opened)
@@ -931,7 +932,8 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		if out := g.w.Run(in); out.Exit != 0 {
 			t.Fatalf("%s", out.Stderr)
 		}
-		g.refuses("unmerged", 1, "REFUSED deliver-unmerged pulled.md rc=1")
+		_, errOut := g.refuses("unmerged", 1, "REFUSED deliver-unmerged pulled.md rc=1")
+		g.typed("unmerged", errOut, []string{PullDeliverVerb, g.base, g.ships})
 		if r, _, _ := g.deliver(); r.Values["refused"] != "deliver-unmerged" || r.Values["outcome"] != "refused" {
 			t.Error(r.Values)
 		}
@@ -1302,13 +1304,16 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		sameNotes(t, "told", out, append(renamed,
 			// The rename moved the index's entry, which is the project's commit's text under the old name; the pull's change is on disk
 			// alone. Nothing staged is lost, so sameNotes allows no note of a replaced version.
-			pullLacksNote([]string{ignored, staged}, "ai-dlc-pull/RUN/deliver.lacks under the git dir"),
+			pullLacksNote([]string{ignored, staged}, "ai-dlc-pull/RUN/deliver.lacks under the git dir", pullDeliverAgain(pullPair{from: g.base, theirs: g.ships}, nil)),
 		))
 		g.each(t, ignored+" and "+staged, func(t *testing.T) {
 			if !strings.Contains(g.git("log", "-1", "--format=%B"), "deliver-not-in-commit") {
 				t.Error("the message does not tell of them")
 			}
 		})
+		_, note, _ := strings.Cut(out, "NOTE deliver-not-in-commit ")
+		note, _, _ = strings.Cut(note, "\n")
+		g.typed("the note", note, []string{PullDeliverVerb, g.base, g.ships})
 	})
 
 	row("a rename, and another file at the old name that git ignores", func(t *testing.T) {
@@ -1354,7 +1359,7 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		if r, out, errOut := g.deliver(); r.Values["refused"] != "deliver-dirty-overlap" || !strings.Contains(errOut, "For an unrecorded file ") {
 			t.Errorf("deliver: %+v %s%s", r, out, errOut)
 		} else {
-			g.typed("deliver", errOut, []string{PullRecordVerb, g.base, g.ships, "--", "mixed.md"}, []string{PullDeliverVerb, "--whole", "mixed.md", g.base, g.ships})
+			g.typed("deliver", errOut, []string{PullRecordVerb, g.base, g.ships, "--", "mixed.md"}, []string{PullDeliverVerb, g.base, g.ships}, []string{PullDeliverVerb, "--whole", "mixed.md", g.base, g.ships})
 		}
 		if r, out, errOut := pullProgram(g.w, g.c, func(w base.World) base.Result { return pullRecord(w, []string{g.base, g.ships}, none) }); r.Values["refused"] != "record-path-unnamed" || !strings.Contains(out, "NOTE pull-writes-moved mixed.md ") {
 			t.Errorf("record: %+v %s%s", r, out, errOut)
@@ -1807,6 +1812,9 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		} {
 			s.set()
 			_, errOut := g.refuses(s.what, s.exit, s.last)
+			if strings.Contains(s.last, "deliver-gh-pr-") {
+				g.typed(s.what, errOut, []string{PullDeliverVerb, g.base, g.ships})
+			}
 			if errOut == "" {
 				t.Errorf("%s: no reason was given", s.what)
 			}
@@ -1815,6 +1823,24 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 			}
 		}
 		g.ends("and then none of them", 0, opened)
+	})
+
+	row("a register of layer verdicts that cannot be read", func(t *testing.T) {
+		put(t, g.w.Root, KeyRegisterRel, "junk\n")
+		_, errOut := g.ends("a junk register", 0, opened)
+		g.typed("a junk register", errOut, []string{PullDeliverVerb, g.base, g.ships})
+	})
+
+	row("HEAD moves before the commit", func(t *testing.T) {
+		g.seam = func(c *pullDeliverCalls) {
+			body := c.Body
+			c.Body = func(w base.World, notes ...string) ([]byte, error) {
+				g.git("update-ref", "HEAD", g.git("commit-tree", "-m", "mine", "-p", "HEAD", "HEAD^{tree}"))
+				return body(w, notes...)
+			}
+		}
+		_, errOut := g.ends("moved", 2, "REFUSED deliver-commit rc=2")
+		g.typed("moved", errOut, []string{PullDeliverVerb, g.base, g.ships})
 	})
 
 	row("what cannot be told or written", func(t *testing.T) {
@@ -1833,7 +1859,9 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		// Names that a list of paths cannot hold. A blank and another letter are names like any other.
 		for _, name := range []string{"a\tb", "a\nb"} {
 			put(t, g.w.Root, name, "x\n")
-			if _, errOut := g.refuses("an odd name", 2, "REFUSED deliver-path-name rc=2"); !strings.Contains(errOut, base.ShownName(name)) {
+			_, errOut := g.refuses("an odd name", 2, "REFUSED deliver-path-name rc=2")
+			g.typed("an odd name", errOut, []string{PullDeliverVerb, g.base, g.ships})
+			if !strings.Contains(errOut, base.ShownName(name)) {
 				t.Errorf("the name is not told: %s", errOut)
 			}
 			must(t, os.Remove(filepath.Join(g.w.Root, name)))
@@ -1862,7 +1890,8 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		g.run = func(x base.Cmd) (base.Out, bool) {
 			return base.Out{Err: errors.New("no such program")}, slices.Contains(x.Argv, "push")
 		}
-		g.ends("the push", 2, "REFUSED deliver-push rc=2")
+		_, errOut := g.ends("the push", 2, "REFUSED deliver-push rc=2")
+		g.typed("the push", errOut, []string{PullDeliverVerb, g.base, g.ships})
 		g.run = nil
 		g.ends("and then", 0, opened)
 		if g.git("show", "HEAD:a b \u00e9") != "x" {
@@ -1932,6 +1961,7 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		if !strings.Contains(out, "NOTE bmad-probe no-baseline rc=1\nREFUSED push-drain rc=2\n") || !strings.Contains(errOut, "gone") {
 			t.Errorf("%s%s", out, errOut)
 		}
+		g.typed("the first check", errOut, []string{PullDeliverVerb, g.base, g.ships})
 		if !strings.HasPrefix(g.git("show", "HEAD:"+pullBmadRel), "ai-dlc-bmad-manifest 1 ") {
 			t.Error("the manifest that was checked is not in the commit")
 		}
@@ -1939,7 +1969,8 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 			t.Errorf("the operator's approval in the commit: %q", rows)
 		}
 		put(t, g.w.Root, "_bmad/_config/manifest.yaml", "v: 2\n")
-		g.ends("a changed manifest", 1, "REFUSED deliver-bmad-invocations rc=1")
+		_, errOut = g.ends("a changed manifest", 1, "REFUSED deliver-bmad-invocations rc=1")
+		g.typed("a changed manifest", errOut, []string{PullDeliverVerb, g.base, g.ships})
 		answer = base.Result{Exit: 2}
 		g.ends("a check that could not run", 0, "DECIDE pr https://example.invalid/pull/7 updated")
 		if n := g.commits(); n != "1" {

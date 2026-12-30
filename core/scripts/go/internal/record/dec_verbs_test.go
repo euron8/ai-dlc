@@ -413,6 +413,9 @@ func TestDecProceed(t *testing.T) {
 		before := x.get(x.pending)
 		x.answer = func(int, []string) base.Result { return c.answer }
 		r, out, errOut := x.run(DecProceedVerb, append([]string{"DP-7-1", "--dir", x.dir}, c.rel...)...)
+		if c.token == "TIMED-WRONG-MODE" && !strings.Contains(out+errOut, "cannot be undone; run scripts/ai-dlc/go/ai-dlc decision pre-act DP-7-1") {
+			t.Errorf("%s: the refusal does not name the command\n%s%s", c.label, out, errOut)
+		}
 		if r.Exit != c.exit || r.Values["token"] != c.token {
 			t.Errorf("%s: exit %d %v\n%s%s", c.label, r.Exit, r.Values, out, errOut)
 		}
@@ -1717,6 +1720,30 @@ func TestDecArmAsksForTheSharedDirectoryOnce(t *testing.T) {
 		}
 		if r, out, _ := x.run(DecArmVerb, "--dir", x.dir); r.Exit != 0 || r.Values["examined"] != "3" || asked != c.want {
 			t.Errorf("%s: exit %d %v, git was asked %d times, want %d\n%s", c.name, r.Exit, r.Values, asked, c.want, out)
+		}
+	}
+}
+
+// A decision whose act no call of the transcript dates names the call to run, whole.
+func TestDecVerifyNamesTheActCall(t *testing.T) {
+	const said = "the window has passed, so run "
+	for _, c := range []struct {
+		label, call string
+		seed, rel   []string
+		others      []string
+	}{
+		{"proceed", "`scripts/ai-dlc/go/ai-dlc decision proceed DP-7-1 --release HOLD key` now", []string{"**Proceeded:** 2030-01-02T03:01:00Z"}, decHold, nil},
+		{"proceed", "`scripts/ai-dlc/go/ai-dlc decision proceed DP-7-1 --release HOLD 'a key'` now", []string{"**Proceeded:** 2030-01-02T03:01:00Z"}, []string{"--release", "HOLD", "a key"}, nil},
+		{"proceed", "`scripts/ai-dlc/go/ai-dlc decision proceed DP-7-1 --release <KIND> <target>...` now", []string{"**Proceeded:** 2030-01-02T03:01:00Z"}, []string{"--release", "ENTRY", "## E-2 a call"},
+			[]string{decEntryText("## E-2 a call", "**Status:** RESOLVED", "**Timed decision:** DP-7-1")}},
+		{"pre-act", "`scripts/ai-dlc/go/ai-dlc decision pre-act DP-7-1` now", []string{"**Irreversible act:** `git rm -- x`", "**Act performer:** lead", "**Act check:** 2030-01-02T03:01:00Z MATCH git rm -- x"}, decHold, nil},
+	} {
+		x := newDec(t)
+		x.seed(c.seed, c.others...)
+		x.answer = func(int, []string) base.Result { return decSays(0, "MATCH 2030-01-02T02:00:00Z 2030-01-02T03:00:00Z") }
+		want := "TIMED-NOT-PROCEEDED no successful `decision " + c.label + " DP-7-1` call is in the transcript; " + said + c.call
+		if r, out := x.verify(c.rel...); r.Exit != 1 || !strings.Contains(out, want+"\n") {
+			t.Errorf("%s: exit %d, want %q in\n%s", c.label, r.Exit, want, out)
 		}
 	}
 }

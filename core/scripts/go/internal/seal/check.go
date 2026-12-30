@@ -393,7 +393,7 @@ func checkOne(w base.World, p place, load ledgerRows, file string) (fs FileSeal,
 	case near:
 		fs.Text = nearText(fs.Row, fs.Have)
 	default:
-		fs.Text = mismatchText(fs.Row, fs.Have, s.path[len(p.name)+1:])
+		fs.Text = mismatchText(fs.Row, fs.Have, s.path[len(p.name)+1:], s.path)
 	}
 	return fs, s, nil
 }

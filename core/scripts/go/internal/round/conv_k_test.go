@@ -768,3 +768,55 @@ func TestConvKRootThroughALink(t *testing.T) {
 		t.Errorf("above the project: %q", got)
 	}
 }
+
+// The merge commands of arms K, K2 and K3, typed with a value for each word in angle brackets, are taken by the merge's own
+// argument parser in the mode that the pass calls for.
+func TestConvKMergeCommandsAreTaken(t *testing.T) {
+	basetest.Beside(t)
+	const merge = "scripts/ai-dlc/go/ai-dlc round merge adversarial "
+	taken := func(r *convRun, words string, mode string) mergeAdvMainArgs {
+		t.Helper()
+		if !strings.Contains(r.failText, "`"+merge+words+"`") {
+			t.Fatalf("`%s%s` is not printed: %s", merge, words, r.failText)
+		}
+		args, usage, refusal := mergeAdvMainParse(strings.Fields(strings.ReplaceAll(words, "<shard-dir>", "shards")), false)
+		if usage || refusal != "" || args.Mode != mode || args.Dir != "shards" {
+			t.Errorf("%s: mode %q dir %q, usage %v, %q; want mode %q", words, args.Mode, args.Dir, usage, refusal, mode)
+		}
+		return args
+	}
+
+	s := convKTestScene(t, "0.600.0", convKDay1, "0.663.0", convKDay3)
+	stories := convKTestSprint + "/stories"
+	s.put(stories+"/a.md", "a\n")
+	s.put(stories+"/b.md", "b\n")
+	p := s.pass("stories-adversarial-p1.md", convKDay4, "artifact: "+stories)
+	taken(s.want("stories", "k!", p), "<shard-dir>", mergeAdvDeriveFiles)
+
+	s = convKTestScene(t, "0.665.0", convKDay1, "9999.0.0", convKDay2)
+	text := "## a\nx\n## b\ny\n"
+	doc := s.put(convKTestSprint+"/prd.md", text)
+	if _, err := shard.PartDir(s.w, doc, "1", "", false); err != nil {
+		t.Fatal(err)
+	}
+	p = s.pass("prd-adversarial-p1.md", convKDay4, "artifact: "+doc, "artifact_sha: "+convSha([]byte(text)))
+	if args := taken(s.want("a document", "k2!", p), "--document "+doc+" <shard-dir>", mergeAdvDeriveDocument); args.Document != doc {
+		t.Errorf("the document is %q", args.Document)
+	}
+
+	s = convKTestScene(t, "0.700.0", convKDay1, "9999.0.0", convKDay2)
+	doc = s.put(convKTestSprint+"/carry-over-evaluation.md", "x\n")
+	p1, p2 := s.pass("coe-adversarial-p1.md", convKDay3, "artifact: "+doc), s.pass("coe-adversarial-p2.md", convKDay4, "artifact: "+doc)
+	taken(s.want("a later pass of a carry-over", "k2!", p1, p2), "--document "+doc+" <shard-dir>", mergeAdvDeriveDocument)
+
+	s = convKTestSubjectScene(t, "0.735.0", convKDay1, "0.744.0", convKDay2, "0.952.0", convKDay3, "9999.0.0", convKDay4)
+	s.mapOf("requirements-p1", convKTestSubject(3, 3))
+	shas := "artifact_sha: SPEC=" + strings.Repeat("a", 64) + " prd@" + strings.Repeat("b", 64)
+	r := s.want("the subject", "k3!", s.pass("requirements-adversarial-p1.md", convKDay5, "artifact: "+convKTestSprint+"/"+convKManifestName, shas, convKTestIDs("1 2 cross-1 cross-2 cross-3")))
+	if args := taken(r, "--subject 7 <shard-dir>", mergeAdvDeriveSubject); args.Subject != "7" {
+		t.Errorf("the sprint is %q", args.Subject)
+	}
+	if !strings.Contains(r.failText, "`scripts/ai-dlc/go/ai-dlc part subject map 7`") {
+		t.Errorf("the map of the subject: %s", r.failText)
+	}
+}

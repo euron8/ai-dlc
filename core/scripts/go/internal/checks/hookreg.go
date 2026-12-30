@@ -13,6 +13,10 @@ import (
 // registering nothing else of ours.
 const HookregVerb = "check hook-registration"
 
+// hookregMerge is the command of the update program that writes the registrations; only the reader knows the
+// release to take them from.
+var hookregMerge = base.UpdateCommand("settings merge", "--theirs", "<ref>")
+
 func init() {
 	base.Register(base.Verb{Name: HookregVerb, Usage: "[--root <dir>]", Run: HookRegistration})
 }
@@ -115,14 +119,14 @@ func HookRegistration(w base.World, args []string) base.Result {
 	}
 	res.Exit = 1
 	if len(a.Unregistered)+len(a.Dangling) > 0 {
-		say("Run the update skill's settings merge: it writes our registrations and leaves everything else in the file alone. An entry file that is missing or not executable comes back with the next pull.")
+		say("Run `%s`, the update skill's settings merge: it writes our registrations and leaves everything else in the file alone. An entry file that is missing or not executable comes back with the next pull.", hookregMerge)
 	}
 	if len(a.Disabled) > 0 {
 		say("Take disableAllHooks out of the settings.")
 	}
 	if len(a.Stale) > 0 {
-		say("Remove what is left of older hooks: the files by deleting them, the registrations by the same settings merge%s.",
-			map[bool]string{true: ", and those in settings.local.json by hand"}[there])
+		say("Remove what is left of older hooks: the files by deleting them, the registrations by the same settings merge, `%s`%s.",
+			hookregMerge, map[bool]string{true: ", and those in settings.local.json by hand"}[there])
 	}
 	return res
 }

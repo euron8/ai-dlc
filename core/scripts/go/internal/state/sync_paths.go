@@ -12,11 +12,12 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/checks"
+	"ai-dlc/internal/record"
 )
 
 // SyncArtifactPathsVerb plans, or performs and verifies, the renames that put a project's artifacts onto the
 // path grammar: `<area>/s<N>/...`, with no sprint anywhere else in the path.
-const SyncArtifactPathsVerb = "sync artifact-paths"
+const SyncArtifactPathsVerb = record.SyncArtifactPathsName
 
 const (
 	syncPathsEvery = 1000 // progress is said once in this many files

@@ -27,7 +27,7 @@ const SessionResumeBlock = "----\n/ai-dlc resume\n----\n"
 const SessionMaxRefusals = 6
 
 // sessionProgram opens every command a message tells the reader to run.
-const sessionProgram = "ai-dlc "
+const sessionProgram = base.ProgramPath + " "
 
 const (
 	sessionUnpublishedUsage = "[--unpublished no-remote|offline|protected]"

@@ -88,7 +88,7 @@ func TestWriteSnapshotAnswer(t *testing.T) {
 // The deny names the one writer by a verb that is registered, and only forms its usage carries.
 func TestWriteSnapshotDenyNamesAVerb(t *testing.T) {
 	text := writeSnapshotDenyText()
-	if !strings.Contains(text, "`"+writeSnapshotProgram+record.SnapshotUpdateVerb+"`") {
+	if !strings.Contains(text, "`scripts/ai-dlc/go/ai-dlc snapshot update`") {
 		t.Fatalf("the deny does not name the verb: %s", text)
 	}
 	var usage string

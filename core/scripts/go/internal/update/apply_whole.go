@@ -171,7 +171,7 @@ func (a *applyPull) owed() (out []pullNotIn) {
 		out = append(out, pullNotIn{settingsPath, "whether the release's settings are all in it could not be told: " + applyOneLine(err.Error())})
 	case is:
 		out = append(out, pullNotIn{settingsPath, "the release's settings are not all in it. If you did not leave them out on purpose, run `" +
-			NextStep(SettingsMergeVerb, "--base", a.refs.Base, "--theirs", a.refs.Theirs) + "` and deliver again"})
+			NextStep(SettingsMergeVerb, "--base", a.refs.Base, "--theirs", a.refs.Theirs) + "` and then " + pullDeliverAgain(pullPair{from: a.refs.Base, theirs: a.refs.Theirs}, a.req.Whole)})
 	}
 	rel, _ := base.MapToInstalled(applySkillSchema)
 	switch skills, err := a.refileOwed(); {
