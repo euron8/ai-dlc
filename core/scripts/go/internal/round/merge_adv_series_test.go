@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/seal"
 )
@@ -544,6 +545,51 @@ func TestMergeAdvOutAsWritten(t *testing.T) {
 			if string(disk) != c.disk {
 				t.Errorf("%s, %s: the bytes read were changed to %q", line.name, c.name, disk)
 			}
+		}
+	}
+}
+
+// The command that a refusal of a part that is not owed gives to derive the set again is whole, and the map's argument parser
+// takes it in the mode of the merge that was refused, with the base that the merge was given.
+func TestMergeAdversarialNotOwedCommandIsTaken(t *testing.T) {
+	basetest.Beside(t)
+	for _, c := range []struct {
+		name, mode string
+		change     func(map[string]string)
+		based      bool
+	}{
+		{"a document", mergeAdvDeriveDocument, mergeAdvMainTestLastPart, false},
+		{"a subject", mergeAdvDeriveSubject, mergeAdvMainTestSame, false},
+		{"a subject with a base", mergeAdvDeriveSubject, mergeAdvMainTestSame, true},
+	} {
+		s := mergeAdvMainTestNarrow(t, c.mode, c.change).saved()
+		words, sha := "--derived --subject 9 ", ""
+		if c.based {
+			sha = regexp.MustCompile(`[0-9a-f]{40}`).FindString(s.Files[mergeAdvMainTestSubject])
+			s.Args = append(s.Args, "--base", sha)
+			words += "--base " + sha + " "
+		}
+		if c.mode == mergeAdvDeriveDocument {
+			doc, err := base.PhysicalPath(s.w.FS, s.w.Cwd, mergeAdvMainTestDoc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			words = "--derived --document " + base.ShellWord(doc) + " "
+		}
+		dir, err := base.PhysicalPath(s.w.FS, s.w.Cwd, s.dir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		words += dir
+		_, out := s.merge()
+		const mapVerb = "scripts/ai-dlc/go/ai-dlc round merge map "
+		if !strings.Contains(out, "re-derive with `"+mapVerb+words+"`") {
+			t.Errorf("%s: `%s%s` is not printed: %s", c.name, mapVerb, words, out)
+			continue
+		}
+		args, usage, refusal := mergeAdvMainParse(strings.Fields(words), true)
+		if usage || refusal != "" || args.Mode != c.mode || !args.Derived || args.Dir != dir || args.Base != sha {
+			t.Errorf("%s: %q: %+v, usage %v, %q", c.name, words, args, usage, refusal)
 		}
 	}
 }

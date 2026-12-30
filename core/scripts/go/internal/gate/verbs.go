@@ -18,12 +18,12 @@ const (
 )
 
 // gateProgram is how a command this package prints names its program: from the project's root, in both layouts.
-const gateProgram = "scripts/ai-dlc/go/ai-dlc"
+const gateProgram = base.ProgramPath
 
 // Command is the whole line that runs a verb with these words, as a step file spells it. The words are
 // printed as given: one that a shell would cut goes through ShellWord first.
 func Command(verb string, words ...string) string {
-	return strings.Join(append([]string{gateProgram, verb}, words...), " ")
+	return base.Command(verb, words...)
 }
 
 // ShellWord is s as one word of a shell command: itself when it holds plain characters only, else in single

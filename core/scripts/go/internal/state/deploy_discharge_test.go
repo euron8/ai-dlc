@@ -178,7 +178,7 @@ func TestDeployPvc(t *testing.T) {
 	if _, out := k.run(DeployPvc, "3"); strings.Contains(out, "###") {
 		t.Errorf("a part of it is printed: %s", out)
 	}
-	k.want("no merge record", 2, "", DeployPvc, []string{"3"}, deployMergeRel("3")+" is absent; run `ai-dlc "+DeployRecordMergeVerb+"` first")
+	k.want("no merge record", 2, "", DeployPvc, []string{"3"}, deployMergeRel("3")+" is absent; run `scripts/ai-dlc/go/ai-dlc deploy record-merge 3 <pr-number> <pr-head> <squash>` first")
 	k.put(deployMergeRel("3"), "7 "+squash+" "+squash+"\n")
 	k.want("no other record", 0, "printed", DeployPvc, []string{"3"}, "- smoke record absent", "- Layer-entry audit: not run", "gate log absent", "\nCluster count: 0 (", "all counts 0", "none recorded")
 	k.put("b", "1")

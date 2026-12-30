@@ -63,7 +63,10 @@ func sprintEntries(n int) string { return sprintPlural(n, "y", "ies") }
 
 // sprintMigrateName is the command that moves a flat story directory under its sprint, as an installed
 // project types it.
-func sprintMigrateName() string { return "scripts/ai-dlc/go/ai-dlc sync artifact-paths" }
+func sprintMigrateName() string { return base.Command(SyncArtifactPathsName) }
+
+// SyncArtifactPathsName is the verb of a higher package that moves a project's artifacts under their sprints.
+const SyncArtifactPathsName = "sync artifact-paths"
 
 // sprintAbsentDecide answers a --story that selects no entry in the tree. With a lead checkout whose views
 // do carry the entry: the story was added to the sprint after this tree branched, which is a skip. Absent

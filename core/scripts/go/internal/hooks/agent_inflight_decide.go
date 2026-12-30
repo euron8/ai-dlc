@@ -161,7 +161,7 @@ func agentFlightAdvice(f agentFlight, why string, replace bool) string {
 		op = "--row-replace <agent: the first word of the existing row> "
 	}
 	return "AI/DLC in-flight row NOT written for dispatch " + f.cell() + ". " + runs + ": do NOT re-dispatch it.\nWhy: " + why +
-		"\nFold this op into your next `" + record.SnapshotUpdateVerb + "` call, as one call with its ops in order:\n  " +
+		"\nFold this op into your next `" + base.ProgramPath + " " + record.SnapshotUpdateVerb + "` call, as one call with its ops in order:\n  " +
 		round.WaitCommand(record.SnapshotUpdateVerb) + " " + op + writeArtpathQuote(f.row())
 }
 

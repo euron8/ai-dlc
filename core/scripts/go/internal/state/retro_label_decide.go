@@ -406,9 +406,9 @@ func (r retroLabelReport) decision(sprint string) string {
   2. When the operator answers and the window closes, write onto each listed backlog item (its Status line, or the line carrying its operator label when it has none) its
      %s id, or: operator source: <history file>:<line of the reply's entry> "<verbatim quote>"
      (or its SHA256 locator). A listed %s:<line> row has no Status line: write ONE record once,
-     ai-dlc %s --activity 'operator source: for "<verbatim text of the row, 12+ chars>" <history file>:<line> "<verbatim quote>"'
+     %s --activity 'operator source: for "<verbatim text of the row, 12+ chars>" <history file>:<line> "<verbatim quote>"'
      (or its %s id in place of the locator and quote); the row then reads backed. This program then
      reports the item backed, and it is never asked again.
   3. A label the operator corrects or drops is edited on the item before the work is planned.
-`, r.stale, r.unbacked, dp, dp, retroSnapshotItem, record.SnapshotUpdateVerb, dp)
+`, r.stale, r.unbacked, dp, dp, retroSnapshotItem, base.Command(record.SnapshotUpdateVerb), dp)
 }

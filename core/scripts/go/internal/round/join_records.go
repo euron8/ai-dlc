@@ -174,7 +174,7 @@ func joinRecords(w base.World, verb string, args []string) base.Result {
 			return refused("no seat files at " + seatDir + "; a party repair's sources resolve there")
 		}
 		if joinSrcKind(records[0].Data) == "PART" {
-			return refused(paths[0] + " names only part tokens (<N>.md, cross-<N>.md) in its source: lines, so it is not a party repair; its escalations are read with ai-dlc " + JoinEscalationsVerb + " --sprint " + sprint + " " + paths[0])
+			return refused(paths[0] + " names only part tokens (<N>.md, cross-<N>.md) in its source: lines, so it is not a party repair; its escalations are read with " + base.Command(JoinEscalationsVerb, "--sprint", base.ShellWord(sprint), base.ShellWord(paths[0])))
 		}
 		seats, fault := joinTreeSeats(w, seatDir)
 		if fault != "" {

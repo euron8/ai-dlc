@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
 )
 
@@ -143,6 +144,6 @@ func retroGhPick(text, branch, fork string) (pick retroMerged, others []retroMer
 
 // retroRecordLongerWhy names the rewrite of a record that has lines below its first.
 func retroRecordLongerWhy(m retroMerged, lines int, branch, retroBranch, n string) string {
-	return fmt.Sprintf("the record has %d lines and its line 1 is a well-formed record; check out %s, delete %s, commit any correction prose (the lines after line 1) as %s, run `ai-dlc %s %s %s %s %s` to rewrite the record to that one line, and re-run the block",
-		lines, branch, retroBranch, retroStateRel(retroImpl, "s"+n, "sprint-pr-merge-correction"+".md"), DeployRecordMergeVerb, n, m.pr, m.head, m.merge)
+	return fmt.Sprintf("the record has %d lines and its line 1 is a well-formed record; check out %s, delete %s, commit any correction prose (the lines after line 1) as %s, run `%s` to rewrite the record to that one line, and re-run the block",
+		lines, branch, retroBranch, retroStateRel(retroImpl, "s"+n, "sprint-pr-merge-correction"+".md"), base.Command(DeployRecordMergeVerb, n, m.pr, m.head, m.merge))
 }

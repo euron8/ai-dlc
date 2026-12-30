@@ -136,6 +136,7 @@ type pullOverrideNotesIn struct {
 	NewOverrides []string // pullSelected's
 	Merged       []pullEntry
 	Now, Take    []pullStatusRow
+	Whole        []string // the files the deliver was told to take whole
 }
 
 // pullOverrideLine is one override a note may name. Blob is what the commit will hold of it, else what HEAD holds.
@@ -201,7 +202,7 @@ type pullOverrideNoted struct {
 
 // pullOverrideNote is the note on one override, "" for none. resolved: the commit, or this branch since the snapshot,
 // holds something of it.
-func pullOverrideNote(l pullOverrideLine, base3, theirs string) (note string, resolved bool) {
+func pullOverrideNote(l pullOverrideLine, base3, theirs, again string) (note string, resolved bool) {
 	p := base.ShownName(l.Path)
 	left := "NOTE deliver-override-uncommitted " + p + " "
 	stamp := applyRun(ApplyReadoptStampVerb, "--theirs", theirs, l.Path, "readopt")
@@ -220,11 +221,11 @@ func pullOverrideNote(l pullOverrideLine, base3, theirs string) (note string, re
 	case l.Head == "-":
 		return left + "was not in any commit when the pull began, so nothing of it is in this update; commit it yourself if it belongs (`git --literal-pathspecs add -- " + nextQuote(l.Path) + "`); deliver --whole does not take it", false
 	case l.Live == OvrMerged:
-		return left + "was merged for this pull and never stamped, so nothing of it is in this update; stamp it (" + stamp + "), name it (" + record + "), and deliver again; deliver --whole does not take it", false
+		return left + "was merged for this pull and never stamped, so nothing of it is in this update; stamp it (" + stamp + "), name it (" + record + "), and run " + again + "; deliver --whole does not take it", false
 	}
 	return left + "has changes the pull cannot tell from an edit of your own, so nothing of it is in this update; review it (`git --literal-pathspecs diff -- " + nextQuote(l.Path) +
 		"`) and commit what belongs in the update yourself, or restore the file, merge and stamp it again (" + applyRun(PullMergeVerb, base3, theirs, l.Path) + ", then " + stamp +
-		"), name it (" + record + ") and deliver again; deliver --whole does not take it", false
+		"), name it (" + record + ") and run " + again + "; deliver --whole does not take it", false
 }
 
 // pullOverrideSay makes the notes of lines whose Blob is known.
@@ -235,7 +236,7 @@ func pullOverrideSay(lines []pullOverrideLine, in pullOverrideNotesIn) pullOverr
 		have[o] = true
 	}
 	for _, l := range lines {
-		note, resolved := pullOverrideNote(l, in.Base, in.Theirs)
+		note, resolved := pullOverrideNote(l, in.Base, in.Theirs, pullDeliverAgain(pullPair{from: in.Base, theirs: in.Theirs}, in.Whole))
 		if note == "" {
 			continue
 		}

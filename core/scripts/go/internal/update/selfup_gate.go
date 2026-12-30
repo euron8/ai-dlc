@@ -233,8 +233,14 @@ func selfupSaid(rows []SelfupRow, word string) bool {
 // stamp itself missing or cut off. Its rows end the opening.
 func selfupOpen(w base.World, ask selfupAsk, r SelfupRange, first func(*selfupDesk) []SelfupRow) (d *selfupDesk, rows []SelfupRow) {
 	d = &selfupDesk{w: w, ask: ask}
+	// The push opens with this too, so the gate is named whole.
+	words := []string{r.Base, r.Theirs, r.Consumer}
+	if r.Dist != "" {
+		words = append([]string{"--dist", r.Dist}, words...)
+	}
+	gate := NextStep(SelfupGateVerb, words...)
 	stop := func(subject, format string, a ...any) {
-		rows = append(rows, SelfupRow{selfupRowUndecided, subject, fmt.Sprintf(format, a...) + " Treat as DEFER, put it right, and run the gate again."})
+		rows = append(rows, SelfupRow{selfupRowUndecided, subject, fmt.Sprintf(format, a...) + " Treat as DEFER, put it right, and run `" + gate + "`."})
 	}
 	var err error
 	if d.refs.Proj, err = ProjOpen(w, r.Consumer); err != nil {

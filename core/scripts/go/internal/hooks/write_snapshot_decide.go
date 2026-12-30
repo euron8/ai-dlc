@@ -8,7 +8,7 @@ import (
 )
 
 // writeSnapshotProgram is the program whose verbs the deny names.
-const writeSnapshotProgram = "ai-dlc "
+const writeSnapshotProgram = base.ProgramPath + " "
 
 // writeSnapshotAnswer refuses an Edit, Write, MultiEdit or NotebookEdit whose path names the pipeline
 // snapshot: the bare name, or a path ending in a slash and the name, with each letter in either ASCII case.

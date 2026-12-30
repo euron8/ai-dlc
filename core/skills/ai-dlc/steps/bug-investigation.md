@@ -202,6 +202,10 @@ Create a bug-fix story in `_bmad-output/planning-artifacts/s<N>/stories/`:
 - Fix approach
 - Acceptance criteria (what "fixed" looks like)
 - Regression scope (existing tests, new tests needed)
+- `id: S<N>-<epic>.<story>` in its frontmatter and a `## Strategy Test IDs` heading, both before the
+  story's first stamp, when the fix is folded into a sprint
+- its acceptance criteria as `- **AC<n>` lines under one `## Acceptance Criteria` heading, when the fix is
+  folded into a sprint
 - `capabilities:` naming the capability the fix changes, when the fix is folded
   into a sprint whose `pipeline_variant` runs an architecture step (section 4
   dispatches that capability's architect)

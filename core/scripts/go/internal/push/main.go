@@ -94,7 +94,7 @@ func Main(w base.World, args []string) (exit int) {
 func sayBlocked(w base.World, installed bool) {
 	fmt.Fprint(w.Stdout, "\npre-push: BLOCKED. Fix the above.")
 	if installed {
-		fmt.Fprint(w.Stdout, " A pipeline agent does not bypass this hook: at a handoff, follow steps/handoff.md step 3: a push that exited non-zero runs ai-dlc "+state.SessionHandoffBlockedVerb+", which reads the refusal record this hook wrote and either pauses the pipeline or names the remedy.")
+		fmt.Fprint(w.Stdout, " A pipeline agent does not bypass this hook: at a handoff, follow steps/handoff.md step 3: a push that exited non-zero runs "+base.Command(state.SessionHandoffBlockedVerb)+", which reads the refusal record this hook wrote and either pauses the pipeline or names the remedy.")
 	}
 	fmt.Fprint(w.Stdout, "\n\n")
 }

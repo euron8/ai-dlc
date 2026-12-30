@@ -308,6 +308,21 @@ func TestSprintRollPlanDecisions(t *testing.T) {
 	if len(refusals) != 2 || !strings.Contains(refusals[0][0], "AHEAD") || !strings.Contains(refusals[1][0], "not closed") {
 		t.Fatalf("two refusals: %v", refusals)
 	}
+	// Each refusal names its command whole.
+	for _, want := range []string{"then re-run `scripts/ai-dlc/go/ai-dlc sprint roll --sprint 4`.", "`scripts/ai-dlc/go/ai-dlc sprint close` cannot close it"} {
+		if said := strings.Join(append(append([]string(nil), refusals[0]...), refusals[1]...), "\n"); !strings.Contains(said, want) {
+			t.Errorf("%q is not said: %s", want, said)
+		}
+	}
+	unsaid := view(SprintPlanning, 3, "")
+	unsaid.HasStatus = false
+	_, without := sprintRollPlan(s, to4, []sprintRollView{unsaid})
+	if len(without) != 1 || !strings.Contains(strings.Join(without[0], "\n"), "`scripts/ai-dlc/go/ai-dlc sprint close` closes it") {
+		t.Errorf("a view with no status: %v", without)
+	}
+	if _, refused := sprintClosePlan(s, nil, 4, true, "e", "", "", ""); !strings.Contains(strings.Join(refused, "\n"), "(`scripts/ai-dlc/go/ai-dlc sprint roll --sprint 4`)") {
+		t.Errorf("a close with no status file: %v", refused)
+	}
 	// Both at the target: nothing to do.
 	if steps, refusals = sprintRollPlan(s, to4, []sprintRollView{view(SprintImplementation, 4, "x"), view(SprintPlanning, 4, "x")}); steps != nil || refusals != nil {
 		t.Fatalf("both rolled: %v %v", steps, refusals)

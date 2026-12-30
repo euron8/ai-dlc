@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/prov"
 	"ai-dlc/internal/record"
@@ -318,7 +319,7 @@ func spawnVariantWay(table, snapshot, status string) (way []string) {
 	}
 	if row(snapshot) {
 		way = []string{"If " + snapshot + " is the sprint's variant, bring the views into line with:",
-			"  scripts/ai-dlc/go/ai-dlc sprint set --variant " + snapshot}
+			"  " + base.Command(record.SprintSetVerb, "--variant", snapshot)}
 	}
 	if !row(status) {
 		return way
@@ -330,7 +331,7 @@ func spawnVariantWay(table, snapshot, status string) (way []string) {
 	case way != nil:
 		when = "If the snapshot is wrong, give it the variant the sprint status holds:"
 	}
-	return append(way, when, "  scripts/ai-dlc/go/ai-dlc snapshot update --set pipeline_variant "+status+" '"+record.SnapshotSectionPosition+"'")
+	return append(way, when, "  "+base.Command(record.SnapshotUpdateVerb, "--set", "pipeline_variant", status, "'"+record.SnapshotSectionPosition+"'"))
 }
 
 // spawnRouteArchitecture reads the variant table of the route step: whether a variant's sequence runs an

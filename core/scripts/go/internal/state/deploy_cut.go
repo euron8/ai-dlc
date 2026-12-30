@@ -250,7 +250,7 @@ func (c deployCut) rest() string {
 // checkout says how HEAD comes to be the sprint's own branch.
 func (c deployCut) checkout() string {
 	if len(c.rivals) == 0 {
-		return "run `git checkout " + base.ShownName(c.sprint.name) + "`"
+		return "run `git checkout " + base.ShellWord(c.sprint.name) + "`"
 	}
 	return "check out the one of these that sprint " + c.n + " was merged from: " + deployShort(append([]string{c.sprint.name}, c.rivals...))
 }
@@ -263,9 +263,14 @@ func (c deployCut) other() string {
 	return c.to + " holds commits that are not those made on " + base.ShownName(c.sprint.name) + " after the merge, in their order: " + deployShort(c.more)
 }
 
+// recordAnew is deploy record-merge where the record names what does not hold: its three values are for the reader to give.
+func (c deployCut) recordAnew() string {
+	return "`" + base.Command(DeployRecordMergeVerb, c.n, "<pr-number>", "<pr-head>", "<squash>") + "`"
+}
+
 // recordAgain is the command that writes the merge record.
 func (c deployCut) recordAgain(m deployMerge) string {
-	return fmt.Sprintf("`scripts/ai-dlc/go/ai-dlc deploy record-merge %s %s %s %s`", c.n, m.PR, m.Head, m.Squash)
+	return "`" + base.Command(DeployRecordMergeVerb, c.n, m.PR, m.Head, m.Squash) + "`"
 }
 
 // away is why HEAD is no place to route from, "" when it is one. merge is the record as it stands on disk.
@@ -305,14 +310,14 @@ func (c deployCut) away(w base.World, merge deployMerge) (string, error) {
 		}
 		slices.SortStableFunc(names, func(a, b string) int { return deployRank(c.n, c.recorded, a) - deployRank(c.n, c.recorded, b) })
 		if len(names) > 0 {
-			return is + "run `git checkout " + base.ShownName(names[0]) + "`, then " + record + " there" + again, nil
+			return is + "run `git checkout " + base.ShellWord(names[0]) + "`, then " + record + " there" + again, nil
 		}
 	}
 	taken, err := deployBranchNames(w, "")
 	if err != nil {
 		return "", err
 	}
-	return is + "it is gone. Run " + fetch + "`git checkout -b " + base.ShownName(deployReturnName(c.n, c.recorded, taken)) + " " + merge.Head + "`, then " + record + " there" + again, nil
+	return is + "it is gone. Run " + fetch + "`git checkout -b " + base.ShellWord(deployReturnName(c.n, c.recorded, taken)) + " " + merge.Head + "`, then " + record + " there" + again, nil
 }
 
 // onOrigin asks the remote whether it has the next sprint's branch.
@@ -392,7 +397,7 @@ func (c *deployCut) ready(w base.World, p deployNextPlan) (outcome, why string, 
 	}
 	if c.was == c.to {
 		if p.close || p.roll || p.anchor {
-			return "sprint", "HEAD is " + c.to + ", cut already, and a status view or the audit anchor stands as before the route; run `scripts/ai-dlc/go/ai-dlc deploy unroute " + c.n + "`, then the same command again", nil
+			return "sprint", "HEAD is " + c.to + ", cut already, and a status view or the audit anchor stands as before the route; run `" + base.Command(DeployUnrouteVerb, c.n) + "`, then the same command again", nil
 		}
 		return "", "", nil
 	}
@@ -402,7 +407,7 @@ func (c *deployCut) ready(w base.World, p deployNextPlan) (outcome, why string, 
 	if on, err := retroGitAsk(w, "merge-base", "--is-ancestor", p.merge.Squash, retroTrunk); err != nil {
 		return "", "", err
 	} else if !on {
-		return "merge", "the squash " + p.merge.Squash + " of " + deployMergeRel(c.n) + " is not on origin/main; run " + c.recordAgain(p.merge) + " again", nil
+		return "merge", "the squash " + p.merge.Squash + " of " + deployMergeRel(c.n) + " is not on origin/main; run " + c.recordAnew() + " again", nil
 	}
 	if in, err := retroIsCommit(w, p.merge.Head); err != nil {
 		return "", "", err
@@ -411,10 +416,10 @@ func (c *deployCut) ready(w base.World, p deployNextPlan) (outcome, why string, 
 			return "", "", err
 		}
 		if !in {
-			return "merge", "the head " + p.merge.Head + " of " + deployMergeRel(c.n) + " is not in " + base.ShownName(c.was) + "; run " + c.recordAgain(p.merge) + " again", nil
+			return "merge", "the head " + p.merge.Head + " of " + deployMergeRel(c.n) + " is not in " + base.ShownName(c.was) + "; run " + c.recordAnew() + " again", nil
 		}
 	} else {
-		return "merge", "the head " + p.merge.Head + " of " + deployMergeRel(c.n) + " is not a commit here; run " + c.recordAgain(p.merge) + " again", nil
+		return "merge", "the head " + p.merge.Head + " of " + deployMergeRel(c.n) + " is not a commit here; run `git fetch origin pull/" + p.merge.PR + "/head`, then the same command again", nil
 	}
 	c.sprint.merge = p.merge // as the bookkeeping commit will hold it
 	if c.open {
@@ -431,7 +436,7 @@ func (c *deployCut) ready(w base.World, p deployNextPlan) (outcome, why string, 
 			return "", "", err
 		}
 		if c.stands == deployPart && len(c.extra) > 0 {
-			return "carry", c.other() + ", so it is not cut anew, and not every commit is carried. Carry what is left there: run `git checkout " + c.to + "`, then " + c.rest() + ", then the same command again", nil
+			return "carry", c.other() + ", so it is not cut anew, and not every commit is carried. Carry what is left there: run `git checkout " + base.ShellWord(c.to) + "`, then " + c.rest() + ", then the same command again", nil
 		}
 		if c.stands == deployOther {
 			return "branch", c.other() + "; it is neither taken nor deleted. When they are work of sprint " + next + ", check that branch out and go on there; else put it to the operator", nil

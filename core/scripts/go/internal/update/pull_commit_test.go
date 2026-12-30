@@ -230,7 +230,7 @@ func TestPullDeliverCommitsThePullsSide(t *testing.T) {
 	if !s.Changed["beside"] || s.Changed["mine alone"] || s.Changed["over/g"] || !s.Changed["deleted by the pull"] {
 		t.Errorf("the commit changes %v", s.Changed)
 	}
-	done, err := pullCommit(g.p, s, []byte("the update\n\nmore\n"))
+	done, err := pullCommit(g.p, s, []byte("the update\n\nmore\n"), "")
 	if err != nil || done.Commit == "" || len(done.LeftOut) != 0 {
 		t.Fatalf("%+v %v", done, err)
 	}
@@ -407,7 +407,7 @@ func TestPullCommitAndHooks(t *testing.T) {
 	refused := func(name, body, says, said string) {
 		t.Helper()
 		hook(body)
-		done, err := pullCommit(g.p, s, []byte("m\n"))
+		done, err := pullCommit(g.p, s, []byte("m\n"), "")
 		if err == nil || done.Commit != "" || !strings.Contains(err.Error(), says) || said != "" && done.Said != said {
 			t.Errorf("a hook that %s: %+v %v", name, done, err)
 		}
@@ -421,7 +421,7 @@ func TestPullCommitAndHooks(t *testing.T) {
 	must(t, os.Remove(g.r+"/.git/hooks/pre-commit"))
 	two := g.git("commit-tree", "-p", one, "-m", "other", one+"^{tree}")
 	g.git("update-ref", "HEAD", two)
-	if done, err := pullCommit(g.p, s, []byte("m\n")); err == nil || done.Commit != "" || g.git("rev-parse", "HEAD") != two {
+	if done, err := pullCommit(g.p, s, []byte("m\n"), ""); err == nil || done.Commit != "" || g.git("rev-parse", "HEAD") != two {
 		t.Errorf("on a HEAD that moved: %+v %v", done, err)
 	}
 	g.git("update-ref", "HEAD", one)
@@ -429,7 +429,7 @@ func TestPullCommitAndHooks(t *testing.T) {
 	// What a hook puts in the commit is named. The index of a file taken apart gets the pull's change beside what was staged, not the hook's.
 	hook("echo h > hooked; git add hooked f; echo done >&2")
 	s, _ = g.stage(g.ask(snap))
-	done, err := pullCommit(g.p, s, []byte("m\n"))
+	done, err := pullCommit(g.p, s, []byte("m\n"), "")
 	if err != nil || len(done.LeftOut) != 0 || done.Said != "done\n" {
 		t.Errorf("a hook that adds: %+v %v", done, err)
 	}
@@ -445,7 +445,7 @@ func TestPullCommitAndHooks(t *testing.T) {
 	in := g.ask(nil)
 	in.Take = []pullStatusRow{{XY: "MM", Path: "g", Pair: "-"}}
 	s, _ = g.stage(in)
-	done, err = pullCommit(g.p, s, []byte("m\n"))
+	done, err = pullCommit(g.p, s, []byte("m\n"), "")
 	if err != nil || done.Commit != "" || len(s.Changed) != 0 || g.git("rev-parse", "HEAD") != was {
 		t.Errorf("nothing to commit: %+v %v", done, err)
 	}
@@ -456,7 +456,7 @@ func TestPullCommitAndHooks(t *testing.T) {
 	put(t, g.r, "g", x("PS"))
 	s, _ = g.stage(g.ask(nil))
 	must(t, os.WriteFile(g.r+"/.git/index.lock", nil, 0o644))
-	if done, err = pullCommit(g.p, s, []byte("m\n")); err == nil || done.Commit != g.git("rev-parse", "HEAD") || done.Commit == was {
+	if done, err = pullCommit(g.p, s, []byte("m\n"), ""); err == nil || done.Commit != g.git("rev-parse", "HEAD") || done.Commit == was {
 		t.Errorf("an index that is held: %+v %v", done, err)
 	}
 	must(t, os.Remove(g.r+"/.git/index.lock"))

@@ -87,6 +87,8 @@ and why to `_bmad-output/planning-artifacts/s<N>/changelog-<artifact>.md` -- the
 sprint's slot, NEVER the durable artifact. A story's changelog stays inline in the
 story, which already carries its sprint in its directory. See `steps/_gate-procedures.md`,
 "Where a changelog is written".
+A story's changelog is written by its repair passes, and nothing is appended to a story after the
+terminal pass except by a recorded repair.
 READ AND FOLLOW `rule-bodies/rule-15.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
 
 ### Rule 16 -- Err on the side of doing

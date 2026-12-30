@@ -195,7 +195,7 @@ func TestAgentFlightRefused(t *testing.T) {
 			return base.Result{Exit: 1, Values: map[string]string{record.SnapshotRefusedKey: word}}
 		})
 		got := agentFlightRun(w, c.payload(t, w.Root)).Feedback
-		if !strings.HasSuffix(got, want) || !strings.Contains(got, "was refused: one two three\n") || strings.Contains(got, "could not be told") {
+		if !strings.HasSuffix(got, want) || !strings.Contains(got, "`scripts/ai-dlc/go/ai-dlc snapshot update --row-add` was refused: one two three\n") || strings.Contains(got, "could not be told") {
 			t.Errorf("%s: %s", word, got)
 		}
 	}
@@ -305,5 +305,18 @@ func TestAgentFlightLockWait(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(w.Root, agentTestState+record.SnapshotName)); err != nil {
 		t.Error(err)
+	}
+}
+
+// The advice names both commands whole, so either can be pasted at the project's root.
+func TestAgentFlightAdviceNamesTheCommand(t *testing.T) {
+	text := agentFlightAdvice(agentFlight{Use: "u1"}, "why", false)
+	for _, want := range []string{
+		"into your next `scripts/ai-dlc/go/ai-dlc snapshot update` call",
+		"\n  scripts/ai-dlc/go/ai-dlc snapshot update --row-add ",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in %s", want, text)
+		}
 	}
 }

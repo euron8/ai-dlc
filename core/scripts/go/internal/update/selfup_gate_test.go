@@ -322,8 +322,31 @@ func TestSelfupGateDefers(t *testing.T) {
 		t.Errorf("landed already:\n%s", selfupShown(a))
 	}
 	x.put(KeyApplyingRel, "")
-	if a = x.gate(); a.SafeStop != clean || !strings.Contains(selfupShown(a), "left unfinished") {
+	finish := func(base, theirs string) string {
+		return "finish that apply (run `scripts/ai-dlc/go/ai-dlc-update pull apply " + base + " " + theirs + "` (with --carried-machinery-slice, if the pull was applied with it), do what it hands back, then run `scripts/ai-dlc/go/ai-dlc-update pull finish " + base + " " + theirs + "` (with --carried-machinery-slice, if the pull was applied with it)), then run the gate again."
+	}
+	if a = x.gate(); a.SafeStop != clean || !strings.Contains(selfupShown(a), "left unfinished") || !strings.Contains(selfupShown(a), finish("'<base>'", "'<theirs>'")) {
 		t.Errorf("an unfinished apply:\n%s", selfupShown(a))
+	}
+	x.put(KeyApplyingRel, "base: "+x.v[0]+"\ntheirs: "+x.v[3]+"\n")
+	if a = x.gate(); !strings.Contains(selfupShown(a), finish(x.v[0], x.v[3])) {
+		t.Errorf("an unfinished apply that its mark names:\n%s", selfupShown(a))
+	}
+	if faults := (typedProject{t: t, w: x.w}).typed(selfupShown(a), []string{PullApplyVerb, x.v[0], x.v[3]}, []string{PullFinishVerb, x.v[0], x.v[3]}); len(faults) > 0 {
+		t.Error(strings.Join(faults, "\n"))
+	}
+	// The program may stand in another tree than the project that the gate was given: the mark is the project's.
+	elsewhere := x.w
+	elsewhere.Root = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(elsewhere.Root, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(elsewhere.Root, KeyApplyingRel), []byte("base: "+x.v[1]+"\ntheirs: "+x.v[2]+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	two, failed := selfupGate(elsewhere, x.ask, SelfupRange{Base: x.v[0], Theirs: x.v[len(x.v)-1], Consumer: x.w.Root})
+	if failed != nil || !strings.Contains(selfupShown(two), finish(x.v[0], x.v[3])) {
+		t.Errorf("two roots: %v\n%s", failed, selfupShown(two))
 	}
 	os.Remove(filepath.Join(x.w.Root, KeyApplyingRel))
 	x.put(x.place(selfupTool), "mine\n")

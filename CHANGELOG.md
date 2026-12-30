@@ -19,6 +19,45 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1560.0] - 2026-12-30
+
+### A sprint with one story can pass its story gate by the steps (BL-1611)
+
+- The stories step now has the lead stamp the stories again as its last write to them, so `provenance stamp --check` no longer fails on the table `strategy bind` wrote after the first stamp.
+- The step now says that every story carries `id: S<N>-<epic>.<story>` in its frontmatter. The strategy commands pass over a file without it.
+- `strategy bind` now runs before each story review pass, so the reviewers read the story with its test table. Each repair pass writes its own changelog entry, and nothing is added to a story after the last review pass except by a recorded repair.
+- `round converge` now accepts a sprint's story that was stamped after its review: the file is the reviewed text, an empty line and one provenance block. Anything else put in the file or in the block is still refused, and nothing that passed before is refused now.
+- A story that was reviewed with more than one line end at its end, or with carriage returns, is still refused once it is stamped.
+- That check reads the names of the fields in the provenance block, not their values. A changed value in one of them is found by `provenance stamp --check`, not by `round converge`.
+- `strategy bind` leaves a stamped story as it was when its criteria did not change, and writes a changed table above the block.
+- A story repaired after its series met now goes to one remediator, which runs `strategy bind` before it records the story's new sha. For a stamped story it records the block's `artifact_sha` and stamps again.
+- A folded bug-fix story is stamped again at the end of the stories step, and the step that writes it now asks for its `id:` line and its test table heading.
+- `strategy bind` removes a second table that an earlier run had written below a story's provenance block.
+- A repair that edits a story now writes the changelog entry into the story itself. Rule 15 says so.
+- Still open: with two or more stories, this check does not hold the stories against what was reviewed, and a second review pass over an already stamped story is still refused.
+
+### A command that a message tells you to run is printed with its path (BL-1508)
+
+- Many refusals, notes and hook messages of `ai-dlc` named the next command without the path of the program, such as "run `ai-dlc sprint roll`". In a project that is no command, because the program is not on the PATH. Such a message now prints the path too, for instance `scripts/ai-dlc/go/ai-dlc sprint roll --sprint 8`, which runs from the project's root; for the update program it prints `scripts/ai-dlc/go/ai-dlc-update`.
+- A message that sent you to another command by its verb alone, such as "run land first", or that used the verb as a name, such as "re-run roll" or "run deliver again", now prints the whole command. Plain words about the command that just ran, such as "mark again", stay.
+- The ledger rotation prints the ledger and its archive by their path from the project's root, or by their full path where they lie outside it.
+- `ai-dlc-update` prints what took the place of an old script. For `deploy-validate-run discharge` it now prints two commands with their paths.
+- A command that a message tells you to run carries the words that its verb requires and the option that picks the mode meant (the backlog names three exceptions), known values filled in, and a command that is only named in a statement carries none; a path or a name in a printed command is quoted for a shell where it needs that.
+- Printed commands take the path from one place, `base.Command` and `base.UpdateCommand`; the header lines that programs compare in a file keep it written out.
+- A new test, `TestPrintedCommandsCarryThePath`, reads the texts of the source and fails on a command of `ai-dlc` or `ai-dlc-update` with no path. The texts that are meant to have none are listed in it, each with its reason, and an entry that matches nothing fails. A second one, `TestReplacedNotesCarryThePath`, does the same for the notes about replaced scripts.
+- The test joins `+` chains, constants and format arguments. It does not see a command put together by `strings.Join`, a value held in a variable or returned by a function, a program and a verb given as separate arguments of one print, or a verb named without its program. The commands of `ai-dlc-release` are left out by rule: it serves work on AI/DLC itself and is run from that repository, though a project gets a copy of it.
+- Some printed commands hold words in angle brackets, such as `<step>` or `<pass>`. They are for the reader to fill in before the line is run; a shell takes an unquoted `<` as a redirect.
+- No exit, no option and no rule for what is refused changes.
+- This changes package `base` outside its tests, so no test pass recorded before it counts, and the push that delivers it runs every package once.
+
+### A hook's block that will not verify is now named to you (BL-1612)
+
+An AI/DLC hook marks the block it gives the lead with a nonce that the lead looks up in `_bmad-output/.ai-dlc-context-nonce`. When the hook could not store the nonce, the block went out all the same, the lead had cause to treat it as untrusted, and nothing said why. You now get a line for each such block: it names the file and says that the block will not verify there, although an AI/DLC hook wrote it.
+
+- The block itself, and whether a tool call is allowed or denied, are as before.
+- The line does not give the system's error. Look at the file it names: whether it is a directory, whether it can be read and written, and whether a `.lock` directory was left beside it.
+- **Projects receive:** the changes above.
+
 ## [0.1559.0] - 2026-12-30
 
 ### More of the update tests run without git making their repository (BL-1585)

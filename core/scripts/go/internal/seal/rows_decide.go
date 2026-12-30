@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/record"
 )
@@ -199,23 +200,36 @@ var (
 	remedyRepair = regexp.MustCompile(`(?s)^` + planningName + `/s[0-9].*/shards/.*-repair-p.*/.*\.md$`)
 	remedyShard  = sealedSet[0]
 	remedyPart   = sealedSet[2]
+	// A remediator's part: a file in a repair round's shard directory.
+	remedyRepairPart = regexp.MustCompile(`(?s)^` + planningName + `/s[0-9].*/shards/[^/]*-repair(-p[0-9]*)?/[^/]*\.md$`)
 )
 
-// remedy says what clears a refusal. rel is the path from the state directory, or a review shard's from
-// its worktree's root.
-func remedy(actor, rel string) string {
+// remedy says what clears a refusal. rel is the path from the state directory, or a review shard's from its
+// worktree's root. shown is the path a command is given: a state comparison passes the path it read, which starts
+// at the state directory, and a review comparison the path as its caller gave it. review.go passes "", for its rel
+// is always a review shard's, whose branch prints no path.
+func remedy(actor, rel, shown string) string {
 	if remedyReview.MatchString(rel) {
 		return "re-dispatch the reviewer for that shard, which rewrites it with Write and marks it (a lead Write or Edit re-seals the bytes but leaves a shard last written by the top-level session, which is refused), and never amend a review shard through Bash"
 	}
 	if !remedyRepair.MatchString(rel) && remedyShard.MatchString(rel) && actor != ProgramActor+ProgramWait {
-		return "re-dispatch the adversary for that shard, then merge again naming that shard as re-run (a lead Write or Edit re-seals the bytes but leaves a shard last written by the top-level session, which the merge refuses), and never amend a join input through Bash"
+		return "re-dispatch the adversary for that shard, then merge again with `" + base.Command(MergeAdversarialVerb, "<the arguments of this round's merge>", "--rerun", "<shard>.md@<ISO>") + "` (a lead Write or Edit re-seals the bytes but leaves a shard last written by the top-level session, which the merge refuses), and never amend a join input through Bash"
 	}
 	if remedyPart.MatchString(rel) {
 		return "re-dispatch the gate-adjudicator for that slice, which writes the file with Write and seals it again (a lead Edit re-seals the bytes but leaves a part the top-level session wrote, which the merge of the parts refuses), and never amend a gate file through Bash"
 	}
 	if name, ok := strings.CutPrefix(actor, ProgramActor); ok {
 		if name == ProgramWait {
-			return "restore the bytes with Edit, then mark the file again, which re-seals it"
+			// A remediator's part closes with a seat's mark, and a repair record, which is under no shards/,
+			// with --repair.
+			m := marker{Kind: markerSeat}
+			switch {
+			case remedyRepairPart.MatchString(rel):
+				m.Seat = repairSeat
+			case !remedyShard.MatchString(rel):
+				m.Kind = markerRepair
+			}
+			return "restore the bytes with Edit, then run `" + markAgain(shown, m) + "`, which re-seals it"
 		}
 		// The name in a row is no command. Nor is there one to give: the requirements verbs do not write a file anew,
 		// and a join does not run again once the document it assembled has moved.
@@ -238,8 +252,8 @@ func changedText(row record.ArtifactSeal, have string) string {
 }
 
 // mismatchText is what a state-directory comparison says about a file that differs.
-func mismatchText(row record.ArtifactSeal, have, rel string) string {
-	return changedText(row, have) + ", or a Write/Edit whose seal has not landed yet; re-run; " + remedy(row.Actor, rel)
+func mismatchText(row record.ArtifactSeal, have, rel, shown string) string {
+	return changedText(row, have) + ", or a Write/Edit whose seal has not landed yet; re-run; " + remedy(row.Actor, rel, shown)
 }
 
 // nearText is what the comparison says about a file that a row under a near path refuses. Writing the file again

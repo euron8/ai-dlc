@@ -66,7 +66,7 @@ func RetroFinish(w base.World, args []string) base.Result {
 		return retroCannot(w, RetroFinishVerb, retroGitError([]string{"push"}, push))
 	}
 	if push.Exit != 0 {
-		return RetroPushDecide(w, "FINISH", head, fmt.Sprintf("Re-run `ai-dlc %s %s %s` once, with run_in_background: true; it commits nothing new and pushes the same HEAD.", RetroFinishVerb, f.n, f.pr))
+		return RetroPushDecide(w, "FINISH", head, fmt.Sprintf("Re-run `%s` once, with run_in_background: true; it commits nothing new and pushes the same HEAD.", base.Command(RetroFinishVerb, f.n, f.pr)))
 	}
 	fmt.Fprintf(w.Stdout, "FINISH: sprint %s closed and pushed\n", f.n)
 	return retroAnswer(0, "closed")
@@ -75,6 +75,15 @@ func RetroFinish(w base.World, args []string) base.Result {
 type retroFinishing struct {
 	w            base.World
 	n, pr, words string
+}
+
+// again is the command that makes this run of finish once more.
+func (f *retroFinishing) again() string {
+	words := []string{f.n, f.pr}
+	if f.words != "" {
+		words = append(words, "--commentary-file", lookQuoted(f.words))
+	}
+	return base.Command(RetroFinishVerb, words...)
 }
 
 func (f *retroFinishing) refuse(outcome, format string, a ...any) error {
@@ -87,7 +96,7 @@ func (f *retroFinishing) refuse(outcome, format string, a ...any) error {
 func (f *retroFinishing) stillOnMain() error {
 	at, err := retroHeadBranch(f.w)
 	if err == nil && at != "main" {
-		err = f.refuse("not-on-main", "FINISH: HARD_BLOCK the checkout left main while finish ran; nothing was pushed. Check out main and re-run finish: it goes on where it stopped")
+		err = f.refuse("not-on-main", "FINISH: HARD_BLOCK the checkout left main while finish ran; nothing was pushed. Check out main and re-run `%s`: it goes on where it stopped", f.again())
 	}
 	return err
 }
@@ -120,12 +129,12 @@ func (f *retroFinishing) run() error {
 		return err
 	}
 	if at != "main" {
-		return f.refuse("not-on-main", "FINISH: HARD_BLOCK not on main; run land first")
+		return f.refuse("not-on-main", "FINISH: HARD_BLOCK not on main; run `%s` first", base.Command(RetroLandVerb))
 	}
 	if holds, err := retroGitAsk(w, "merge-base", "--is-ancestor", retroTrunk, "HEAD"); err != nil {
 		return err
 	} else if !holds {
-		return f.refuse("not-on-main", "FINISH: HARD_BLOCK main lacks origin/main; run land first")
+		return f.refuse("not-on-main", "FINISH: HARD_BLOCK main lacks origin/main; run `%s` first", base.Command(RetroLandVerb))
 	}
 	// The commit the retro was merged as: finish's own commits come after it.
 	sha, err := retroGitLine(w, "rev-parse", retroTrunk)
@@ -242,7 +251,7 @@ func (f *retroFinishing) rotate() error {
 	switch r.Exit {
 	case 0:
 	case 1:
-		return f.refuse("rotation-refused", "FINISH: HARD_BLOCK %s refused; apply its printed remedy and re-run finish", retroRotateVerb)
+		return f.refuse("rotation-refused", "FINISH: HARD_BLOCK %s refused; apply its printed remedy and re-run `%s`", retroRotateVerb, f.again())
 	default:
 		return fmt.Errorf("%s could not run", retroRotateVerb)
 	}

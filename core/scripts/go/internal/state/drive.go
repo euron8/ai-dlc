@@ -222,7 +222,7 @@ func (l *lookRun) driveNextRow(dir string, values map[string]string) {
 	values[driveValueNext] = next
 	switch {
 	case next == driveNextUnread:
-		l.say("NEXT nothing is dealt from %s: %d of its lines name a lane that cannot be read; run the join again or repair the plan", l.rel(path), len(plan.Unread))
+		l.say("NEXT nothing is dealt from %s: %d of its lines name a lane that cannot be read; run %s <the arguments of this round's join> again or repair the plan", l.rel(path), len(plan.Unread), l.program(round.JoinVerb))
 	case next == "brief":
 		l.say("NEXT %s <the arguments of this round's first run> --plan-file %s", l.program(round.BriefCrossVerb), lookQuoted(path))
 	case next == "lanes":

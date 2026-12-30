@@ -7,3 +7,5 @@ and why to `_bmad-output/planning-artifacts/s<N>/changelog-<artifact>.md` -- the
 sprint's slot, NEVER the durable artifact. A story's changelog stays inline in the
 story, which already carries its sprint in its directory. See `steps/_gate-procedures.md`,
 "Where a changelog is written".
+A story's changelog is written by its repair passes, and nothing is appended to a story after the
+terminal pass except by a recorded repair.

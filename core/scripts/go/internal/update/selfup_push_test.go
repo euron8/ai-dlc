@@ -323,6 +323,11 @@ func TestSelfupPushStops(t *testing.T) {
 		if r.Exit != k.exit || !strings.HasPrefix(out, k.first) || !strings.Contains(out, k.also) {
 			t.Errorf("%s: exit %d\n%s\n%s", name, r.Exit, out, x.c.Stderr()[errs:])
 		}
+		if k.also == "somebody worked in it" || k.also == "an apply began" {
+			for _, fault := range (typedProject{t: t, w: x.w}).typed(out, []string{SelfupGateVerb, "--dist", x.dist.w.Root, x.v[0], x.v[1], x.w.Root}) {
+				t.Errorf("%s: %s", name, fault)
+			}
+		}
 		x.asBefore(name)
 		if _, err := os.Stat(x.bare); err == nil && x.remote() != "" {
 			t.Errorf("%s: the remote got something", name)
@@ -614,7 +619,17 @@ func TestSelfupPushRecordOfAnotherRange(t *testing.T) {
 	record := x.passed()
 	text := x.read(record)
 	x.put(record, strings.ReplaceAll(text, "# theirs-sha: "+x.v[1], "# theirs-sha: "+x.v[0]))
-	if r, out := x.push(); r.Exit != 1 || !strings.HasPrefix(out, "GATE-RECORD-REFUSED NO-RECORD ") {
+	// A record of another range is no record, and the push prints the gate's command whole.
+	r, out := x.push()
+	line, _, _ := strings.Cut(out, "\n")
+	if r.Exit != 1 {
+		t.Fatalf("%+v\n%s", r, out)
+	}
+	p := typedProject{t: t, w: x.w}
+	if faults := p.typed(line, []string{SelfupGateVerb, "--dist", x.dist.w.Root, x.v[0], x.v[1], x.w.Root}); len(faults) > 0 {
+		t.Fatal(faults, out)
+	}
+	if !strings.HasPrefix(out, "GATE-RECORD-REFUSED NO-RECORD ") || !strings.Contains(out, "run `scripts/ai-dlc/go/ai-dlc-update self-update gate --dist ") {
 		t.Errorf("another range: %+v\n%s", r, out)
 	}
 	var kept []string
@@ -718,6 +733,9 @@ func TestSelfupForeignGitDir(t *testing.T) {
 			r := run(inheriting(x.w, "GIT_DIR="+at))
 			if out := x.c.Stdout()[o:] + x.c.Stderr()[e:]; r.Exit != 2 || !strings.Contains(out, "GIT_DIR") {
 				t.Errorf("%s with GIT_DIR %s: %+v\n%s", verb, at, r, out)
+			}
+			for _, fault := range (typedProject{t: t, w: x.w}).typed(x.c.Stdout()[o:]+x.c.Stderr()[e:], []string{SelfupGateVerb, x.v[0], x.v[1], x.w.Root}) {
+				t.Errorf("%s: %s", verb, fault)
 			}
 		}
 	}

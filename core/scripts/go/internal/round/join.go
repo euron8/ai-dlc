@@ -158,7 +158,7 @@ func Join(w base.World, args []string) base.Result {
 	if r.mode == joinWrSubject {
 		in.Subject = r.subjectSet()
 		if len(in.Subject.Set) == 0 {
-			return *r.stop("%s lists no part; run ai-dlc %s %s %s again before dispatching the remediators", r.shardDir+"/.subject", "part subject split", a.Sprint, r.shardDir)
+			return *r.stop("%s lists no part; run %s again before dispatching the remediators", r.shardDir+"/.subject", base.Command("part subject split", base.ShellWord(a.Sprint), base.ShellWord(r.shardDir)))
 		}
 	}
 	wr := joinWrJudge(w, in)

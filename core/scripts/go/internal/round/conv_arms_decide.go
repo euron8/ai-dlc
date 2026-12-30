@@ -3,6 +3,7 @@ package round
 import (
 	"fmt"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/seal"
 )
 
@@ -112,7 +113,7 @@ func convConsistency(p convPass, c convCounts, prev *convPass) (texts []string, 
 		say("the pass declares findings_major_underived=%d of %d MAJOR; a part cannot exceed the whole. Fix: write how many of its MAJORs are underived.", under, c.Major)
 	}
 	if repair > c.Major {
-		say("the pass declares findings_major_repair_introduced=%d of %d MAJOR; a part cannot exceed the whole. Fix: merge the pass again from its shards with `ai-dlc %s`.", repair, c.Major, MergeAdversarialVerb)
+		say("the pass declares findings_major_repair_introduced=%d of %d MAJOR; a part cannot exceed the whole. Fix: merge the pass again from its shards with `%s`.", repair, c.Major, base.Command(MergeAdversarialVerb, "<the arguments of this round's merge>"))
 	}
 	if p.Verdict == convVerdictMet && (c.Crit > ConvCriticalExitCeiling || c.Blocking > ConvMajorExitCeiling) {
 		say("the pass stamps %s over %d CRITICAL and %d blocking MAJOR (%d MAJOR, %d underived, %d repair-introduced); a pass closes at %d CRITICAL and at most %d blocking MAJOR. Fix: stamp %s.",

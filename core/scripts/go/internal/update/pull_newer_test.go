@@ -1046,11 +1046,13 @@ func refusalRows(t *testing.T, mine func() bool) {
 				put(t, k.w.Root, typedOdd, "new\n")
 			}
 			out := last(k.types("again", append([]string{PullApplyVerb}, pair...), 0), "NOTE pull-delivered-retry ")
-			for _, says := range []string{"is committed already", "check that branch out", "`pull deliver` there"} {
+			for _, says := range []string{"is committed already", "check that branch out", " there. After it,"} {
 				if !strings.Contains(out, says) {
 					t.Errorf("not said: %q in %s", says, out)
 				}
 			}
+			note, _, _ := strings.Cut(out, "\n") // the note alone: a NEXT line after it has a command of its own
+			k.printed("the note", note, append([]string{PullDeliverVerb}, pair...))
 			k.line("again", out, "git stash push -u", typedAll+"git stash push -u") // all of the project's changes, as the note says
 			k.line("again", out, "rm -f -- "+applyMarkerRel, applyMarkerRel)
 			git(t, k.w, k.w.Root, "checkout", "-q", branch)

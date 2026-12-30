@@ -247,3 +247,64 @@ func TestLedgerDigestVerb(t *testing.T) {
 		t.Errorf("a failed run printed a block: %q", ctl.Stdout())
 	}
 }
+
+// The dry run prints the two commands whole, with each name it was given written from the project's root, so
+// that the pasted one acts on the same files.
+func TestLedgerRotateIsFollowed(t *testing.T) {
+	basetest.Beside(t)
+	const both = ledgerTestOpen + ledgerTestDone
+	outside, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	out := filepath.Join(outside, "out.md")
+	must(t, os.WriteFile(out, []byte(both), 0o640))
+	for _, c := range []struct {
+		name            string
+		from            string // below the root
+		args            []string
+		apply, reverify []string
+		ledger, archive string // the two the pasted command writes
+	}{
+		{"the project's own ledger", "", nil,
+			[]string{LedgerRotateApplyVerb}, []string{LedgerReverifyVerb},
+			LedgerFile, LedgerArchiveFile},
+		{"relative names from a subdirectory", "sub", []string{"my ledger.md", "--archive", "a.md"},
+			[]string{LedgerRotateApplyVerb, "sub/my ledger.md", "--archive", "sub/a.md"}, []string{LedgerReverifyVerb, "--ledger", "sub/my ledger.md"},
+			"sub/my ledger.md", "sub/a.md"},
+		{"a ledger outside the root", "", []string{out},
+			[]string{LedgerRotateApplyVerb, out}, []string{LedgerReverifyVerb, "--ledger", out},
+			out, filepath.Join(outside, filepath.Base(LedgerArchiveFile))},
+	} {
+		// The ledger of the same name at the root is another file, which no case may write.
+		w, ctl, r := ledgerTestRotator(t, map[string]string{LedgerFile: both, "my ledger.md": both, "sub/my ledger.md": both})
+		at := func(p string) string {
+			if strings.HasPrefix(p, "/") {
+				return p
+			}
+			return filepath.Join(w.Root, p)
+		}
+		from := w
+		from.Cwd = filepath.Join(w.Root, c.from)
+		if got := r.verb(from, c.args, false); got.Exit != 0 {
+			t.Fatalf("%s: %+v\n%s", c.name, got, ctl.Stderr())
+		}
+		said := ctl.Stdout()
+		p := typedProject{t: t, w: w}
+		if faults := p.typed(said, c.apply, c.reverify, []string{typedBare, LedgerRotateVerb}); len(faults) > 0 {
+			t.Fatalf("%s: %v\n%s", c.name, faults, said)
+		}
+		root := w
+		root.Cwd = w.Root
+		// The words the shell hands over for the printed command, which typed has just held to these.
+		if got := r.verb(root, c.apply[1:], true); got.Exit != 0 {
+			t.Fatalf("%s: %+v\n%s", c.name, got, ctl.Stderr())
+		}
+		for file, want := range map[string]string{at(c.ledger): ledgerTestOpen, at(c.archive): ledgerArchiveHead + ledgerTestDone} {
+			if b, err := os.ReadFile(file); err != nil || string(b) != want {
+				t.Errorf("%s: %s holds %q (%v)", c.name, file, b, err)
+			}
+		}
+		if other := "my ledger.md"; ledgerTestGet(t, w, other) != both {
+			t.Errorf("%s: %s was written", c.name, other)
+		}
+	}
+}

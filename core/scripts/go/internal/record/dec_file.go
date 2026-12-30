@@ -96,7 +96,7 @@ func decFiled(w base.World, f decFiling, id, step, pending, heading string) base
 	fmt.Fprintf(w.Stdout, "FILED %s at %s in %s\nHEADING %s\n", id, base.ShownName(step), base.ShownName(pending), heading)
 	values := map[string]string{"outcome": "filed", "id": id, "step": step, "heading": heading, "beat": ""}
 	if !f.Redo {
-		values["beat"] = fmt.Sprintf("AI_DLC_WAIT_BEAT_SECS=%d scripts/ai-dlc/go/ai-dlc round wait %s", int(decFileAhead.Seconds()), decFileWait(id))
+		values["beat"] = fmt.Sprintf("AI_DLC_WAIT_BEAT_SECS=%d %s", int(decFileAhead.Seconds()), base.Command("round wait", decFileWait(id)))
 		fmt.Fprintf(w.Stdout, "BEAT %s\n", values["beat"])
 	}
 	return base.Result{Values: values}

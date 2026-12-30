@@ -318,7 +318,7 @@ func TestWriteProtectOffenders(t *testing.T) {
 		{`[{"label":"","command":"cat CLAUDE.md"}]`, "command 1 of 1", "No command in this batch"},
 		{`[{"label":null,"command":"cat CLAUDE.md"}]`, "command 1 of 1", "No command in this batch"},
 		{`[{"label":{"x":1},"command":"cat CLAUDE.md"}]`, `command 1 of 1 (label "{"x":1}")`, "No command in this batch"},
-		{`[{"label":"a","command":"cat CLAUDE.md"},{"label":"é","command":"` + look + `"}]`, `commands 1, 2 of 2 (labels "a", "é")`, look + " reads"},
+		{`[{"label":"a","command":"cat CLAUDE.md"},{"label":"é","command":"` + look + `"}]`, `commands 1, 2 of 2 (labels "a", "é")`, "scripts/ai-dlc/go/" + look + " reads"},
 		{`["` + look + `","true"]`, "command 1 of 2", "reader invoked: " + look + ". Offending"},
 		{`{"a":"cat CLAUDE.md"}`, "", "for verbatim content."},
 	}

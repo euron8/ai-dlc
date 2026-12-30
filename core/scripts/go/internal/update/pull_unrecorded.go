@@ -29,7 +29,7 @@ func (d *pullDelivery) unproven() error {
 		if err != nil {
 			return unknown(err)
 		}
-		return pullNo("deliver-unrecorded", "%s", pullUnrecordedWords(d.pair, d.recordedAt(), staged))
+		return pullNo("deliver-unrecorded", "%s", pullUnrecordedWords(d.pair, d.ask.Whole, d.recordedAt(), staged))
 	}
 	was, stamp, err := pullBaseStamp(d.Proj, d.pair.theirs)
 	if err != nil {
@@ -44,7 +44,7 @@ func (d *pullDelivery) unproven() error {
 		return pullNo("deliver-base-stale", "the project was at %s before this update, and this command names %s as <base>. Nothing was written. Run %s.", from, d.pair.from,
 			pullDeliverAgain(pullPair{dist: d.pair.dist, from: from, theirs: d.pair.theirs}, d.ask.Whole))
 	}
-	told, err := applyTell(d.W, ApplyRequest{Dist: dist, Base: d.pair.from, Theirs: d.pair.theirs})
+	told, err := applyTell(d.W, ApplyRequest{Dist: dist, Base: d.pair.from, Theirs: d.pair.theirs, Whole: d.ask.Whole})
 	if err != nil {
 		return unknown(err)
 	}
@@ -54,7 +54,7 @@ func (d *pullDelivery) unproven() error {
 			return unknown(err)
 		}
 		return &pullRefused{What: "deliver-not-whole", Exit: 1, Rows: pullLeftRows(told.Left),
-			Told: pullNotWholeWords(d.pair, len(told.Left), d.recordedAt(), was, staged)}
+			Told: pullNotWholeWords(d.pair, d.ask.Whole, len(told.Left), d.recordedAt(), was, staged)}
 	}
 	d.unsure = append(append(d.unsure, pullBothRows(told.Both, told.Marked)...), pullOwedRows(told.Owed)...)
 	for _, path := range told.Kept {
@@ -84,9 +84,9 @@ func (d *pullDelivery) stillWhole() error {
 		if err != nil {
 			return unknown(err)
 		}
-		return pullNo("deliver-taken-back", "%s", pullTakenBackWords(d.pair, staged))
+		return pullNo("deliver-taken-back", "%s", pullTakenBackWords(d.pair, d.ask.Whole, staged))
 	}
-	req := ApplyRequest{Dist: d.pair.release(d.W), Base: d.pair.from, Theirs: d.pair.theirs}
+	req := ApplyRequest{Dist: d.pair.release(d.W), Base: d.pair.from, Theirs: d.pair.theirs, Whole: d.ask.Whole}
 	var left []pullNotIn
 	was, stamp, err := pullBaseStamp(d.Proj, d.pair.theirs)
 	if err != nil {

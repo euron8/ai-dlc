@@ -221,7 +221,11 @@ func (r ledgerRotator) verb(w base.World, args []string, apply bool) base.Result
 	if err != nil {
 		return cannot("%v", err)
 	}
-	ledgerMovePrint(w.Stdout, name, m)
+	if m.Outcome == LedgerWouldMove {
+		// The printed commands are typed at the project's root, not where this one was.
+		ledger, archive = ledgerFromRoot(w, ledger, archive)
+	}
+	ledgerMovePrint(w.Stdout, name, ledger, archive, m)
 	res := base.Result{Values: map[string]string{"outcome": m.Outcome}}
 	if m.Outcome == "" {
 		res.Status, res.Reason = "SKIP", "empty"
@@ -229,7 +233,7 @@ func (r ledgerRotator) verb(w base.World, args []string, apply bool) base.Result
 	return res
 }
 
-func ledgerMovePrint(out io.Writer, name string, m LedgerMove) {
+func ledgerMovePrint(out io.Writer, name, ledger, archive string, m LedgerMove) {
 	list := func(entries []string) {
 		for _, e := range entries {
 			fmt.Fprintf(out, "  %s\n", e)
@@ -244,7 +248,7 @@ func ledgerMovePrint(out io.Writer, name string, m LedgerMove) {
 	}
 	switch m.Outcome {
 	case LedgerWouldMove:
-		fmt.Fprintf(out, "%s: %d closed entries would move (%d lines, %d stay). `%s` moves them; `%s` must give the same rows before and after.\n", name, len(m.Moved), m.MoveLines, m.KeptLines, LedgerRotateApplyVerb, LedgerReverifyVerb)
+		fmt.Fprintf(out, "%s: %d closed entries would move (%d lines, %d stay). `%s` moves them; `%s` must give the same rows before and after.\n", name, len(m.Moved), m.MoveLines, m.KeptLines, ledgerApplyStep(ledger, archive), ledgerReverifyStep(ledger))
 	case LedgerMoved:
 		fmt.Fprintf(out, "%s: moved %d closed entries (%d lines, %d stay).\n", name, len(m.Moved), m.MoveLines, m.KeptLines)
 	case LedgerCompleted:
@@ -253,4 +257,51 @@ func ledgerMovePrint(out io.Writer, name string, m LedgerMove) {
 		fmt.Fprintf(out, "%s: no closed entry to move.\n", name)
 	}
 	list(m.Moved)
+}
+
+// ledgerFromRoot is each name the caller gave, written so that it places the same file from the project's
+// root: relative when the file is below the root, else absolute. A name that was not given stays empty.
+func ledgerFromRoot(w base.World, ledger, archive string) (string, string) {
+	l, a, err := ledgerFiles(w, ledger, archive)
+	if err != nil {
+		return ledger, archive // the rotation is decided by now: the names stand as they were given
+	}
+	root, err := base.PhysicalPath(w.FS, w.Cwd, w.Root)
+	if err != nil {
+		return ledger, archive
+	}
+	said := func(given, at string) string {
+		if given == "" {
+			return ""
+		}
+		below, ok := strings.CutPrefix(at, strings.TrimSuffix(root, "/")+"/")
+		if !ok {
+			return at
+		}
+		if strings.HasPrefix(below, "-") { // else the verb reads it as an option
+			return "./" + below
+		}
+		return below
+	}
+	return said(ledger, l), said(archive, a)
+}
+
+// ledgerApplyStep is the command that moves what a run with these names listed.
+func ledgerApplyStep(ledger, archive string) string {
+	var words []string
+	if ledger != "" {
+		words = append(words, ledger)
+	}
+	if archive != "" {
+		words = append(words, "--archive", archive)
+	}
+	return NextStep(LedgerRotateApplyVerb, words...)
+}
+
+// ledgerReverifyStep is the command that reads the same ledger's rows.
+func ledgerReverifyStep(ledger string) string {
+	if ledger == "" {
+		return NextStep(LedgerReverifyVerb)
+	}
+	return NextStep(LedgerReverifyVerb, "--ledger", ledger)
 }

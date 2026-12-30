@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
 )
 
@@ -19,12 +20,12 @@ type closeAnchorsProblem struct {
 // byte, a region this module renders or rendered, or the one rendered before it from the schema's header lines. Once
 // the earlier renderer's opening marker stands in the file, only the stretch it opens is judged.
 func closeAnchorsRegionProblem(doc record.CloseAnchorsDoc, schema record.CloseAnchorsSchema) (closeAnchorsProblem, bool) {
-	edited := "the generated header region is not what " + CloseAuditRenderVerb + " prints: it was edited by hand; render it again"
+	edited := "the generated header region is not what " + base.Command(CloseAuditRenderVerb) + " prints: it was edited by hand; render it again"
 	if doc.OpensBefore {
 		// The opening marker of the renderer before this one, wherever it stands: what runs from it to the
 		// closing marker after it must be that renderer's region, byte for byte.
 		if !doc.HasBefore {
-			return closeAnchorsProblem{Text: "the generated header region for " + strconv.Quote(schema.Label) + " is opened and never closed; render it again with " + CloseAuditRenderVerb}, true
+			return closeAnchorsProblem{Text: "the generated header region for " + strconv.Quote(schema.Label) + " is opened and never closed; render it again with " + base.Command(CloseAuditRenderVerb)}, true
 		}
 		if doc.Text[doc.BeforeStart:doc.BeforeEnd]+"\n" != record.CloseAnchorsRenderBefore(schema) {
 			return closeAnchorsProblem{Line: 1 + strings.Count(doc.Text[:doc.BeforeStart], "\n"), Text: edited}, true
@@ -32,7 +33,7 @@ func closeAnchorsRegionProblem(doc record.CloseAnchorsDoc, schema record.CloseAn
 		return closeAnchorsProblem{}, false
 	}
 	if !doc.HasRegion {
-		return closeAnchorsProblem{Text: "no generated header region for " + strconv.Quote(schema.Label) + "; render one with " + CloseAuditRenderVerb}, true
+		return closeAnchorsProblem{Text: "no generated header region for " + strconv.Quote(schema.Label) + "; render one with " + base.Command(CloseAuditRenderVerb)}, true
 	}
 	if r := doc.Region(); r != record.CloseAnchorsRender(schema.Label) && r != record.CloseAnchorsRenderUnphased(schema.Label) {
 		return closeAnchorsProblem{Line: 1 + strings.Count(doc.Text[:doc.RegionStart], "\n"), Text: edited}, true

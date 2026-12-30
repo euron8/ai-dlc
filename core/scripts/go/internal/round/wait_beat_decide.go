@@ -1,7 +1,6 @@
 package round
 
 import (
-	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -346,41 +345,7 @@ func waitBeatSerialRecord(target, prefix string) bool {
 }
 
 // waitBeatWord is a word of a command line as a shell reads it back.
-// A word with a byte a terminal could act on is written in the form a shell opens with a dollar and a quote, each such
-// byte by its number.
-func waitBeatWord(s string) string {
-	if base.ShownName(s) != s {
-		out := "$'"
-		for i := 0; i < len(s); i++ {
-			switch c := s[i]; {
-			case c < 0x20 || c >= 0x7f:
-				out += fmt.Sprintf("\\%03o", c)
-			case c == '\'' || c == '\\':
-				out += "\\" + string(rune(c))
-			default:
-				out += string(rune(c))
-			}
-		}
-		return out + "'"
-	}
-	safe := s != ""
-	out := "'"
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || waitIndex("_-./:@%+=,", string(rune(c))) >= 0 && c < 0x80) {
-			safe = false
-		}
-		if c == '\'' {
-			out += `'\''`
-			continue
-		}
-		out += s[i : i+1]
-	}
-	if safe {
-		return s
-	}
-	return out + "'"
-}
+func waitBeatWord(s string) string { return base.ShellWord(s) }
 
 // waitBeatAgain is the caller's own wait started again from no count. dispatch, when it is not empty, stands
 // for the dispatches and the instant the caller gave; more are words added at the end.

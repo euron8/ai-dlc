@@ -34,10 +34,18 @@ func TestDeliverTellsOfOwedSettings(t *testing.T) {
 		t.Fatal(said)
 	}
 	note, _, _ = strings.Cut(note, "\n")
-	k.printed("the note", note, merge)
+	k.printed("the note", note, merge, append([]string{PullDeliverVerb, "--whole", settingsPath}, pair...))
 	k.types("the merge again", merge, 0)
 	if got := k.read(filepath.Join(k.w.Root, settingsPath)); got != whole {
 		t.Errorf("the settings are %s", got)
+	}
+	if got := git(t, k.w, k.w.Root, "show", "HEAD:"+settingsPath); strings.TrimSpace(got) == strings.TrimSpace(whole) {
+		t.Fatal("the settings are in the commit before the delivery the note gave")
+	}
+	// The project has no origin, so the delivery ends with status 1 once it has committed.
+	k.types("the delivery the note gave", append([]string{PullDeliverVerb, "--whole", settingsPath}, pair...), 1)
+	if got := git(t, k.w, k.w.Root, "show", "HEAD:"+settingsPath); strings.TrimSpace(got) != strings.TrimSpace(whole) {
+		t.Errorf("the settings in the commit are %s", got)
 	}
 }
 

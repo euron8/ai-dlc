@@ -50,11 +50,11 @@ func reviewJudge(f reviewFacts) (status, text string) {
 		match = BodyHash(f.Data, false) == f.Newest.BodySHA
 	}
 	if !match {
-		return ReviewRefused, f.File + " " + changedText(f.Newest, f.Have) + "; " + remedy(f.Newest.Actor, f.Rel)
+		return ReviewRefused, f.File + " " + changedText(f.Newest, f.Have) + "; " + remedy(f.Newest.Actor, f.Rel, f.File)
 	}
 	if f.HasTool && f.Tool.Actor == ActorSession {
 		return ReviewRefused, fmt.Sprintf("%s was last written by %s at %s, not by its reviewer; a lead Write or Edit re-seals the bytes but a review shard is the reviewer's own; %s",
-			f.File, writer(f.Tool.Actor, f.Tool.AgentID, f.Tool.Tool), orWord(f.Tool.TS, "<no ts>"), remedy(f.Tool.Actor, f.Rel))
+			f.File, writer(f.Tool.Actor, f.Tool.AgentID, f.Tool.Tool), orWord(f.Tool.TS, "<no ts>"), remedy(f.Tool.Actor, f.Rel, f.File))
 	}
 	return ReviewSound, fmt.Sprintf("%s matches its newest content-seal row (%s at %s)", f.File, writer(f.Newest.Actor, f.Newest.AgentID, f.Newest.Tool), orWord(f.Newest.TS, "<no ts>"))
 }

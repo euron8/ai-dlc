@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
 
 // ArtpathVerb holds a project's tracked artifact names to the declared path grammar.
@@ -183,7 +184,7 @@ func ArtifactPaths(w base.World, args []string) base.Result {
 		res.Findings = append(res.Findings, base.Finding{Rule: "artifact-path", Path: r.Path, Text: r.Detail})
 	}
 	if len(res.Findings) > 0 {
-		say("The `s<N>/` directory is the only place for a sprint number. The artifact-path migration moves the paths refused here, and names any it cannot move with the reason: run it once to print the plan, read the plan, then run it again to apply it.")
+		say("The `s<N>/` directory is the only place for a sprint number. The artifact-path migration moves the paths refused here, and names any it cannot move with the reason: run `%s` to print the plan, read the plan, then run `%s` to apply it.", base.Command(record.SyncArtifactPathsName), base.Command(record.SyncArtifactPathsName, "--apply"))
 		res.Exit = 1
 	}
 	return res

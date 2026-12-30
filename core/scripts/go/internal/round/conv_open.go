@@ -14,7 +14,7 @@ var convKinds = []string{"CUT_SCOPE", "REVERT_REPAIR", "CHANGE_APPROACH", "RESTA
 func convKindsUnread(w base.World) base.Result {
 	var lines []string
 	for _, k := range convKinds {
-		why := "the series could not be read; run `ai-dlc " + ConvergeStateVerb + "` on it and repair what it names"
+		why := "the series could not be read; run `" + base.Command(ConvergeStateVerb, "--series", "<prefix>") + "` on it and repair what it names"
 		fmt.Fprintf(w.Stdout, "KIND %s REFUSED SERIES: %s\n", k, why)
 		lines = append(lines, k+"\tREFUSED\tSERIES\t"+why)
 	}

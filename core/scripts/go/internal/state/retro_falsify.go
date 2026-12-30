@@ -54,7 +54,7 @@ func RetroFalsifiers(w base.World, args []string) base.Result {
 		} else {
 			rows, _, r := checks.EscRows(w, retroAt(w, rel))
 			if r.Exit == 2 {
-				return retroCannot(w, RetroFalsifiersVerb, errors.New("the entries of "+rel+" could not be read: ask `ai-dlc "+checks.EscStatusVerb+"` why"))
+				return retroCannot(w, RetroFalsifiersVerb, errors.New("the entries of "+rel+" could not be read: ask `"+base.Command(checks.EscStatusVerb)+"` why"))
 			}
 			entries = retroFalsePending(rows, string(data))
 			examined += retroFalseCount(rows)

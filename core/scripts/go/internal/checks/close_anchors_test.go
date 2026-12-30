@@ -149,6 +149,9 @@ func TestCloseAnchorsRegionProblem(t *testing.T) {
 		"text after the earlier opening line":       {strings.Replace(before, "\n", " x\n", 1) + body, true, 1},
 		"this render, the earlier never closed":     {now + strings.SplitN(before, "\n", 2)[0] + "\n" + body, true, 0}} {
 		p, bad := closeAnchorsRegionProblem(record.CloseAnchorsParse(c.text, s.Label), s)
+		if bad && !strings.Contains(p.Text, "scripts/ai-dlc/go/ai-dlc check audit-render") {
+			t.Errorf("%s: the problem does not name the command: %q", name, p.Text)
+		}
 		if bad != c.bad || p.Line != c.line || bad == (p.Text == "") {
 			t.Errorf("%s: %v %+v", name, bad, p)
 		}
@@ -590,7 +593,7 @@ func TestClosePriorAnchorVerb(t *testing.T) {
 		"empty":                             {"", 1, "no entry"},
 		"a close record resolves, and says": {"- sprint: 4\n  sha: " + first + "\n  close_reason: abandoned\n", 0, "closed without a retro merge (close_reason: abandoned)"},
 		"two entries, the last is taken":    {"- sprint: 4\n  sha: " + second + "\n- sprint: 4\n  sha: " + first + "\n", 0, "2 entries declare sprint 4"},
-		"a hole below the prior is named":   {"- sprint: 1\n  sha: x\n- sprint: 4\n  sha: " + first + "\n", 0, "PENDING: no entry for 2 sprint(s) between 1 and prior 4: 2, 3."},
+		"a hole below the prior is named":   {"- sprint: 1\n  sha: x\n- sprint: 4\n  sha: " + first + "\n", 0, "PENDING: no entry for 2 sprint(s) between 1 and prior 4: 2, 3. The prior anchor resolved and the answer stands; record each with scripts/ai-dlc/go/ai-dlc check audit-close <file> <sprint> <reason> <sha> if"},
 		"no hole, no such line":             {"- sprint: 3\n  sha: x\n- sprint: 4\n  sha: " + first + "\n", 0, "resolved"},
 		"a file that is not text":           {"- sprint: 4\n  sha: \xff\n", 2, "cannot be read"},
 	} {

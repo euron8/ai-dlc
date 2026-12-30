@@ -11,7 +11,7 @@ import (
 )
 
 // remedProgram is how a printed command names the program: the entry file's installed place.
-const remedProgram = "scripts/ai-dlc/go/" + "ai-dlc"
+const remedProgram = base.ProgramPath
 
 var remedWindow = fmt.Sprintf("%ds", int(checks.AdjudDispatchWindow/time.Second))
 

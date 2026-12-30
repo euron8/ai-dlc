@@ -336,11 +336,11 @@ func deployMergeRead(w base.World, n string) (m deployMerge, why string, err err
 		return m, "", err
 	}
 	if !found {
-		return m, fmt.Sprintf("%s is absent; run `ai-dlc %s` first", rel, DeployRecordMergeVerb), nil
+		return m, fmt.Sprintf("%s is absent; run `%s` first", rel, base.Command(DeployRecordMergeVerb, base.ShellWord(n), "<pr-number>", "<pr-head>", "<squash>")), nil
 	}
 	m, ok := deployMergeParse(string(text))
 	if !ok {
-		return m, fmt.Sprintf("%s is not one line of a pull request's number, its head and its squash, each a full commit name; run `ai-dlc %s` again", rel, DeployRecordMergeVerb), nil
+		return m, fmt.Sprintf("%s is not one line of a pull request's number, its head and its squash, each a full commit name; run `%s` again", rel, base.Command(DeployRecordMergeVerb, base.ShellWord(n), "<pr-number>", "<pr-head>", "<squash>")), nil
 	}
 	return m, "", nil
 }

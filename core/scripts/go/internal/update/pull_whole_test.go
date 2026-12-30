@@ -156,7 +156,7 @@ func TestDeliverLooksAgain(t *testing.T) {
 				k.try(append([]string{between}, k.pair...))
 			}
 			text := k.refused("deliver-taken-back")
-			for _, c := range k.printed("taken back", text, append([]string{PullApplyVerb}, k.pair...), append([]string{PullFinishVerb}, k.pair...)) {
+			for _, c := range k.printed("taken back", text, append([]string{PullApplyVerb}, k.pair...), append([]string{PullFinishVerb}, k.pair...), append([]string{PullDeliverVerb}, k.pair...))[:2] {
 				k.types("the way on", c, 0)
 			}
 			k.delivered(k.deliver)
@@ -166,7 +166,7 @@ func TestDeliverLooksAgain(t *testing.T) {
 		k := pullWholeMake(t)
 		k.g("checkout", "HEAD", "--", StampRel)
 		text := k.refused("deliver-taken-back")
-		for _, c := range k.printed("taken back", text, append([]string{PullApplyVerb}, k.pair...), append([]string{PullFinishVerb}, k.pair...)) {
+		for _, c := range k.printed("taken back", text, append([]string{PullApplyVerb}, k.pair...), append([]string{PullFinishVerb}, k.pair...), append([]string{PullDeliverVerb}, k.pair...))[:2] {
 			k.types("the way on", c, 0)
 		}
 		k.delivered(k.deliver)

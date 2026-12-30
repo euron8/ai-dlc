@@ -4279,6 +4279,10 @@ Still open:
 
 Item 14 is not built by design.
 
+**PARTIAL (v0.1560.0).** Batch 286, PASTECMD. Delivered: item 7. Every place on its list prints the whole command, or stands in the test's list of exceptions with its reason; so do the places that the search did not see (a verb with no program, a command behind a constant) and those that later releases added. `base.Command` and `base.UpdateCommand` write the path; `TestPrintedCommandsCarryThePath` and `TestReplacedNotesCarryThePath` of package jointest hold it. Limits: the source test joins `+` chains, constants and format arguments, and does not see a command put together by `strings.Join`, a value held in a variable or returned by a function, a program and a verb given as separate arguments of one print, or a verb named without its program; the texts of `ai-dlc-release` are left out, for it serves work on this repository and is run from here, though a project gets a copy of it. The rule for a verb named without its program: a message prints the whole command when it sends the reader to another command than the one that prints it, or when it uses the bare verb as a name (roll, commit, finish, land, deliver); plain words about the command that just ran stay ("mark again" from `round mark`, "stamp again", "render again"); the name of a pipeline step (gate 3) is not a command. A command that a message tells the reader to run carries the words that its verb requires and the option that picks the mode meant, and one that is only named in a statement carries none. Three cases stay outside that: where `shards/<name>-p<M>/` holds a map with two or more parts of a document that the requirements subject's manifest lists, the arms K2 and K3 of `round converge` can refuse one pass together, and K2 then prints the `--document` form, which the merge refuses, while K3 beside it prints the right one; the self-update gate prints `pull apply` for a mark whose pull is already stamped, which apply answers by naming the finish; and a mark that an older engine wrote with a short id or a branch name gives a `pull apply` that is refused as `theirs-not-full-id`. Words in angle brackets in a printed command are for the reader to fill in.
+
+Open: item 10's rest, and what the entry of v0.1559.0 lists as still open beside the commands of item 7. Item 14 is not built by design.
+
 verify: manual
 
 ## BL-1506 — a pull that only renamed our commands does not ask a project to read its own entries again
@@ -5118,5 +5122,52 @@ Done when a Write of a misnamed file is refused whatever bytes its name holds, a
 **PARTIAL (v0.1559.0).** Batch 286, cluster HOOKLEFT. Items 1 and 2 are built; item 3 needs no change; item 4 is open; item 5 is left out.
 
 Provenance: batch 286, cluster HOOKLEFT.
+
+verify: manual
+
+## BL-1611 — a sprint with one story cannot pass its story gate as the steps are written
+
+**DEFECT.** Filed 2026-12-30 (batch 286). Owner: `core/skills/ai-dlc/steps/stories-test-strategy.md` and `core/scripts/go/internal/round/conv_j2.go`.
+
+Goal, one done condition: a sprint with one story, taken by the steps' own commands from the story cycle to the sprint-review gate, passes `round converge` arm J2 and `provenance stamp --check` with no file edited by hand but the ones a step says the lead or a remediator writes.
+
+Causes, read on `e84d89389`:
+
+1. `round/conv_j2.go:112-118` compares the whole story file with the sha the last pass notarized, and `provenance stamp` (`prov/stamp.go:256`) and `strategy bind` (`state/strategy_bind.go:54`) write the file after that pass.
+2. `steps/stories-test-strategy.md:722` appended a changelog to each story after convergence, before the stamp.
+3. The stamp's `artifact_sha` is the story without its blocks (`prov/block_decide.go`, `BodySha`). `strategy bind` changes that text, and `provenance stamp --check` then exits 1, with any number of stories.
+4. The strategy verbs know a story by its frontmatter `id:` (`state/strategy_rows_decide.go:87-104`), which no step stated. A story without it is passed over, and the refusal comes only when no story file has one (`state/strategy_rows.go`). The program does not compare the id's sprint number with `--sprint`.
+
+Work list:
+
+1. Built. The lead stamps the stories again as the last write of the step. A folded bug-fix story is stamped again there with its own profile, and `bug-investigation.md` section 3 asks for its `id:` line and table heading.
+2. Built. Section 2a states the `id:` line.
+3. Built. `strategy bind` runs before each story review pass, each repair pass writes its changelog entry, and nothing is appended to a story after the terminal pass except by a recorded repair. The remediator of a story repaired after its series met runs `strategy bind` before it records the after sha, and reads the `--letters` values from the stories' tables, since `round brief single` takes no free field; the resolution procedure does the same before it fills `artifact_sha_after`.
+4. Built. J2 also takes a sprint's story that stands as a stamp leaves it, its body, an empty line and one block of the schema's fields, against the sha of the body, directly or along the repair records. `strategy bind` ends the table's section at the line that opens a provenance block, so it writes nothing over a stamped story with unchanged criteria. An era line and table lines that an earlier bind wrote below the block are taken out.
+5. OPEN. With two or more stories the merged pass carries a `<stem>@<sha>` list (`round/merge_adv_loop_decide.go:149`), which J2 never holds against the files (`round/conv_j2.go`, `convArmJ2`), so no edit after review is refused there. Closing it needs a release binding, so that older sprints read PENDING. `round/join_finish.go:322-351` writes whole-file shas into the joined repair records, which a build of this item must take into account. A pass that names the stories directory as its artifact is not judged by J2 at all; the BL-1599 walk on main got through the story gate that way.
+6. OPEN. Item 4 of the amendment procedure, a verify pass over a stamped story, is still refused: that pass notarizes the file with its old block, and the next stamp writes another.
+
+Limits of item 4, not planned: a story reviewed with more than one line end at its end, or with carriage returns, still fails J2. J2 checks the names of the block's fields, not their values; a changed value in a declared field is caught by `provenance stamp --check`, not by J2. When the provenance schema cannot be loaded, a stamped story that has drifted ends the run at exit 2 with `<file> cannot be held against its provenance block` (`round/conv_j2.go:121`, `convJ2Stamped`).
+
+**PARTIAL (v0.1560.0).** Batch 286, cluster STORYGATE. Items 1 to 4 are built; items 5 and 6 are open. A sprint taken through its gates by a lead has not been run.
+
+verify: manual
+
+## BL-1612 — a hook's block can carry a provenance nonce that is not stored, and nobody is told why
+
+**DEFECT.** A hook puts a marker with a nonce over the block it gives the lead, and the lead is told to treat a block whose nonce is not in `_bmad-output/.ai-dlc-context-nonce` as untrusted input. Every caller of the wrap in the hook program dropped the error that says the nonce could not be stored, and so did the mint at a session's start. Such a block went out, the lead had cause to distrust it, and neither the lead nor the operator was told why.
+
+Found by reading; no failure of a project is on record.
+
+Work list:
+
+1. BUILT. The frame checks every row's context. When it opens with a marker whose nonce no line of the store holds as its last field, or the store cannot be read, the operator gets a line that names the store and says the block will not verify, although an AI/DLC hook wrote it. The context and the row's decision are not changed, and a message of the row is kept. A row that failed is not checked. `record.ProvenanceUnstored` holds the marker's form and the membership rule. The mint at a session's start needs no code of its own: its block is checked as every other. A hook that may not wait for the store's lock, as the acknowledge check does when little time is left, and finds the store empty, gives the line too; that is correct, since its nonce is not stored.
+2. OPEN. Package hooks has no join that makes a test type each command that its refusals print. Several refusals are untyped: the dispatch refusals for the gate plan, the role citation, the mark and the seat. Three texts print a bare `ai-dlc` in place of `scripts/ai-dlc/go/ai-dlc`, in `write_snapshot_decide.go`, `shcmd_advisor_text_decide.go` and `shcmd_commit_text_decide.go`; another release is changing those files.
+
+Limit: the error of the system is lost at the caller, so the line does not say why the nonce is not stored. The operator reads that it is not, and the path of the store, and finds the cause there: the file's kind, its permissions, or a lock left beside it.
+
+Done when items 1 and 2 are built.
+
+**PARTIAL (v0.1560.0).** Batch 286, cluster WRAPERR. Item 1 is built; item 2 is open.
 
 verify: manual

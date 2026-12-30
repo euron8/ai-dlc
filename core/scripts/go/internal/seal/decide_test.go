@@ -281,7 +281,9 @@ func TestWriterAndRemedy(t *testing.T) {
 	for _, c := range []struct{ actor, rel, has string }{
 		{ActorAgent, tReview + "s3/shards/1-code-review-a/x.md", "re-dispatch the reviewer"},
 		{ActorAgent, shard, "re-dispatch the adversary"},
-		{ProgramActor + ProgramWait, shard, "mark the file again"},
+		{ProgramActor + ProgramWait, shard, "`scripts/ai-dlc/go/" + "ai-dlc round mark _bmad-output/" + shard + " <step> <seat> <shard>... findings=<n>`"},
+		{ProgramActor + ProgramWait, repair, "`scripts/ai-dlc/go/" + "ai-dlc round mark _bmad-output/" + repair + " <step> remediator <shard>... findings=<n>`"},
+		{ProgramActor + ProgramWait, joined, "`scripts/ai-dlc/go/" + "ai-dlc round mark --repair _bmad-output/" + joined + " <pass>`"},
 		{ActorAgent, repair, "restore the file with Write or Edit"},
 		{ActorSession, part, "re-dispatch the gate-adjudicator"},
 		{ProgramActor + "join-remediator-shards", joined, "restore its bytes with Edit, which seals them again"},
@@ -289,14 +291,14 @@ func TestWriterAndRemedy(t *testing.T) {
 		{ProgramActor + "another", joined, "restore its bytes with Edit, which seals them again"},
 		{ActorSession, joined, "restore the file with Write or Edit"},
 	} {
-		if got := remedy(c.actor, c.rel); !strings.Contains(got, c.has) {
+		if got := remedy(c.actor, c.rel, "_bmad-output/"+c.rel); !strings.Contains(got, c.has) {
 			t.Errorf("remedy(%s, %s) = %q", c.actor, c.rel, got)
 		}
-		if name, is := strings.CutPrefix(c.actor, ProgramActor); is && strings.Contains(remedy(c.actor, c.rel), name) {
+		if name, is := strings.CutPrefix(c.actor, ProgramActor); is && strings.Contains(remedy(c.actor, c.rel, "_bmad-output/"+c.rel), name) {
 			t.Errorf("remedy(%s, %s) gives the row's name for a command", c.actor, c.rel)
 		}
 	}
-	text := mismatchText(record.ArtifactSeal{Actor: ActorAgent, AgentID: "a1", Tool: "Write", SHA256: "aa"}, "", shard)
+	text := mismatchText(record.ArtifactSeal{Actor: ActorAgent, AgentID: "a1", Tool: "Write", SHA256: "aa"}, "", shard, "_bmad-output/"+shard)
 	for _, want := range []string{"agent a1 (Write)", "<no ts>", "sha256 aa", "<unreadable>", "re-dispatch the adversary"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the mismatch sentence lacks %q: %s", want, text)

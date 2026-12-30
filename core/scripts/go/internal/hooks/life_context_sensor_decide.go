@@ -148,7 +148,7 @@ func lifeSensorText(s record.StatefileSensor, l lifeSensorLimits, modelMax int64
 			"has not yet been told -- a live-defect relief, an action only they can take -- is not held back by this refresh: record it "+
 			"under Open Items AND put it to the operator in the SAME response, as parallel tool calls. Having refreshed it, CONTINUE. "+
 			"Rule 2: only path (a) initiates a handoff, and path (a) is the operator asking. A threshold is not a request.",
-			l.Ceiling, turns, record.OutputName+"/"+record.SnapshotName, shcmdEntry, record.SnapshotUpdateVerb)
+			l.Ceiling, turns, record.OutputName+"/"+record.SnapshotName, shcmdProgram, record.SnapshotUpdateVerb)
 	case "red":
 		limit = l.Red
 		advice = "Rule 2(c) is a REMINDER, not an instruction to hand off. Finalize the pipeline snapshot so it is not stale, then CONTINUE."

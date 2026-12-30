@@ -1075,6 +1075,10 @@ func TestSelfupHiddenIsFollowed(t *testing.T) {
 	if r.Exit != 2 {
 		t.Fatalf("%+v\n%s", r, out)
 	}
+	gate := "`" + lineOf(t, out, NextProgram+" "+SelfupGateVerb) + "`"
+	for _, fault := range (typedProject{t: t, w: x.w}).typed(gate, []string{SelfupGateVerb, "--dist", x.dist.w.Root, x.v[0], x.v[1], x.w.Root}) {
+		t.Error(fault)
+	}
 	for _, flag := range []string{"--no-assume-unchanged", "--no-skip-worktree"} {
 		line := lineOf(t, out, "git update-index "+flag)
 		if got := (typedProject{t: t, w: x.w}).line(line, "index:"+at); got.Exit != 0 {
@@ -1412,8 +1416,9 @@ func TestSelfupWithoutACloneIsFollowed(t *testing.T) {
 	if !strings.Contains(text, none) {
 		t.Fatal(text)
 	}
-	k.types("the clone is made", k.printed("no clone", text, []string{PullResolveVerb})[0], 0)
-	if out := k.types("asked again", gate, 2); strings.Contains(out, none) || !strings.Contains(out, "the incoming release has no ") {
+	printed := k.printed("no clone", text, []string{PullResolveVerb}, gate) // the clone, then the gate again
+	k.types("the clone is made", printed[0], 0)
+	if out := k.types("asked again", printed[1], 2); strings.Contains(out, none) || !strings.Contains(out, "the incoming release has no ") {
 		t.Error(out)
 	}
 }

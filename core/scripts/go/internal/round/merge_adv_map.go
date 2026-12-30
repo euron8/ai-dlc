@@ -212,7 +212,7 @@ func mergeAdvMapSubject(w base.World, m *mergeAdvMapped) *mergeAdvMainStop {
 
 // mergeAdvMapDocument maps the document and hashes it.
 func mergeAdvMapDocument(w base.World, m *mergeAdvMapped) *mergeAdvMainStop {
-	command := mergeCommand(shard.PartMapVerb, m.Document)
+	command := mergeCommand(shard.PartMapVerb, base.ShellWord(m.Document))
 	d, err := shard.PartSections(w, m.Document, "")
 	if err != nil {
 		return mergeAdvMapShard(command, err)

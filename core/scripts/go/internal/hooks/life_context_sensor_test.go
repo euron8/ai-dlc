@@ -217,7 +217,7 @@ func TestLifeSensorText(t *testing.T) {
 		if strings.Contains(text, "/clear") || strings.Contains(text, "."+"sh") || strings.Contains(text, "No context window is declared") {
 			t.Errorf("%s holds a word it must not: %s", level, text)
 		}
-		if got := strings.Contains(text, "ai-dlc "+record.SnapshotUpdateVerb); got != (level == "imminent") {
+		if got := strings.Contains(text, "scripts/ai-dlc/go/"+"ai-dlc "+record.SnapshotUpdateVerb); got != (level == "imminent") {
 			t.Errorf("%s: names the command: %v", level, got)
 		}
 		if level == "imminent" && (!strings.Contains(text, "roughly 7 more turns") || !strings.Contains(text, "A threshold is not a request.")) {

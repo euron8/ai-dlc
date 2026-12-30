@@ -141,7 +141,7 @@ func writeArtpathPlaceOf(r state.SyncPathsRules, unread error, rel string, h sta
 	}
 	a := state.SyncPathsDecide(r, rel, h)
 	if a.Rule == "" && a.Dest == "" {
-		a.Text = "`" + state.SyncArtifactPathsVerb + "` has no other place for it"
+		a.Text = "`" + base.Command(state.SyncArtifactPathsVerb) + "` has no other place for it"
 	}
 	return writeArtpathPlace{Dest: a.Dest, Why: a.Text, Unread: a.Unread}
 }
@@ -227,7 +227,7 @@ var writeArtpathContext = "AI/DLC artifact-path guard: " + writeArtpathRule + " 
 	"sprint slot, and a basename carrying the sprint is a violation. This hook denies ONLY a Write whose own BASENAME " +
 	"carries the token; a sprint in an ancestor DIRECTORY is not refused here, because that directory was not named in " +
 	"this call and has two legal remedies (move the slot, or declare the deeper area). The destination is the one that `" +
-	state.SyncArtifactPathsVerb + "` gives such a file, by its declared area; where that has none, its reason is said instead. The scan roots are the ones `" +
+	base.Command(state.SyncArtifactPathsVerb) + "` gives such a file, by its declared area; where that has none, its reason is said instead. The scan roots are the ones `" +
 	round.WaitCommand(base.PathsArtifactVerb, "scan-roots") + "` prints."
 
 func writeArtpathFeedback(lines string) string {

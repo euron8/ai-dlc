@@ -54,11 +54,11 @@ func (p *selfupPush) still() error {
 		return err
 	}
 	if now.applying != p.from.applying {
-		return fmt.Errorf("an apply began or ended in the project meanwhile (%s). Nothing was written; let it end, run the gate again, then push again", KeyApplyingRel)
+		return fmt.Errorf("an apply began or ended in the project meanwhile (%s). Nothing was written; let it end, run `%s`, then push again", KeyApplyingRel, p.gateLine())
 	}
 	if now != p.from {
-		return fmt.Errorf("the project was on %s at %s and is now on %s at %s: somebody worked in it meanwhile. Nothing was written; run the gate again, then push again",
-			base.ShownName(p.from.branch), p.from.commit, base.ShownName(now.branch), now.commit)
+		return fmt.Errorf("the project was on %s at %s and is now on %s at %s: somebody worked in it meanwhile. Nothing was written; run `%s`, then push again",
+			base.ShownName(p.from.branch), p.from.commit, base.ShownName(now.branch), now.commit, p.gateLine())
 	}
 	return p.midway()
 }
@@ -272,7 +272,7 @@ func (p *selfupPush) unhidden(places []string) error {
 			return err
 		}
 		if present && now != was {
-			return fmt.Errorf("%s has an edit that git was told not to look at: run `git update-index --no-assume-unchanged -- %s`, then `git update-index --no-skip-worktree -- %s`, commit or undo the edit, run the gate again, then push again", base.ShownName(l[2:]), nextQuote(l[2:]), nextQuote(l[2:]))
+			return fmt.Errorf("%s has an edit that git was told not to look at: run `git update-index --no-assume-unchanged -- %s`, then `git update-index --no-skip-worktree -- %s`, commit or undo the edit, run `%s`, then push again", base.ShownName(l[2:]), nextQuote(l[2:]), nextQuote(l[2:]), p.gateLine())
 		}
 	}
 	return nil

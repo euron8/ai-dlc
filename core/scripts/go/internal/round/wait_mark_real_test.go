@@ -969,9 +969,9 @@ func TestWaitMarkSeatFileInTheMainCheckout(t *testing.T) {
 	f.name("s7/shards/stories-p2/2.md")
 	shard := []string{f.file, "stories", "adversary", "2", "findings=1"}
 	for _, tc := range []struct{ name, main, own, says string }{
-		{"altered", "x", "", "re-dispatch the adversary for that shard by a session that works in " + f.w.Root + ", then merge"},
-		{"main's row is older", "x", part, "have an adversary dispatched by a session that works in " + f.w.Root + " write the shard again with the bytes of sha256 " + seal.Sha([]byte(part)) + ", which it has now and another ledger records, then mark, and merge with a re-run of it"},
-		{"own row is older", part, "x", "have an adversary dispatched by a session that works in " + f.tree + " write the shard again with the bytes of sha256 " + seal.Sha([]byte(part)) + ", which it has now and another ledger records, then mark, and merge with a re-run of it"},
+		{"altered", "x", "", "re-dispatch the adversary for that shard by a session that works in " + f.w.Root + ", then merge with a re-run of it (`scripts/ai-dlc/go/ai-dlc round merge adversarial <the arguments of this round's merge> --rerun <shard>.md@<ISO>`); "},
+		{"main's row is older", "x", part, "have an adversary dispatched by a session that works in " + f.w.Root + " write the shard again with the bytes of sha256 " + seal.Sha([]byte(part)) + ", which it has now and another ledger records, then mark, and merge with a re-run of it (`scripts/ai-dlc/go/ai-dlc round merge adversarial <the arguments of this round's merge> --rerun <shard>.md@<ISO>`); "},
+		{"own row is older", part, "x", "have an adversary dispatched by a session that works in " + f.tree + " write the shard again with the bytes of sha256 " + seal.Sha([]byte(part)) + ", which it has now and another ledger records, then mark, and merge with a re-run of it (`scripts/ai-dlc/go/ai-dlc round merge adversarial <the arguments of this round's merge> --rerun <shard>.md@<ISO>`); "},
 	} {
 		f.put(t, part, tc.main, f.main)
 		if tc.own != "" {

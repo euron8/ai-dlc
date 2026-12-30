@@ -109,11 +109,11 @@ func TestPullOverrideNotes(t *testing.T) {
 	run := "`scripts/ai-dlc/go/" + "ai-dlc-update " // in two pieces: the join test reads a command with no verb here
 	want := []string{
 		"NOTE deliver-override-resolved in it was resolved for this pull and is in this update; it had uncommitted changes when the pull began. An edit you made before the pull began is left uncommitted; one you made between the first apply and this commit is in it, so read its diff",
-		"NOTE deliver-override-uncommitted left was merged for this pull and never stamped, so nothing of it is in this update; stamp it (" + run + "apply readopt-stamp --theirs T left readopt`), name it (" + run + "pull record B T -- left`), and deliver again; deliver --whole does not take it",
+		"NOTE deliver-override-uncommitted left was merged for this pull and never stamped, so nothing of it is in this update; stamp it (" + run + "apply readopt-stamp --theirs T left readopt`), name it (" + run + "pull record B T -- left`), and run " + run + "pull deliver B T`; deliver --whole does not take it",
 		"NOTE deliver-override-uncommitted gone was resolved for this pull, but the file holds no change now, so nothing of it is in this update",
 		"NOTE deliver-override-resolved known was resolved for this pull and is in this update; it had uncommitted changes when the pull began. An edit you made before the pull began is left uncommitted; one you made between the first apply and this commit is in it, so read its diff",
 		"NOTE deliver-override-resolved late was resolved for this pull and is in this update; it had uncommitted changes when the pull began. An edit you made before the pull began is left uncommitted; one you made between the first apply and this commit is in it, so read its diff",
-		"NOTE deliver-override-uncommitted unsure has changes the pull cannot tell from an edit of your own, so nothing of it is in this update; review it (`git --literal-pathspecs diff -- unsure`) and commit what belongs in the update yourself, or restore the file, merge and stamp it again (" + run + "pull merge B T unsure`, then " + run + "apply readopt-stamp --theirs T unsure readopt`), name it (" + run + "pull record B T -- unsure`) and deliver again; deliver --whole does not take it",
+		"NOTE deliver-override-uncommitted unsure has changes the pull cannot tell from an edit of your own, so nothing of it is in this update; review it (`git --literal-pathspecs diff -- unsure`) and commit what belongs in the update yourself, or restore the file, merge and stamp it again (" + run + "pull merge B T unsure`, then " + run + "apply readopt-stamp --theirs T unsure readopt`), name it (" + run + "pull record B T -- unsure`) and run " + run + "pull deliver B T`; deliver --whole does not take it",
 		"NOTE deliver-override-uncommitted it's new was not in any commit when the pull began, so nothing of it is in this update; commit it yourself if it belongs (`git --literal-pathspecs add -- 'it'\\''s new'`); deliver --whole does not take it",
 	}
 	if strings.Join(got.Notes, "\n") != strings.Join(want, "\n") {
@@ -126,7 +126,7 @@ func TestPullOverrideNotes(t *testing.T) {
 	if got := pullOverrideSay(lines, in); got.Join != nil {
 		t.Errorf("to join: %v", got.Join)
 	}
-	if note, resolved := pullOverrideNote(pullOverrideLine{pullOverride: pullOverride{"l", pullLeft, h}, Blob: n}, "B", "T"); !resolved || !strings.HasSuffix(note, " began. Any edit of yours still in the file is left uncommitted") {
+	if note, resolved := pullOverrideNote(pullOverrideLine{pullOverride: pullOverride{"l", pullLeft, h}, Blob: n}, "B", "T", ""); !resolved || !strings.HasSuffix(note, " began. Any edit of yours still in the file is left uncommitted") {
 		t.Errorf("a left one that is in: %s", note)
 	}
 }

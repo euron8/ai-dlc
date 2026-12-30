@@ -72,7 +72,7 @@ func RetroLand(w base.World, args []string) base.Result {
 	}
 	if len(grew) > 0 {
 		l.restore(w)
-		fmt.Fprintf(w.Stdout, "LAND: HARD_BLOCK hook-dirt — a hook wrote %s while it was set aside; each file is restored with that write; main was not checked out: re-run land\n", retroShownAll(grew))
+		fmt.Fprintf(w.Stdout, "LAND: HARD_BLOCK hook-dirt — a hook wrote %s while it was set aside; each file is restored with that write; main was not checked out: re-run `%s`\n", retroShownAll(grew), base.Command(RetroLandVerb))
 		return retroAnswer(1, "hook-dirt")
 	}
 	// Nothing is printed while a file is reset: a reader of the output that went away ends the process at a print.

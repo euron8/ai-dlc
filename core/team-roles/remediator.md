@@ -116,6 +116,20 @@ per-stem lists in the separator the join wrote), its before equal to the join's 
 stem's too even when a re-dispatched SPEC part re-rendered after a DEFERRED join, and its after
 the disk sha after your own work, so your entry spans that render.
 
+A repair of a sprint's story after its series met, stamped or not, is one unsharded remediator's. After
+your last edit, while every story's `Kind` and `Resolves to` cells are empty, run
+`scripts/ai-dlc/go/ai-dlc strategy bind --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories`,
+with one `--letters <story id>:AC<label>=<k>` for each criterion whose table rows carry case letters,
+`<k>` being its count of rows, read from the stories' tables as they stand. Leave out of `--letters` every
+criterion this repair edited, unless its new text names a case it does not letter; for that one give the
+new count. Take the after sha only after
+that. For a story file that carries a provenance block both shas are the block's `artifact_sha`, not the
+whole file's: read the before one ahead of your first edit, then run
+`scripts/ai-dlc/go/ai-dlc provenance stamp --series <the stories pass prefix> <story-file>...` yourself;
+the after one is the block's new `artifact_sha`. For an unstamped story both are `shasum -a 256 <file>`.
+
+A repair that edits a story file writes its changelog entry into that file, before the next pass.
+
 ```
 - artifact: <the repaired file, project-relative>
 - artifact_sha_before: <sha256 of the file before your first edit>

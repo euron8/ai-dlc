@@ -65,3 +65,15 @@ func provenanceRandom(w base.World) []byte {
 	b, _ := w.RandomBytes(provenanceBytes)
 	return b
 }
+
+// ProvenanceUnstored says whether text opens with a provenance marker whose nonce the store does not hold. A
+// store that cannot be read holds none, and one that is neither a plain file nor a directory is not opened. A text
+// that opens with no marker has nothing to hold.
+func ProvenanceUnstored(w base.World, text string) bool {
+	nonce, ok := provenanceMarked(text)
+	if !ok {
+		return false
+	}
+	store, err := base.ReadPlain(w.FS, ProvenancePath(w))
+	return err != nil || !provenanceHolds(store, nonce)
+}

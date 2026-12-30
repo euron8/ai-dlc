@@ -50,7 +50,7 @@ func verdictLines(rule string, r ruleRun) []string {
 		hits = hits[:verdictMost]
 	}
 	if cut > 0 {
-		hits = append(hits, fmt.Sprintf("… %d more %sline(s); run ai-dlc %s directly for all", cut, kind, rule))
+		hits = append(hits, fmt.Sprintf("… %d more %sline(s); run %s directly for all", cut, kind, Command(rule)))
 	}
 	if v := verdictValues(r.Result.Values); len(hits) == 0 && v != "" {
 		hits = []string{v}

@@ -964,12 +964,12 @@ func TestDeployRouteNextRefuses(t *testing.T) {
 		put  map[string]string // "" takes the file away
 		says string
 	}{
-		{"no merge record", 1, "merge", map[string]string{merge: ""}, "`ai-dlc " + DeployRecordMergeVerb + "`"},
-		{"a merge record of two fields", 1, "merge", map[string]string{merge: "12 " + x.squash() + "\n"}, "`ai-dlc " + DeployRecordMergeVerb + "`"},
+		{"no merge record", 1, "merge", map[string]string{merge: ""}, "`scripts/ai-dlc/go/ai-dlc deploy record-merge 7 <pr-number> <pr-head> <squash>`"},
+		{"a merge record of two fields", 1, "merge", map[string]string{merge: "12 " + x.squash() + "\n"}, "`scripts/ai-dlc/go/ai-dlc deploy record-merge 7 <pr-number> <pr-head> <squash>`"},
 		{"a merge record of two lines", 1, "merge", map[string]string{merge: x.record() + x.record()}, ""},
 		{"a merge record with no number", 1, "merge", map[string]string{merge: "x" + x.record()}, ""},
 		{"a squash that is no commit here", 1, "merge", map[string]string{merge: strings.Replace(x.record(), x.squash(), strings.Repeat("b", 40), 1)}, strings.Repeat("b", 40)},
-		{"anchored at another commit", 1, "anchor", map[string]string{retroAnchorsRel(): phased(other)}, "`ai-dlc deploy unroute 7`"},
+		{"anchored at another commit", 1, "anchor", map[string]string{retroAnchorsRel(): phased(other)}, "`scripts/ai-dlc/go/ai-dlc deploy unroute 7`"},
 		{"anchored at no commit", 1, "anchor", map[string]string{retroAnchorsRel(): phased("")}, "is anchored at \"\""},
 		{"a merge record that is no text", 2, "", map[string]string{merge: "\x00" + x.record()}, ""},
 		{"a view at another sprint", 1, "sprint", map[string]string{nextView("planning"): strings.Replace(nextOpen, "sprint: 7", "sprint: 9", 1)}, "the planning view holds sprint 9"},

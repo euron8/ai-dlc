@@ -182,7 +182,7 @@ func deployUnrouteCut(w base.World, n string) (c deployCut, outcome, why string,
 	case c.stands == deployOther || c.stands == deployWhole && len(c.extra) > 0:
 		return c, "branch", c.other() + "; so sprint " + deployNextSprint(n) + " is not taken back", nil
 	case c.stands != deployWhole:
-		return c, "carry", "the route is not finished, for " + c.to + " does not hold every commit made on " + sprint + " after the merge: with HEAD on " + sprint + " run `scripts/ai-dlc/go/ai-dlc deploy route next " + n + "` again as it was given, then the same command again", nil
+		return c, "carry", "the route is not finished, for " + c.to + " does not hold every commit made on " + sprint + " after the merge: with HEAD on " + sprint + " run `" + base.Command(DeployRouteVerb, "next", n, "<the words given after the sprint>") + "` again as it was given, then the same command again", nil
 	}
 	if on, err := c.onOrigin(w); err != nil {
 		return c, "", "", err

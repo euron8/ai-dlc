@@ -154,7 +154,7 @@ func deployNextRead(w base.World, n string) (p deployNextPlan, outcome, why stri
 	if have, err := retroIsCommit(w, p.merge.Squash); err != nil {
 		return p, "", "", err
 	} else if !have {
-		return p, "merge", fmt.Sprintf("the squash %s of %s is not a commit here; fetch it, or run `ai-dlc %s` again", p.merge.Squash, deployMergeRel(n), DeployRecordMergeVerb), nil
+		return p, "merge", fmt.Sprintf("the squash %s of %s is not a commit here; fetch it, or run `%s` again", p.merge.Squash, deployMergeRel(n), base.Command(DeployRecordMergeVerb, base.ShellWord(n), base.ShellWord(p.merge.PR), base.ShellWord(p.merge.Head), base.ShellWord(p.merge.Squash))), nil
 	}
 	schema, err := record.CloseAnchorsLoadSchema(w)
 	if err != nil {
@@ -174,8 +174,8 @@ func deployNextRead(w base.World, n string) (p deployNextPlan, outcome, why stri
 	}
 	held := deployAnchorOf(doc.Entries, n)
 	if held.phased() && !deploySameCommit(held.sha, p.merge.Squash) {
-		return p, "anchor", fmt.Sprintf("the entry of sprint %s in %s is anchored at %q and the merge record names the squash %s; run `ai-dlc %s %s`, then the same command again",
-			n, retroAnchorsRel(), held.sha, p.merge.Squash, DeployUnrouteVerb, n), nil
+		return p, "anchor", fmt.Sprintf("the entry of sprint %s in %s is anchored at %q and the merge record names the squash %s; run `%s`, then the same command again",
+			n, retroAnchorsRel(), held.sha, p.merge.Squash, base.Command(DeployUnrouteVerb, n)), nil
 	}
 	p.noAnchors, p.anchor = !found, !held.found
 	return p, "", "", nil
@@ -205,9 +205,9 @@ func deployLeft(w base.World, n string) (string, error) {
 	if there, err := deployBranchThere(w, to); err != nil {
 		return "", err
 	} else if there {
-		return is + "run `git checkout " + to + "`, then the same command again", nil
+		return is + "run `git checkout " + base.ShellWord(to) + "`, then the same command again", nil
 	}
-	return is + "that branch is gone, so the route is taken back in part. Run `scripts/ai-dlc/go/ai-dlc deploy unroute " + n + "`, then the same command again", nil
+	return is + "that branch is gone, so the route is taken back in part. Run `" + base.Command(DeployUnrouteVerb, n) + "`, then the same command again", nil
 }
 
 // deployNextStands answers, before the decision is asked, a route that is done and one that has no place to go on from: a
@@ -303,7 +303,7 @@ func deployNextRun(w base.World, n string, p deployNextPlan) *base.Result {
 		if r.Exit == 0 {
 			return nil
 		}
-		return stop(r.Exit, word, "`ai-dlc "+verb+"` ended with exit "+strconv.Itoa(r.Exit))
+		return stop(r.Exit, word, "`"+base.Command(verb, deployShellWords(args)...)+"` ended with exit "+strconv.Itoa(r.Exit))
 	}
 	next := deployNextSprint(n)
 	if p.close {
@@ -546,4 +546,12 @@ func RetroRouted(w base.World, n string) base.Result {
 	retroShow(w, r)
 	fmt.Fprintf(w.Stdout, "ROUTED: HARD_BLOCK %s, the checkpoint decision of S%s, is neither released nor answered\n", e.ID, n)
 	return deployPassOn(r, "open")
+}
+
+// deployShellWords is each of a command's words as a shell reads it back.
+func deployShellWords(words []string) (out []string) {
+	for _, w := range words {
+		out = append(out, base.ShellWord(w))
+	}
+	return out
 }

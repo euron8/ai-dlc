@@ -68,10 +68,10 @@ func TestStoryDispatchOwed(t *testing.T) {
 		t.Fatalf("%+v", at)
 	}
 	steps := map[string]string{ // what is missing, and how its step reads
-		"dispatch":    "the dispatch commit: ai-dlc round merge record-dispatch s3-1-1 <the commit " + at.Worktree + " was cut from> (<base> names SHA now)",
+		"dispatch":    "the dispatch commit: scripts/ai-dlc/go/ai-dlc round merge record-dispatch s3-1-1 <the commit " + at.Worktree + " was cut from> (<base> names SHA now)",
 		"worktree":    "the line `worktree: " + at.Worktree + "` at the end of /rec",
 		"deliverable": "the line `deliverable: " + at.Deliverable + "` at the end of /rec",
-		"row":         "the snapshot row: ai-dlc story transition s3-1-1 ready-for-dev in-progress dev-2 --no-seam",
+		"row":         "the snapshot row: scripts/ai-dlc/go/ai-dlc story transition s3-1-1 ready-for-dev in-progress dev-2 --no-seam",
 	}
 	order := []string{"dispatch", "worktree", "deliverable", "row"}
 	for mask := 0; mask < 1<<len(order); mask++ {
@@ -92,7 +92,7 @@ func TestStoryDispatchOwed(t *testing.T) {
 			t.Errorf("%04b:\n%s\nwant\n%s", mask, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
 	}
-	for branch, want := range map[bool]string{false: "the whole dispatch: ai-dlc story dispatch s3-1-1 <base>", true: "the whole dispatch: ai-dlc story dispatch s3-1-1 <base>, once the branch " + at.Branch + " is removed"} {
+	for branch, want := range map[bool]string{false: "the whole dispatch: scripts/ai-dlc/go/ai-dlc story dispatch s3-1-1 <base>", true: "the whole dispatch: scripts/ai-dlc/go/ai-dlc story dispatch s3-1-1 <base>, once the branch " + at.Branch + " is removed"} {
 		if got := storyDispatchOwed(call, at, "/rec", "SHA", storyDispatchState{Branch: branch}); len(got) != 1 || got[0] != want {
 			t.Errorf("no worktree, branch %v: %q", branch, got)
 		}

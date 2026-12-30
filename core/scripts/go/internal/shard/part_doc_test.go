@@ -650,7 +650,7 @@ func TestPartSubjectVerbs(t *testing.T) {
 		}
 	}
 	// A read of the subject before its first map names the verb that writes the manifest.
-	if _, err := PartSubjectMap(w, PartSubjectAsk{Sprint: "3", ReadOnly: true}); err == nil || !strings.Contains(err.Error(), "; the subject's first `part subject map 3` writes it") {
+	if _, err := PartSubjectMap(w, PartSubjectAsk{Sprint: "3", ReadOnly: true}); err == nil || !strings.Contains(err.Error(), "; the subject's first `scripts/ai-dlc/go/ai-dlc part subject map 3` writes it") {
 		t.Errorf("a read before the first map: %v", err)
 	}
 	// A base map that fails names the verb that maps the file.
@@ -661,7 +661,7 @@ func TestPartSubjectVerbs(t *testing.T) {
 		}
 		return w.Run(c)
 	}
-	mapped := "`part map " + record.OutputName + "/planning-artifacts/prd.md --scope-ref " + commit + "` exited 2: "
+	mapped := "`scripts/ai-dlc/go/ai-dlc part map " + record.OutputName + "/planning-artifacts/prd.md --scope-ref " + commit + "` exited 2: "
 	if r, out, errb := partDocVerb(noDiff, PartSubjectMapVerb, "3", "--base", commit); r.Exit != 2 || out != "" || !strings.Contains(errb, mapped) || strings.Contains(errb, "partition-document.sh") {
 		t.Errorf("a map that failed: %d %s%s", r.Exit, out, errb)
 	}
@@ -707,7 +707,7 @@ func TestPartSubjectVerbs(t *testing.T) {
 	if partDocExists(w, dir) {
 		t.Error("a refused split left its directory")
 	}
-	if _, err := PartSubjectAssemble(w, dir); err == nil || !strings.Contains(err.Error(), "; run `part subject split <N> "+dir+"` first") {
+	if _, err := PartSubjectAssemble(w, dir); err == nil || !strings.Contains(err.Error(), "; run `scripts/ai-dlc/go/ai-dlc part subject split <N> "+dir+"` first") {
 		t.Errorf("assembled before a split: %v", err)
 	}
 	// A failed split leaves no stem behind.
@@ -718,7 +718,7 @@ func TestPartSubjectVerbs(t *testing.T) {
 		if r.Exit == 0 {
 			t.Errorf("%s: no refusal: %s", name, errb)
 		}
-		ran := "`part split " + record.OutputName + "/planning-artifacts/prd.md " + record.OutputName + "/planning-artifacts/s3/repair/prd --scope-ref " + commit + "` exited "
+		ran := "`scripts/ai-dlc/go/ai-dlc part split " + record.OutputName + "/planning-artifacts/prd.md " + record.OutputName + "/planning-artifacts/s3/repair/prd --scope-ref " + commit + "` exited "
 		if name == "/prd/sections/2.md" && !strings.Contains(errb, ran) {
 			t.Errorf("%s: the refusal does not name the split: %s", name, errb)
 		}

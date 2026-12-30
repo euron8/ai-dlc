@@ -11,13 +11,16 @@ import (
 // The name the verb is registered under.
 const (
 	CheckVerb = "seal check"
+	MarkVerb  = "round mark" // round registers it
+	// MergeAdversarialVerb is registered by round too.
+	MergeAdversarialVerb = "round merge adversarial"
 )
 
 // What a mark is told to run, as a role file spells it after the cutover. The verbs of the unit that
 // builds the mark must equal these: the admission of a bare marker reads a role file for them.
 const (
-	MarkInstruction       = "round mark "
-	MarkRepairInstruction = "round mark --repair "
+	MarkInstruction       = MarkVerb + " "
+	MarkRepairInstruction = MarkVerb + " --repair "
 )
 
 // The causes an answer of "could not" carries, in Fault.Cause and in a verb's Values["cause"].

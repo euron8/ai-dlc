@@ -115,3 +115,40 @@ func TestProvenanceManyFirstReads(t *testing.T) {
 		t.Errorf("the store holds %q", data)
 	}
 }
+
+// Only a text that opens with a marker has a nonce to hold, and only a line's last field holds it.
+func TestProvenanceUnstored(t *testing.T) {
+	w, _ := basetest.World(t)
+	file := record.ProvenancePath(w)
+	marked := record.ProvenanceMarker("h", "Stop", "0a0b") + "\nbody"
+	if !record.ProvenanceUnstored(w, marked) {
+		t.Error("no store holds no nonce")
+	}
+	protectedPut(t, file, "2030-01-02T03:04:05Z 0a0b\n2030-01-02T03:04:06Z ffff\n")
+	for text, want := range map[string]bool{
+		marked: false,
+		record.ProvenanceMarker("h", "Stop", "0a0c") + "\nbody": true,
+		record.ProvenanceMarker("h", "Stop", "0a"):              true,
+		"body nonce=0a0c": false,
+		"body\n" + record.ProvenanceMarker("h", "Stop", "0a0c"): false,
+	} {
+		if got := record.ProvenanceUnstored(w, text); got != want {
+			t.Errorf("%q: %v, want %v", text, got, want)
+		}
+	}
+	protectedPut(t, file, "0a0b and more\n")
+	if !record.ProvenanceUnstored(w, marked) {
+		t.Error("a nonce that is not a line's last field is not held")
+	}
+	os.Remove(file)
+	os.Mkdir(file, 0o755)
+	if !record.ProvenanceUnstored(w, marked) || record.ProvenanceUnstored(w, "body nonce=0a0b") {
+		t.Error("a store that cannot be read holds nothing, and a text with no marker needs nothing")
+	}
+	os.Remove(file)
+	basetest.Pipe(t, file)
+	watched, opened := basetest.PlainOnly(w)
+	if !record.ProvenanceUnstored(watched, marked) || len(opened()) != 0 {
+		t.Errorf("a pipe as the store holds nothing and is not opened: opened %q", opened())
+	}
+}

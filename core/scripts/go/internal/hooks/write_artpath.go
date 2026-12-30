@@ -321,7 +321,7 @@ func writeArtpathPlaces(w base.World, rules state.SyncPathsRules, unruled error,
 		if at.Unread && unruled == nil {
 			// Of a link the answer never changes, so it is said once.
 			if st, err := w.FS.Lstat(w.Root + "/" + u); err == nil && st.IsLink {
-				at = writeArtpathPlace{Why: "it is a symbolic link, which `" + state.SyncArtifactPathsVerb + "` neither reads nor moves"}
+				at = writeArtpathPlace{Why: "it is a symbolic link, which `" + base.Command(state.SyncArtifactPathsVerb) + "` neither reads nor moves"}
 			}
 		}
 		places[u] = at

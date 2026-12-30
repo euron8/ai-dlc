@@ -342,10 +342,17 @@ func TestPartSubjectNamesItsVerbs(t *testing.T) {
 	if !strings.Contains(manifest, "\nWritten by `"+PartSubjectMapVerb+"` at the subject's first map. ") || strings.Contains(manifest, "partition-subject") {
 		t.Errorf("the manifest:\n%s", manifest)
 	}
-	if got := partSubjMapAt("a/prd.md", "abc"); got != "`part map a/prd.md --scope-ref abc`" {
+	if got := partSubjMapAt("a/prd.md", "abc"); got != "`scripts/ai-dlc/go/ai-dlc part map a/prd.md --scope-ref abc`" {
 		t.Errorf("the map: %s", got)
 	}
-	if got := partSubjSplitAt("a/prd.md", "rep/prd", "abc"); got != "`part split a/prd.md rep/prd --scope-ref abc`" {
+	if got := partSubjSplitAt("a/prd.md", "rep/prd", "abc"); got != "`scripts/ai-dlc/go/ai-dlc part split a/prd.md rep/prd --scope-ref abc`" {
+		t.Errorf("the split: %s", got)
+	}
+}
+
+// A path with a space in it stays one word of the printed command.
+func TestPartSubjectQuotesAPath(t *testing.T) {
+	if got := partSubjSplitAt("a b/prd.md", "rep/prd x", "abc"); got != "`scripts/ai-dlc/go/ai-dlc part split 'a b/prd.md' 'rep/prd x' --scope-ref abc`" {
 		t.Errorf("the split: %s", got)
 	}
 }

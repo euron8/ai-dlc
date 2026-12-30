@@ -139,8 +139,9 @@ type decRun struct {
 	undo    bool     // false: the act cannot be undone
 	lits    []string // the literals the (Recommended) line must carry, badged
 	also    []string
-	plain   string // bound plainly, one a line: a review's pass, and the act that cannot be undone
-	cflag   string // "--transcript", "--dir" or "" for this session's
+	rel     []string // the words of --release, as the call gave them
+	plain   string   // bound plainly, one a line: a review's pass, and the act that cannot be undone
+	cflag   string   // "--transcript", "--dir" or "" for this session's
 	cval    string
 	common  string // the directory the project's worktrees share, "" until git has named it: nothing in a check moves it
 
@@ -724,6 +725,19 @@ func (r *decRun) replied() (decAnswer, bool) {
 	return r.before("")
 }
 
+// releaseWords is what follows --release in a call that dates the act. ENTRY is taken at verify alone, proceed takes the literal
+// itself, so for that form, as for none, the words are for the reader to give.
+func (r *decRun) releaseWords() string {
+	if len(r.rel) == 0 || r.rel[0] == "ENTRY" {
+		return "<KIND> <target>..."
+	}
+	words := make([]string, len(r.rel))
+	for i, w := range r.rel {
+		words[i] = base.ShellWord(w)
+	}
+	return strings.Join(words, " ")
+}
+
 // verifyCore answers for a loaded, bound decision. The act must be dated from the transcript, by a call
 // made before this check started.
 func (r *decRun) verifyCore() decAnswer {
@@ -741,11 +755,11 @@ func (r *decRun) verifyCore() decAnswer {
 	f := base.FieldsAwk(r.l1)
 	act := f[len(f)-1]
 	if len(f) < 4 || !decActBefore(act, started) {
-		tail := ", with its --release"
-		if verb == "pre-act" {
-			tail = ""
+		run := base.Command(DecPreActVerb, r.id)
+		if verb != "pre-act" {
+			run = base.Command(DecProceedVerb, r.id, "--release", r.releaseWords())
 		}
-		return decRefuse("TIMED-NOT-PROCEEDED no successful `decision " + verb + " " + r.id + "` call is in the transcript; the window has passed, so run it now" + tail)
+		return decRefuse("TIMED-NOT-PROCEEDED no successful `decision " + verb + " " + r.id + "` call is in the transcript; the window has passed, so run `" + run + "` now")
 	}
 	if a, ok := r.before(act); ok {
 		return a

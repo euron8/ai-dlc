@@ -31,7 +31,7 @@ func init() {
 		{"deploy-validate-run", "route", DeployRouteVerb, ""},
 		// One mode word stood for two verbs, and a reader of these rows does not see the option behind the number: it is
 		// given no verb rather than the weaker one.
-		{"deploy-validate-run", "discharge", "", prog + DeployDischargeVerb + "; with --checkpoint, " + prog + DeployDischargeCheckpointVerb},
+		{"deploy-validate-run", "discharge", "", "run " + base.Command(DeployDischargeVerb, "<N>") + "; with --checkpoint, run " + base.Command(DeployDischargeCheckpointVerb, "<N>")},
 		{"deploy-validate-run", "--checkpoint", DeployDischargeCheckpointVerb, ""},
 		{"deploy-validate-run", "routed", "", "a function retro merge calls"},
 		{"deploy-validate-run", "cluster", "", "a part of deploy pvc"},

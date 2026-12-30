@@ -176,7 +176,7 @@ func TestRetroBackfill(t *testing.T) {
 	whole := k.get(at["anchors"])
 	text := strings.Replace(whole, "```\n", "```\nmine\n", 1)
 	k.put(at["anchors"], text)
-	k.want("another change of the file", 2, "", backfill, three, "holds a change that is not this sprint's backfill")
+	k.want("another change of the file", 2, "", backfill, three, "holds a change that is not this sprint's backfill: commit it or put it back, then run `scripts/ai-dlc/go/ai-dlc retro finish 3 7` again")
 	if k.get(at["anchors"]) != text {
 		t.Error("a refused backfill wrote")
 	}
@@ -209,7 +209,7 @@ func TestRetroBackfill(t *testing.T) {
 	text = strings.Replace(whole, "\n  sha: PENDING", "\n  note: a\r  sha: PENDING", 1)
 	k.put(at["anchors"], text)
 	k.git("commit", "-q", "-m", "a line end the fill does not cut at", "--", at["anchors"])
-	k.want("a sha its reader sees and the fill does not", 2, "", backfill, three, "gives no commit after the backfill")
+	k.want("a sha its reader sees and the fill does not", 2, "", backfill, three, "gives no commit after the backfill", "commit the file, then run `scripts/ai-dlc/go/ai-dlc retro finish 3 7` again")
 	if k.get(at["anchors"]) != text {
 		t.Error("a refused backfill wrote")
 	}

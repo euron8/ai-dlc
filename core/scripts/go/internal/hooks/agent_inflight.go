@@ -54,7 +54,7 @@ func agentFlightLaunchRow(w base.World, p Payload) Answer {
 		return Answer{Feedback: agentFlightAdvice(f, "the brief carries no `"+record.BriefDeliverableKey+" <path>` line with a path, and the spawn ledger row carries no mark_file.", false)}
 	}
 	if !at.Found {
-		return Answer{Feedback: agentFlightAdvice(f, "`"+round.WaitDispatchTsVerb+" "+f.Use+"` gives no ledger time: "+base.ShownName(at.Why), false)}
+		return Answer{Feedback: agentFlightAdvice(f, "`"+base.Command(round.WaitDispatchTsVerb, base.ShellWord(f.Use))+"` gives no ledger time: "+base.ShownName(at.Why), false)}
 	}
 	table, _, err := record.InflightRead(w)
 	if err != nil {
@@ -71,7 +71,7 @@ func agentFlightLaunchRow(w base.World, p Payload) Answer {
 	if res.Exit == 0 {
 		return Answer{}
 	}
-	return Answer{Feedback: agentFlightAdvice(f, "`"+record.SnapshotUpdateVerb+" "+op[0]+"` was refused: "+agentFirstLines(string(res.PrintedErr)),
+	return Answer{Feedback: agentFlightAdvice(f, "`"+base.Command(record.SnapshotUpdateVerb, op[0])+"` was refused: "+agentFirstLines(string(res.PrintedErr)),
 		res.Values[record.SnapshotRefusedKey] == record.SnapshotRefusedRowExists)}
 }
 

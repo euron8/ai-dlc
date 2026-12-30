@@ -198,6 +198,8 @@ and why to `_bmad-output/planning-artifacts/s<N>/changelog-<artifact>.md` -- the
 sprint's slot, NEVER the durable artifact. A story's changelog stays inline in the
 story, which already carries its sprint in its directory. See `steps/_gate-procedures.md`,
 "Where a changelog is written".
+A story's changelog is written by its repair passes, and nothing is appended to a story after the
+terminal pass except by a recorded repair.
 READ AND FOLLOW `rule-bodies/rule-15.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
 
 **Carrier:** none -- WHETHER a changelog is written is still unmechanised: no gate reads one and no artifact schema holds it. Declared a GAP, not a decision that prose suffices. WHERE it is written is carried, by the distribution's Go test `TestChangelogInstructionsNameTheirPlace`, which fails on a prescribing site that names no place of the sprint -- that is the path, not the rule.

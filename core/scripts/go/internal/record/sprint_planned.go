@@ -2,6 +2,7 @@ package record
 
 import (
 	"fmt"
+	"strconv"
 
 	"ai-dlc/internal/base"
 )
@@ -23,7 +24,7 @@ func SprintLocked(w base.World, tree string, n int) (bool, error) {
 
 // SprintPlannedText is the refusal while the sprint after n waits as a planned one. One home: the id and the route to the retro.
 func SprintPlannedText(n int) string {
-	return fmt.Sprintf("sprint %d is planned and has not begun: %s holds what the split of the plan gives to it. Go on with `scripts/ai-dlc/go/ai-dlc deploy route next %d <DP id of the checkpoint>`, or with --operator-reply and the heading of the operator's message. "+
+	return fmt.Sprintf("sprint %d is planned and has not begun: %s holds what the split of the plan gives to it. Go on with `%s`, or with --operator-reply and the heading of the operator's message. "+
 		"To withdraw what is planned is the operator's decision: put it to the operator and wait. On that decision withdraw it as stories-test-strategy.md, section 2, says",
-		n+1, SprintLockedRel(n+1), n)
+		n+1, SprintLockedRel(n+1), base.Command("deploy route", "next", strconv.Itoa(n), "<DP id of the checkpoint>"))
 }

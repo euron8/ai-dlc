@@ -3,6 +3,7 @@ package round
 import (
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/seal"
 )
 
 // The verbs of the wait and of the mark (unit D4). The briefs print these words and the hooks match them.
@@ -10,7 +11,7 @@ const (
 	WaitVerb           = "round wait"
 	WaitStatusVerb     = "round wait-status"
 	WaitDispatchTsVerb = "round wait-dispatch-ts"
-	WaitMarkVerb       = "round mark"
+	WaitMarkVerb       = seal.MarkVerb
 	// WaitMarkRepairVerb is the words that close a serial repair record. It is text and no registered verb:
 	// the registered verb is WaitMarkVerb, and WaitMarkRepairFlag as its first argument selects this form.
 	WaitMarkRepairVerb = WaitMarkVerb + " " + WaitMarkRepairFlag
@@ -78,11 +79,7 @@ const waitProgram = mergeProgram
 // WaitCommand is a command line for one of this unit's verbs as a brief or a remedy prints it: the program,
 // the verb, then the words.
 func WaitCommand(verb string, words ...string) string {
-	out := waitProgram + " " + verb
-	for _, w := range words {
-		out += " " + w
-	}
-	return out
+	return base.Command(verb, words...)
 }
 
 func init() {

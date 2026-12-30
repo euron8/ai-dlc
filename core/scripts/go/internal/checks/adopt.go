@@ -65,7 +65,7 @@ func AdoptVerdictRun(w base.World, args []string) base.Result {
 	case a.Err != nil:
 		return base.Refuse(w, "%s: the declaration could not be read: %v", adoptProgram, a.Err)
 	case a.State == AdoptUndeclared:
-		fmt.Fprintf(w.Stderr, "PENDING spec-layer adoption undeclared; checks 29/30/31 cannot resolve a floor. Run '%s declare <sprint>'.\n", adoptProgram)
+		fmt.Fprintf(w.Stderr, "PENDING spec-layer adoption undeclared; checks 29/30/31 cannot resolve a floor. Run '%s <sprint>'.\n", base.Command(AdoptDeclareVerb))
 		return base.Result{Exit: 2, Values: adoptValues(AdoptUndeclared, "")}
 	case a.State == AdoptMalformed:
 		fmt.Fprintf(w.Stderr, "%s: %s\n", adoptProgram, AdoptProblemLine(*a.Problem))

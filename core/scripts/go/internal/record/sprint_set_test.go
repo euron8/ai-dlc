@@ -449,7 +449,7 @@ func TestSprintSetEndToEnd(t *testing.T) {
 	x.put(x.storyRel(3, "story-3-x.md"), storyText("done"))
 	x.put(x.storyRel(3, "story-4-1-903b-w.md"), storyText("done"))
 	r, out, _ := x.run(SprintDeriveVerb)
-	if r.Exit != 1 || !strings.Contains(out, "`ai-dlc sprint set --story <file> --add`") {
+	if r.Exit != 1 || !strings.Contains(out, "`scripts/ai-dlc/go/ai-dlc sprint set --story <file> --add`") {
 		t.Fatalf("derive over no entry: exit %d %s", r.Exit, out)
 	}
 	out, _ = x.set(0, "--planned-close", setTime, "--story", "story-4-1-903b-w.md", "--add", "--deferred-acs", "AC5,AC6")
@@ -960,7 +960,7 @@ func TestSprintSetAddsTheStoriesKey(t *testing.T) {
 	x.put(implView, setTop)
 	x.put(planView, setTop)
 	r, out, errOut := x.run(SprintDeriveVerb)
-	if r.Exit != 1 || !strings.Contains(out, "`ai-dlc sprint set --story <file> --add`") {
+	if r.Exit != 1 || !strings.Contains(out, "`scripts/ai-dlc/go/ai-dlc sprint set --story <file> --add`") {
 		t.Fatalf("derive: exit %d %s%s", r.Exit, out, errOut)
 	}
 	out, _ = x.set(0, "--story", setFile, "--add")

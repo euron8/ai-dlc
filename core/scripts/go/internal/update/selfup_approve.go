@@ -8,6 +8,11 @@ import (
 	"ai-dlc/internal/base"
 )
 
+// gateLine is the command that runs the gate again over this push's range.
+func (p *selfupPush) gateLine() string {
+	return NextStep(SelfupGateVerb, "--dist", p.refs.Dist.Dir(), p.refs.Base, p.refs.Theirs, p.refs.Proj.Root())
+}
+
 // approved finds the gate record of this range and holds every file it rests on against the project. refusal is ""
 // when the record allows the push; what cannot be read is an error. touched is the paths a commit of ours has
 // already written.
@@ -17,7 +22,7 @@ func (p *selfupPush) approved(plan selfupPlan, touched []string) (refusal string
 		return "", err
 	}
 	if rec == nil {
-		return "NO-RECORD no gate record is for this range: run `" + SelfupGateVerb + "` before anything is written", nil
+		return "NO-RECORD no gate record is for this range: run `" + p.gateLine() + "` before anything is written", nil
 	}
 	if !p.made {
 		p.note.Record, p.record = rel, text

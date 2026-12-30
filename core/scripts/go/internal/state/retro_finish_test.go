@@ -254,7 +254,7 @@ func TestRetroCommit(t *testing.T) {
 	head := k.git("rev-parse", "HEAD")
 	k.want("an audit that could not run", 2, "", RetroCommit, []string{"3"}, "COMMIT: HARD_BLOCK rule-file audit unevaluable; nothing committed")
 	k.put("CLAUDE.md", "# Rules\n\nRead it [BL-12].\nAlways read it, when you can.\n\nSince 2026-01-02 it holds.\n")
-	out := k.want("a gating finding", 1, "rule-files", RetroCommit, []string{"3"}, "COMMIT: HARD_BLOCK rule-file audit", "  EMBEDDED_DATE: CLAUDE.md:6: ", "then re-run commit")
+	out := k.want("a gating finding", 1, "rule-files", RetroCommit, []string{"3"}, "COMMIT: HARD_BLOCK rule-file audit", "  EMBEDDED_DATE: CLAUDE.md:6: ", "then re-run `scripts/ai-dlc/go/ai-dlc retro commit 3`")
 	if strings.Contains(out, "NOT JUDGED") || strings.Contains(out, " files\n") {
 		t.Errorf("more than the findings that hold the commit:\n%s", out)
 	}
@@ -481,7 +481,7 @@ func TestRetroFinishRefused(t *testing.T) {
 		w.Stdout.Write([]byte("REMEDY: do " + strings.Join(args, " ") + "\n"))
 		return base.Result{Exit: 1}
 	})
-	k.want("the gate refuses", 1, "rotation-refused", RetroFinish, []string{"3", "7"}, "REMEDY: do --sprint s3 --apply", "refused; apply its printed remedy")
+	k.want("the gate refuses", 1, "rotation-refused", RetroFinish, []string{"3", "7"}, "REMEDY: do --sprint s3 --apply", "refused; apply its printed remedy and re-run `scripts/ai-dlc/go/ai-dlc retro finish 3 7`")
 	if k.git("rev-parse", "HEAD") != head || k.git("rev-parse", "origin/main") != head {
 		t.Error("a refused run committed or pushed")
 	}
@@ -507,5 +507,5 @@ func TestRetroFalsifiersNoRules(t *testing.T) {
 	basetest.Beside(t)
 	k := retroNew(t)
 	k.put("docs/escalations/pending"+".md", "## [2026-01-02T00:00Z] b\n**Status:** HARD_BLOCK\nFalsifier: `cat f.txt`\n")
-	k.want("no rules", 2, "", RetroFalsifiers, []string{"3"}, "could not be read: ask `ai-dlc ")
+	k.want("no rules", 2, "", RetroFalsifiers, []string{"3"}, "could not be read: ask `scripts/ai-dlc/go/"+"ai-dlc ")
 }

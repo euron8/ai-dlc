@@ -80,7 +80,7 @@ func sprintRollKeep(vals map[string]string) (keep map[string]string, ok bool) {
 
 // command is the whole line that makes this call with other answers.
 func (a sprintRollAsk) command(keep map[string]string) string {
-	line := fmt.Sprintf("  scripts/ai-dlc/go/ai-dlc sprint roll --sprint %d", a.Sprint)
+	line := fmt.Sprintf("%s --sprint %d", base.Command(SprintRollVerb), a.Sprint)
 	add := func(flag, value string) {
 		if value != "" {
 			line += " " + flag + " " + sprintSetWord(value)
@@ -104,7 +104,8 @@ func (a sprintRollAsk) command(keep map[string]string) string {
 
 // sprintRollClosing is the remedy for a view that is not closed: the close, whole, with what a close block of that
 // sprint already records and what the close would lose of it; or, where `sprint close` would refuse every call, what has to be mended first.
-func sprintRollClosing(views []sprintRollView, n int, root string) []string {
+func sprintRollClosing(views []sprintRollView, n int, ask sprintRollAsk) []string {
+	again := ask.command(ask.Keep)
 	var block *sprintClosed
 	var others []string // the places of the close blocks that read otherwise
 	for _, v := range views {
@@ -115,10 +116,10 @@ func sprintRollClosing(views []sprintRollView, n int, root string) []string {
 		case v.Sprint != n:
 			why = fmt.Sprintf("the views stand on different sprints, and %s holds sprint %d", v.Path, v.Sprint)
 		case !v.HasStatus:
-			return append([]string{"Remedy: `ai-dlc sprint close` closes it once each view has a status."}, sprintNoStatusLine(v.Path)...)
+			return append([]string{"Remedy: `" + base.Command(SprintCloseVerb) + "` closes it once each view has a status."}, sprintNoStatusLine(v.Path)...)
 		}
 		if why != "" {
-			return []string{"Remedy: `ai-dlc sprint close` cannot close it: " + why + ". One of the files has to be mended first; then re-run roll."}
+			return []string{"Remedy: `" + base.Command(SprintCloseVerb) + "` cannot close it: " + why + ". One of the files has to be mended first; then re-run `" + again + "`."}
 		}
 		for i := range v.Closes {
 			if v.Closes[i].Sprint != n {
@@ -131,8 +132,8 @@ func sprintRollClosing(views []sprintRollView, n int, root string) []string {
 			}
 		}
 	}
-	line := fmt.Sprintf("  scripts/ai-dlc/go/ai-dlc sprint close --sprint %d", n)
-	out := []string{"Remedy: close it after its retro, then re-run roll."}
+	line := fmt.Sprintf("  %s --sprint %d", base.Command(SprintCloseVerb), n)
+	out := []string{"Remedy: close it after its retro, then re-run `" + again + "`."}
 	if block == nil {
 		line += ` --evidence "<what proves the sprint closed>"`
 	} else {
@@ -161,8 +162,8 @@ func sprintRollClosing(views []sprintRollView, n int, root string) []string {
 			out = append(out, fmt.Sprintf("The close block at %s reads otherwise and is replaced too: what it alone records has to go into the command.", o))
 		}
 	}
-	if root != "" {
-		line += " --root " + sprintSetWord(root)
+	if ask.Root != "" {
+		line += " --root " + sprintSetWord(ask.Root)
 	}
 	return append(out, line)
 }
@@ -296,7 +297,7 @@ func sprintCloseValue(v string) (value string, ok bool) {
 // other answers of keep stay.
 func sprintRollAnswers(ask sprintRollAsk, keep map[string]string, differ map[string]bool) []string {
 	if len(differ) == 0 {
-		return []string{"The call without it:", ask.command(keep)}
+		return []string{"The call without it:", "  " + ask.command(keep)}
 	}
 	freeze, view, may := maps.Clone(keep), maps.Clone(keep), 0
 	for name, stands := range differ {
@@ -308,9 +309,9 @@ func sprintRollAnswers(ask sprintRollAsk, keep map[string]string, differ map[str
 	}
 	var out []string
 	if may > 0 {
-		out = append(out, "To keep the freeze:", ask.command(freeze))
+		out = append(out, "To keep the freeze:", "  "+ask.command(freeze))
 	}
-	out = append(out, "To keep the view:", ask.command(view))
+	out = append(out, "To keep the view:", "  "+ask.command(view))
 	if may > 1 {
 		out = append(out, "Each view may stand under the other flag: the two need not get the same answer.")
 	}
@@ -331,7 +332,7 @@ func sprintIsBmadCopy(s *SprintSchema, data []byte) bool {
 // sprintRollPlan decides a roll with no write: every view's step, and every refusal, line by line. A refusal
 // names its view and path and carries a remedy. Any refusal means nothing is written.
 func sprintRollPlan(s *SprintSchema, ask sprintRollAsk, views []sprintRollView) (steps []sprintRollStep, refusals [][]string) {
-	target := ask.Sprint
+	target, again := ask.Sprint, ask.command(ask.Keep)
 	refuse := func(lines ...string) { refusals = append(refusals, lines) }
 	// A view ahead of the target would be rolled backward.
 	for _, v := range views {
@@ -376,7 +377,7 @@ func sprintRollPlan(s *SprintSchema, ask sprintRollAsk, views []sprintRollView) 
 			}
 		}
 		refuse(sprintDisagreeText(compared) + " Remedy: make " + strings.Join(paths, " and ") +
-			" carry the same `sprint:` and `status:`, then re-run roll.")
+			" carry the same `sprint:` and `status:`, then re-run `" + again + "`.")
 	}
 
 	keep, differ := map[string]string{}, map[string]bool{}
@@ -388,19 +389,19 @@ func sprintRollPlan(s *SprintSchema, ask sprintRollAsk, views []sprintRollView) 
 		}
 		if v.Status != "done" {
 			refuse(append([]string{fmt.Sprintf("%s view holds sprint %d with status '%s': refusing to roll forward to %d over a sprint that is not closed.",
-				v.View, v.Sprint, v.Status, target)}, sprintRollClosing(views, v.Sprint, ask.Root)...)...)
+				v.View, v.Sprint, v.Status, target)}, sprintRollClosing(views, v.Sprint, ask)...)...)
 			continue
 		}
 		if v.DirKind == sprintOther {
 			refuse(fmt.Sprintf(
-				"%s: %s exists and is not a directory, so roll cannot freeze sprint %d into it. Remedy: move %s aside, then re-run roll.",
-				v.View, v.SlotDir, v.Sprint, v.SlotDir))
+				"%s: %s exists and is not a directory, so roll cannot freeze sprint %d into it. Remedy: move %s aside, then re-run `%s`.",
+				v.View, v.SlotDir, v.Sprint, v.SlotDir, again))
 			continue
 		}
 		if v.Slot.Kind == sprintOther {
 			refuse(fmt.Sprintf(
-				"%s: the freeze slot %s exists and is not a file (a directory or a link that leads nowhere), so roll cannot freeze sprint %d into it. Remedy: move %s aside, then re-run roll.",
-				v.View, v.Slot.Path, v.Sprint, v.Slot.Path))
+				"%s: the freeze slot %s exists and is not a file (a directory or a link that leads nowhere), so roll cannot freeze sprint %d into it. Remedy: move %s aside, then re-run `%s`.",
+				v.View, v.Slot.Path, v.Sprint, v.Slot.Path, again))
 			continue
 		}
 		step := sprintRollStep{View: v.View, Path: v.Path}
@@ -410,14 +411,14 @@ func sprintRollPlan(s *SprintSchema, ask sprintRollAsk, views []sprintRollView) 
 			switch v.Bmad.Kind {
 			case sprintOther:
 				refuse(fmt.Sprintf(
-					"%s: %s is a planner's own status file and the place it would be moved to, %s, exists and is not a file (a directory or a link that leads nowhere). Remedy: move %s aside, then re-run roll.",
-					v.View, v.Slot.Path, v.Bmad.Path, v.Bmad.Path))
+					"%s: %s is a planner's own status file and the place it would be moved to, %s, exists and is not a file (a directory or a link that leads nowhere). Remedy: move %s aside, then re-run `%s`.",
+					v.View, v.Slot.Path, v.Bmad.Path, v.Bmad.Path, again))
 				continue
 			case sprintIsAFile:
 				if !bytes.Equal(v.Bmad.Data, v.Slot.Data) {
 					refuse(fmt.Sprintf(
-						"%s: %s is a planner's own status file and the place it would be moved to, %s, already exists with DIFFERENT bytes. Remedy: compare %s with %s; delete or rename the one that is not the planner run you want to keep, then re-run roll.",
-						v.View, v.Slot.Path, v.Bmad.Path, v.Slot.Path, v.Bmad.Path))
+						"%s: %s is a planner's own status file and the place it would be moved to, %s, already exists with DIFFERENT bytes. Remedy: compare %s with %s; delete or rename the one that is not the planner run you want to keep, then re-run `%s`.",
+						v.View, v.Slot.Path, v.Bmad.Path, v.Slot.Path, v.Bmad.Path, again))
 					continue
 				}
 				step.Remove, step.RemoveLike = v.Slot.Path, v.Bmad.Path

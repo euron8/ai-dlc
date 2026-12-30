@@ -848,3 +848,34 @@ func TestDeployPlannedWaits(t *testing.T) {
 	x.want("withdrawn", 0, "ok", id, nil, "8\n")
 	x.want("withdrawn, the retro", 0, "routed", DeployRoute, []string{"retro", "7", "DP-7-1"})
 }
+
+// A merge record that names what does not hold is not printed back: a squash off the trunk and a head off the branch ask for the
+// three values anew, and a head that is no commit here is fetched.
+func TestDeployRouteRecordThatDoesNotHold(t *testing.T) {
+	basetest.Beside(t)
+	x := nextBeside(t, basetest.OnlyThisTest)
+	rel := deployMergeRel("7")
+	other := x.git("commit-tree", "-p", x.head, "-m", "elsewhere", x.head+"^{tree}")
+	const anew = "`scripts/ai-dlc/go/ai-dlc deploy record-merge 7 <pr-number> <pr-head> <squash>`"
+	none := strings.Repeat("a", 40)
+	for _, c := range []struct{ label, head, squash, says string }{
+		{"the squash is off the trunk", x.head, other, "the squash " + other + " of " + rel + " is not on origin/main; run " + anew + " again"},
+		{"the head is off the branch", other, x.squash(), "the head " + other + " of " + rel + " is not in sprint; run " + anew + " again"},
+		{"the head is no commit", none, x.squash(), "the head " + none + " of " + rel + " is not a commit here; run `git fetch origin pull/12/head`, then the same command again"},
+	} {
+		x.put(rel, "12 "+c.head+" "+c.squash+"\n")
+		was, refs := x.files(), x.refs()
+		x.want(c.label, 1, "merge", DeployRoute, nextReply, c.says)
+		if x.same(c.label, was); x.refs() != refs {
+			t.Errorf("%s: a branch moved", c.label)
+		}
+	}
+}
+
+// A branch in a printed checkout is one word of a shell.
+func TestDeployCutCheckoutQuotes(t *testing.T) {
+	c := deployCut{n: "7", sprint: deployHolder{name: "wip;x"}}
+	if got, want := c.checkout(), "run `git checkout 'wip;x'`"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+}

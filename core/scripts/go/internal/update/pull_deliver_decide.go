@@ -151,7 +151,7 @@ func pullOverlapWords(pair pullPair, whole []string, files []pullApartNot) strin
 		pullNewWhy + ": the file was there and in no commit, and it is not what the release ships). Nothing was committed. Staging a file does not change this. "
 	if len(unrecorded) > 0 {
 		out += "For an unrecorded file that the pull itself wrote, move your own edits to it aside and run " + applyRun(PullRecordVerb, append([]string{pair.from, pair.theirs, "--"}, unrecorded...)...) +
-			" with only such files named, then deliver again. "
+			" with only such files named, then run " + pullDeliverAgain(pair, whole) + ". "
 	}
 	return out + "To commit a file whole, as it is now, your own edit in it included, name it with --whole; the commit and the pull request say so. For every file above: " +
 		pullDeliverAgain(pair, whole, all...) + ". To keep your edit out, save it elsewhere and take it out of the file first, then make it again after the deliver."

@@ -59,7 +59,7 @@ func TestPullSnapshotTake(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		took, err := pullSnapshotTake(r, k, theirs, "`again`", false, []string{"always"}, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) {
+		took, err := pullSnapshotTake(r, k, theirs, "`again`", "`deliver`", false, []string{"always"}, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) {
 			return rows, []byte("own\n"), nil
 		})
 		if err == nil {
@@ -286,7 +286,7 @@ func TestPullSnapshotCarry(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := pullSnapshotTake(r, k, t2, "`again`", false, nil, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) { return rows, nil, nil })
+		got, err := pullSnapshotTake(r, k, t2, "`again`", "`deliver`", false, nil, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) { return rows, nil, nil })
 		if err != nil || got.Carried != c.carried {
 			t.Errorf("%s: %+v %v", c.name, got, err)
 		}
@@ -323,7 +323,7 @@ func TestPullSnapshotCarry(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := pullSnapshotTake(r, k, t2, "`again`", false, nil, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) { return rows, nil, nil }); err != nil || got.Step != pullSnapAgain {
+		if got, err := pullSnapshotTake(r, k, t2, "`again`", "`deliver`", false, nil, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) { return rows, nil, nil }); err != nil || got.Step != pullSnapAgain {
 			t.Errorf("%q: %+v %v", text, got, err)
 		} else {
 			must(t, pullDeliveredGone(r, got))

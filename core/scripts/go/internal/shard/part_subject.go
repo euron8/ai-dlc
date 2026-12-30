@@ -348,7 +348,7 @@ func partSubjFromTree(w base.World, readOnly bool, m *PartSubjectMapped) (first 
 // partSubjFirstBase is the base of a sprint's first map: where its branch left the trunk.
 func partSubjFirstBase(w base.World, readOnly bool, m *PartSubjectMapped) *PartDocRefusal {
 	if readOnly {
-		return partSubjState("no subject manifest at %s; the subject's first `"+PartSubjectMapVerb+" %s` writes it", m.Manifest, m.sprint)
+		return partSubjState("no subject manifest at %s; the subject's first `%s` writes it", m.Manifest, base.Command(PartSubjectMapVerb, m.sprint))
 	}
 	trunk := partSubjTrunk(w)
 	if _, ok := partDocGitLine(w, m.Root, "rev-parse", "--verify", "--quiet", trunk+"^{commit}"); !ok {
@@ -510,13 +510,13 @@ func partSubjKeep(w base.World, path string, data []byte, mode uint32) (undo fun
 }
 
 // partSubjMapAt is a document mapped at the subject's base, written as the verb takes it.
-func partSubjMapAt(doc, base string) string {
-	return "`" + PartMapVerb + " " + doc + " --scope-ref " + base + "`"
+func partSubjMapAt(doc, at string) string {
+	return "`" + base.Command(PartMapVerb, base.ShellWord(doc), "--scope-ref", base.ShellWord(at)) + "`"
 }
 
 // partSubjSplitAt is a document split into a directory, written as the verb takes it.
-func partSubjSplitAt(doc, dir, base string) string {
-	return "`" + PartSplitVerb + " " + doc + " " + dir + " --scope-ref " + base + "`"
+func partSubjSplitAt(doc, dir, at string) string {
+	return "`" + base.Command(PartSplitVerb, base.ShellWord(doc), base.ShellWord(dir), "--scope-ref", base.ShellWord(at)) + "`"
 }
 
 // partSubjWrite writes a subject split's files. It gives back the sections made and, also beside a refusal,
@@ -608,7 +608,7 @@ func PartSubjectAssemble(w base.World, dir string) (done []PartSubjectAssembled,
 	file := dir + "/.subject"
 	at, is, err := partDocFileAt(w, file)
 	if err != nil || !is {
-		return nil, partSubjCannot("no subject split record at %s; run `"+PartSubjectSplitVerb+" <N> %s` first", file, dir)
+		return nil, partSubjCannot("no subject split record at %s; run `%s` first", file, base.Command(PartSubjectSplitVerb, "<N>", base.ShellWord(dir)))
 	}
 	raw, err := w.FS.ReadFile(at)
 	if err != nil {
