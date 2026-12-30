@@ -52,6 +52,11 @@ func TestSessionPreflight(t *testing.T) {
 	dist, distOut := sessionTestPreflight(t)
 	inst, instOut := sessionTestPreflight(t, basetest.Installed())
 	ok := sessionTestSnapshot(sessionTestStepLine+"- branch: work/seven\n"+sessionTestGateLine, "")
+	for _, w := range []base.World{dist, inst} {
+		syncTestPut(t, w, record.OutputName+"/"+record.SnapshotName, ok)
+	}
+	// The files are compared in every row. What git holds is compared once, over all rows: no row writes there.
+	distGit, instGit := sessionTestGitState(t, dist), sessionTestGitState(t, inst)
 	sub := func(old, new string) string {
 		if !strings.Contains(ok, old) {
 			t.Fatalf("%q is not in the snapshot", old)
@@ -97,7 +102,7 @@ func TestSessionPreflight(t *testing.T) {
 			w := at.w
 			from, fromErr := len(at.out.Stdout()), len(at.out.Stderr())
 			syncTestPut(t, w, record.OutputName+"/"+record.SnapshotName, c.text)
-			before := sessionTestTree(t, w)
+			before := syncTestTree(t, w, ".")
 			r := SessionPreflight(w, nil)
 			out, errs := at.out.Stdout()[from:], at.out.Stderr()[fromErr:]
 			if r.Exit != c.exit || r.Values[sessionCheck] != c.check {
@@ -112,11 +117,13 @@ func TestSessionPreflight(t *testing.T) {
 			if (r.Exit == 0) != strings.Contains(out, "PREFLIGHT OK") {
 				t.Errorf("%s: exit %d with %q", name, r.Exit, out)
 			}
-			if sessionTestTree(t, w) != before {
+			if syncTestTree(t, w, ".") != before {
 				t.Errorf("%s: it wrote something", name)
 			}
 		}
 	}
+	sessionTestSame(t, "git, the distribution", distGit, sessionTestGitState(t, dist))
+	sessionTestSame(t, "git, installed", instGit, sessionTestGitState(t, inst))
 }
 
 // Check 7 needs both halves: the last step, and a sprint that is closed.

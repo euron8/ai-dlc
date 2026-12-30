@@ -860,7 +860,7 @@ func refusalRows(t *testing.T, mine func() bool) {
 		must(t, os.Remove(k.one))
 		k.commit()
 		k.mark(t, func(m *applyMarker) { m.Base, m.Theirs = k.th, k.drops })
-		c := on("arrived", k.types("arrived", []string{PullApplyVerb, k.th, k.drops}, 1), cmd("pull finish", k.drops, k.drops))
+		c := on("arrived", k.types("arrived", []string{PullApplyVerb, k.th, k.drops}, 1), cmd("pull finish", k.th, k.drops))
 		k.types("the finish", c[0], 0)
 		if k.read(filepath.Join(k.w.Root, applyMarkerRel)) != "" {
 			t.Error("the mark stands after it")

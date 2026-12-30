@@ -75,7 +75,7 @@ func (a *applyPull) finish() (ApplyReport, error) {
 			}
 			a.rep.Rows = append(a.rep.Rows, applyRowOf(ApplyDecide, "restamp-base-mismatch", StampRel,
 				"the project was written by a pull from %s, and it is stamped with %s, so the merges between the two were not told. Nothing was written. Run %s first",
-				base.ShownName(marker.Base), base.ShownName(stamp.Commit.Value), applyForms{stamp.Commit.Value, a.req.Theirs, a.req.Carried}.next(applyNextApply)))
+				base.ShownName(marker.Base), base.ShownName(stamp.Commit.Value), applyForms{Base: stamp.Commit.Value, Theirs: a.req.Theirs, Carried: a.req.Carried}.next(applyNextApply)))
 			return a.stop(ApplyMismatch)
 		}
 	}
@@ -149,7 +149,9 @@ func (a *applyPull) flags() []string {
 }
 
 // shown is the pull as its caller named it, for the commands of rows.
-func (a *applyPull) shown() applyForms { return applyForms{a.req.Base, a.req.Theirs, a.req.Carried} }
+func (a *applyPull) shown() applyForms {
+	return applyForms{Base: a.req.Base, Theirs: a.req.Theirs, Carried: a.req.Carried}
+}
 
 func (a *applyPull) coreTree(ref string) (string, error) {
 	id, there, err := a.refs.Dist.Blob(ref, "core")
@@ -184,11 +186,56 @@ func (a *applyPull) goTreeOwed() (tree string, why map[string]string, err error)
 	return "", nil, nil
 }
 
+// baseGone is what a stopped finish says whose mark names a base that this clone does not give. The stamp names the release already, so a
+// person who takes the mark away without a look at the files would have the ones that were never written pass.
+func (a *applyPull) baseGone(m applyMarker, err error) error {
+	return fmt.Errorf("%s stands, and this clone does not give %s, the release it names as the base, so what the pull has not written cannot be told: fetch that release into %s, then run this again. Where no upstream has it any more, look at each file of the release %s by hand, then remove %s: %w",
+		applyMarkerRel, base.ShownName(m.Base), base.ShownName(a.refs.Dist.Dir()), base.ShownName(m.Theirs), applyMarkerRel, err)
+}
+
+// stampBack is how the stamp that names from, of before the pull, comes back.
+func (a *applyPull) stampBack(from string) string {
+	at, was, err := pullBaseStamp(a.refs.Proj, a.refs.Theirs)
+	switch {
+	case err != nil || !was.names(from):
+		return "put " + from + " back into the `commit:` line of " + StampRel
+	case at == "HEAD":
+		return "`git checkout HEAD -- " + StampRel + "`"
+	}
+	return "`git show " + at + ":" + StampRel + " > " + StampRel + "`"
+}
+
 // finishRows makes every check of the tree. A WORKLIST row holds the stamp.
 func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, files map[string]DistFile, theirs string) error {
 	say := func(rows ...ApplyRow) { a.rep.Rows = append(a.rep.Rows, rows...) }
 	refs := a.shown()
 	again := "Then run " + refs.next(applyNextFinish)
+	at, err := a.stamped(stamp)
+	if err != nil {
+		return err
+	}
+	// Which files still wait for the pull is told against the release it began at. Any other base would find none. That is the release
+	// the stamp names, but for a finish that was stopped after it had stamped: the mark alone still tells it.
+	began, named, stamped := at, stamp.Commit.Value, false
+	if flying {
+		held, err := a.trees(at)
+		if err != nil {
+			return err
+		}
+		wrote, err := a.trees(marker.Theirs)
+		if err != nil {
+			return err
+		}
+		stamped = held == wrote
+	}
+	if stamped {
+		if began, err = a.refs.Dist.Commit(marker.Base); err != nil {
+			return a.baseGone(marker, err)
+		}
+		if named = marker.Base; began != at {
+			refs.Back = a.stampBack(began)
+		}
+	}
 
 	tree, _, err := a.goTreeOwed()
 	if err != nil {
@@ -202,12 +249,7 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 	if err != nil {
 		return err
 	}
-	// Which files still wait for the pull is told against the release the stamp names. Any other base would find none.
-	at, err := a.stamped(stamp)
-	if err != nil {
-		return err
-	}
-	from, err := a.coreTree(at)
+	from, err := a.coreTree(began)
 	if err != nil {
 		return err
 	}
@@ -232,8 +274,8 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 	case at == a.refs.Theirs && !flying:
 		say(applyRowOf(ApplyWorklist, "finish-base-unverified", StampRel, "the stamp names %s already and no pull is in flight, so an earlier finish did this. What is left is to deliver, which looks whether each file is there", base.ShownName(a.req.Theirs)))
 	default:
-		say(applyRowOf(ApplyWorklist, "finish-base-unverified", StampRel, "the stamp names %s and this command names %s as the base, whose core files are others, so what the pull has not written cannot be told. Run %s",
-			base.ShownName(stamp.Commit.Value), base.ShownName(a.req.Base), applyForms{stamp.Commit.Value, a.req.Theirs, a.req.Carried}.next(applyNextFinish)))
+		say(applyRowOf(ApplyWorklist, "finish-base-unverified", StampRel, "the pull began at %s and this command names %s as the base, whose core files are others, so what the pull has not written cannot be told. Run %s",
+			base.ShownName(named), base.ShownName(a.req.Base), applyForms{Base: named, Theirs: a.req.Theirs, Carried: a.req.Carried}.next(applyNextFinish)))
 	}
 
 	for _, f := range missing {

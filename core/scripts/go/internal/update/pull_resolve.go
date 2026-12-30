@@ -68,6 +68,7 @@ func pullResolve(w base.World, args []string, declared pullDeclared) base.Result
 	if why != nil {
 		fmt.Fprintf(w.Stderr, "%s: whether the range delivers anything could not be told, so it is not taken as empty: %v\n", PullResolveVerb, why)
 	}
+	pullLeftoversTell(w, p, d, f)
 	if open == "" && why == nil {
 		fmt.Fprintf(w.Stdout, "EMPTY-RANGE base=%s theirs=%s %s\n", f.Base, f.Theirs, pullEmptySentence)
 		return base.Result{Values: map[string]string{"outcome": "empty-range"}}
@@ -160,6 +161,11 @@ func pullRangeOpen(w base.World, p Proj, d *Dist, stamp Stamp, from, theirs stri
 // pullOldCopy says whether the project's file at a script's flat place is a copy that a release up to theirs shipped as
 // that script. A link is the project's own. What a clone without its whole history does not show is an error.
 func pullOldCopy(p Proj, d *Dist, theirs, old string) (bool, error) {
+	return pullShipped(p, d, theirs, old, "core/"+old)
+}
+
+// pullShipped is that, for the core file core and any place a project had it at.
+func pullShipped(p Proj, d *Dist, theirs, old, core string) (bool, error) {
 	info, there, err := p.Lstat(old)
 	if err != nil || !there || !info.IsRegular {
 		return false, err
@@ -168,7 +174,6 @@ func pullOldCopy(p Proj, d *Dist, theirs, old string) (bool, error) {
 	if err != nil || !there {
 		return false, err
 	}
-	core := "core/" + old
 	list := d.Git(nil, "--literal-pathspecs", "rev-list", "--objects", "--full-history", theirs, "--", core)
 	if list.Err != nil || list.Exit != 0 {
 		return false, fmt.Errorf("the history of %s could not be read%s", base.ShownName(core), distSaid(list))

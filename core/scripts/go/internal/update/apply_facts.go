@@ -68,7 +68,7 @@ func applyProjectSide(p Proj, rel string) (applySide, error) {
 // facts makes every reading the plan rests on. now is the files of theirs. An error is a reading that failed, and then nothing is written.
 func (a *applyPull) facts(now map[string]DistFile) (applyFacts, error) {
 	none := applyFacts{}
-	f := applyFacts{Refs: applyForms{a.refs.Base, a.refs.Theirs, a.req.Carried}}
+	f := applyFacts{Refs: applyForms{Base: a.refs.Base, Theirs: a.refs.Theirs, Carried: a.req.Carried}}
 	d := a.refs.Dist
 	// The project's copies are read before they are classified, and each write asks for the copy read here: an edit made
 	// at any time after this is seen by the classifier, or refuses the write.

@@ -197,8 +197,8 @@ func TestApplyFinish(t *testing.T) {
 			put(t, k.w.Root, "scripts/ai-dlc/go/go.incoming.12", "tree "+k.r.Theirs+":core/scripts/go\n\na.go\n")
 		}, outcome: ApplyFinished, codes: append([]string{"stray-removed"}, done...)},
 		{name: "the project's own file under such a name", change: func(t *testing.T) { put(t, k.w.Root, "scripts/ai-dlc/go/go.incoming.12", "x") }, outcome: ApplyWithheld, codes: []string{"finish-go-tree"}, says: "go.incoming.12"},
-		{name: "a stamp at another release", change: func(t *testing.T) { put(t, k.w.Root, StampRel, stamp(k.r.Theirs)) }, outcome: ApplyWithheld, codes: []string{"finish-base-unverified"}, says: "pull finish " + k.r.Theirs + " " + k.r.Theirs},
-		{name: "and the command that row names", change: func(t *testing.T) { put(t, k.w.Root, StampRel, stamp(k.r.Theirs)) }, request: func(r *ApplyRequest) { r.Base = k.r.Theirs }, outcome: ApplyFinished, codes: done},
+		{name: "stamped, and the mark still stands", change: func(t *testing.T) { put(t, k.w.Root, StampRel, stamp(k.r.Theirs)) }, outcome: ApplyFinished, codes: done},
+		{name: "and the release given as its own base", change: func(t *testing.T) { put(t, k.w.Root, StampRel, stamp(k.r.Theirs)) }, request: func(r *ApplyRequest) { r.Base = k.r.Theirs }, outcome: ApplyWithheld, codes: []string{"finish-base-unverified"}, says: "pull finish " + k.r.Base + " " + k.r.Theirs},
 		{name: "a second finish", change: func(t *testing.T) {
 			put(t, k.w.Root, StampRel, stamp(k.r.Theirs))
 			must(t, os.Remove(filepath.Join(k.w.Root, applyMarkerRel)))

@@ -109,16 +109,15 @@ func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result
 }
 
 // pullOtherInFlight stops an apply while the pull of another release stands unfinished, or anything else does that the write would
-// stop on: the questions, the branch and the records are still that pull's. marked: an apply of this release has begun. A mark that a
-// finished pull left says nothing of this one.
+// stop on: the questions, the branch and the records are still that pull's. marked: an apply of this release has begun.
 func pullOtherInFlight(w base.World, d *Dist, pair pullPair) (marked bool, err error) {
 	a, err := applyOpen(w, ApplyRequest{Dist: d, Base: pair.from, Theirs: pair.theirs, proj: pair.proj})
 	if err != nil {
 		return false, err
 	}
-	_, stop := a.flight()
+	f, stop := a.flight()
 	marked, there, err := a.marked()
-	if stop != nil && err == nil && there && !marked {
+	if stop != nil && err == nil && there && (!marked || f.stopped) {
 		return false, &pullRefused{What: "apply-pull-unfinished", Exit: 1, Told: stop.Error()}
 	}
 	return marked, errors.Join(stop, err)

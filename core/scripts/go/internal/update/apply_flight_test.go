@@ -34,13 +34,18 @@ func TestApplyFlight(t *testing.T) {
 	k.commit()
 	refused("and committed")
 
-	// Finished, and the next one starts at it. A marker that outlived its finish holds nothing.
+	// Finished, and the next one starts at it. A marker that outlived its finish holds it until that finish has run again.
 	marker, err := os.ReadFile(k.at(applyMarkerRel))
 	must(t, err)
 	k.finish("the first", k.first)
 	put(t, k.w.Root, applyMarkerRel, string(marker))
 	next := k.next
 	next.Base = k.first.Theirs
+	held := k.held(t)
+	if rep, err := k.bring(k.w, next); err == nil || rep.Wrote || !strings.Contains(err.Error(), NextStep(applyNextFinish, k.first.Base, k.first.Theirs)) || !maps.Equal(held, k.held(t)) {
+		t.Errorf("over a mark that stands after its stamp: %+v %v", rep, err)
+	}
+	k.finish("the first, again", k.first)
 	_, err = k.bring(k.w, next)
 	must(t, err)
 	k.finish("the next, from the first", next)
@@ -82,7 +87,7 @@ func TestApplyFlightSame(t *testing.T) {
 		{"this pull", k.first.Base, k.first.Theirs, true, ""},
 		{"from another base", k.next.Theirs, k.first.Theirs, false, ""},
 		{"to the release the stamp names", k.first.Base, k.first.Base, false, ""},
-		{"the same, from a base the clone lacks", none, k.first.Base, false, ""},
+		{"the same, from a base the clone lacks", none, k.first.Base, false, "look at each file of the release " + k.first.Base + " by hand"},
 		{"to another release", k.first.Base, k.next.Theirs, false, "is not finished"},
 		{"to one with another template", k.first.Base, template, false, "is not finished"},
 		{"to a release the clone lacks", k.first.Base, none, false, "then run this again. To give"},
@@ -174,15 +179,13 @@ func TestApplyFlightArrived(t *testing.T) {
 	}
 	arrived("finished", "nothing to apply", "still stands")
 	put(t, k.w.Root, applyMarkerRel, string(marker))
-	after := k.first
+	arrived("the marker still stands", NextStep(applyNextFinish, k.first.Base, k.first.Theirs), "")
+	k.finish("as it was told", k.first)
 	stamp, _, err := StampRead(k.r.Proj)
 	must(t, err)
-	after.Base = stamp.Commit.Value
-	arrived("the marker still stands", NextStep(applyNextFinish, after.Base, after.Theirs), "")
-	k.finish("as it was told", after)
 	// The marker of a later pull: its own finish is named.
 	k.mark(t, func(m *applyMarker) { m.Base, m.Theirs = k.first.Theirs, k.next.Theirs })
-	arrived("a later pull is unfinished", NextStep(applyNextFinish, after.Base, k.next.Theirs), "")
+	arrived("a later pull is unfinished", NextStep(applyNextFinish, stamp.Commit.Value, k.next.Theirs), "")
 }
 
 func applyRowSays(rows []ApplyRow, code, says string) bool {

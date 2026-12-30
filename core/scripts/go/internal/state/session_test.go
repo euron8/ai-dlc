@@ -38,6 +38,12 @@ func sessionTestWorld(t *testing.T, opts ...basetest.Option) (base.World, *baset
 	t.Helper()
 	sessionTestHome(t)
 	w, c := basetest.World(t, opts...)
+	return sessionTestFirst(t, w), c
+}
+
+// sessionTestFirst gives a World its made-up name and its first commit.
+func sessionTestFirst(t *testing.T, w base.World) base.World {
+	t.Helper()
 	run := w.Run
 	w.Run = func(c base.Cmd) base.Out {
 		c.Env = append([]string{"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid",
@@ -47,7 +53,7 @@ func sessionTestWorld(t *testing.T, opts ...basetest.Option) (base.World, *baset
 	syncTestPut(t, w, "work.txt", "one\n")
 	sessionTestGit(t, w, "add", "-A")
 	sessionTestGit(t, w, "commit", "-q", "-m", "first")
-	return w, c
+	return w
 }
 
 func sessionTestWant(t *testing.T, label string, r base.Result, exit int, outcome string) {
