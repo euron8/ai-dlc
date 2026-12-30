@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // SprintSchema is the sprint status file's grammar, as the schema file states it. Every pattern is the

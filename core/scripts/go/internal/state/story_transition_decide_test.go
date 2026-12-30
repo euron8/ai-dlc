@@ -1,9 +1,12 @@
 package state
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
+
+	"ai-dlc/internal/record"
 )
 
 // Must-not 14, 34
@@ -250,5 +253,36 @@ func TestStoryTransitionUndo(t *testing.T) {
 		if got := storyTransitionUndo(wt, []string{"a", "b"}); got != want {
 			t.Errorf("%s: %s, want %s", wt, got, want)
 		}
+	}
+}
+
+// A view is the derive's own only when it read what the status judged and its write still stands.
+func TestStoryTransitionOthers(t *testing.T) {
+	views := []string{"i", "p"}
+	had := map[string]string{"i": "one", "p": "one"}
+	for _, c := range []struct {
+		name    string
+		now     map[string]string
+		derived []record.SprintDerived
+		want    string
+	}{
+		{"nothing written", had, nil, ""},
+		{"both written", map[string]string{"i": "two", "p": "two"}, []record.SprintDerived{{Path: "i", Was: "one", Data: "two"}, {Path: "p", Was: "one", Data: "two"}}, ""},
+		{"one written, the other untouched", map[string]string{"i": "two", "p": "one"}, []record.SprintDerived{{Path: "i", Was: "one", Data: "two"}}, ""},
+		{"an edit before the derive read it", map[string]string{"i": "one", "p": "two+"}, []record.SprintDerived{{Path: "p", Was: "one+", Data: "two+"}}, "p"},
+		{"an edit after the derive wrote it", map[string]string{"i": "one", "p": "two+"}, []record.SprintDerived{{Path: "p", Was: "one", Data: "two"}}, "p"},
+		{"an edit of a view not written", map[string]string{"i": "two", "p": "one+"}, []record.SprintDerived{{Path: "i", Was: "one", Data: "two"}}, "p"},
+		{"a view taken away", map[string]string{"i": "one"}, nil, "p"},
+		{"both edited", map[string]string{"i": "x", "p": "x"}, nil, "i p"},
+	} {
+		if got := strings.Join(storyTransitionOthers(views, had, c.now, c.derived), " "); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	if said := storyTransitionMixed("/w", views, []string{"p"}, []string{"i"}, nil); !strings.Contains(said, "something else wrote p while") || !strings.Contains(said, "this call wrote i and did not commit it") || !strings.Contains(said, "git -C '/w' diff HEAD -- i p") || strings.Contains(said, "checkout") {
+		t.Errorf("%q", said)
+	}
+	if said := storyTransitionMixed("/w", views, nil, nil, errors.New("no leave")); !strings.Contains(said, "is not known (no leave)") || strings.Contains(said, "checkout") {
+		t.Errorf("%q", said)
 	}
 }

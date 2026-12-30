@@ -3,12 +3,12 @@ package round
 import (
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/shard"
 )
 

@@ -2,10 +2,10 @@ package state
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The answers of the row verbs in Values["outcome"]: the first two of all three, `listed` of `strategy rows`,

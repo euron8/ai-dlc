@@ -2,10 +2,11 @@ package gate
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // verdictMost is how many of a rule's lines are shown under its verdict.

@@ -1,10 +1,10 @@
 package shard
 
 import (
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // CiteSpan is one citation found in a text.

@@ -2,11 +2,11 @@ package state
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The two vocabularies a suite's lines are read in, line by line. `0 passed` is no pass line. A summary row of

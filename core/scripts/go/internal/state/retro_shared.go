@@ -156,6 +156,10 @@ func retroEntryAt(w base.World, commit, path string) (kind, id string, err error
 
 // retroTopIsRoot refuses a project that is not the top directory of its git work tree: the names git prints
 // would then not be names from the root.
+//
+// A verb asks once. What ends the answer is a hook of the project, at a fetch, a checkout, an add or a commit, that takes
+// the git directory away or sets core.worktree; none of the verbs guards against that. A hook that commits or switches the
+// branch does not move the top.
 func retroTopIsRoot(w base.World) error {
 	top, err := retroGitLine(w, "rev-parse", "--show-toplevel")
 	if err != nil {

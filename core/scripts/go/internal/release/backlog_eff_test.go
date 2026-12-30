@@ -58,7 +58,7 @@ func effRun(t *testing.T, w base.World) *backlogRun {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &backlogRun{W: w, L: l, Base: backlogPushBase, MergeBase: strings.TrimRight(git(t, w, "merge-base", backlogPushBase, "HEAD"), "\n")}
+	return &backlogRun{W: w, L: l, Base: backlogPushBase, Head: strings.TrimRight(git(t, w, "rev-parse", "HEAD"), "\n"), MergeBase: strings.TrimRight(git(t, w, "merge-base", backlogPushBase, "HEAD"), "\n")}
 }
 
 // effCodes are a verdict's findings as `<rule> <label> <code>`.

@@ -1,10 +1,10 @@
 package round
 
 import (
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The run record: what one run of a story's canonical test command left, under keys that open with "run." and the

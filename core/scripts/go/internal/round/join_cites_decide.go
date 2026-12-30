@@ -1,11 +1,11 @@
 package round
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The files the `edit:` lines of a repair part cite. A cited token is a run of path letters that ends in a

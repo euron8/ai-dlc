@@ -2,11 +2,11 @@ package shard
 
 import (
 	"bytes"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The words an invocation is made of: tokens, commands of a chain, which command runs pytest, and the wrappers a

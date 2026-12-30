@@ -1,8 +1,9 @@
 package shard
 
 import (
-	"regexp"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The canonical-run grammar: which text of a `Canonical run:` value is the invocation, whether it records a run at

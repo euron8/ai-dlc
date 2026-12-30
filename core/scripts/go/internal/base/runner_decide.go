@@ -1,6 +1,7 @@
 package base
 
 import (
+	"iter"
 	"slices"
 	"strings"
 )
@@ -36,31 +37,22 @@ func pickVerb(names []string, args []string) (name string, n int) {
 	return name, n
 }
 
-// wordPrefixOf returns the first of names that clashes with name: one is the other's first words, whole
-// words, and the two are not the same name. "" for none.
-func wordPrefixOf(name string, names []string) string {
-	a := FieldsAwk(name)
-	for _, other := range names {
-		b := FieldsAwk(other)
-		short, long := a, b
-		if len(short) > len(long) {
-			short, long = long, short
-		}
-		if len(short) == 0 || len(short) == len(long) {
-			continue
-		}
-		same := true
-		for i := range short {
-			if short[i] != long[i] {
-				same = false
-				break
-			}
-		}
-		if same {
-			return other
+// wordPrefixOf returns the name that clashes with name: one is the other's first words, whole words, and the
+// two are not the same name. Of several it is the first in the order of their bytes, in whatever order names
+// gives them. "" for none. Every name is single-spaced words, as Register and Swap take no other.
+func wordPrefixOf(name string, names iter.Seq[string]) string {
+	clash := ""
+	for other := range names {
+		if (firstWordsOf(name, other) || firstWordsOf(other, name)) && (clash == "" || other < clash) {
+			clash = other
 		}
 	}
-	return ""
+	return clash
+}
+
+// firstWordsOf says whether short is the first words of long and not all of them.
+func firstWordsOf(short, long string) bool {
+	return short != "" && len(short) < len(long) && long[len(short)] == ' ' && long[:len(short)] == short
 }
 
 // StartsWithVerb says whether the words begin with one of the names: what the "a file names a verb" join

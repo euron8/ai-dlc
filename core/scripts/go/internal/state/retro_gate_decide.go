@@ -2,11 +2,11 @@ package state
 
 import (
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The five scripted arms of the retro gate.

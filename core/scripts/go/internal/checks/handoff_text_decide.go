@@ -1,9 +1,10 @@
 package checks
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The blanks a rule here takes for blanks, and nothing wider: the ASCII ones.

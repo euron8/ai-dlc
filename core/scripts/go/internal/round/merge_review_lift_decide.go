@@ -2,9 +2,10 @@ package round
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The rules the review merge reads from the project's own gate step and role files. A rule that is missing, or

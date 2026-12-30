@@ -2,10 +2,10 @@ package round
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // mergeReviewPattern is Check 1's pattern as the gate step file spells it. It is matched byte by byte, with

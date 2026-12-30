@@ -132,7 +132,8 @@ func mergePathAskSaid(w base.World, at, question string) (dir, said string, err 
 }
 
 // mergeLeadPlace is a directory of a repository, by its physical path, with what git printed there for the directory
-// every worktree shares. A verb that has it does not ask git again where a lead record lies.
+// every worktree shares. A verb that has it does not ask git again where a lead record lies. A command of the project ends
+// that answer: the one verb that runs one, `merge record run`, says there why it goes on with it.
 type mergeLeadPlace struct{ at, said string }
 
 // path is record.MergeLeadPath of that directory. With nothing said, git is asked.

@@ -920,9 +920,11 @@ between the previous retro's rotation and this sprint's start. Nothing else open
 it: the previous sprint's audit had already run when those events were written,
 and they left the live log before this one began. Skipping them is not a smaller
 audit, it is a clean report over a window nobody read, which is the failure the
-paragraph above names. Each such archive states its span in its first line; a
-`# Pipeline Flow Log` header there instead means the span was never written and
-the rotating session owes it.
+paragraph above names. The archive's span is its first line only when that line is a
+span line, `<!-- covers s<first>..s<last> -->`, which the rotating session writes by hand. Any
+other first line, the `# Pipeline Flow Log` header or a log entry, means the span was never
+written and the rotating session owes it; a first line that names the span in other words is
+rewritten in this form.
 
 **Rotation.** The flow log is append-only and is a Rule 25(c) log: a live log must
 hold only the current epoch, or the audit above reads all of history instead of

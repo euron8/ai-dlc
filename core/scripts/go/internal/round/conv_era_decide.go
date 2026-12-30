@@ -1,10 +1,11 @@
 package round
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The two sentences of the installed rulebook that open an era. A series is held to a rule only when its first

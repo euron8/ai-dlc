@@ -1,9 +1,10 @@
 package record
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // CaptureHeadLines is how many lines of a capture file make its head: a command line and a head line are

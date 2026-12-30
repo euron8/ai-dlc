@@ -133,6 +133,20 @@ func storyTransitionLinked(w base.World, wt, file string) string {
 	return ""
 }
 
+// storyTransitionHeld is what each view holds, by its path from the worktree; one that is not there has no entry.
+func storyTransitionHeld(w base.World, wt string, views []string) (map[string]string, error) {
+	held := map[string]string{}
+	for _, rel := range views {
+		b, err := w.FS.ReadFile(wt + "/" + rel)
+		if err == nil {
+			held[rel] = string(b)
+		} else if !base.NothingThere(err) {
+			return nil, fmt.Errorf("the view %s/%s cannot be read: %v", wt, rel, err)
+		}
+	}
+	return held, nil
+}
+
 // storyTransitionSync brings the two sprint-status views of the story's worktree up to date for the one story and
 // commits them, and nothing else. ok is false when it refused (exit 2, nothing touched) or failed (exit 1).
 func storyTransitionSync(w base.World, call storyTransitionCall) (res base.Result, ok bool) {
@@ -205,6 +219,11 @@ func storyTransitionSync(w base.World, call storyTransitionCall) (res base.Resul
 			return refuse("%s is a link or no regular file, so git cannot answer for %s; nothing written", base.ShownName(at), base.ShownName(file))
 		}
 	}
+	// Read before the status: with a clean status after it, this is what HEAD gave the views.
+	had, err := storyTransitionHeld(w, wt, present)
+	if err != nil {
+		return refuse("%v; nothing written", err)
+	}
 	// A file git ignores is listed too: it is untracked, and no commit could carry it.
 	out = storyTransitionGit(w, wt, append([]string{"--no-optional-locks", "--literal-pathspecs", "status", "--porcelain", "--untracked-files=all", "--ignored", "--", story.File}, views...)...)
 	if out.Err != nil || out.Exit != 0 {
@@ -218,38 +237,53 @@ func storyTransitionSync(w base.World, call storyTransitionCall) (res base.Resul
 	var said bytes.Buffer
 	quiet := w
 	quiet.Stdout, quiet.Stderr = &said, &said
-	if d := record.SprintDerive(quiet, []string{"--story", story.Key, "--root", wt}); d.Exit != 0 {
+	d, derived := record.SprintDeriveWrote(quiet, []string{"--story", story.Key, "--root", wt})
+	// Another process can write a view after the status, so the status no longer says whose the views' changes are. They
+	// are looked at again, right before the commit, and a view that holds anything but the derive's own is not committed.
+	now, err := storyTransitionHeld(w, wt, views)
+	var wrote []string
+	for i := range derived {
+		derived[i].Path = strings.TrimPrefix(derived[i].Path, wt+"/")
+		wrote = append(wrote, derived[i].Path)
+	}
+	others := storyTransitionOthers(views, had, now, derived)
+	if d.Exit != 0 {
 		w.Stderr.Write(said.Bytes())
 		for _, f := range d.Findings {
 			fmt.Fprintln(w.Stderr, base.FindingLine(f))
 		}
+		if err != nil || len(others) > 0 {
+			return storyTransitionFailed(w, StoryTransitionFailedDerive, "the derive answered exit %d in %s; no snapshot row written; %s", d.Exit, wt, storyTransitionMixed(wt, views, others, wrote, err)), false
+		}
 		return storyTransitionFailed(w, StoryTransitionFailedDerive, "the derive answered exit %d in %s; no snapshot row written; it may have changed the views: %s", d.Exit, wt, undo), false
 	}
-	var changed []string
-	for _, rel := range present {
-		out := storyTransitionGit(w, wt, "diff", "--quiet", "--", rel)
-		if out.Err != nil || out.Exit > 1 || out.Exit < 0 {
-			return storyTransitionFailed(w, StoryTransitionFailedCommit, "git diff failed in %s (%s); no snapshot row written; the views may be changed: %s", wt, storyTransitionSaid(out), undo), false
-		}
-		if out.Exit == 1 {
-			changed = append(changed, rel)
-		}
+	if err != nil || len(others) > 0 {
+		return storyTransitionFailed(w, StoryTransitionFailedCommit, "nothing was committed in %s and no snapshot row written; %s", wt, storyTransitionMixed(wt, views, others, wrote, err)), false
 	}
-	if len(changed) == 0 {
+	if len(wrote) == 0 {
 		return res, true
 	}
-	commit := storyTransitionGitCmd(wt, append([]string{"commit", "--only", "-q", "-m", storyTransitionSyncSubject + call.Story, "--"}, changed...)...)
+	// What to do with the views when no commit was made. The project's commit hooks run first and can take long, so they are
+	// looked at once more before a command that puts them back is given.
+	left := func() string {
+		now, err := storyTransitionHeld(w, wt, views)
+		if others := storyTransitionOthers(views, had, now, derived); err != nil || len(others) > 0 {
+			return storyTransitionMixed(wt, views, others, wrote, err)
+		}
+		return "the views are changed: " + undo
+	}
+	commit := storyTransitionGitCmd(wt, append([]string{"commit", "--only", "-q", "-m", storyTransitionSyncSubject + call.Story, "--"}, wrote...)...)
 	commit.Stderr = w.Stderr // what the project's commit hooks print goes to the caller as it comes
 	over := whenCut(w, func(w base.World) {
-		storyTransitionFailed(w, StoryTransitionFailedCommit, "ended by a signal while committing the view files in %s; no snapshot row written; if that commit was not made, the views are changed: %s", wt, undo)
+		storyTransitionFailed(w, StoryTransitionFailedCommit, "ended by a signal while committing the view files in %s; no snapshot row written; if that commit was not made, the views are changed; %s", wt, storyTransitionLook(wt, views))
 	})
 	out = w.Run(commit)
 	over()
 	if out.Err != nil {
-		return storyTransitionFailed(w, StoryTransitionFailedCommit, "the commit of the view files in %s was not run%s; no snapshot row written; the views are changed: %s", wt, base.ShownName(base.GitSaid(out)), undo), false
+		return storyTransitionFailed(w, StoryTransitionFailedCommit, "the commit of the view files in %s was not run%s; no snapshot row written; %s", wt, base.ShownName(base.GitSaid(out)), left()), false
 	}
 	if out.Exit != 0 {
-		return storyTransitionFailed(w, StoryTransitionFailedCommit, "committing the view files in %s failed; no snapshot row written; the views are changed: %s", wt, undo), false
+		return storyTransitionFailed(w, StoryTransitionFailedCommit, "committing the view files in %s failed; no snapshot row written; %s", wt, left()), false
 	}
 	return res, true
 }

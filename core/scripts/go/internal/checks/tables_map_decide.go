@@ -3,9 +3,10 @@ package checks
 import (
 	"bytes"
 	"fmt"
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // tablesTongue is one reading of letters and blanks. Two are asked, plain ASCII and one that also takes the

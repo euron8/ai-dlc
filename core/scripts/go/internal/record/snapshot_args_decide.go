@@ -1,12 +1,12 @@
 package record
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // snapshotUsageLines is the usage of every operation: a line that opens with an operation's name starts

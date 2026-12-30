@@ -2,10 +2,10 @@ package checks
 
 import (
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/record"
 )
 

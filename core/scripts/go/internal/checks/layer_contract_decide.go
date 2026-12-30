@@ -2,12 +2,12 @@ package checks
 
 import (
 	"errors"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The layer contract, read here alone. A line that is not in the form below is an error that names it: it is never

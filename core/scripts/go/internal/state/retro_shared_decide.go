@@ -2,9 +2,10 @@ package state
 
 import (
 	"bytes"
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // retroSprintRe is a sprint number as these verbs take it. It is written into directory names as given, so a

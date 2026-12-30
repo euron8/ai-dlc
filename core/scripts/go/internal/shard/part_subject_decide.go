@@ -43,6 +43,7 @@ type PartSubjectMapped struct {
 	bytes  map[string][]byte      // each file as it was mapped, by stem
 	bases  map[string]partDocBase // each mapped file as the base holds it, by path
 	spots  map[string]partDocSpot // where each directory asked about stands, by its path
+	gitDir map[string]string      // the git directory of Root's repository, by Root, once it was asked for
 }
 
 // Text is what the subject map verb prints.

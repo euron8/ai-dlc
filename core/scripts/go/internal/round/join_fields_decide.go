@@ -1,11 +1,11 @@
 package round
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The labelled lines of a repair record: the disposition key, a field's value, and the two lines a remediator

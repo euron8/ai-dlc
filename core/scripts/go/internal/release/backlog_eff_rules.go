@@ -84,21 +84,14 @@ func backlogEffTreeRel(r *backlogRun, path string) (string, error) {
 
 // backlogEffAt reads the entries a ledger held at the merge-base; tracked is false when it was not there.
 func backlogEffAt(r *backlogRun, rel string) (entries []backlogEffEntry, tracked bool, err error) {
-	ls := backlogGit(r.W, r.L.Top, "--literal-pathspecs", "ls-tree", "--name-only", "-z", r.MergeBase, "--", rel)
-	if ls.Err != nil || ls.Exit != 0 {
-		return nil, false, fmt.Errorf("the merge-base %s cannot be read for %s", r.MergeBase, rel)
+	data, had, err := r.filesOf().at(r.MergeBase, rel)
+	if err != nil || !had {
+		return nil, false, err
 	}
-	if len(ls.Stdout) == 0 {
-		return nil, false, nil
-	}
-	show := backlogGit(r.W, r.L.Top, "show", r.MergeBase+":"+rel)
-	if show.Err != nil || show.Exit != 0 {
-		return nil, false, fmt.Errorf("%s cannot be read at the merge-base %s", rel, r.MergeBase)
-	}
-	if !backlogText(show.Stdout) {
+	if !backlogText(data) {
 		return nil, false, fmt.Errorf("%s holds bytes that are not UTF-8 text at the merge-base %s", rel, r.MergeBase)
 	}
-	return backlogEffEntries(backlogParse(show.Stdout, r.L.Version)), true, nil
+	return backlogEffEntries(backlogParse(data, r.L.Version)), true, nil
 }
 
 // backlogEffVocabularyOf reads the vocabulary from the step files on disk.
@@ -170,7 +163,7 @@ func backlogEffTreeOf(r *backlogRun) backlogEffTree {
 			return out.Exit == 0, nil
 		},
 		Touched: func(path, phrase string) (bool, error) {
-			out := backlogGit(r.W, r.L.Top, "-c", "log.follow=false", "--literal-pathspecs", "log", "-S"+phrase, "--oneline", "-1", r.MergeBase+"..HEAD", "--", path)
+			out := backlogGit(r.W, r.L.Top, "-c", "log.follow=false", "--literal-pathspecs", "log", "-S"+phrase, "--oneline", "-1", r.MergeBase+".."+r.Head, "--", path)
 			if out.Err != nil || out.Exit != 0 { // a phrase that no commit touched is exit 0 and no line
 				return false, fmt.Errorf("the history of %s cannot be read%s", path, base.GitSaid(out))
 			}

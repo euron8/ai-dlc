@@ -2,10 +2,10 @@ package checks
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The capabilities a spec's kernel declares. One is declared by its own bullet, `- **CAP-<n>** ...`, outside

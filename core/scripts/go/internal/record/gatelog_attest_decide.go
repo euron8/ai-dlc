@@ -2,11 +2,11 @@ package record
 
 import (
 	"bytes"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // GatelogAttestState is what the log says of one sprint's attestation at one digest.

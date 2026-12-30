@@ -3,13 +3,13 @@ package hooks
 import (
 	"encoding/json"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/round"
 	"ai-dlc/internal/state"

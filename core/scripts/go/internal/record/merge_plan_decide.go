@@ -1,9 +1,10 @@
 package record
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // MergePlan is one gate-transition plan file, by what its name says.

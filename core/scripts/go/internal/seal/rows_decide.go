@@ -2,9 +2,9 @@ package seal
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/record"
 )
 

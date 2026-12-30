@@ -3,6 +3,7 @@ package derive
 import (
 	"sort"
 	"strings"
+	"sync"
 
 	"ai-dlc/internal/base"
 )
@@ -98,8 +99,8 @@ func tableRows(text string) []string {
 	return out
 }
 
-// tables is the embedded lists as the package reads them.
-var tables = parseTables(optionRows, endoptsRows, neverRows)
+// tables is the embedded lists as the package reads them, at the first question and not at every start.
+var tables = sync.OnceValue(func() optTables { return parseTables(optionRows, endoptsRows, neverRows) })
 
 func (t optTables) optArity(cmd, sub, token string) string { return t.arity[cmd+"|"+sub+"|"+token] }
 func (t optTables) optNever(cmd, sub, token string) string { return t.never[cmd+"|"+sub+"|"+token] }

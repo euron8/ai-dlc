@@ -2,9 +2,10 @@ package round
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The re-run of one part: `<part>.md@<ISO>` says a new remediator was dispatched for it at that time. The

@@ -2,10 +2,10 @@ package round
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // mergeReviewAdvisorRead is what a file's `advisor:` lines say.

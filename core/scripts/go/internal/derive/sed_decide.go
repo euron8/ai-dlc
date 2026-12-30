@@ -1,8 +1,9 @@
 package derive
 
 import (
-	"regexp"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // sed's writing verbs live inside the script argument, where no option-word check reaches them: the `w` and

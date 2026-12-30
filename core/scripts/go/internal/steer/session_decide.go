@@ -2,9 +2,9 @@ package steer
 
 import (
 	"bytes"
-	"regexp"
 	"unicode/utf8"
 
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/record"
 )
 

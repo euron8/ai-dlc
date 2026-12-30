@@ -2,9 +2,10 @@ package state
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // Opening the retro: what holds it back, and where the merged pull request ended on the sprint branch.

@@ -1,11 +1,11 @@
 package round
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // Where a gap fill landed: the section its edit stands in, and the decision that section cites. It is part of

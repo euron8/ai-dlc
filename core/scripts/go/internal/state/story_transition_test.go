@@ -288,7 +288,26 @@ type storyTransitionTree struct {
 	head                  string
 }
 
+// newStoryTransitionTree is a project whose story has a linked worktree of its own.
 func newStoryTransitionTree(t *testing.T, opts ...basetest.Option) *storyTransitionTree {
+	t.Helper()
+	f := newStoryTransitionOneTree(t, opts...)
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.git("", "worktree", "add", "-q", "--detach", tmp+"/wt")
+	return f.in(tmp + "/wt")
+}
+
+// in is the project with dir as the story's worktree.
+func (f *storyTransitionTree) in(dir string) *storyTransitionTree {
+	at := func(p string) string { return dir + strings.TrimPrefix(p, f.wt) }
+	return &storyTransitionTree{storyTransitionFx: f.storyTransitionFx, wt: dir, impl: at(f.impl), plan: at(f.plan), story: at(f.story), head: f.head}
+}
+
+// newStoryTransitionOneTree is that project with its own checkout as the story's worktree.
+func newStoryTransitionOneTree(t *testing.T, opts ...basetest.Option) *storyTransitionTree {
 	t.Helper()
 	f := newStoryTransitionFx(t, opts...)
 	const schema = "core/schemas/sprint-status.json"
@@ -314,12 +333,7 @@ func newStoryTransitionTree(t *testing.T, opts ...basetest.Option) *storyTransit
 	f.put(f.w.Root+"/other", "x\n")
 	f.git("", "add", "-A")
 	f.git("", "commit", "-q", "-m", "one")
-	tmp, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	wt := tmp + "/wt"
-	f.git("", "worktree", "add", "-q", "--detach", wt)
+	wt := f.w.Root
 	return &storyTransitionTree{storyTransitionFx: f, wt: wt,
 		impl: record.SprintViewPath(wt, record.SprintImplementation), plan: record.SprintViewPath(wt, record.SprintPlanning),
 		story: wt + "/" + dir + "/story-1-1-a.md", head: f.git(wt, "rev-parse", "HEAD")}
@@ -673,14 +687,104 @@ func TestStoryTransitionWorktreeFailures(t *testing.T) {
 		return run(c)
 	}
 	failed("the commit was not started", "commit", " was not run: git was not started: no room; no snapshot row written; the views are changed", f)
-	f = newStoryTransitionTree(t)
-	f.fail = func(argv []string) bool { return strings.Contains(strings.Join(argv, " "), " diff --quiet ") }
-	failed("the diff", "commit", "the views may be changed", f)
 
 	// The snapshot refuses after the views were committed: the answer says the commit stands.
 	f = newStoryTransitionTree(t)
 	f.stamp = 1
 	if res, _, errOut := f.sync("1.1"); res.Exit != 1 || !strings.Contains(errOut, "are synced and committed, and that stands") {
 		t.Errorf("the snapshot refused: %+v %q", res, errOut)
+	}
+}
+
+// storyTransitionBesideFS runs beside once, right after the write of one path.
+type storyTransitionBesideFS struct {
+	base.FS
+	after  string
+	beside func()
+}
+
+func (b storyTransitionBesideFS) WriteFile(p string, data []byte, mode uint32) error {
+	err := b.FS.WriteFile(p, data, mode)
+	if p == b.after {
+		b.beside()
+	}
+	return err
+}
+
+// Another process writes while the verb runs. What it writes in a view is in no commit, stays on disk, and no command that
+// would throw it away is printed. What it writes in another file changes nothing.
+func TestStoryTransitionWorktreeWrittenBeside(t *testing.T) {
+	const edit = "# another process\n"
+	add := func(f *storyTransitionTree, p string) func() {
+		return func() { f.put(p, f.get(p)+edit) }
+	}
+	afterStatus := func(f *storyTransitionTree, beside func()) {
+		run, done := f.w.Run, false
+		f.w.Run = func(c base.Cmd) base.Out {
+			out := run(c)
+			if !done && strings.Contains(strings.Join(c.Argv, " "), " status --porcelain ") && c.Dir == f.wt {
+				done = true
+				beside()
+			}
+			return out
+		}
+	}
+	afterWrite := func(f *storyTransitionTree, p string, beside func()) {
+		f.w.FS = storyTransitionBesideFS{FS: f.w.FS, after: p, beside: beside}
+	}
+	for _, c := range []struct {
+		name, step string // step: the one that failed; "" when the call passes
+		view       func(f *storyTransitionTree) string
+		set        func(f *storyTransitionTree)
+	}{
+		{"a view, before the derive reads it", StoryTransitionFailedCommit, func(f *storyTransitionTree) string { return f.plan },
+			func(f *storyTransitionTree) { afterStatus(f, add(f, f.plan)) }},
+		{"a view, after the derive wrote it", StoryTransitionFailedCommit, func(f *storyTransitionTree) string { return f.impl },
+			func(f *storyTransitionTree) { afterWrite(f, f.plan, add(f, f.impl)) }},
+		{"a view the derive has nothing to write in", StoryTransitionFailedCommit, func(f *storyTransitionTree) string { return f.plan },
+			func(f *storyTransitionTree) {
+				if res, _, errOut := f.sync("1.1"); res.Exit != 0 {
+					t.Fatalf("the first sync: %+v %q", res, errOut)
+				}
+				f.head = f.git(f.wt, "rev-parse", "HEAD")
+				afterStatus(f, add(f, f.plan))
+			}},
+		{"a view the derive then does not write", StoryTransitionFailedDerive, func(f *storyTransitionTree) string { return f.plan },
+			func(f *storyTransitionTree) { afterWrite(f, f.impl, add(f, f.plan)) }},
+		{"a view, while a commit hook that then refuses runs", StoryTransitionFailedCommit, func(f *storyTransitionTree) string { return f.plan },
+			func(f *storyTransitionTree) {
+				run := f.w.Run
+				f.w.Run = func(c base.Cmd) base.Out {
+					if strings.Contains(strings.Join(c.Argv, " "), " commit --only ") {
+						add(f, f.plan)()
+						return base.Out{Exit: 1}
+					}
+					return run(c)
+				}
+			}},
+		{"another file", "", func(f *storyTransitionTree) string { return f.wt + "/other" },
+			func(f *storyTransitionTree) { afterStatus(f, add(f, f.wt+"/other")) }},
+	} {
+		f := newStoryTransitionOneTree(t)
+		c.set(f)
+		snap := f.snap()
+		res, _, errOut := f.sync("1.1")
+		p := c.view(f)
+		rel := strings.TrimPrefix(p, f.wt+"/")
+		if !strings.HasSuffix(f.get(p), edit) || strings.Contains(f.git(f.wt, "show", "HEAD:"+rel), edit) {
+			t.Errorf("%s: the other process's text is not on disk, or is in the commit: %q", c.name, errOut)
+		}
+		if c.step == "" {
+			if res.Exit != 0 || f.snap() == snap || f.git(f.wt, "rev-parse", "HEAD~1") != f.head {
+				t.Errorf("%s: %+v %q", c.name, res, errOut)
+			}
+			continue
+		}
+		if res.Exit != 1 || res.Values["failed"] != c.step || f.snap() != snap || f.git(f.wt, "rev-parse", "HEAD") != f.head {
+			t.Errorf("%s: %+v, or a row or a commit was made: %q", c.name, res, errOut)
+		}
+		if !strings.Contains(errOut, "something else wrote "+rel+" while this ran") || strings.Contains(errOut, "checkout") {
+			t.Errorf("%s: the view is not named, or a command that undoes it is: %q", c.name, errOut)
+		}
 	}
 }

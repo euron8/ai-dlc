@@ -23,6 +23,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"ai-dlc/internal/base/lazyre"
 )
 
 // Main is the runner of a program that takes verbs: ai-dlc, ai-dlc-update, ai-dlc-release.
@@ -43,6 +45,8 @@ func runProcess(program string, args []string, run func(w World, program string,
 	// signal too, and is no reason to end.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	watchSignals(w, program)
+	// The list of patterns made before main is for a test. It ends here, so that a running program adds nothing to it.
+	lazyre.TakeList()
 	exit := run(w, program, args)
 	w.exits.hold()
 	return exit

@@ -2,10 +2,11 @@ package base
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // ArtifactFileState says what came of reading one of the files that declare artifact paths.

@@ -3,10 +3,10 @@ package checks
 import (
 	"bytes"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/prov"
 	"ai-dlc/internal/record"
 )

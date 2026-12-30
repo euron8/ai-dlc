@@ -2,9 +2,10 @@ package round
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The re-run of one shard: `<shard>.md@<ISO>` says a new adversary was dispatched for it at that time, and the

@@ -2,11 +2,11 @@ package record
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // pendingLife is how long a marker counts, in seconds: a little longer than the longest wait of a hook.

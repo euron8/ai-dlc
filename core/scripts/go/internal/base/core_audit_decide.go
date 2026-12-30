@@ -2,9 +2,10 @@ package base
 
 import (
 	"path"
-	"regexp"
 	"strconv"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 const (

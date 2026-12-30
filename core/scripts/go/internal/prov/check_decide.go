@@ -2,11 +2,11 @@ package prov
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The rule word of every finding this package reports. A caller in Go reads Result.Findings[i].Rule.

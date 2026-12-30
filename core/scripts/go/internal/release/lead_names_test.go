@@ -181,7 +181,7 @@ func TestLeadNamesOnOneLine(t *testing.T) {
 	// An opening that cannot be put back says so on one line, whatever the error holds.
 	was := l.rev("HEAD")
 	put(t, l.w, "tool.txt", "mine\n")
-	d := &leadDesk{W: l.w, Verb: LeadWindowOpenVerb, Main: leadRepo{l.w, l.w.Root + "/no\nrelease stamp: stamped"}, Home: l.home}
+	d := &leadDesk{W: l.w, Verb: LeadWindowOpenVerb, Main: commitFiles{leadRepo: leadRepo{l.w, l.w.Root + "/no\nrelease stamp: stamped"}}, Home: l.home}
 	if err := os.WriteFile(l.home+"/"+leadWindowFile, []byte(leadWindow{"r", one, was, "now", "s"}.text()), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -43,11 +43,11 @@ func TestBacklogGitFails(t *testing.T) {
 			t.Errorf("%s: %+v %v, want the merge base %q", c.name, r, err, c.want)
 		}
 	}
-	for _, words := range []string{"--quiet HEAD^{commit}", "merge-base"} {
+	for _, words := range []string{"--quiet HEAD^{commit}", root + "^{commit}", "merge-base"} {
 		_, err := backlogRunOpen(failGit(w, words), root, backlogPushLimits)
 		failed("open, "+words, err)
 	}
-	_, err := backlogRunOpen(failGit(failGit(w, "merge-base"), "no-such-ref^{commit}"), "no-such-ref", backlogPushLimits)
+	_, err := backlogRunOpen(failGit(w, "no-such-ref^{commit}"), "no-such-ref", backlogPushLimits)
 	failed("open, a base that git does not look up", err)
 
 	_, err = backlogRunOpen(failGit(w, "--show-toplevel"), root, backlogPushLimits)
@@ -72,11 +72,9 @@ func TestBacklogGitFails(t *testing.T) {
 	r.W = failGit(open, "0123456^{commit}")
 	v := backlogTextShaRule(r, nil)
 	failed("an added sha", v.Err)
-	for _, words := range []string{root + "^{commit}", "ls-tree -r"} {
-		r.W = failGit(open, words)
-		_, err = backlogScoreStart(r)
-		failed("the scorer, "+words, err)
-	}
+	r.W = failGit(open, "ls-tree -r")
+	_, err = backlogScoreStart(r)
+	failed("the scorer", err)
 	gone := "tools/x" + scoreExt
 	_, err = backlogScoreReason(failGit(w, "ls-tree"), 127, []byte("bash: "+gone+": No such file or directory\n"), w.Root, "bash "+gone, root)
 	failed("a script that is not there", err)

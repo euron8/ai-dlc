@@ -439,3 +439,28 @@ func (n storyDispatchUnreadable) ReadFile(p string) ([]byte, error) {
 	}
 	return n.FS.ReadFile(p)
 }
+
+// The admission probe is the project's own command. When it leaves the caller in another repository, everything is made
+// for that one: no worktree or branch in the one that was there before it ran.
+func TestStoryDispatchProbeMovesTheRepository(t *testing.T) {
+	f := newStoryDispatchFx(t, basetest.In("sub"))
+	f.c.SetEnv(storyDispatchProbeEnv, "some command")
+	was := storyDispatchProbe
+	t.Cleanup(func() { storyDispatchProbe = was })
+	storyDispatchProbe = func(base.World) base.Result {
+		if err := os.CopyFS(f.w.Root+"/sub/.git", os.DirFS(f.w.Root+"/.git")); err != nil {
+			t.Fatal(err)
+		}
+		return base.Result{}
+	}
+	res, _, errOut := f.run(StoryDispatch, "s3-1-1", f.two)
+	if res.Exit != 0 {
+		t.Fatalf("%+v %q", res, errOut)
+	}
+	if f.branches() != "" || strings.Count(f.git(f.w.Root, "worktree", "list", "--porcelain"), "worktree ") != 1 {
+		t.Errorf("the first repository has the story's worktree or branch: %q", f.branches())
+	}
+	if got := f.git(f.w.Root+"/sub-s3-story-1-1", "branch", "--show-current"); got != storyDispatchTestBranch {
+		t.Errorf("the worktree of the one the caller stands in: %q", got)
+	}
+}

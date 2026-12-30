@@ -57,6 +57,7 @@ type claimSubjectOf struct {
 	Base     string // the range's base, "" when it has none
 	WhyNone  string // why it has none
 	Range    string // claimGiven, claimDefault or claimHead
+	Main     string // origin's main as a run without arguments found it, "" for none
 	Explicit bool   // the caller named it
 }
 
@@ -159,21 +160,20 @@ func claimSelect(r leadRepo, rng, one string) (s claimSubjectOf, err error) {
 	if s.Tip, err = resolve("HEAD"); err != nil {
 		return s, err
 	}
-	main, err := r.ref(claimOriginMain)
-	if err != nil {
+	if s.Main, err = r.ref(claimOriginMain); err != nil {
 		return s, err
 	}
-	if main == "" {
+	if s.Main == "" {
 		s.Range, s.Commits = claimHead, []string{s.Tip}
 		return s, first(s.Tip, "there is no origin/main and HEAD has no parent")
 	}
-	if s.Commits, err = r.lines("rev-list", "--no-merges", main+".."+s.Tip); err != nil {
+	if s.Commits, err = r.lines("rev-list", "--no-merges", s.Main+".."+s.Tip); err != nil {
 		return s, err
 	}
 	if len(s.Commits) == 0 {
 		s.Range, s.Commits = claimHead, []string{s.Tip}
 	}
-	if s.Base, err = r.mergeBase(main, s.Tip); err != nil {
+	if s.Base, err = r.mergeBase(s.Main, s.Tip); err != nil {
 		return s, err
 	}
 	if s.Base == "" {
@@ -212,51 +212,10 @@ func claimCommits(r leadRepo, shas []string) ([]claimCommit, error) {
 	return out, nil
 }
 
-// claimFiles reads files of commits for one claim. What a commit holds at a path does not change, so while it is held it
-// is answered from here; a read that failed is not kept. The bytes are shared: nobody writes in them.
-type claimFiles struct {
-	leadRepo
-	held map[string]map[string]claimFile // by the commit's full name, then by path
-}
-
-type claimFile struct {
-	data  []byte
-	there bool
-}
-
-// at is leadRepo.at. sha is a full name: a branch or HEAD can move.
-func (f *claimFiles) at(sha, path string) (data []byte, ok bool, err error) {
-	if h, done := f.held[sha][path]; done {
-		return h.data, h.there, nil
-	}
-	if data, ok, err = f.leadRepo.at(sha, path); err != nil {
-		return nil, false, err
-	}
-	if f.held == nil {
-		f.held = map[string]map[string]claimFile{}
-	}
-	if f.held[sha] == nil {
-		f.held[sha] = map[string]claimFile{}
-	}
-	f.held[sha][path] = claimFile{data, ok}
-	return data, ok, nil
-}
-
-// text is leadRepo.text over at.
-func (f *claimFiles) text(sha, path string) (data []byte, ok bool, err error) {
-	if data, ok, err = f.at(sha, path); err == nil {
-		err = leadTextJudge(data, sha, path)
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	return data, ok, nil
-}
-
 // claimRun judges a range.
 func claimRun(r leadRepo, rng, one string) (base.Result, error) {
 	w := r.W
-	files := &claimFiles{leadRepo: r}
+	files := &commitFiles{leadRepo: r}
 	s, err := claimSelect(r, rng, one)
 	if err != nil {
 		return base.Result{}, err
@@ -280,7 +239,7 @@ func claimRun(r leadRepo, rng, one string) (base.Result, error) {
 		return base.Result{}, err
 	}
 	finds = append(finds, fs...)
-	if fs, err = claimArmE(r); err != nil {
+	if fs, err = claimArmE(r, s); err != nil {
 		return base.Result{}, err
 	}
 	finds = append(finds, fs...)
@@ -313,7 +272,7 @@ func claimRun(r leadRepo, rng, one string) (base.Result, error) {
 
 // claimArmNames judges what each commit of the range names. It is the last reader of a commit's files and lets them go:
 // a long range must not hold them all.
-func claimArmNames(r *claimFiles, commits []claimCommit) (finds []base.Finding, err error) {
+func claimArmNames(r *commitFiles, commits []claimCommit) (finds []base.Finding, err error) {
 	for _, c := range commits {
 		if c.Version, c.HasVersion, err = r.text(c.SHA, leadVersionPath); err != nil {
 			return nil, err
@@ -328,7 +287,7 @@ func claimArmNames(r *claimFiles, commits []claimCommit) (finds []base.Finding, 
 }
 
 // claimArmC judges the range's release headings.
-func claimArmC(r *claimFiles, s claimSubjectOf, tip string) (string, []base.Finding, error) {
+func claimArmC(r *commitFiles, s claimSubjectOf, tip string) (string, []base.Finding, error) {
 	if s.Base == "" {
 		fmt.Fprintf(r.W.Stdout, "%s: note: the one-release arm did not run: %s\n", ClaimVerb, s.WhyNone)
 		return claimNotRun, nil, nil
@@ -388,23 +347,19 @@ func claimArmD(r leadRepo, s claimSubjectOf, tip string) (string, []base.Finding
 	if strings.TrimSuffix(string(out.Stdout), "\n") == claimLocalMain {
 		return claimOnMain, nil, nil // a push of main is how its commits reach origin
 	}
-	origin, err := r.ref(claimOriginMain)
-	if err != nil {
-		return "", nil, err
-	}
 	local, err := r.ref(claimLocalMain)
 	if err != nil {
 		return "", nil, err
 	}
-	if origin == "" || local == "" {
+	if s.Main == "" || local == "" {
 		fmt.Fprintf(r.W.Stdout, "%s: note: the branch-base arm did not run: there is no origin/main or no local main\n", ClaimVerb)
 		return claimNotRun, nil, nil
 	}
-	mine, err := r.lines("rev-list", origin+".."+s.Tip)
+	mine, err := r.lines("rev-list", s.Main+".."+s.Tip)
 	if err != nil {
 		return "", nil, err
 	}
-	theirs, err := r.lines("rev-list", origin+".."+local)
+	theirs, err := r.lines("rev-list", s.Main+".."+local)
 	if err != nil {
 		return "", nil, err
 	}
@@ -415,10 +370,20 @@ func claimArmD(r leadRepo, s claimSubjectOf, tip string) (string, []base.Finding
 	return claimRan, nil, nil
 }
 
-// claimArmE judges the files of HEAD.
-func claimArmE(r leadRepo) ([]base.Finding, error) {
+// claimArmE judges the files of HEAD, whatever range is named. Without one HEAD is the tip, and is not asked for again.
+func claimArmE(r leadRepo, s claimSubjectOf) ([]base.Finding, error) {
+	head := s.Tip
+	if s.Explicit {
+		var ok bool
+		var err error
+		if head, ok, err = r.commit("HEAD"); err != nil {
+			return nil, err
+		} else if !ok {
+			return nil, fmt.Errorf("HEAD of %s names no commit", r.Dir)
+		}
+	}
 	holding := func(mark string) ([]string, error) {
-		out := r.git("grep", "-l", "-z", "-G", "--no-color", "--no-recurse-submodules", "-e", "^"+strings.Repeat(mark, 7)+" ", "HEAD", "--")
+		out := r.git("grep", "-l", "-z", "-G", "--no-color", "--no-recurse-submodules", "-e", "^"+strings.Repeat(mark, 7)+" ", head, "--")
 		if out.Err != nil || out.Exit > 1 || (out.Exit == 1 && len(out.Stdout)+len(out.Stderr) > 0) {
 			return nil, fmt.Errorf("git grep in %s: %s", r.Dir, leadWhy(out))
 		}
@@ -433,7 +398,7 @@ func claimArmE(r leadRepo) ([]base.Finding, error) {
 		return nil, err
 	}
 	var finds []base.Finding
-	for _, f := range claimBoth("HEAD:", open, shut) {
+	for _, f := range claimBoth(head+":", open, shut) {
 		finds = append(finds, base.Finding{Rule: claimRule("E"), Path: f, Text: "the file holds a merge conflict that was committed; settle it and take the marker lines out"})
 	}
 	return finds, nil
@@ -441,7 +406,7 @@ func claimArmE(r leadRepo) ([]base.Finding, error) {
 
 // claimArmG judges the bundles among the commits: those whose own change adds two or more `### ` lines to
 // the changelog.
-func claimArmG(r *claimFiles, commits []claimCommit) (string, []base.Finding, error) {
+func claimArmG(r *commitFiles, commits []claimCommit) (string, []base.Finding, error) {
 	if len(commits) == 0 {
 		return claimNone, nil, nil
 	}
@@ -503,7 +468,7 @@ func claimArmG(r *claimFiles, commits []claimCommit) (string, []base.Finding, er
 			fmt.Fprintf(r.W.Stdout, "%s: %s: %d member(s); sections compared: %d with one member, %d with several, %d with the base, %d release block; %d filed by the release\n",
 				ClaimVerb, c.Short, len(b.Members), n.Member, n.Multi, n.Base, n.Block, n.Filed)
 		}
-		maps.DeleteFunc(r.held, func(sha string, _ map[string]claimFile) bool { return !keep[sha] }) // what this bundle alone read
+		maps.DeleteFunc(r.held, func(sha string, _ map[string]commitFile) bool { return !keep[sha] }) // what this bundle alone read
 		if state == claimNone {
 			state = claimJudged
 		}
@@ -512,20 +477,23 @@ func claimArmG(r *claimFiles, commits []claimCommit) (string, []base.Finding, er
 }
 
 // claimLedgersAt reads a commit's three texts.
-func claimLedgersAt(r *claimFiles, sha string) (l claimLedgers, err error) {
-	for _, f := range []struct {
-		to   *[]byte
-		path string
-	}{{&l.Backlog, leadBacklogPath}, {&l.Archive, leadArchivePath}, {&l.Changelog, leadChangelogPath}} {
-		if *f.to, _, err = r.text(sha, f.path); err != nil {
-			return l, err
+func claimLedgersAt(r *commitFiles, sha string) (l claimLedgers, err error) {
+	paths := []string{leadBacklogPath, leadArchivePath, leadChangelogPath}
+	all, err := r.all(sha, paths...)
+	if err != nil {
+		return l, err
+	}
+	for i, to := range []*[]byte{&l.Backlog, &l.Archive, &l.Changelog} {
+		if err := leadTextJudge(all[i].data, sha, paths[i]); err != nil {
+			return claimLedgers{}, err
 		}
+		*to = all[i].data
 	}
 	return l, nil
 }
 
 // claimBundleRead reads what a bundle is compared with. bad says why it names no comparable members.
-func claimBundleRead(r *claimFiles, c claimCommit, names []string) (b claimBundle, bad []string, err error) {
+func claimBundleRead(r *commitFiles, c claimCommit, names []string) (b claimBundle, bad []string, err error) {
 	shas := make([]string, len(names))
 	at := map[string]int{}
 	for i, n := range names {
@@ -591,7 +559,7 @@ func claimBundleRead(r *claimFiles, c claimCommit, names []string) (b claimBundl
 
 // claimResolver answers from one commit's files whether a citation's lines hold its phrase. The changelog
 // and the live backlog move with every release, so a line number into either holds nothing.
-func claimResolver(r *claimFiles, sha string) func(c BacklogCite) (bool, error) {
+func claimResolver(r *commitFiles, sha string) func(c BacklogCite) (bool, error) {
 	var tracked []string
 	files := map[string][]string{}
 	return func(c BacklogCite) (bool, error) {

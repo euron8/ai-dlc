@@ -2,11 +2,11 @@ package round
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/record"
 )
 

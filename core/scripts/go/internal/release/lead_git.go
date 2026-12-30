@@ -125,22 +125,6 @@ func (r leadRepo) parents(sha string) ([]string, error) {
 	return strings.Split(l, " ")[1:], nil
 }
 
-// at reads a file of a commit; ok is false when the commit holds no such file.
-func (r leadRepo) at(rev, path string) (data []byte, ok bool, err error) {
-	return backlogTextAt(&backlogRun{W: r.W, L: backlogLedger{Top: r.Dir}}, rev, path)
-}
-
-// text is at for a file that is judged line by line.
-func (r leadRepo) text(rev, path string) (data []byte, ok bool, err error) {
-	if data, ok, err = r.at(rev, path); err == nil {
-		err = leadTextJudge(data, rev, path)
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	return data, ok, nil
-}
-
 // leadTextJudge is the error of a file that holds a NUL byte or is not UTF-8: no line of it can be judged.
 func leadTextJudge(data []byte, rev, path string) error {
 	if !backlogText(data) {

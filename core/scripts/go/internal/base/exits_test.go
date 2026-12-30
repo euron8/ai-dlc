@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -77,8 +78,12 @@ func TestWordPrefixOf(t *testing.T) {
 		{"same length, different", "a b", []string{"a c"}, ""},
 		{"the words differ before the end", "a b c", []string{"a x"}, ""},
 		{"no names", "a", nil, ""},
+		{"of two that clash the first by bytes, listed last", "round", []string{"round wait", "version", "round join"}, "round join"},
+		{"of three that clash the first by bytes, listed between the others", "round", []string{"round wait", "round join", "round zed"}, "round join"},
+		{"of a shorter and a longer the shorter, listed last", "a b", []string{"a b c", "a"}, "a"},
+		{"an empty name clashes with none", "", []string{"a b", " a"}, ""},
 	} {
-		if got := wordPrefixOf(c.name, c.names); got != c.want {
+		if got := wordPrefixOf(c.name, slices.Values(c.names)); got != c.want {
 			t.Errorf("%s: got %q", c.label, got)
 		}
 	}
@@ -103,13 +108,27 @@ func TestRegisterRefusesTheFirstWordsOfAnother(t *testing.T) {
 	if !didPanic(func() { Swap(Verb{Name: stem, Run: run}) }) {
 		t.Error("a stand-in whose name is the first word of a registered one was taken")
 	}
+	if !didPanic(func() { Swap(Verb{Name: stem + " one  two", Run: run}) }) {
+		t.Error("a stand-in whose name has doubled spaces was taken")
+	}
+	// Of two registered names that clash the refusal names the first by bytes, whichever was registered first.
+	Register(Verb{Name: stem + " one six", Run: run})
+	func() {
+		defer func() {
+			want := fmt.Sprintf("base.Register: verb %q and verb %q: one name is the first words of the other", stem+" one", stem+" one six")
+			if got := recover(); got != want {
+				t.Errorf("two names that clash: got %v, want %s", got, want)
+			}
+		}()
+		Register(Verb{Name: stem + " one", Run: run})
+	}()
 	var restore func()
 	if didPanic(func() { restore = Swap(Verb{Name: stem + " one two", Run: run}) }) {
 		t.Fatal("a stand-in for a registered name was refused")
 	}
 	restore()
 	for _, n := range Names() {
-		if other := wordPrefixOf(n, Names()); other != "" {
+		if other := wordPrefixOf(n, slices.Values(Names())); other != "" {
 			t.Errorf("registered: %q and %q", n, other)
 		}
 	}

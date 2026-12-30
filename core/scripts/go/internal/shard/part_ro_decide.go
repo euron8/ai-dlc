@@ -1,9 +1,10 @@
 package shard
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // PartRoAnswer is a three-way answer about a story and a range. Its zero value is the one nobody accepts on.

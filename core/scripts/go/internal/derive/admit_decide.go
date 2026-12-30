@@ -1,9 +1,10 @@
 package derive
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The walk of one pipeline segment's words, as bash built them. A command is on the allowlist; each of its
@@ -126,11 +127,11 @@ func walkSegment(seg string, argv []string, all bool, sameRepo func(dir string) 
 	}
 	// check reads one option token against the table: its arity ("" when refused), and whether to stop.
 	check := func(token, word string) (string, bool) {
-		if tables.optNever(first, sub, token) != "" {
+		if tables().optNever(first, sub, token) != "" {
 			note("never", token, word)
 			return "", refuse(kindBadOpt, cmdName(first, sub)+" "+token)
 		}
-		ar := tables.optArity(first, sub, token)
+		ar := tables().optArity(first, sub, token)
 		if ar == "" {
 			note("unlisted", token, word)
 			return "", refuse(kindUnlisted, cmdName(first, sub)+" "+token)
@@ -140,7 +141,7 @@ func walkSegment(seg string, argv []string, all bool, sameRepo func(dir string) 
 		return ar, false
 	}
 	wordMode := first == "find" || first == "test"
-	endsOpts := tables.optEnds(first, sub)
+	endsOpts := tables().optEnds(first, sub)
 	pend, endop := "", false
 	prog, progSet, progAt := "", false, -1
 	sedOp, sedOpSet := "", false
@@ -222,7 +223,7 @@ func walkSegment(seg string, argv []string, all bool, sameRepo func(dir string) 
 			continue
 		}
 		// -<digits> is one number option where the command has a -NUM row.
-		if strings.Trim(w[1:], "0123456789") == "" && tables.optArity(first, sub, "-NUM") == "num" {
+		if strings.Trim(w[1:], "0123456789") == "" && tables().optArity(first, sub, "-NUM") == "num" {
 			note("num", "-NUM", w)
 			continue
 		}

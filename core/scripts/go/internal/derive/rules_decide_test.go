@@ -10,8 +10,8 @@ import (
 
 // The tables are data: the row counts, the arity split, and no token both refused and carried.
 func TestTablesAreWhole(t *testing.T) {
-	if tables.bad != "" {
-		t.Fatalf("the tables do not parse: %s", tables.bad)
+	if tables().bad != "" {
+		t.Fatalf("the tables do not parse: %s", tables().bad)
 	}
 	if n := len(tableRows(optionRows)); n != 1119 {
 		t.Errorf("option rows: %d", n)
@@ -23,15 +23,15 @@ func TestTablesAreWhole(t *testing.T) {
 		t.Errorf("never rows: %d", n)
 	}
 	count := map[string]int{}
-	for _, a := range tables.arity {
+	for _, a := range tables().arity {
 		count[a]++
 	}
 	want := map[string]int{"none": 774, "required": 230, "optional": 112, "num": 3}
 	if !reflect.DeepEqual(count, want) {
 		t.Errorf("arity split %v, want %v", count, want)
 	}
-	for k := range tables.never {
-		if _, both := tables.arity[k]; both {
+	for k := range tables().never {
+		if _, both := tables().arity[k]; both {
 			t.Errorf("%s is refused and carried", k)
 		}
 	}
@@ -100,7 +100,7 @@ func TestWalkSegment(t *testing.T) {
 	}
 	// `--` ends the options only for a command on the end-of-options list; for any other command a dash
 	// word after it is still refused.
-	if !tables.optEnds("grep", "") || tables.optEnds("head", "") {
+	if !tables().optEnds("grep", "") || tables().optEnds("head", "") {
 		t.Fatal("the end-of-options list no longer holds grep and leaves out head; pick another pair")
 	}
 	if got := walkOf("head", "--", "-f"); got.Kind == "" && got.Nops == 1 && len(got.Notes) == 2 && got.Notes[0].Class == "end" {

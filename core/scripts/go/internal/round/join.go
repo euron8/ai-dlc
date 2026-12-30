@@ -313,6 +313,9 @@ func (r *joinRound) place() *base.Result {
 // roundCommit refuses round M while round M-1's accepted record is not committed: one commit a round, so a
 // later round's diff is its own. A round before the present rules is not judged, and neither is a tree that lies
 // in no repository or a record its repository ignores.
+//
+// The status is asked here, some way before this round's record is written, and not again: the question is whether round
+// M-1 was committed when round M joined. Another process that edits that record later does not change this answer.
 func (r *joinRound) roundCommit() *base.Result {
 	if !joinDigits(r.a.Pass) || !joinHasSuffix(r.out, "-p"+r.a.Pass+".md") {
 		return nil

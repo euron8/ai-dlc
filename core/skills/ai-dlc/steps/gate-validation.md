@@ -2482,7 +2482,7 @@ recorded. The validator resolves this session's transcript itself; pass no path:
 - **No transcript** (CI, a non-Claude-Code runner) → **SKIP**, recorded as SKIP. The
   validator says so by exiting 0 with `SKIP empty` and no integer on stdout; stderr says that
   this session's transcript was not found. With a transcript it prints the bare integer and
-  exits 0, violations or not. Exit 2 is a transcript it could not read, never a count.
+  exits 0, violations or not. Exit 2 means the audit could not run, and is never a count.
 - Read `steering_violations:` from the **previous gate-log entry of this session**
   (Check 12 owns the field). No previous entry → baseline `0`.
 - **Count INCREASED → the gate FAILS.** Unchanged → PASS.
@@ -2490,7 +2490,19 @@ recorded. The validator resolves this session's transcript itself; pass no path:
   closes; a refused close writes no entry. Never record `25 FAIL` in the ledger: while it stands there, every close at that nonce refuses.
 - Row 25 records the count and compares nothing: this comparison is the lead's.
 
-**On FAIL.** Run `scripts/ai-dlc/go/ai-dlc steering audit` without `--count`: it exits 1 and names each offending call
+**A row 25 that is `FAIL` when the gate's rows run is an audit that could not run, not a violation.** Its message
+starts with `rc=2` and names what could not be read: a transcript, a limit such as `AI_DLC_STEERING_BUDGET`, or the
+harness-origin declaration. It names no call and there is no count to compare or record, so nothing under **On FAIL**
+below applies. The LEAD mends it, and `Gate Failure` step 1 dispatches no remediator for this row:
+
+- **A transcript.** Correct the `--transcript` path that the gate's command was given. A path given there that names no
+  file is this `FAIL`, not the SKIP above.
+- **A limit.** Set it to a whole number written in digits, or unset it.
+- **The harness-origin declaration.** It is a core file: restore it from git, never edit it.
+
+Then run again the command that ran the gate's rows, with the corrected path where the path was wrong.
+
+**On FAIL, the count increased.** Run `scripts/ai-dlc/go/ai-dlc steering audit` without `--count`: it exits 1 and names each offending call
 under its arm, `steering-A` to `steering-D`. The remedy depends on which arm fired,
 and only one of them has something left to do:
 

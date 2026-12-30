@@ -117,16 +117,16 @@ func TestSubjectBaseIsAskedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *read != 2 || *top != 1 { // the file is asked for from the root, then from its own directory
+	if *read != 1 || *top != 1 { // the file is read from the root, and what was read stands for its own directory
 		t.Fatalf("the map read %d files of the base and asked for %d places", *read, *top)
 	}
 	d, err := shard.PartDigestRows(w, m)
-	if err != nil || len(d.Parts) != len(m.Rows) || len(d.Runs) != 1 || *read != 2 || *top != 1 { // the spec is mapped with no scope, so the base is asked about it here first; its directory is known
+	if err != nil || len(d.Parts) != len(m.Rows) || len(d.Runs) != 1 || *read != 1 || *top != 1 { // the spec is mapped with no scope, so the base is asked about it here first; its directory is known
 		t.Errorf("%v: %d digests, %d cut tables, %d reads, %d places", err, len(d.Parts), len(d.Runs), *read, *top)
 	}
 	// The same answers as from a map that carries nothing.
 	bare, err := shard.PartDigestRows(w, shard.PartSubjectMapped{Root: m.Root, Rows: m.Rows, Base: m.Base})
-	if err != nil || bare.Text() != d.Text() || *read != 3 {
+	if err != nil || bare.Text() != d.Text() || *read != 2 {
 		t.Errorf("%v: %d reads\n%s\nwant\n%s", err, *read, bare.Text(), d.Text())
 	}
 	write("x") // as the base holds it: the bytes are new and no part is in scope

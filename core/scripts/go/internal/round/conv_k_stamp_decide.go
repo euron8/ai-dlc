@@ -1,12 +1,12 @@
 package round
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The releases the arms are dated against. A series is held to an arm only when its first pass was opened at or

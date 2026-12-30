@@ -42,6 +42,9 @@ func scoreRunOf(t *testing.T, w base.World) *backlogRun {
 	}
 	r := &backlogRun{W: w, L: l, Common: common, Base: backlogPushBase, Limits: backlogPushLimits,
 		Head: strings.TrimRight(git(t, w, "rev-parse", "HEAD"), "\n")}
+	if r.BaseID, _, err = backlogCommit(w, l.Top, r.Base); err != nil {
+		t.Fatal(err)
+	}
 	if out := backlogGit(w, l.Top, "merge-base", r.Base, "HEAD"); out.Exit == 0 {
 		r.MergeBase = strings.TrimRight(string(out.Stdout), "\n")
 	}

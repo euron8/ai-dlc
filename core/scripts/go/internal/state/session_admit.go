@@ -343,6 +343,12 @@ func (s *sessionAdmission) suite() base.Result {
 			return s.refuse("%v; the suite was not run", err)
 		}
 		command = strings.TrimSuffix(quoted, " ")
+		if s.probe != "" {
+			// The probe is a command of the project, and a call can wait in the queue: whose repository this is was asked before both.
+			if s.git, err = base.OwnGitWorld(w, w.Cwd); err != nil {
+				return s.refuse("the commit the suite would run on is no longer known: %v; the suite was not run", err)
+			}
+		}
 		// The commit and the state of the tree the suite is about to run on, not what it leaves.
 		at := base.Git(s.git, w.Cwd, "rev-parse", "HEAD")
 		st := base.Git(s.git, w.Cwd, "status", "--porcelain", "--untracked-files=normal")

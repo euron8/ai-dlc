@@ -1,9 +1,10 @@
 package checks
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // handoffNode is a test a cell names: a Python file and the classes and functions in it, outermost first.

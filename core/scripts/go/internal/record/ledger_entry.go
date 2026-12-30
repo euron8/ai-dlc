@@ -2,8 +2,9 @@ package record
 
 import (
 	"bytes"
-	"regexp"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The entry grammar of a ledger of filed items: which lines open an entry, what id a line carries, and

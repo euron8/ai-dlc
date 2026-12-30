@@ -3,12 +3,12 @@ package prov
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // SchemaFile is the schema's file name. In the distribution it sits under core/schemas, in a project

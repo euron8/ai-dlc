@@ -1,6 +1,6 @@
 package checks
 
-import "regexp"
+import regexp "ai-dlc/internal/base/lazyre"
 
 // ManifestCheckHead is the grammar of a heading that defines a check: two to four `#`, blanks, an optional
 // word `Check`, the id, then a full stop or an em dash. The id is a number with an optional tail of small

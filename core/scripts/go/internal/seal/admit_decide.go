@@ -3,8 +3,9 @@ package seal
 import (
 	"fmt"
 	"path"
-	"regexp"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // Admission is whether a file's closing completion marker may be consumed.

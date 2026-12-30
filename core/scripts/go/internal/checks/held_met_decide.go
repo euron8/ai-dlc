@@ -3,11 +3,11 @@ package checks
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // heldLead is the three values of a lead record that decide whether a content hold's branch is met; "" for a

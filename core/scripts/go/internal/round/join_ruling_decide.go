@@ -2,10 +2,10 @@ package round
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // joinRulingCite is the `- ruling:` cite of one operator-ruling entry.

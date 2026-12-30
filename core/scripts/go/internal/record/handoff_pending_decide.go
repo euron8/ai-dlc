@@ -2,11 +2,11 @@ package record
 
 import (
 	"encoding/json"
-	"regexp"
 	"strings"
 	"time"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The key that armed a pending handoff.

@@ -2,9 +2,10 @@ package round
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The window of a shard's invoked_at: not before the dispatch that wrote it, nor after its last write.

@@ -2,12 +2,12 @@ package checks
 
 import (
 	"bytes"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The decisions of `check ac-falsifiability`: a story's acceptance criteria, each a block opening at

@@ -227,8 +227,8 @@ func refusedRun(why string) Report { return Report{Outcome: OutcomeUnrun, Refuse
 
 // Run checks every derivation of every target. Nothing is printed: the report says it all.
 func Run(w base.World, o Options) Report {
-	if tables.bad != "" {
-		return refusedRun(tables.bad)
+	if tables().bad != "" {
+		return refusedRun(tables().bad)
 	}
 	ts, excl, why := targets(w, o)
 	if why != "" {

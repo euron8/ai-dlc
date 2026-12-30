@@ -3,11 +3,11 @@ package record
 import (
 	"bytes"
 	"errors"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // gatelogTitle is the log's first line, which its rotation leaves behind alone.

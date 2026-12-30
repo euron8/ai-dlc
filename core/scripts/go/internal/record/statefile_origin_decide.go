@@ -2,10 +2,10 @@ package record
 
 import (
 	"encoding/json"
-	"regexp"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // StatefileOrigin is the harness-origin declaration: how a prompt the harness raised itself opens. Its

@@ -1,9 +1,10 @@
 package checks
 
 import (
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // rulefileLine is one line of a rule file. Text and Low hold one byte for each character of Raw, so an index

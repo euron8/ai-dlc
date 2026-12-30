@@ -1,10 +1,10 @@
 package checks
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/round"
 )

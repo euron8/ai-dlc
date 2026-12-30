@@ -1,12 +1,12 @@
 package hooks
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/state"
 	"ai-dlc/internal/steer"

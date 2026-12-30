@@ -2,9 +2,10 @@ package state
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // The inventory of an architecture step's records in its changelog.

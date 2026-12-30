@@ -116,7 +116,15 @@ func fixedQuestion(argv []string, stdin string) bool {
 	if len(args) == 0 {
 		return false
 	}
-	if len(args) == 2 && args[0] == "rev-parse" && slices.Contains(fixedPlaces, args[1]) {
+	places, others := 0, 0
+	for _, a := range args[1:] {
+		if slices.Contains(fixedPlaces, a) {
+			places++
+		} else if a != "--path-format=absolute" {
+			others++
+		}
+	}
+	if args[0] == "rev-parse" && places > 0 && others == 0 {
 		return true
 	}
 	verb, revs := args[0], 0
@@ -187,6 +195,9 @@ func TestFixedQuestions(t *testing.T) {
 		"git merge-base --is-ancestor " + a + " " + b: true, "git merge-base --is-ancestor " + a + " main": false,
 		"git cat-file blob " + a: true, "git cat-file blob :a": false, "git cat-file --batch": false,
 		"git show " + a + ":a b": false, "git ls-tree -r -z " + a: true, "git log " + a: false, "git status": false, "git -c log.showSignature=false ls-tree " + a: true, "git -c log.showSignature=false rev-parse HEAD": false,
+		"git rev-parse --path-format=absolute --git-common-dir": true, "git rev-parse --path-format=absolute": false,
+		"git --no-replace-objects --literal-pathspecs -c log.showSignature=false rev-parse --path-format=absolute --show-toplevel --git-common-dir": true,
+		"git rev-parse --path-format=absolute --show-toplevel --git-common-dir HEAD":                                                                false,
 		"git -c x=y diff " + a + " " + b: false,
 		"cat " + a:                       false,
 	} {

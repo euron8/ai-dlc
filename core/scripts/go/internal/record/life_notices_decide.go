@@ -3,9 +3,10 @@ package record
 import (
 	"bytes"
 	"encoding/json"
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // Task notices as the end of a turn reads them: which tasks the queued texts name as ended, and which notices still wait

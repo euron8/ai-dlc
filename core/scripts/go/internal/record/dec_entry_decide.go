@@ -1,11 +1,11 @@
 package record
 
 import (
-	"regexp"
 	"strings"
 	"time"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // DecEntry is one entry of an escalation file as a timed decision reads it. A text field is "" when the

@@ -361,13 +361,12 @@ func (d *leadDesk) words(sha string) (subject, body string, err error) {
 
 // ledgers reads the three files a release rebuilds, as a commit holds them.
 func (d *leadDesk) ledgers(rev string) (l leadLedgers, err error) {
-	for _, f := range []struct {
-		path string
-		to   *leadFile
-	}{{leadChangelogPath, &l.Changelog}, {leadBacklogPath, &l.Backlog}, {leadArchivePath, &l.Archive}} {
-		if f.to.Data, f.to.Has, err = d.Main.at(rev, f.path); err != nil {
-			return l, err
-		}
+	all, err := d.Main.all(rev, leadChangelogPath, leadBacklogPath, leadArchivePath)
+	if err != nil {
+		return l, err
+	}
+	for i, to := range []*leadFile{&l.Changelog, &l.Backlog, &l.Archive} {
+		*to = leadFile{all[i].data, all[i].there}
 	}
 	return l, nil
 }
@@ -450,6 +449,8 @@ func (d *leadDesk) build(r *leadRelease, ask leadStampAsk, version leadFile, mem
 	if err != nil {
 		return err
 	}
+	// Counted in the index and used after the commit: the message is made from this count, so the claim is judged by it too.
+	// A commit hook that stages another heading would end it, and is not guarded against: this repository has none.
 	added := claimSectionsAdded("REL x\n" + string(diff))["x"]
 	said := make([]leadMemberMessage, len(members))
 	for i, m := range members {

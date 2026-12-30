@@ -235,6 +235,9 @@ func backlogTextRun(t *testing.T, w base.World, baseRef string) *backlogRun {
 		t.Fatal(err)
 	}
 	r := &backlogRun{W: w, L: l, Base: baseRef, Head: strings.TrimRight(git(t, w, "rev-parse", "HEAD"), "\n"), Limits: backlogPushLimits}
+	if r.BaseID, _, err = backlogCommit(w, l.Top, baseRef); err != nil {
+		t.Fatal(err)
+	}
 	if out := backlogGit(w, l.Top, "merge-base", baseRef, "HEAD"); out.Exit == 0 {
 		r.MergeBase = strings.TrimRight(string(out.Stdout), "\n")
 	}

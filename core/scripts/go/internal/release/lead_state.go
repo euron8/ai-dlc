@@ -27,11 +27,15 @@ const (
 	leadUpdatesFile = "handoff-line34-updates"
 )
 
-// leadDesk is where a step works: the main checkout, the common git directory and the release home.
+// leadDesk is where a step works: the main checkout, the common git directory and the release home. Both git places are asked
+// once for the step and kept, by the exit function of an opening too. A receipt, a hook or a git worktree command ends that
+// answer when it moves the repository; the next git at Main, or the next look into Common, then fails, and the step ends with
+// that error or the exit function says that the checkout may not be back. A repository put in the same place is not seen. A file
+// of a commit that this step has read already is answered without git.
 type leadDesk struct {
 	W      base.World
 	Verb   string
-	Main   leadRepo
+	Main   commitFiles // the main checkout, and the files of commits this step has read
 	Common string
 	Home   string
 }
@@ -65,7 +69,7 @@ func leadOpen(w base.World, verb string) (*leadDesk, error) {
 	if st, err := w.FS.Stat(main); main == "" || err != nil || !st.IsDir {
 		return nil, fmt.Errorf("the main checkout cannot be found from %s", w.Root)
 	}
-	d := &leadDesk{W: w, Verb: verb, Main: leadRepo{w, main}}
+	d := &leadDesk{W: w, Verb: verb, Main: commitFiles{leadRepo: leadRepo{w, main}}}
 	if d.Common, err = d.Main.line("rev-parse", "--path-format=absolute", "--git-common-dir"); err != nil {
 		return nil, err
 	}

@@ -5,12 +5,13 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
 )
 
-// Running the receipts of the push rules: each in checkouts of its own, one after another.
+// Running the receipts of the push rules: one after another, each in a checkout as the commit holds it.
 
 // errBacklogScoreBase is the answer of a rule that needs the base when there is none.
 var errBacklogScoreBase = errors.New("the base ref names no commit that shares history with HEAD, so what this branch changed cannot be told; nothing was judged")
@@ -28,14 +29,10 @@ type backlogScorer struct {
 
 // backlogScoreStart resolves the base and records what the caller's checkout looks like.
 func backlogScoreStart(r *backlogRun) (*backlogScorer, error) {
-	at, is, err := backlogCommit(r.W, r.L.Top, r.Base)
-	if err != nil {
-		return nil, fmt.Errorf("%w; nothing was judged", err)
-	}
-	if !is {
+	if r.BaseID == "" {
 		return nil, fmt.Errorf("the base ref %s names no commit; nothing was judged", r.Base)
 	}
-	s := &backlogScorer{r: r, base: at}
+	s := &backlogScorer{r: r, base: r.BaseID}
 	ls := backlogGit(r.W, r.L.Top, "ls-tree", "-r", "--name-only", r.Head)
 	if ls.Err != nil || ls.Exit != 0 {
 		return nil, fmt.Errorf("git did not list the files of the commit %s%s; nothing was judged", r.Head, base.GitSaid(ls))
@@ -43,6 +40,7 @@ func backlogScoreStart(r *backlogRun) (*backlogScorer, error) {
 	if s.first, _, _ = strings.Cut(string(ls.Stdout), "\n"); s.first == "" {
 		return nil, fmt.Errorf("the commit %s holds no file, so no checkout of it can be shown to be whole; nothing was judged", r.Head)
 	}
+	var err error
 	s.before, err = s.caller()
 	return s, err
 }
@@ -80,29 +78,49 @@ func (s *backlogScorer) done() error {
 	return nil
 }
 
-// tree makes a fresh checkout of the commit being pushed and checks that it is whole.
+// tree gives a checkout of the commit being pushed: the one used last when it is shown to be as it was made, else a
+// new one, checked to be whole.
 func (s *backlogScorer) tree() (string, error) {
+	if c := s.r.tree; c != nil && c.free {
+		if c.clean(s.r.W, s.r.Head) {
+			c.free = false
+			return c.dir, nil
+		}
+		s.r.tree = nil
+		s.remove(c.dir)
+	}
 	dir, err := s.r.backlogCheckout(s.r.Head)
 	if err != nil {
 		return "", err
 	}
 	out := backlogGit(s.r.W, dir, "--no-optional-locks", "status", "--porcelain")
 	if out.Err != nil || out.Exit != 0 || len(out.Stdout) != 0 {
-		s.drop(dir)
+		s.remove(dir)
 		return "", fmt.Errorf("the checkout %s of %s is not whole, so no receipt was run in it", dir, s.r.Head)
 	}
 	if info, err := s.r.W.FS.Stat(dir + "/" + s.first); err != nil || info.Size == 0 {
-		s.drop(dir)
+		s.remove(dir)
 		return "", fmt.Errorf("the checkout %s of %s does not hold %s with content, so it cannot be shown to be whole and no receipt was run in it", dir, s.r.Head, s.first)
 	}
+	s.r.tree = backlogTreeNew(s.r.W, dir)
 	return dir, nil
 }
 
-// drop removes a checkout that is no longer needed; one it cannot remove goes with the scratch directory.
-func (s *backlogScorer) drop(dirs ...string) {
-	for _, d := range dirs {
-		backlogGit(s.r.W, s.r.L.Top, "worktree", "remove", "--force", d)
+// drop gives a checkout back; tree decides whether it serves again.
+func (s *backlogScorer) drop(dir string) {
+	if c := s.r.tree; c != nil && c.dir == dir {
+		if !c.spent {
+			c.free = true
+			return
+		}
+		s.r.tree = nil
 	}
+	s.remove(dir)
+}
+
+// remove removes a checkout; one it cannot remove goes with the scratch directory.
+func (s *backlogScorer) remove(dir string) {
+	backlogGit(s.r.W, s.r.L.Top, "worktree", "remove", "--force", dir)
 }
 
 // parses says whether a one-liner is a whole command.
@@ -116,10 +134,22 @@ func (s *backlogScorer) parses(label, text string) (bool, error) {
 
 // run runs a one-liner in a checkout.
 func (s *backlogScorer) run(label, dir, text string) (base.Out, error) {
-	c := s.r.backlogReceiptCmd(dir, text)
+	return s.start(label, dir, text)
+}
+
+// start runs a one-liner in a checkout with env added, and notes whether it left a process running there.
+func (s *backlogScorer) start(label, dir, text string, env ...string) (base.Out, error) {
+	work, err := s.r.backlogWork()
+	if err != nil {
+		return base.Out{}, err
+	}
+	pidFile := filepath.Join(work, "pid-"+strconv.FormatInt(backlogWorkSeq.Add(1), 10))
+	c := s.r.backlogReceiptCmd(dir, text, pidFile)
+	c.Env = append(append([]string(nil), c.Env...), env...)
 	c.Unset = append(append([]string(nil), c.Unset...), backlogScoreMemo)
 	c.Stdout = io.Discard
 	out := s.r.W.Run(c)
+	s.left(dir, pidFile)
 	if out.Err != nil {
 		return out, fmt.Errorf("the receipt of %s could not be run: %v", label, out.Err)
 	}
@@ -231,7 +261,7 @@ func (s *backlogScorer) place(dir, p string) (file, why string) {
 	return file, ""
 }
 
-// seeded makes a fresh checkout and adds one line to each path. class is not empty when a path could not be
+// seeded takes a clean checkout and adds one line to each path. class is not empty when a path could not be
 // added to: the row's class then, and why.
 func (s *backlogScorer) seeded(paths []string, line string) (dir, class, why string, err error) {
 	if dir, err = s.tree(); err != nil {
@@ -242,6 +272,7 @@ func (s *backlogScorer) seeded(paths []string, line string) (dir, class, why str
 		if why != "" {
 			return dir, backlogScoreUnseedable, why, nil
 		}
+		s.edits(dir, file[len(dir)+1:])
 		if err := s.r.W.FS.Append(file, []byte(line+"\n"), 0o644); err != nil {
 			return dir, backlogScoreUnseeded, p + " cannot be added to", nil
 		}
@@ -298,6 +329,7 @@ func (s *backlogScorer) score(e backlogEntry) (backlogScoreRow, error) {
 		return fail(err)
 	}
 	paths := s.files(first, text)
+	s.drop(first)
 
 	// The second run is no retry: two exits at one commit are the finding.
 	second, err := s.tree()
@@ -314,7 +346,7 @@ func (s *backlogScorer) score(e backlogEntry) (backlogScoreRow, error) {
 	if err != nil {
 		return fail(err)
 	}
-	s.drop(first, second)
+	s.drop(second)
 	if one.Exit != two.Exit {
 		return row(backlogScoreUnstable, "exit %d, then exit %d", one.Exit, two.Exit), nil
 	}
@@ -427,21 +459,14 @@ func backlogScoreRules(r *backlogRun) backlogVerdict {
 
 // backlogScoreDocAt reads a ledger as one commit holds it; had is false when the commit has no such file.
 func backlogScoreDocAt(r *backlogRun, rev, path string) (d backlogDoc, had bool, err error) {
-	b, had, err := backlogScoreAt(r.W, r.L.Top, rev, path)
+	data, had, err := r.filesOf().at(rev, path)
 	if err != nil || !had {
 		return d, false, err
 	}
-	if b.Type != "blob" || !strings.HasPrefix(b.Mode, "100") {
-		return d, false, fmt.Errorf("%s is not a plain file in %s", path, rev)
-	}
-	out := backlogGit(r.W, r.L.Top, "cat-file", "blob", b.Sha)
-	if out.Err != nil || out.Exit != 0 {
-		return d, false, fmt.Errorf("%s cannot be read from %s", path, rev)
-	}
-	if !backlogText(out.Stdout) {
+	if !backlogText(data) {
 		return d, false, fmt.Errorf("%s in %s holds bytes that are not UTF-8 text", path, rev)
 	}
-	return backlogParse(out.Stdout, r.L.Version), true, nil
+	return backlogParse(data, r.L.Version), true, nil
 }
 
 // backlogClosedRules judges R8: every entry this branch closed, in the ledger, by moving it to the archive, or

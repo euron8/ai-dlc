@@ -1,11 +1,11 @@
 package record
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // JoinMemlogName is the file name of a spec's memlog.

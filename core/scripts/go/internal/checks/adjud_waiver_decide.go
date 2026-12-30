@@ -1,9 +1,10 @@
 package checks
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // adjudBlank says whether a character is one a waiver key is stripped of: ASCII whitespace, the four

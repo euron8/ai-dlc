@@ -30,8 +30,13 @@ func TestBacklogScoreCheckoutWhole(t *testing.T) {
 		if v := backlogTraceRule(scoreRunOf(t, w)); (v.Err == nil) != c.whole {
 			t.Errorf("%s: access-time rule: %+v", c.name, v)
 		}
-		if list := git(t, w, "worktree", "list", "--porcelain"); strings.Count(list, "worktree ") != 1 {
-			t.Errorf("%s: a worktree stays registered:\n%s", c.name, list)
+		// One that is not whole is removed at once; one that is stays, for the next receipt, until the verb ends.
+		want := 1
+		if c.whole {
+			want = 3 // the caller's own, and one of each of the two runs above
+		}
+		if list := git(t, w, "worktree", "list", "--porcelain"); strings.Count(list, "worktree ") != want {
+			t.Errorf("%s: want %d worktrees registered:\n%s", c.name, want, list)
 		}
 	}
 }
@@ -134,7 +139,7 @@ func TestBacklogCheckoutOutsideAnyGitDirectory(t *testing.T) {
 			t.Errorf("the checkout %s is inside a git directory", dir)
 		}
 	}
-	out := w.Run(r.backlogReceiptCmd(dir, `find "$PWD" -path '*/.git/*' -prune -o -type f -name a.txt -print | grep -q .`))
+	out := w.Run(r.backlogReceiptCmd(dir, `find "$PWD" -path '*/.git/*' -prune -o -type f -name a.txt -print | grep -q .`, filepath.Join(t.TempDir(), "pid")))
 	if out.Err != nil || out.Exit != 0 {
 		t.Errorf("a search that leaves git directories out finds nothing in the checkout: %+v", out)
 	}
@@ -242,5 +247,29 @@ func TestBacklogEffTouchedIsOfThePathNamed(t *testing.T) {
 	}
 	if got, err := tree.Touched("src/kept.txt", "the phrase asked for"); err != nil || !got {
 		t.Errorf("a change in the file named: %v %v, want true", got, err)
+	}
+}
+
+// A receipt that moves the tree away leaves no scratch directory behind.
+func TestBacklogWorkRemoveWithoutTheTree(t *testing.T) {
+	w, _ := scoreRepo(t, map[string]string{ledgerRel: pre + entry("1", "verify: manual")})
+	r := scoreRunOf(t, w)
+	work, err := r.backlogWork()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.FS.Lstat(work); err != nil {
+		t.Fatalf("no scratch directory was made: %v", err)
+	}
+	away := r.L.Top + ".away"
+	if err := os.Rename(r.L.Top, away); err != nil {
+		t.Fatal(err)
+	}
+	backlogWorkRemove(w, r.L.Top, work)
+	if err := os.Rename(away, r.L.Top); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.FS.Lstat(work); err == nil {
+		t.Errorf("the scratch directory stays")
 	}
 }
