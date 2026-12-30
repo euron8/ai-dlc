@@ -809,8 +809,10 @@ order: the checkpoint body, whose `Operator action:` line asks for a review of t
 instance; one timed decision per item under §5's `### Decisions for You`; and last the one that
 routes the sprint, whose `(Recommended)` line carries `ROUTE retro S<N>`, or `ROUTE next S<N>` when
 more sprints remain (`escalations.md`, "Timed decisions"). The routing entry repeats that literal on
-its `**Decision/Question:**` line and carries `**Reversible:** <the snapshot update command that
-sets this step again>`.
+its `**Decision/Question:**` line and, for a `retro` route, carries `**Reversible:** <the snapshot update
+command that sets this step again>`.
+
+For a `next` route that line is `**Reversible:** scripts/ai-dlc/go/ai-dlc deploy unroute <N>`.
 
 Until the stated time the human may:
 1. Review the deployed production instance
@@ -840,20 +842,14 @@ validation. On any non-zero exit the route was not written; act on the `ROUTE: H
   checkpoint re-presentation stay on the lead.
 
 - If **multi-sprint and more sprints remain:** `<N>` is the sprint just validated and `<N+1>` the next one.
-  Run these in order. On a non-zero exit, mend what the line names and run the same item again before the next.
+  Run these in order.
 
-  1. The `route next` form above.
-  2. `scripts/ai-dlc/go/ai-dlc sprint close --sprint <N> --evidence "<what proves the sprint closed: PR/merge, deploy, smoke, validation>"`.
-     When it says that a view holds sprint `<N+1>`, the roll of item 4 has run: go on with item 4, which completes a half-done roll.
-  3. `scripts/ai-dlc/go/ai-dlc check audit-close _bmad-output/audit-anchors.md <N> phased <squash>`, `<squash>`
-     being the squash commit that section 2's `deploy record-merge` call names. Where the file is absent, write it first:
-     `scripts/ai-dlc/go/ai-dlc check audit-render > _bmad-output/audit-anchors.md`. When the call says the sprint already has
-     an entry, go on.
-  4. `scripts/ai-dlc/go/ai-dlc sprint roll --sprint <N+1>`
-  5. `scripts/ai-dlc/go/ai-dlc snapshot update --set sprint_id <N+1> 'Sprint Context'`
-  6. With the story files of sprint `<N+1>` standing in `_bmad-output/planning-artifacts/s<N+1>/stories/`, write the
+  1. The `route next` form above. It closes sprint `<N>`, writes its audit anchor with the reason `phased`, rolls the
+     status files to sprint `<N+1>` and sets the snapshot last. On a non-zero exit, and after any stop, mend what the
+     lines name and run the same command again until it exits 0.
+  2. With the story files of sprint `<N+1>` standing in `_bmad-output/planning-artifacts/s<N+1>/stories/`, write the
      sprint's planned close and its story entries as `steps/stories-test-strategy.md`, "3. Sprint Planning", says.
-  7. **READ AND FOLLOW:** `{project-root}/.claude/skills/ai-dlc/steps/implementation.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)
+  3. **READ AND FOLLOW:** `{project-root}/.claude/skills/ai-dlc/steps/implementation.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)
 
 - If **single sprint or final sprint:** Proceed to retro, once every
   locked requirement that needs a disposition under §5's

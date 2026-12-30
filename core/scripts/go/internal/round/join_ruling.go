@@ -32,7 +32,8 @@ func joinRulingHistory(w base.World, path string) ([]byte, error) {
 }
 
 // joinRulingCheck resolves each cite: a time in the operator requests history, a hash in the operator answers
-// history, a DP id with the timed-decision check, which must release this very entry. dir is the absolute
+// history, a DP id with the timed-decision check, which must release this very entry. A history is read as its
+// entries, so a line inside a message's body resolves no cite. dir is the absolute
 // directory the parts lie in, with no "." or ".." name in it (unused for a record); sprint is the round's, ""
 // when none was named. refusals carry no leading `REFUSED: `; notes are whole lines. fault says what could not
 // be read or run: then the cites after it are not judged.
@@ -49,6 +50,27 @@ func joinRulingCheck(w base.World, cites []joinRulingCite, dir, sprint string) (
 		return err
 	}
 	requests, answers := record.HistoryRequestsPath(w), record.HistoryAnswersPath(w)
+	both := func() error {
+		if err := history(requests); err != nil {
+			return err
+		}
+		return history(answers)
+	}
+	parsed := map[joinRulingForm]record.DecHistList{}
+	entries := func(form joinRulingForm) (record.DecHistList, error) {
+		if h, ok := parsed[form]; ok {
+			return h, nil
+		}
+		if err := both(); err != nil {
+			return record.DecHistList{}, err
+		}
+		if form == joinRulingRequest {
+			parsed[form] = record.DecHistParse(read[requests], read[answers], false)
+		} else {
+			parsed[form] = record.DecHistParse(read[answers], read[requests], true)
+		}
+		return parsed[form], nil
+	}
 	for _, c := range cites {
 		head := c.File + ": the " + c.Entry + " entry"
 		form, cite := joinRulingRead(c.Cite)
@@ -66,10 +88,11 @@ func joinRulingCheck(w base.World, cites []joinRulingCite, dir, sprint string) (
 			if form == joinRulingRequest {
 				path = requests
 			}
-			if err := history(path); err != nil {
+			hist, err := entries(form)
+			if err != nil {
 				return refusals, notes, err.Error()
 			}
-			if !joinRulingHolds(read[path], form, cite) {
+			if !joinRulingHolds(hist.Entries, form, cite) {
 				refusals = append(refusals, head+"'s ruling cite '"+cite+"' resolves to nothing in "+path+"; an operator-ruling applies an answer the operator gave, and the cite is how the join finds it")
 			}
 		case joinRulingTimed:
@@ -78,10 +101,8 @@ func joinRulingCheck(w base.World, cites []joinRulingCite, dir, sprint string) (
 				refusals = append(refusals, refusal)
 				continue
 			}
-			for _, path := range []string{requests, answers} {
-				if err := history(path); err != nil {
-					return refusals, notes, err.Error()
-				}
+			if err := both(); err != nil {
+				return refusals, notes, err.Error()
 			}
 			refusal, note, bad := joinRulingAsk(w, c, where)
 			if bad != "" {

@@ -30,7 +30,7 @@ func TestJoinCoeKeys(t *testing.T) {
 		{"an info string with a backtick opens no fence", top + "``` a`b\n### F-1 MAJOR\n", "F-1"},
 		{"text and a run of backticks on one line opens no fence", top + "```x```\n### F-1 MAJOR\n", "F-1"},
 		{"a run with text after it closes no fence", top + "```\n### F-1 MAJOR\n``` x\n### F-2 MAJOR\n```\n### F-3 MAJOR\n", "F-3"},
-		{"a run with a carriage return after it closes no fence", top + "```\n```\r\n### F-1 MAJOR\n", ""},
+		{"a run with a carriage return after it closes a fence", top + "```\n```\r\n### F-1 MAJOR\n", "F-1"},
 		{"an indented opener and an indented closer", top + " \t```go\n### F-1 MAJOR\n  ``` \t\n### F-2 MAJOR\n", "F-2"},
 		{"tildes with an info string, backticks in it", top + "~~~ a`b ~~~\n### F-1 MAJOR\n~~~\n### F-2 MAJOR\n", "F-2"},
 		{"a run of two opens no fence", top + "``\n~~\n### F-1 MAJOR\n", "F-1"},

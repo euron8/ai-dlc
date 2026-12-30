@@ -232,6 +232,14 @@ directory runs them locally only.
 `sprint-status.yaml`, the context-mode protection log `_bmad-output/context-mode-protection-log.md`
 (if it exists), the Step 4a gather tables, and the facts sheet from Step 2.
 
+Read also
+`_bmad-output/implementation-artifacts/s<N-1>/context-mode-protection-log-archive-*.md`, where
+`s<N-1>` is the sprint that closed before this one. It holds what route-fresh-start.md Step 1a
+rotated out of the live log since that sprint's retro; no such file means nothing was rotated.
+Read each archive's span from its first line; Step 4b's rule for a first line that is no span line
+holds here too. When that sprint had no retro, read the same slots as Step 4b names for the flow
+log.
+
 **One analyst shard stays: the party-mode transcript.** Dispatch one `analyst` (Rule 24) to read the
 committed party-mode transcript from Step 2 and draft the Agent-findings summary with a finding-class
 per pass (`templates/retro-finding-class-tracking.md`), written to
@@ -696,8 +704,13 @@ on the entry, naming every `CO-` item the deferral parks, exactly as
 3. **`_bmad-output/implementation-artifacts/sprint-status.yaml`.**
    Final consistency pass: every story's status in its
    file MUST equal its status in sprint-status.yaml. Gate validation check #5 enforced this per-commit; this
-   sweep is the last guard against drift. Any mismatch found here is
-   a retro finding — record it and fix.
+   sweep is the last guard against drift. Run `scripts/ai-dlc/go/ai-dlc sprint derive --check`, and read the
+   same count of entries on its `implementation:` and `planning:` lines: it exits 0 when only one copy has an
+   entry. Any mismatch
+   found here is a retro finding: record it, correct the story file's `status:` when that is the wrong one,
+   then run `scripts/ai-dlc/go/ai-dlc sprint derive`, which writes both canonical copies, and `--check` again.
+   A story whose entry is missing from a copy, or has no `status:`, gets it by
+   `scripts/ai-dlc/go/ai-dlc sprint set --story <story file> --add`.
 
    Then **close the envelope mechanically** — do NOT hand-edit `status:`:
 
@@ -851,6 +864,11 @@ any sprint that HANDED OFF**, and a scan of 1 on such a sprint is a mis-scoped a
 clean one. A handoff starts a new transcript file — a fresh CLI invocation, or a `/resume`,
 opens a new session — so a sprint that changed sessions has its conduct split across files.
 
+When the audit prints a `damaged lines` line, record its count and the first place it names in
+the retro. A violation on such a line is not counted, so zero findings of any check beside
+that line is not a clean result. A finding named beside it can come of what such a line
+held: confirm it in the transcript before recording it.
+
 **An auto-compact is not a handoff, and whether it starts a new file is a property of the
 HARNESS, not of compaction.** On Claude Code it does not: the compaction boundary record
 sits MID-FILE, with conversation on both sides of it and one unchanging `sessionId`
@@ -959,7 +977,7 @@ scoped to one.
 
 **Rotate the context-mode protection log the same way.**
 `_bmad-output/context-mode-protection-log.md` (written by the protect check of `ai-dlc-hook`, read
-at §1 of this step) is append-only and hook-written; Rule 25(d)'s budget check covers
+at §3 of this step) is append-only and hook-written; Rule 25(d)'s budget check covers
 the class, and this rotates the instance:
 
     mkdir -p _bmad-output/implementation-artifacts/s<N>
@@ -1023,7 +1041,7 @@ took an operator override. Write the close record instead:
 `scripts/ai-dlc/go/ai-dlc check audit-close _bmad-output/audit-anchors.md <N> <reset|abandoned> <sha>`
 
 A sprint that shipped as one phase of a multi-sprint plan has no retro either. Its record carries the reason `phased` and
-is written by `deploy-validate.md` section 7, not here.
+is written by `scripts/ai-dlc/go/ai-dlc deploy route next` (`deploy-validate.md` section 7), not here.
 
 `<sha>` is the commit the sprint actually STOPPED at, and it must resolve — the
 next sprint's audit window opens there. It refuses a reason outside the

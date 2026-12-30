@@ -734,8 +734,13 @@ population at both gates, so no waiver is filed or asked for it; a `HELD-UNRULED
   story's entry is absent from the story worktree and present on the lead checkout (a
   story added to the sprint after that worktree branched); the unfiltered runs on
   the lead checkout compare it. An entry absent from both refuses (exit 1). The
-  repair is made in the story worktree: bring the story file and both canonical
-  copies to the story's status there, commit it, and re-run
+  repair is made in the story worktree. Correct the story file's `status:` there first when it is
+  the one that is wrong. When either copy there has no
+  entry for the story, or one with no `status:`, run
+  `scripts/ai-dlc/go/ai-dlc sprint set --root <the story worktree> --story <the gated story file> --add`.
+  Then run
+  `scripts/ai-dlc/go/ai-dlc sprint derive --root <the story worktree> --story <the gated story file>`.
+  The refusal prints these calls with their arguments. Commit the story file and both canonical copies, and re-run
   `scripts/ai-dlc/go/ai-dlc gate transition <story> 3` at the new sha. The adjudicator does not judge Check 5 at
   implementation gate 3; it judges Check 5j.
 - **Gate FAILS** if any story has mismatched status between its story file and
@@ -1701,8 +1706,8 @@ invocation, NOT a missing anchor — fix the argument and re-run.
 
 The prior sprint may have ended without a retro-PR merge. Its entry then carries
 `close_reason: reset|abandoned|phased` and a `sha` that is the commit that sprint stopped
-at, written by `scripts/ai-dlc/go/ai-dlc check audit-close` (retro.md Step 5b; for `phased`,
-deploy-validate.md section 7). That resolves like any other
+at, written by `scripts/ai-dlc/go/ai-dlc check audit-close` (retro.md Step 5b) or, for `phased`, by
+`scripts/ai-dlc/go/ai-dlc deploy route next` (deploy-validate.md section 7). That resolves like any other
 anchor and this check PASSES on it; the resolver prints a NOTE naming the reason,
 so the audit window's lower bound is never silently a non-merge. **This is not an
 exemption path** — a sprint with no entry at all still fails this check CLOSED,

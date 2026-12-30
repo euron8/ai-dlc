@@ -203,6 +203,9 @@ decision. A message that names no decision refuses nothing: `verify` prints it a
 `LATE-OPERATOR-RECORD <ts> <heading>`. Read that message, and when it answers this decision write
 `**Reversed:** <ts>` yourself.
 
+Undo a released `ROUTE next S<N>` with `scripts/ai-dlc/go/ai-dlc deploy unroute <N>`. When it refuses because
+sprint `<N+1>` has begun, nothing was undone: put what to do with that sprint's work as a new decision.
+
 A decision keeps its `DP-` id when it is shown again, with a new `**Proceeds at:**` and its whole
 window, in the session that will act (after a resume, by a handoff's successor, or when its time went
 stale), only while the operator has sent no reply since its first block. A bare resume or handoff

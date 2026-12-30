@@ -39,6 +39,7 @@ type sprintSetAsk struct {
 	Story   string // the --story argument, "" for none
 	Add     bool
 	Key     string
+	Refile  bool // --refile: the entry under the key gets this story's file
 	HasAcs  bool
 	Acs     []string // the new list; nil for `none`
 	Clear   string
@@ -74,13 +75,21 @@ var (
 	sprintSetIndexRE = regexp.MustCompile(`^story-([0-9]+(?:-[0-9]+)*)(?:-.*)?\.md$`)
 )
 
+// sprintSetWord is one word of a printed command, quoted unless a shell reads it as it stands.
+func sprintSetWord(value string) string {
+	if sprintSetPlain.MatchString(value) {
+		return value
+	}
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+}
+
 // command is the whole line that does what was asked for, after change has changed it.
 func (a sprintSetAsk) command(change func(*sprintSetAsk)) string {
 	change(&a)
 	words := []string{"scripts/ai-dlc/go/ai-dlc", "sprint", "set"}
 	add := func(flag, value string) {
-		if !sprintSetPlain.MatchString(value) && value != "<id>" {
-			value = "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+		if value != "<id>" && value != "<ids>" {
+			value = sprintSetWord(value)
 		}
 		words = append(words, flag, value)
 	}
@@ -97,6 +106,9 @@ func (a sprintSetAsk) command(change func(*sprintSetAsk)) string {
 	}
 	if a.Key != "" {
 		add("--key", a.Key)
+	}
+	if a.Refile {
+		words = append(words, "--refile")
 	}
 	if a.HasAcs && len(a.Acs) == 0 {
 		add("--deferred-acs", "none")
@@ -244,21 +256,26 @@ type sprintSetBody struct {
 	Status int    // the line a new field goes after: the status line, else the key's
 	Heads  []int  // every deferred_acs line, at any indent
 	Old    []int  // those and every line their values go on over
+	Files  []int  // every file line at the entry's field indent
+	Last   int    // the entry's last line, a comment deeper than the key included
 }
 
 func sprintSetBodyOf(s *SprintSchema, lines []string, key int) sprintSetBody {
 	ws := sprintSetIndent(lines[key])
-	b := sprintSetBody{Key: ws, Field: ws + "  ", Status: key}
+	b := sprintSetBody{Key: ws, Field: ws + "  ", Status: key, Last: key}
 	entry, field := sprintIndent(lines[key]), -1
 	in, flow, at := false, false, 0 // inside the value of the deferred_acs line at indent at
 	for i := key + 1; i < len(lines); i++ {
 		ln := lines[i]
 		if sprintSetBlank(ln) {
+			if sprintStrip(ln) != "" && sprintIndent(ln) > entry {
+				b.Last = i
+			}
 			continue
 		}
 		t, indent := sprintLStrip(ln), sprintIndent(ln)
 		if in && (t[0] == '-' && (len(t) == 1 || base.IsBlank(t[1]))) {
-			b.Old = append(b.Old, i)
+			b.Old, b.Last = append(b.Old, i), i
 			continue
 		}
 		if in && flow && indent == 0 && !sprintTopScalarRE.MatchString(ln) {
@@ -269,6 +286,7 @@ func sprintSetBodyOf(s *SprintSchema, lines []string, key int) sprintSetBody {
 		if indent == 0 || indent == entry && s.StoryKeyRE.MatchString(ln) {
 			break
 		}
+		b.Last = i
 		fm := s.StoryFieldRE.FindStringSubmatch(ln)
 		if fm != nil && field < 0 && indent > entry {
 			field, b.Field = indent, sprintSetIndent(ln)
@@ -288,6 +306,9 @@ func sprintSetBodyOf(s *SprintSchema, lines []string, key int) sprintSetBody {
 		in = false
 		if fm != nil && indent == field && fm[2] == "status" && b.Status == key {
 			b.Status = i
+		}
+		if fm != nil && indent == field && fm[2] == "file" {
+			b.Files = append(b.Files, i)
 		}
 	}
 	return b
@@ -324,25 +345,72 @@ func sprintSetDeferral(s *SprintSchema, x *sprintSetText, key int, list string) 
 	return old
 }
 
-// sprintSetEntry adds an entry after the last indented line of the stories block.
-func sprintSetEntry(s *SprintSchema, x *sprintSetText, f SprintFile, key string, fields []string) (refusal string) {
+// sprintSetRefile writes the entry's `file:` over the one that is there, its comment kept, or after the entry's last line.
+func sprintSetRefile(s *SprintSchema, x *sprintSetText, key int, rel string) (note, refusal string) {
+	b := sprintSetBodyOf(s, x.lines, key)
+	if len(b.Files) == 0 {
+		x.insert(b.Last+1, b.Field+"file: "+sprintYAMLScalar(rel))
+		return "file: (absent) -> " + rel, ""
+	}
+	at := b.Files[0]
+	if len(b.Files) > 1 {
+		return "", fmt.Sprintf("the entry has `file:` on lines %d and %d. Take one away", at+1, b.Files[1]+1)
+	}
+	for i := at + 1; i <= b.Last; i++ {
+		if !sprintSetBlank(x.lines[i]) {
+			if sprintIndent(x.lines[i]) > sprintIndent(x.lines[at]) {
+				return "", fmt.Sprintf("the `file:` on line %d goes on over line %d. Give it one line", at+1, i+1)
+			}
+			break
+		}
+	}
+	m := sprintFieldLineRE.FindStringSubmatch(x.lines[at])
+	sep := m[2]
+	if sep == "" {
+		sep = " "
+	}
+	line := m[1] + sep + sprintYAMLScalar(rel)
+	if blanks, comment := sprintSetComment(m[3]); comment != "" {
+		if !strings.HasSuffix(blanks, " ") {
+			blanks = " "
+		}
+		line += blanks + comment
+	}
+	x.lines[at] = line
+	return "file: was `" + base.TrimBlank(m[3]) + "`, now " + rel, ""
+}
+
+// sprintSetNoStories is a `stories:` line that holds an empty value of one line, and the comment beside it.
+var sprintSetNoStories = regexp.MustCompile(`^stories:(?:[ \t]*(?:\{[ \t]*\}|\[[ \t]*\])|[ \t]+(?:~|null|Null|NULL))[ \t]*?([ \t]+#.*)?$`)
+
+// sprintSetEntry adds an entry after the last indented line of the stories block. A file with no `stories:` gets that line
+// at its end, and an empty value on the line is taken off it; opened then says so.
+func sprintSetEntry(s *SprintSchema, x *sprintSetText, f SprintFile, key string, fields []string) (opened, refusal string) {
 	start := -1
 	for i, ln := range x.lines {
 		if !strings.HasPrefix(ln, "stories:") {
 			continue
 		}
 		if start >= 0 {
-			return fmt.Sprintf("`stories:` stands at column 0 on lines %d and %d. Take one away", start+1, i+1)
+			return "", fmt.Sprintf("`stories:` stands at column 0 on lines %d and %d. Take one away", start+1, i+1)
 		}
-		if start = i; !s.StoriesRE.MatchString(ln) {
-			return fmt.Sprintf("line %d, `%s`, opens no block that an entry can stand in. Make that line `stories:` alone", i+1, ln)
-		}
+		start = i
 	}
 	if start < 0 {
-		return "there is no `stories:` key. Add the line `stories:` at column 0, at the end of the file"
+		start = len(x.lines)
+		if x.lines[start-1] == "" {
+			start--
+		}
+		x.insert(start, "stories:")
+		opened = "stories: (absent) -> added at the end of the file"
+	} else if m := sprintSetNoStories.FindStringSubmatch(x.lines[start]); m != nil && !sprintSetUnder(x.lines[start+1:]) {
+		opened = "stories: was `" + base.TrimBlank(x.lines[start][len("stories:"):]) + "`, now a block"
+		x.lines[start] = "stories:" + m[1]
+	} else if !s.StoriesRE.MatchString(x.lines[start]) {
+		return "", fmt.Sprintf("line %d, `%s`, opens no block that an entry can stand in. Make that line `stories:` alone", start+1, x.lines[start])
 	}
 	if f.StoriesState == SprintNoEntries {
-		return fmt.Sprintf("the block under `stories:` on line %d holds lines and no entry that a reader takes: it is a list, or its indents are wrong. Make it a mapping by story key", start+1)
+		return "", fmt.Sprintf("the block under `stories:` on line %d holds lines and no entry that a reader takes: it is a list, or its indents are wrong. Make it a mapping by story key", start+1)
 	}
 	keyWS, fieldWS := "  ", "    "
 	if n := len(f.Entries); n > 0 {
@@ -364,7 +432,17 @@ func sprintSetEntry(s *SprintSchema, x *sprintSetText, f SprintFile, key string,
 		add = append(add, fieldWS+l)
 	}
 	x.insert(at, add...)
-	return ""
+	return opened, ""
+}
+
+// sprintSetUnder says whether the first line that holds more than a comment is an indented one.
+func sprintSetUnder(lines []string) bool {
+	for _, ln := range lines {
+		if !sprintSetBlank(ln) {
+			return sprintIndent(ln) > 0
+		}
+	}
+	return false
 }
 
 // sprintSetWant is what the guard holds the new text of a view against.
@@ -374,6 +452,7 @@ type sprintSetWant struct {
 	Fields  map[string]string // its fields
 	Acs     []string          // its list, when the list was written
 	HasAcs  bool
+	Stories bool // the `stories:` line was added, or an empty value taken off it
 }
 
 // sprintSetGuard reads the new text as every reader does. What was asked for must be there, and every other entry,
@@ -384,7 +463,7 @@ func sprintSetGuard(s *SprintSchema, was, now SprintFile, want sprintSetWant) st
 	}
 	top := func(f SprintFile) (lines []string) {
 		for _, ln := range strings.Split(f.Text, "\n") {
-			if ln != "" && !base.IsBlank(ln[0]) && (want.Planned == "" || !strings.HasPrefix(ln, "planned_close:")) {
+			if ln != "" && !base.IsBlank(ln[0]) && (want.Planned == "" || !strings.HasPrefix(ln, "planned_close:")) && !(want.Stories && strings.HasPrefix(ln, "stories:")) {
 				lines = append(lines, ln)
 			}
 		}
@@ -497,6 +576,18 @@ func (a sprintSetAsk) adding() string {
 	return a.command(func(a *sprintSetAsk) { a.Add, a.Clear, a.Listed = true, "", false })
 }
 
+// deriving is the command that takes the entry's status from the story file.
+func (a sprintSetAsk) deriving() string {
+	line := "  scripts/ai-dlc/go/ai-dlc sprint derive --story " + sprintSetWord(a.Name)
+	if a.HasSprint {
+		line += fmt.Sprintf(" --sprint %d", a.Sprint)
+	}
+	if a.Root != "" {
+		line += " --root " + sprintSetWord(a.Root)
+	}
+	return line
+}
+
 // sprintSetList is the list an entry holds now. bad says why it is no list, two lines of it included: the reader
 // takes the last of two, and an id on the first would go unseen.
 func sprintSetList(s *SprintSchema, lines []string, e SprintEntry) (ids []string, bad string) {
@@ -525,6 +616,32 @@ func sprintSetFind(f SprintFile, key string) (e SprintEntry, n int) {
 	return e, n
 }
 
+// sprintSetTaken is the way out where the key that --add would write leads elsewhere: --refile when every view would take
+// it, and another key when no view has the story under this one.
+func sprintSetTaken(s *SprintSchema, all, views []sprintStoryView, ask sprintSetAsk, key, one string, resolve sprintSetResolve) (out []string) {
+	if one == "" {
+		whole, alone := ask, ask
+		whole.Refile, alone.Refile = true, true
+		alone.Planned, alone.HasAcs, alone.Acs = "", false, nil
+		if p := sprintSetDecide(s, all, alone, resolve); p.Refusal == nil && sprintSetDecide(s, all, whole, resolve).Refusal == nil {
+			out = append(out, "If that entry is this story's, give it this story's file:", whole.command(func(*sprintSetAsk) {}))
+		} else if p.Refusal == nil {
+			out = append(out, "If that entry is this story's, give it this story's file, and then make the first call again:", alone.command(func(*sprintSetAsk) {}), ask.command(func(*sprintSetAsk) {}))
+		} else {
+			out = append(out, "--refile cannot give it this story's file: "+p.Refusal[0])
+		}
+	}
+	ask.Refile = false
+	for _, v := range views {
+		if e, n := sprintSetFind(v.File, key); n > 0 {
+			if _, _, is := resolve(v.View, e); is {
+				return append(out, fmt.Sprintf("No other key can be given: this story has the key `%s` in %s.", key, v.Path))
+			}
+		}
+	}
+	return append(out, "If it is another story's, name another key:", ask.command(func(a *sprintSetAsk) { a.Key = "<id>" }))
+}
+
 // sprintSetDecide decides every view's new bytes. Every refusal is decided over both views before either is written.
 func sprintSetDecide(s *SprintSchema, all []sprintStoryView, ask sprintSetAsk, resolve sprintSetResolve) sprintSetPlan {
 	const verb = "sprint set"
@@ -538,7 +655,8 @@ func sprintSetDecide(s *SprintSchema, all []sprintStoryView, ask sprintSetAsk, r
 			continue
 		}
 		if !v.File.HasSprint {
-			return sprintSetRefuse(fmt.Sprintf("%s carries no top-level `sprint:` key.", v.Path))
+			known := ask.HasSprint || slices.ContainsFunc(all, func(o sprintStoryView) bool { return o.There && o.File.HasSprint })
+			return sprintSetRefuse(sprintNoSprintLine(v.Path, ask.Sprint, known)...)
 		}
 		if v.File.Sprint != ask.Sprint {
 			return sprintSetRefuse(fmt.Sprintf("%s holds sprint %d, not %d.", v.Path, v.File.Sprint, ask.Sprint))
@@ -569,10 +687,11 @@ func sprintSetDecide(s *SprintSchema, all []sprintStoryView, ask sprintSetAsk, r
 	}
 
 	type held struct {
-		e     SprintEntry
-		there bool
-		ids   []string
-		bad   string
+		e      SprintEntry
+		there  bool
+		refile bool
+		ids    []string
+		bad    string
 	}
 	now := make([]held, len(views))
 	holds := false // a view holds the id to clear
@@ -597,22 +716,25 @@ func sprintSetDecide(s *SprintSchema, all []sprintStoryView, ask sprintSetAsk, r
 			}
 			continue
 		}
+		h := held{e: e, there: true}
 		if ask.Name != "" {
-			if one, many, is := resolve(v.View, e); !is {
+			if one, many, is := resolve(v.View, e); !is && ask.Refile && one == "" {
+				h.refile = true
+			} else if !is {
 				out := []string{fmt.Sprintf("the key `%s` is taken in %s, line %d, and does not lead to %s: %s.", key, v.Path, e.Line, rel, sprintSetLeads(one, many))}
 				if ask.Add {
-					out = append(out, "Correct that entry's `file:`, or name another key:", ask.command(func(a *sprintSetAsk) { a.Key = "<id>" }))
+					out = append(out, sprintSetTaken(s, all, views, ask, key, one, resolve)...)
 				}
 				return sprintSetRefuse(out...)
 			}
 		}
-		h := held{e: e, there: true}
 		if ask.HasAcs || ask.Clear != "" || ask.Add {
 			lines, _ := sprintSplit(string(v.File.Raw))
 			h.ids, h.bad = sprintSetList(s, lines, e)
 		}
 		if ask.Clear != "" && h.bad != "" {
-			return sprintSetRefuse(fmt.Sprintf("the `deferred_acs` of `%s` in %s is not one list, so no id can be taken out of it: %s. Write the whole list with --deferred-acs.", key, v.Path, h.bad))
+			return sprintSetRefuse(fmt.Sprintf("the `deferred_acs` of `%s` in %s is not one list, so no id can be taken out of it: %s. Write the whole list; <ids> is what the merged QA verdict defers, a comma between two ids, or `none`:", key, v.Path, h.bad),
+				ask.command(func(a *sprintSetAsk) { a.Clear, a.Listed, a.HasAcs, a.Acs = "", false, true, []string{"<ids>"} }))
 		}
 		holds = holds || ask.Clear != "" && sprintIn(h.ids, ask.Clear)
 		if ask.HasAcs {
@@ -632,9 +754,13 @@ func sprintSetDecide(s *SprintSchema, all []sprintStoryView, ask sprintSetAsk, r
 			ask.command(func(a *sprintSetAsk) { a.Acs = append(append([]string{}, a.Acs...), dropped...) }),
 			"An id that was listed in error is cleared by itself, and then the first call is made again:",
 		}
+		if slices.ContainsFunc(now, func(h held) bool { return h.refile }) {
+			// An id is cleared in the entry that leads to the story, so the entry gets its file first.
+			out = append(out, ask.command(func(a *sprintSetAsk) { a.Planned, a.HasAcs = "", false }))
+		}
 		for _, id := range dropped {
 			out = append(out, ask.command(func(a *sprintSetAsk) {
-				a.Planned, a.Add, a.Key, a.HasAcs, a.Clear, a.Listed = "", false, "", false, id, true
+				a.Planned, a.Add, a.Key, a.Refile, a.HasAcs, a.Clear, a.Listed = "", false, "", false, false, id, true
 			}))
 		}
 		out = append(out, ask.command(func(*sprintSetAsk) {}))
@@ -681,8 +807,12 @@ func sprintSetDecide(s *SprintSchema, all []sprintStoryView, ask sprintSetAsk, r
 				want.Acs, want.HasAcs = acs, true
 			}
 			fields = append(fields, "file: "+sprintYAMLScalar(rel))
-			if refusal := sprintSetEntry(s, x, v.File, key, fields); refusal != "" {
+			opened, refusal := sprintSetEntry(s, x, v.File, key, fields)
+			if refusal != "" {
 				return sprintSetRefuse(v.Path + ": " + refusal + ".")
+			}
+			if want.Stories = opened != ""; want.Stories {
+				notes = append(notes, opened)
 			}
 			notes = append(notes, fmt.Sprintf("%s: added, status %s, file %s", key, ask.Status, rel))
 			if write {
@@ -691,7 +821,9 @@ func sprintSetDecide(s *SprintSchema, all []sprintStoryView, ask sprintSetAsk, r
 			for _, o := range now {
 				if !write && len(o.ids) > 0 {
 					notes = append(notes, "the other view defers ACs of this story, and this entry does not yet. To write the list here too:",
-						ask.command(func(a *sprintSetAsk) { a.Planned, a.Add, a.Key, a.HasAcs, a.Acs = "", false, "", true, o.ids }))
+						ask.command(func(a *sprintSetAsk) {
+							a.Planned, a.Add, a.Key, a.Refile, a.HasAcs, a.Acs = "", false, "", false, true, o.ids
+						}))
 				}
 			}
 			write = false
@@ -701,6 +833,14 @@ func sprintSetDecide(s *SprintSchema, all []sprintStoryView, ask sprintSetAsk, r
 				x.insert(at+1, sprintSetBodyOf(s, x.lines, at).Field+"status: "+sprintYAMLScalar(ask.Status))
 				want.Fields["status"] = ask.Status
 				notes = append(notes, fmt.Sprintf("%s: status: (absent) -> %s", key, ask.Status))
+			}
+			if h.refile {
+				note, refusal := sprintSetRefile(s, x, h.e.Line-1, rel)
+				if refusal != "" {
+					return sprintSetRefuse(v.Path + ": " + refusal + ".")
+				}
+				want.Fields["file"] = rel
+				notes = append(notes, key+": "+note)
 			}
 		}
 		if write {
@@ -721,7 +861,11 @@ func sprintSetDecide(s *SprintSchema, all []sprintStoryView, ask sprintSetAsk, r
 		if ask.Planned != "" {
 			note, refusal := sprintSetPlanned(s, x, ask.Planned)
 			if refusal != "" {
-				return sprintSetRefuse(v.Path + ": " + refusal + ".")
+				out := []string{v.Path + ": " + refusal + "."}
+				if !v.File.HasStatus && v.File.PlannedClose == "" {
+					out = append(out, sprintNoStatusLine(v.Path)...)
+				}
+				return sprintSetRefuse(out...)
 			}
 			if note != "" {
 				notes = append(notes, note)
@@ -750,6 +894,10 @@ func sprintSetDecide(s *SprintSchema, all []sprintStoryView, ask sprintSetAsk, r
 			say("    %s", n)
 		}
 		p.Writes = append(p.Writes, sprintDeriveWrite{View: v.View, Path: v.Path, Was: raw, Data: data})
+	}
+	if slices.ContainsFunc(now, func(h held) bool { return h.refile }) {
+		say("The entry's `status:` stays as it was. To take it from the story file:")
+		say("%s", ask.deriving())
 	}
 	if len(p.Writes) == 0 {
 		say("%s: PASS: nothing to write", verb)

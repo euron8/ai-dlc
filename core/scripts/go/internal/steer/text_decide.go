@@ -244,13 +244,19 @@ var (
 // while the lead was mid-turn), and it names this id or no decision id at all. fromArgs: the text is a
 // slash command's arguments.
 func OperatorAnswers(normalised string, fromArgs bool, id string) bool {
+	return !routingCommand(normalised, fromArgs) && namesDecisionOrNone(normalised, id)
+}
+
+// routingCommand says whether normalised text is a bare routing command.
+func routingCommand(normalised string, fromArgs bool) bool {
 	if fromArgs {
-		if routingArgsRe.MatchString(normalised) {
-			return false
-		}
-	} else if routingTypedRe.MatchString(normalised) {
-		return false
+		return routingArgsRe.MatchString(normalised)
 	}
+	return routingTypedRe.MatchString(normalised)
+}
+
+// namesDecisionOrNone says whether normalised text names this id or no decision id at all.
+func namesDecisionOrNone(normalised, id string) bool {
 	ids := decisionIDs(normalised)
 	if len(ids) == 0 {
 		return true

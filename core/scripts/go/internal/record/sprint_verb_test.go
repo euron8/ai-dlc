@@ -340,7 +340,7 @@ func TestSprintClose(t *testing.T) {
 	}
 	// No status line in one view: neither is written.
 	x.put(planView, "sprint: 3\n  status: indented\n")
-	if r, _, errOut := x.run(SprintCloseVerb, "--evidence", "e"); r.Exit != 1 || !strings.Contains(errOut, "no top-level `status:` line") || x.get(implView) != impl {
+	if r, _, errOut := x.run(SprintCloseVerb, "--evidence", "e"); r.Exit != 1 || !strings.Contains(errOut, "No `status:` line with a value was found") || x.get(implView) != impl {
 		t.Fatalf("no status line: exit %d %s", r.Exit, errOut)
 	}
 	// The close, on a CRLF view with no last newline in the other.

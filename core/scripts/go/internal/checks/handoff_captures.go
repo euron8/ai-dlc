@@ -89,16 +89,19 @@ func (r *handoffRun) block(t handoffTree, cited []string) ([]string, error) {
 }
 
 // heads reads what the block shows of each capture. Only a capture the full run's label cites shows a count, and
-// never one that holds a mutation replay. doubt names the first capture whose line two readers may show two ways, ""
-// for none: an end of its command line or of its count is in doubt, as handoffEdge says, or it is cited for a count
-// and holds a NUL byte.
+// never one that holds a mutation replay; a label that a fence nothing closes hides still cites. doubt names the first
+// capture whose line two readers may show two ways, "" for none: an end of its command line or of its count is in
+// doubt, as handoffEdge says, or it is cited for a count and holds a NUL byte.
 func (r *handoffRun) heads(t handoffTree, cited []string) (heads []handoffHead, doubt string, err error) {
 	counted := map[string]bool{}
-	if v, ok := shard.PartLabel([]byte(strings.Join(cited, "\n")), handoffRunLabel); ok {
-		for _, c := range handoffCites([]string{v}) {
-			if p, ok := r.place(c.Token); ok && !c.Bare {
-				counted[p] = true
-			}
+	text := []byte(strings.Join(cited, "\n"))
+	v, found := shard.PartLabel(text, handoffRunLabel)
+	if !found {
+		v, _ = shard.PartLabelHidden(text, handoffRunLabel)
+	}
+	for _, c := range handoffCites([]string{v}) {
+		if p, ok := r.place(c.Token); ok && !c.Bare {
+			counted[p] = true
 		}
 	}
 	for _, p := range r.captures(t, cited) {

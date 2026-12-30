@@ -497,10 +497,7 @@ func pullMidway(w base.World, pair pullPair, step, would string, carried bool) e
 	if what == "" {
 		return nil
 	}
-	state, way := "in progress", "Finish it or abort it first. "+pullAbort
-	if what == pullSeries {
-		state, way = "not ended", pullSeriesEnd()
-	}
+	state, way := pullOpenState(what)
 	args := []string{pair.from, pair.theirs}
 	if carried {
 		args = append([]string{pullCarriedFlag}, args...)

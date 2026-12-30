@@ -34,7 +34,7 @@ var mergeFenceCases = []struct {
 	{"text before the run", "a ```\nb\n", "..", 0},
 	{"unclosed", "a\n```\nb\n", ".xx", 2},
 	{"second fence unclosed", "```\n```\na\n~~~\nb\n", "xx.xx", 4},
-	{"CRLF does not close", "```\r\na\r\n```\r\nb\r\n", "xxxx", 1},
+	{"CRLF closes", "```\r\na\r\n```\r\nb\r\n", "xxx.", 0},
 	{"CRLF opener, LF closer", "```\r\na\r\n```\nb\n", "xxx.", 0},
 	{"lone CR ends no line", "a\r```\nb\n", "..", 0},
 	{"no final newline", "```\na\n```", "xxx", 0},

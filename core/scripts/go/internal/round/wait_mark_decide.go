@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 	"ai-dlc/internal/seal"
 )
 
@@ -275,60 +276,15 @@ func waitMarkReplayed(data []byte, lines []int, n int) []byte {
 	return out
 }
 
-// waitMarkFence follows the fences of a text line by line. A fence opens on three or more backticks with no
-// backtick after them, or three or more tildes, after blanks; it closes on at least as many of the same
-// character with nothing but blanks after them.
-type waitMarkFence struct {
-	char byte
-	run  int
-}
-
-func (f *waitMarkFence) open() bool { return f.char != 0 }
-
-func (f *waitMarkFence) line(line string) {
-	i := 0
-	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
-		i++
-	}
-	if i >= len(line) || (line[i] != '`' && line[i] != '~') {
-		return
-	}
-	c, start := line[i], i
-	for i < len(line) && line[i] == c {
-		i++
-	}
-	run, rest := i-start, line[i:]
-	if run < 3 {
-		return
-	}
-	if !f.open() {
-		if c == '`' && waitIndex(rest, "`") >= 0 {
-			return
-		}
-		f.char, f.run = c, run
-		return
-	}
-	if c != f.char || run < f.run {
-		return
-	}
-	for j := 0; j < len(rest); j++ {
-		if rest[j] != ' ' && rest[j] != '\t' && rest[j] != '\r' {
-			return
-		}
-	}
-	f.char, f.run = 0, 0
-}
-
 // waitMarkSegments splits a record's body after its last line that, outside every fence, opens at the first
 // column with `repair-complete:` or `seat-complete:`: head is every line through that one (the segments
 // earlier writers closed), own is what this call closes. With no such line head is empty.
 func waitMarkSegments(body []byte) (head, own []byte) {
-	var fence waitMarkFence
+	var fence record.Fence
 	lines := waitMarkLines(body)
 	last := 0
 	for i, line := range lines {
-		fence.line(line)
-		if !fence.open() && (waitHasPrefix(line, "repair-complete:") || waitHasPrefix(line, "seat-complete:")) {
+		if !fence.Skip(line) && (waitHasPrefix(line, "repair-complete:") || waitHasPrefix(line, "seat-complete:")) {
 			last = i + 1
 		}
 	}

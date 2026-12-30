@@ -341,3 +341,9 @@ func (f mergeAdvDeriveTestFS) ReadFile(p string) ([]byte, error) {
 	}
 	return f.FS.ReadFile(p)
 }
+
+// testMapRows is the ordinal map of a merged pass.
+func testMapRows(text string) []string {
+	rows, _ := mergeAdvDeriveMap([]byte(text))
+	return rows
+}

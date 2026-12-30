@@ -54,9 +54,11 @@ func partRoFill(s string) string {
 }
 
 // partRoRuled are the recorded cases whose answer was changed by a ruling, with what the shell answered (exit and
-// output). record-only-diff line 626 lets every cluster of short flags through; one holding `-k` is refused here.
+// output). record-only-diff line 626 lets every cluster of short flags through; one holding `-k` is refused here. A
+// label whose value is a fence that nothing closes is not found.
 var partRoRuled = map[[3]string][2]string{
-	{"run-filter", "absent", "`pytest -qkfoo`"}: {"0", ""},
+	{"run-filter", "absent", "`pytest -qkfoo`"}:                     {"0", ""},
+	{"label", "Canonical run:", "Canonical run:\n```\npytest -q\n"}: {"0", "pytest -q"},
 }
 
 // TestPartRoAnswers compares every answer with the one record-only-diff gave, recorded once by hand: function,

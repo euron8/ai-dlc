@@ -165,6 +165,10 @@ func TestLedgerArchiveTwice(t *testing.T) {
 		t.Fatalf("%d %q", n, once)
 	}
 	const late, last = "## PC-S1-L\n**WITHDRAWN**\n", "## PC-S1-B\n**WITHDRAWN**\n"
+	const older, crlf = "### Older prose filing **WITHDRAWN (x)**\ntext\n", "## PC-S1-L\r\n**WITHDRAWN**\r\n"
+	const p, q = "### P filing **WITHDRAWN (x)**\ntext\n", "### Q filing **WITHDRAWN (x)**\ntext\n"
+	const m, unheld = "### M filing **WITHDRAWN (x)**\ntext\n", "### N filing **WITHDRAWN (x)**\ntext\n"
+	const tail = "## PC-S0-Z\n**WITHDRAWN**\n" + p + q + m
 	both, _ := ledgerArchiveAfter([]byte("## PC-S0-Z\n**WITHDRAWN**\n"), true, []string{entry, last})
 	for _, c := range []struct {
 		name, archive string
@@ -175,6 +179,21 @@ func TestLedgerArchiveTwice(t *testing.T) {
 		{"before one that reads as an entry", string(both), []string{entry, last}, ""},
 		{"with one closed since", string(both), []string{entry, late, last}, late},
 		{"only as the end of a line", "## PC-S0-Z\nsee " + entry, []string{entry}, entry},
+		// The copies differ by the empty lines at their ends alone.
+		{"longer by an empty line, with one behind it", "## PC-S0-Z\n**WITHDRAWN**\n\n" + late + "\n" + last, []string{late + "\n\n"}, ""},
+		{"shorter by an empty line, with one behind it", "## PC-S0-Z\n**WITHDRAWN**\n\n" + late + "\n\n" + last, []string{late + "\n"}, ""},
+		{"longer by an empty line, at the end and read as no entry", string(once), []string{entry + "\n"}, ""},
+		{"the last of two longer by an empty line, neither read as an entry", "## PC-S0-Z\n**WITHDRAWN**\n\n" + entry + older, []string{entry, older + "\n"}, ""},
+		{"CRLF, with an empty line of LF behind it", "## PC-S0-Z\n**WITHDRAWN**\n" + crlf, []string{crlf + "\n"}, ""},
+		{"CRLF, with an empty line of CRLF behind it", "## PC-S0-Z\n**WITHDRAWN**\n" + crlf, []string{crlf + "\r\n"}, ""},
+		{"CRLF, at the end and read as no entry", "## PC-S0-Z\n**WITHDRAWN**\n\n### Old\r\ntext\r\n", []string{"### Old\r\ntext\r\n\r\n"}, ""},
+		// The archive holds them in another order than the ledger, as after two writes of the ledger that failed.
+		{"in another order, neither read as an entry", tail, []string{p, m, q}, ""},
+		{"in another order, with one the archive does not hold", tail, []string{p, m, unheld, q}, unheld},
+		// Near misses.
+		{"one more line of text at the end", "## PC-S0-Z\n**WITHDRAWN**\n" + late, []string{late + "more\n"}, late + "more\n"},
+		{"an empty line in the middle", "## PC-S0-Z\n**WITHDRAWN**\n## PC-S1-L\n\n**WITHDRAWN**\n", []string{late}, late},
+		{"CRLF in one copy and LF in the other", "## PC-S0-Z\n**WITHDRAWN**\n" + crlf, []string{late}, late},
 	} {
 		if got, n := ledgerArchiveAfter([]byte(c.archive), true, c.entries); string(got) != c.archive+c.add || (n == 0) != (c.add == "") {
 			t.Errorf("%s: %d %q", c.name, n, got)

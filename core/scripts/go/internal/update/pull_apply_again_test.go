@@ -98,14 +98,22 @@ func (f pullKillFS) WriteFile(at string, data []byte, mode uint32) error {
 	return f.FS.WriteFile(at, data, mode)
 }
 
-// againKept is a project with its schema and a file of its own, and the update applied. It says what the apply said.
-var againKept = settled(func(k *newerKit) (remote, said string) {
+// againLay is a project with its schema and a file of its own.
+func againLay(k *newerKit) {
 	k.at(k.from, k.b) // it empties .claude first
 	put(k.t, k.w.Root, ".claude/schemas/pipeline-state-paths.json", pullTestSchema)
 	put(k.t, k.w.Root, "clean.txt", "0\n")
 	k.commit()
-	return "", k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
-})
+}
+
+var (
+	againBegun = settled(func(k *newerKit) (remote, said string) { againLay(k); return "", "" })
+	// againKept has the update applied, too. It says what the apply said.
+	againKept = settled(func(k *newerKit) (remote, said string) {
+		againLay(k)
+		return "", k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+	})
+)
 
 // An apply that is run again: what the project changed in between is its own as long as the pull has written nothing, and is named from
 // then on; and no file of the release is taken for the project's.
@@ -139,13 +147,8 @@ func TestPullApplyAgain(t *testing.T) {
 	}
 	begun := func(t *testing.T) (pullKit, func(int) string, func() []string) {
 		basetest.Beside(t)
-		k := newPullKit(t)
-		k.lay(t, k.from)
-		put(t, k.w.Root, ".claude/schemas/pipeline-state-paths.json", pullTestSchema)
-		put(t, k.w.Root, "clean.txt", "0\n")
-		git(t, k.w, k.w.Root, "add", "-A")
-		git(t, k.w, k.w.Root, "commit", "-qm", "project")
-		return steps(t, k)
+		k, _, _ := againBegun.kit(t)
+		return steps(t, k.pullKit)
 	}
 	applied := func(t *testing.T) (pullKit, func(int) string, func() []string) {
 		basetest.Beside(t)
@@ -292,7 +295,14 @@ func TestPullApplyAgain(t *testing.T) {
 
 	// The next release changes no core file, so the mark of the first counts as its own.
 	t.Run("the next release while the first is not delivered, off its branch", func(t *testing.T) {
-		k, apply, _ := begun(t)
+		basetest.Beside(t)
+		own := newPullKit(t) // it writes a release, and the kept projects have theirs in common
+		own.lay(t, own.from)
+		put(t, own.w.Root, ".claude/schemas/pipeline-state-paths.json", pullTestSchema)
+		put(t, own.w.Root, "clean.txt", "0\n")
+		git(t, own.w, own.w.Root, "add", "-A")
+		git(t, own.w, own.w.Root, "commit", "-qm", "project")
+		k, apply, _ := steps(t, own)
 		edit(k)
 		apply(0)
 		record := k.read(filepath.Join(k.gitDir, "ai-dlc-pull/pull-writes"))

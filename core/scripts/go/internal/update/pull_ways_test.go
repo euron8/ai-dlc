@@ -24,21 +24,26 @@ func (k *newerKit) hook(name, text string) (at string) {
 	return at
 }
 
+// waysEdited is a project with an edit of its own that no commit holds, and an update applied and finished, and its remote.
+var waysEdited = settled(func(k *newerKit) (remote, said string) {
+	put(k.t, k.w.Root, typedOdd, "before\n")
+	k.at(k.now, k.th)
+	put(k.t, k.w.Root, ".claude/schemas/pipeline-state-paths.json", pullTestSchema) // with it a deliver looks for edits since the last step
+	k.commit()
+	put(k.t, k.w.Root, typedOdd, "mine\n")
+	remote = k.github()
+	k.types("the apply", []string{PullApplyVerb, k.th, k.drops}, 0)
+	k.types("the finish", []string{PullFinishVerb, k.th, k.drops}, 0)
+	return remote, ""
+})
+
 // The ways on that a delivery prints, typed.
 func TestDeliveryWaysAreFollowed(t *testing.T) {
 	basetest.Beside(t)
 	for _, way := range []string{"kept out", "let in"} {
 		t.Run("a commit hook adds an edit, "+way, func(t *testing.T) {
-			k := newNewerKit(t)
-			put(t, k.w.Root, typedOdd, "before\n")
-			k.at(k.now, k.th)
-			put(t, k.w.Root, ".claude/schemas/pipeline-state-paths.json", pullTestSchema) // with it a deliver looks for edits since the last step
-			k.commit()
-			put(t, k.w.Root, typedOdd, "mine\n")
+			k, remote, _ := waysEdited.kit(t)
 			pair := []string{k.th, k.drops}
-			remote := k.github()
-			k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
-			k.types("the finish", append([]string{PullFinishVerb}, pair...), 0)
 			const made = "made/it's new.md"
 			hook := k.hook("pre-commit", `mkdir -p made; echo made > "`+made+`"; git --literal-pathspecs add -- "`+made+`" "`+typedOdd+`"`)
 			text := k.types("the delivery", append([]string{PullDeliverVerb}, pair...), 1)
@@ -99,7 +104,8 @@ func lineOf(t *testing.T, text, begins string) string {
 	return line
 }
 
-// Each way on that a withheld finish prints is typed, and the finish then goes through and the update is delivered.
+// Each way on that a withheld finish prints is typed, and the finish then goes through. The update is then delivered: after a file that the
+// apply wrote again, one that a line wrote, a mode, and a list that was mended by hand.
 func TestFinishWaysAreFollowed(t *testing.T) {
 	basetest.Beside(t)
 	const (
@@ -114,19 +120,20 @@ func TestFinishWaysAreFollowed(t *testing.T) {
 		again      bool   // the row prints the apply, too
 		line, file string // how its printed shell line begins, and what that writes; none: the row has none
 		holds      map[string]string
+		delivers   bool // the delivery is asked too: one row for each kind of way on, as the words above list them
 	}{
 		{name: "a file as it was", code: "finish-unapplied", harm: func(t *testing.T, k *newerKit) { put(t, k.w.Root, plain, "plain 1\n") },
-			again: true, line: "mkdir -p -- ", file: plain, holds: map[string]string{plain: "plain 2\n"}},
+			again: true, line: "mkdir -p -- ", file: plain, holds: map[string]string{plain: "plain 2\n"}, delivers: true},
 		{name: "a hook gone", code: "finish-declared-missing", harm: func(t *testing.T, k *newerKit) { must(t, os.Remove(filepath.Join(k.w.Root, hook))) },
 			line: "mkdir -p -- ", file: hook, holds: map[string]string{hook: "hook 1\n"}},
 		{name: "a hook's mode", code: "finish-exec-owed", harm: func(t *testing.T, k *newerKit) { must(t, os.Chmod(filepath.Join(k.w.Root, hook), 0o755)) },
-			line: "chmod -x ", file: hook},
+			line: "chmod -x ", file: hook, delivers: true},
 		{name: "the old Go tree", code: "finish-go-tree", harm: func(t *testing.T, k *newerKit) { put(t, k.w.Root, goFile, "package a\n") },
 			again: true, holds: map[string]string{goFile: "package a // two\n"}},
 		{name: "a stopped exchange of the Go tree", code: "finish-go-tree", harm: func(t *testing.T, k *newerKit) { put(t, k.w.Root, "scripts/ai-dlc/go.incoming/a.go", "x") },
 			again: true},
 		{name: "a skill in core's list", code: "finish-refile-owed", harm: func(t *testing.T, k *newerKit) { put(t, k.w.Root, schema, applyKitSkills("core", "mine")) },
-			line: "git -C ", file: schema, holds: map[string]string{schema: applyKitSkills("core")}},
+			line: "git -C ", file: schema, holds: map[string]string{schema: applyKitSkills("core")}, delivers: true},
 		{name: "a scan that was refused", code: "finish-template-unscanned", harm: func(t *testing.T, k *newerKit) {
 			at := filepath.Join(k.w.Root, applyMarkerRel)
 			text := k.read(at)
@@ -171,7 +178,9 @@ func TestFinishWaysAreFollowed(t *testing.T) {
 				if c.code == "finish-refile-owed" && !strings.Contains(k.read(filepath.Join(k.w.Root, applySkillsRel)), "mine") {
 					t.Error("the project's skill is lost")
 				}
-				k.delivers("then", pair)
+				if c.delivers {
+					k.delivers("then", pair)
+				}
 			})
 		}
 	}
@@ -218,7 +227,43 @@ func (k *newerKit) killed(pair []string, at string) {
 	must(k.t, os.WriteFile(wrote, []byte(record), 0o644))
 }
 
-// The ways on that the pull steps print about another pull, a wrong pair or an edit.
+var (
+	// waysKilled is a project whose apply was killed at a write, back on main, with a file of its own that is committed.
+	waysKilled = settled(func(k *newerKit) (remote, said string) {
+		put(k.t, k.w.Root, typedOdd, "before\n")
+		k.at(k.from, k.b)
+		put(k.t, k.w.Root, ".claude/schemas/pipeline-state-paths.json", pullTestSchema)
+		k.commit()
+		k.killed([]string{k.b, k.th}, "steps/plain.md")
+		git(k.t, k.w, k.w.Root, "checkout", "-q", "main")
+		return "", ""
+	})
+	// waysUnpushed is an update that was finished and committed, and whose push the project's hook refused; the tool has updated itself since:
+	// the stamp changed, and not its commit line.
+	waysUnpushed = settled(func(k *newerKit) (remote, said string) {
+		k.at(k.now, k.th)
+		remote = k.github()
+		k.unpushed(remote)
+		put(k.t, k.w.Root, StampRel, strings.Replace(k.read(filepath.Join(k.w.Root, StampRel)), "skill_version: ", "skill_version: 9", 1))
+		git(k.t, k.w, k.w.Root, "commit", "-q", "-m", "self-update", "--", StampRel)
+		return remote, ""
+	})
+	// waysStopped is a project whose apply a HARD row stopped before it wrote anything, on a branch as an update has it.
+	waysStopped = settled(func(k *newerKit) (remote, said string) {
+		k.at(k.now, k.th)
+		remote = k.github()
+		put(k.t, k.w.Root, wholePlain, "mine\n")
+		k.commit()
+		if said := k.types("it stops", []string{PullApplyVerb, k.th, k.drops}, 1); !strings.Contains(said, "PENDING apply hard\n") {
+			k.t.Fatal(said)
+		}
+		git(k.t, k.w, k.w.Root, "checkout", "-q", "-b", pullBranchPrefix+"x")
+		return remote, ""
+	})
+)
+
+// The ways on that the pull steps print about another pull, a wrong pair or an edit. Where rows come to one state of the project, one of
+// them takes the update on from there. The others end where they reach it.
 func TestPullWaysAreFollowed(t *testing.T) {
 	pulls := func(k *newerKit, pair []string, verbs ...string) {
 		k.t.Helper()
@@ -229,14 +274,8 @@ func TestPullWaysAreFollowed(t *testing.T) {
 	for _, state := range []string{"edited", "staged", "staged and edited again"} {
 		t.Run("the project's own file after a killed apply, from main, "+state, func(t *testing.T) {
 			basetest.Beside(t)
-			k := newNewerKit(t)
-			put(t, k.w.Root, typedOdd, "before\n")
-			k.at(k.from, k.b)
-			put(t, k.w.Root, ".claude/schemas/pipeline-state-paths.json", pullTestSchema)
-			k.commit()
+			k, _, _ := waysKilled.kit(t)
 			pair := []string{k.b, k.th}
-			k.killed(pair, "steps/plain.md")
-			git(t, k.w, k.w.Root, "checkout", "-q", "main")
 			put(t, k.w.Root, typedOdd, "mine\n")
 			if state != "edited" {
 				git(t, k.w, k.w.Root, "add", "--", typedOdd)
@@ -254,8 +293,13 @@ func TestPullWaysAreFollowed(t *testing.T) {
 			if got := k.read(filepath.Join(k.w.Root, typedOdd)); got != "before\n" {
 				t.Errorf("after it the file holds %q", got)
 			}
-			k.types("the apply", c[0], 0)
-			k.types("the finish", c[1], 0)
+			if left := git(t, k.w, k.w.Root, "status", "--porcelain", "--", ":(literal)"+typedOdd); left != "" {
+				t.Errorf("after it git shows %q", left)
+			}
+			if state == "staged and edited again" {
+				k.types("the apply", c[0], 0)
+				k.types("the finish", c[1], 0)
+			}
 			// Nothing of the user's is lost: the stash holds the file as it was on disk, and as it was staged.
 			disk, staged := "mine\n", "before\n"
 			if state != "edited" {
@@ -312,18 +356,8 @@ func TestPullWaysAreFollowed(t *testing.T) {
 	for _, recorded := range []bool{true, false} {
 		t.Run(fmt.Sprintf("committed and not pushed, a wrong base, the report recorded %v", recorded), func(t *testing.T) {
 			basetest.Beside(t)
-			k := newNewerKit(t)
-			k.at(k.now, k.th)
-			pair := []string{k.th, k.drops}
-			remote := k.github()
-			pulls(k, pair, PullApplyVerb, PullFinishVerb)
-			hook := k.hook("pre-push", "exit 1")
-			k.types("the push is refused", append([]string{PullDeliverVerb}, pair...), 1)
-			must(t, os.Remove(hook))
-			// A self-update of the tool since then: the stamp changes, and not its commit line.
-			put(t, k.w.Root, StampRel, strings.Replace(k.read(filepath.Join(k.w.Root, StampRel)), "skill_version: ", "skill_version: 9", 1))
-			git(t, k.w, k.w.Root, "commit", "-q", "-m", "self-update", "--", StampRel)
-			deliver := append([]string{PullDeliverVerb}, pair...)
+			k, remote, _ := waysUnpushed.kit(t)
+			deliver := []string{PullDeliverVerb, k.th, k.drops}
 			if recorded {
 				text := k.types("again", []string{PullApplyVerb, k.drops, k.drops}, 1)
 				deliver = k.printed("told", text, []string{"pull deliver", k.th, k.drops})[0]
@@ -387,24 +421,17 @@ func TestPullWaysAreFollowed(t *testing.T) {
 				git(t, k.w, k.w.Root, "checkout", "-q", branch)
 			}
 			k.types("that one's delivery", c[0], 0)
-			pulls(k, []string{k.th, k.drops}, PullApplyVerb, PullFinishVerb)
+			if from != "main" { // back on its branch, it is where the first row is
+				pulls(k, []string{k.th, k.drops}, PullApplyVerb, PullFinishVerb)
+			}
 		})
 	}
 	// An apply that a HARD row stopped wrote nothing: its records are there, and the update is not. settle does what the row asks.
 	stopped := func(t *testing.T) (k *newerKit, settle func()) {
-		const plain = ".claude/skills/ai-dlc/steps/plain.md"
-		k = newNewerKit(t)
-		k.at(k.now, k.th)
-		k.github()
-		put(t, k.w.Root, plain, "mine\n")
-		k.commit()
-		if said := k.types("it stops", []string{PullApplyVerb, k.th, k.drops}, 1); !strings.Contains(said, "PENDING apply hard\n") {
-			t.Fatal(said)
-		}
-		git(t, k.w, k.w.Root, "checkout", "-q", "-b", pullBranchPrefix+"x")
+		k, _, _ = waysStopped.kit(t)
 		return k, func() {
-			git(t, k.w, k.w.Root, "checkout", "-q", "HEAD~1", "--", plain)
-			git(t, k.w, k.w.Root, "commit", "-q", "-m", "settled", "--", plain)
+			git(t, k.w, k.w.Root, "checkout", "-q", "HEAD~1", "--", wholePlain)
+			git(t, k.w, k.w.Root, "commit", "-q", "-m", "settled", "--", wholePlain)
 		}
 	}
 	t.Run("deliver, no apply", func(t *testing.T) {
@@ -419,22 +446,35 @@ func TestPullWaysAreFollowed(t *testing.T) {
 	for _, staged := range []bool{false, true} { // a finish of an earlier engine named the release without its apply
 		t.Run(fmt.Sprintf("deliver, no apply, and the stamp names the release, staged %v", staged), func(t *testing.T) {
 			basetest.Beside(t)
-			k, settle := stopped(t)
+			k, _ := stopped(t)
 			pair := []string{k.th, k.drops}
+			state := func() string { // the project's files, and the records that the next apply reads
+				all := git(t, k.w, k.w.Root, "status", "--porcelain", "-uall")
+				records, err := os.ReadDir(filepath.Join(k.gitDir, "ai-dlc-pull"))
+				must(t, err)
+				for _, r := range records {
+					if !r.IsDir() { // a delivery keeps a directory for each run
+						all += "\n" + r.Name() + ": " + k.read(filepath.Join(k.gitDir, "ai-dlc-pull", r.Name()))
+					}
+				}
+				return all
+			}
+
+			was := state()
 			put(t, k.w.Root, StampRel, strings.Replace(k.read(filepath.Join(k.w.Root, StampRel)), k.th, k.drops, 1))
 			if staged {
 				git(t, k.w, k.w.Root, "add", "--", StampRel)
 			}
 			text := k.types("refused", append([]string{PullDeliverVerb}, pair...), 1)
-			c := k.printed("refused", text, []string{PullApplyVerb, k.th, k.drops})
+			k.printed("refused", text, []string{PullApplyVerb, k.th, k.drops})
 			may := []string{StampRel}
 			if staged {
 				may = append(may, "index:"+StampRel)
 			}
 			k.line("refused", text, lineOf(t, text, "git checkout HEAD -- "), may...)
-			settle()
-			k.types("the apply", c[0], 0)
-			pulls(k, pair, PullFinishVerb, PullDeliverVerb)
+			if now := state(); now != was { // the row before goes on from there
+				t.Errorf("after it the project has\n%s\nand before\n%s", now, was)
+			}
 		})
 	}
 	t.Run("deliver, another update", func(t *testing.T) {
@@ -494,8 +534,7 @@ func (g *pullDeliverRig) typed(name, text string, want ...[]string) {
 // the row override-readopt is.
 func TestDeliverNotesAreTyped(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
-	git(t, w, w.Root, "init", "-q")
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	put(t, w.Root, typedOdd, "one\n")
 	typedBystanders(t, w.Root)
 	git(t, w, w.Root, "add", "-A")
@@ -623,7 +662,7 @@ func TestGatesAreFollowed(t *testing.T) {
 // The shell lines that the pull steps print without a command of the program, each typed where it does what the text says of it.
 func TestPullLinesAreTyped(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	p := typedProject{t: t, w: w}
 	g := func(args ...string) string { return git(t, w, w.Root, args...) }
 	put(t, w.Root, typedOdd, "one\n")

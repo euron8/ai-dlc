@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/record"
 	"ai-dlc/internal/seal"
 )
 
@@ -125,14 +126,14 @@ func TestMergeReviewSameSet(t *testing.T) {
 func TestMergeReviewMarker(t *testing.T) {
 	body := "## Findings\n\ntext\n"
 	mark := mergeReviewMarkLabel + "review seat 01 key=01 sha=" + seal.Sha([]byte(body)) + " findings=2"
-	if !mergeReviewHasMarker([]byte(body + mark + "\n\n")) {
+	if _, ok := record.MergeMarkerLast([]byte(body + mark + "\n\n")); !ok {
 		t.Error("a marker on the last non-blank line is not seen")
 	}
 	for name, text := range map[string]string{
 		"a line after it": body + mark + "\nmore\n", "an open fence": "```\n" + body + mark + "\n",
 		"a carriage return": body + mark + "\r\n", "indented": body + " " + mark + "\n", "nothing": "",
 	} {
-		if mergeReviewHasMarker([]byte(text)) {
+		if _, ok := record.MergeMarkerLast([]byte(text)); ok {
 			t.Errorf("%s: read as marked", name)
 		}
 	}

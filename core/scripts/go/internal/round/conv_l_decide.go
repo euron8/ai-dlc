@@ -389,37 +389,12 @@ func convElicFiles(names []string) string {
 	return strings.Join(out, " ")
 }
 
-// convElicFence reads a line as a fence mark: its character, how many of them open the line, and what follows.
-// n is 0 for a line that is none.
-func convElicFence(line string) (mark byte, n int, rest string) {
-	t := strings.TrimLeft(line, " \t")
-	if t == "" || (t[0] != '`' && t[0] != '~') {
-		return 0, 0, ""
-	}
-	for n < len(t) && t[n] == t[0] {
-		n++
-	}
-	if n < 3 {
-		return 0, 0, ""
-	}
-	return t[0], n, t[n:]
-}
-
 // convElicShardK is the count of stories the first `shard: <i>/<K>` or `shard: cross/<K>` line of a shard file
 // records, without leading zeros; "" when it has none. A line inside a fence is not read.
 func convElicShardK(data []byte) string {
-	var open byte
-	var length int
+	var fence record.Fence
 	for _, l := range mergeAdvLines(data) {
-		mark, n, rest := convElicFence(l)
-		if open != 0 {
-			if mark == open && n >= length && strings.Trim(rest, " \t") == "" {
-				open = 0
-			}
-			continue
-		}
-		if mark == '~' || (mark == '`' && !strings.Contains(rest, "`")) {
-			open, length = mark, n
+		if fence.Skip(l) {
 			continue
 		}
 		v, ok := strings.CutPrefix(l, "shard:")

@@ -163,6 +163,22 @@ func TestLeadStampRefusals(t *testing.T) {
 	bundle := func(more ...string) []string { return append([]string{"--version", "1.6.0", "--branch", "r"}, more...) }
 	long := l.home + "x"
 	put(t, base.World{Root: "/"}, long, strings.Repeat("x", 801)+"\nsecond line\n")
+	// A member's version file is judged before its ledgers are read, and its parents before its message: each pair
+	// below offends in both, and beside it stands the later offence alone.
+	noLog := map[string]string{leadChangelogPath: leadLabGone, leadChangelogPath + "/x": "x\n"}
+	moved := map[string]string{leadChangelogPath: leadLabGone, leadChangelogPath + "/x": "x\n", leadVersionPath: "1.6.0\n"}
+	// An encoding git does not know keeps it from rewriting the bytes of a message, when the commit is made and when
+	// it is printed.
+	unread := l.git("-c", "i18n.commitEncoding=x-none", "commit-tree", "-p", l.base, "-m", "\xff", good+"^{tree}")
+	unreadMerge := l.git("-c", "i18n.commitEncoding=x-none", "commit-tree", "-p", l.base, "-p", good, "-m", "\xff", good+"^{tree}")
+	// says is a part of the words of a refusal whose outcome other refusals have too.
+	says := map[string]string{
+		"two parents": "exactly one parent",
+		"the version file moved, and a changelog that is no plain file": "changes " + leadVersionPath,
+		"a changelog that is no plain file":                             leadChangelogPath + " is not a plain file",
+		"two parents and a message that is not UTF-8":                   "exactly one parent",
+		"a message that is not UTF-8":                                   "cannot be read: it holds a NUL byte or is not UTF-8",
+	}
 	// Of the refusals made on texts alone, S5, S6, S10 and S13 have a row here, which holds that the stamp asks for them. Their
 	// other cases are beside the functions: TestLeadCut (S10), TestLeadBuild (S5, S6), TestLeadJudgeStamped (S5), TestLeadUnnamed (S13).
 	for _, c := range []struct {
@@ -198,11 +214,18 @@ func TestLeadStampRefusals(t *testing.T) {
 		{"an id that is none", 2, "", bundle("--not-discharged", "PC-7", good)},
 		{"an id twice", 2, "", bundle("--not-discharged", id, "--consumer-candidate", id, named)},
 		{"a subject file that is not there", 2, "", bundle("--subject-file", long+"y", good)},
+		{"the version file moved, and a changelog that is no plain file", 1, "S1", bundle(l.commit(l.base, "v\n", moved))},
+		{"a changelog that is no plain file", 2, "", bundle(l.commit(l.base, "v\n", noLog))},
+		{"two parents and a message that is not UTF-8", 1, "S1", bundle(unreadMerge)},
+		{"a message that is not UTF-8", 2, "", bundle(unread)},
 	} {
 		before := l.c.Stderr()
 		r := LeadStamp(l.w, c.args)
 		if r.Exit != c.exit || r.Values["outcome"] != c.outcome {
 			t.Errorf("%s: exit %d %q, want %d %q\n%s", c.name, r.Exit, r.Values["outcome"], c.exit, c.outcome, l.c.Stderr()[len(before):])
+		}
+		if s := l.c.Stderr()[len(before):]; !strings.Contains(s, says[c.name]) {
+			t.Errorf("%s: the refusal does not say %q:\n%s", c.name, says[c.name], s)
 		}
 		if l.state("r/stamp") != "no file" || l.there(l.home+"/r/tree") {
 			t.Fatalf("%s: a refused stamp left a stamp or a worktree", c.name)

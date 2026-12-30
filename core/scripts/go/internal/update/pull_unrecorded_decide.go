@@ -63,6 +63,14 @@ func pullSeriesEnd() string {
 	return "If it is left over from earlier, `git cherry-pick --quit` forgets it, for reverts too, and changes nothing else. If you want what is left of it, finish it."
 }
 
+// pullOpenState is what a refusal says of the open operation what: its state, and the way out of it.
+func pullOpenState(what string) (state, way string) {
+	if what == pullSeries {
+		return "not ended", pullSeriesEnd()
+	}
+	return "in progress", "Finish it or abort it first. " + pullAbort
+}
+
 // pullAnyStaged: a finish of the operation of git would commit a file. One that only its name is in the index for (`git add -N`) counts, and a
 // status shows it in the second column: as added, or as the new name of a file that was moved or copied.
 func pullAnyStaged(rows []pullStatusRow) bool {

@@ -9,3 +9,5 @@ below a fence that shows a fence line	"````\n```\nx\n````\nreviewed-sha: abcdef1
 a second value inside a fence shown in a fence	"reviewed-sha: abcdef1\n````\n```\nreviewed-sha: 1234567\n```\n````\n"	abcdef1
 below a fence line with a word	"```\n```sh\nreviewed-sha: abcdef1\n```\n"	none
 above a fence that is never closed and hides none	"reviewed-sha: abcdef1\n```\nreviewed-sha: 1234567\n```\n~~~\nx\n"	abcdef1
+below a closing line that ends in a carriage return	"```\nx\n```\r\nreviewed-sha: abcdef1\n"	abcdef1
+below a closing line that ends in two carriage returns	"```\nx\n```\r\r\nreviewed-sha: abcdef1\n"	none

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/prov"
 )
 
 // The rows were recorded once from the generator this verb replaces.
@@ -34,6 +35,11 @@ func TestArchIndexRows(t *testing.T) {
 	}
 }
 
+// archTestBlock is a provenance block holding the given lines.
+func archTestBlock(lines ...string) string {
+	return "<!-- " + prov.Marker + "\n" + strings.Join(lines, "\n") + "\n" + prov.MarkerEnd + " -->\n"
+}
+
 func TestArchRecordOf(t *testing.T) {
 	basetest.Beside(t)
 	for name, want := range map[string]archRecordKind{
@@ -55,8 +61,14 @@ func TestArchRecordOf(t *testing.T) {
 		kind       archRecordKind
 		text, want string
 	}{
-		{archPassRecord, "verdict: FAIL\nverdict:   PASS\r\nartifact_sha: 0123456789abcdef\n", "- `r` -- verdict: PASS; artifact_sha: 0123456789ab\n"},
-		{archPassRecord, "  verdict: PASS\n", "- `r` -- verdict: none recorded; artifact_sha: \n"},
+		{archPassRecord, archTestBlock("verdict:   PASS", "artifact_sha: 0123456789abcdef"), "- `r` -- verdict: PASS; artifact_sha: 0123456789ab\n"},
+		{archPassRecord, archTestBlock("verdict: PASS", "artifact_sha: abc") + "verdict: FAIL\nartifact_sha: def\n", "- `r` -- verdict: PASS; artifact_sha: abc\n"},                // lines below the block
+		{archPassRecord, "verdict: FAIL\nartifact_sha: def\n" + archTestBlock("verdict: PASS", "artifact_sha: abc"), "- `r` -- verdict: PASS; artifact_sha: abc\n"},                // lines above it
+		{archPassRecord, archTestBlock("verdict: PASS", "artifact_sha: abc") + archTestBlock("verdict: FAIL", "artifact_sha: def"), "- `r` -- verdict: PASS; artifact_sha: abc\n"}, // two blocks
+		{archPassRecord, "verdict: PASS\nartifact_sha: abc\n", "- `r` -- verdict: none recorded; artifact_sha: \n"},                                                                // no block
+		{archPassRecord, archTestBlock("artifact_sha: abc") + "verdict: PASS\n", "- `r` -- verdict: none recorded; artifact_sha: abc\n"},                                           // a block without the key
+		{archPassRecord, strings.ReplaceAll(archTestBlock("verdict: PASS", "artifact_sha: abc"), "\n", "\r\n"), "- `r` -- verdict: PASS; artifact_sha: abc\n"},
+		{archPassRecord, archTestBlock("  verdict: PASS"), "- `r` -- verdict: none recorded; artifact_sha: \n"},
 		{archRepairRecord, "- source: a\n- disposition: fixed, now\n- source: b\n- disposition: refuted\n- disposition: fixed\n - source: c\n", "- `r` -- 2 entries; dispositions: fixed=2, refuted=1\n"},
 		{archRepairRecord, "", "- `r` -- 0 entries; dispositions: none recorded\n"},
 	} {
@@ -102,7 +114,7 @@ func TestArchClose(t *testing.T) {
 	k.want("no slot", 1, "no-slot", ArchClose, args)
 	k.put(slot+"/notes.md", "x\n")
 	k.want("no record", 1, "no-records", ArchClose, args, "nothing to inventory")
-	k.put(slot+"/ARCHITECTURE-SPINE-adversarial-p1.md", "verdict: PASS\nartifact_sha: abc\n")
+	k.put(slot+"/ARCHITECTURE-SPINE-adversarial-p1.md", "# Pass 1\n\n"+archTestBlock("verdict: PASS", "artifact_sha: abc")+"\nverdict: FAIL\n")
 	k.put(slot+"/ARCHITECTURE-SPINE-repair-p1.md", "- source: a\n- disposition: fixed\n")
 	k.want("no document", 1, "no-doc", ArchClose, args)
 	if k.there(log) {

@@ -738,8 +738,7 @@ func (k *newerKit) delivers(name string, pair []string) {
 // github gives the project a remote, and a gh that opens a pull request.
 func (k *newerKit) github() (remote string) {
 	k.t.Helper()
-	remote = filepath.Join(k.t.TempDir(), "remote.git")
-	git(k.t, k.w, k.w.Root, "init", "-q", "--bare", remote)
+	remote = basetest.EmptyBareAtToChange(k.t, k.w, filepath.Join(k.t.TempDir(), "remote.git"), basetest.BetweenRuns)
 	git(k.t, k.w, k.w.Root, "remote", "add", "origin", remote)
 	k.hosted()
 	return remote

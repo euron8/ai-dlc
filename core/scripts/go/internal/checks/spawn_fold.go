@@ -1,10 +1,13 @@
 package checks
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"strings"
+	"unicode/utf8"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/prov"
@@ -88,10 +91,12 @@ func spawnMust(w base.World, p, what string) ([]byte, error) {
 	return data, nil
 }
 
-// spawnStatusFS shows one named file in the place where a view of the sprint status is read.
+// spawnStatusFS shows one named file in the place where a view of the sprint status is read, and keeps why it could not
+// be read.
 type spawnStatusFS struct {
 	base.FS
 	view, at string
+	unread   *error
 }
 
 func (s spawnStatusFS) to(p string) string {
@@ -100,9 +105,37 @@ func (s spawnStatusFS) to(p string) string {
 	}
 	return p
 }
-func (s spawnStatusFS) ReadFile(p string) ([]byte, error) { return s.FS.ReadFile(s.to(p)) }
+func (s spawnStatusFS) ReadFile(p string) ([]byte, error) {
+	data, err := s.FS.ReadFile(s.to(p))
+	if p == s.view {
+		*s.unread = err
+	}
+	return data, err
+}
 func (s spawnStatusFS) Stat(p string) (base.Info, error)  { return s.FS.Stat(s.to(p)) }
 func (s spawnStatusFS) Lstat(p string) (base.Info, error) { return s.FS.Lstat(s.to(p)) }
+
+// spawnStatusLook says whether a sprint status is there, and does not read it. A path that holds anything but a file is
+// an error.
+func spawnStatusLook(w base.World, p string) (bool, error) {
+	st, err := w.FS.Stat(p)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && st.IsDir {
+		if _, err = w.FS.Lstat(p); errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, checksErrorf("%s cannot be looked at: %v", p, err)
+		}
+		return false, checksErrorf("%s is no file that can be read", p)
+	}
+	if err == nil && !st.IsRegular {
+		err = errors.New("it is not a plain file")
+	}
+	if err != nil {
+		return false, checksErrorf("%s cannot be read: %v", p, err)
+	}
+	return true, nil
+}
 
 // spawnFoldVariant is the sprint's variant and where it was read: --variant, else the snapshot, else the
 // sprint status. "" is a sprint that names none, and its fold is owed. The first two must agree with the
@@ -128,7 +161,7 @@ func spawnFoldVariant(w base.World, vals map[string]string) (variant, from strin
 	if !named {
 		at = view
 	}
-	raw, there, err := spawnInput(w, at)
+	there, err := spawnStatusLook(w, at)
 	if err == nil && !there && named {
 		err = checksErrorf("%s is not there", at)
 	}
@@ -138,13 +171,22 @@ func spawnFoldVariant(w base.World, vals map[string]string) (variant, from strin
 	if !there {
 		return variant, from, nil
 	}
-	w.FS = spawnStatusFS{FS: w.FS, view: view, at: at}
+	var unread error
+	w.FS = spawnStatusFS{FS: w.FS, view: view, at: at, unread: &unread}
 	f, found, err := record.SprintRead(w, w.Root, record.SprintImplementation)
+	switch {
+	case unread != nil:
+		return "", "", checksErrorf("the sprint status: %s cannot be read: %v", at, unread)
+	case bytes.IndexByte(f.Raw, 0) >= 0:
+		return "", "", checksErrorf("the sprint status: %s holds a NUL byte", at)
+	case !utf8.Valid(f.Raw):
+		return "", "", checksErrorf("the sprint status: %s is not UTF-8 text", at)
+	}
 	if err == nil && !found {
 		err = errors.New("it is no file")
 	}
 	if err == nil {
-		err = spawnStatusVariant(raw, f.Variant)
+		err = spawnStatusVariant(f.Raw, f.Variant)
 	}
 	switch {
 	case err != nil:

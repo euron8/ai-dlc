@@ -521,3 +521,45 @@ func TestLifeRoundsAndBeats(t *testing.T) {
 		t.Errorf("a directory that cannot be read gave %v", got)
 	}
 }
+
+// What the saved state holds of the sprint status: its bytes as they stand, in a project with no schema too; nothing for one
+// that is not there; and for anything else why it was not read.
+func TestLifePrecompactSprintStatus(t *testing.T) {
+	put := func(text string) func(string) error {
+		return func(p string) error { return os.WriteFile(p, []byte(text), 0o644) }
+	}
+	for name, c := range map[string]struct {
+		make func(p string) error
+		has  bool
+		want string // <at> is the path
+	}{
+		"a file":                    {put("sprint: 7\n"), true, "sprint: 7\n"},
+		"no text":                   {put("sprint: \x00\xff\n"), true, "sprint: \x00\xff\n"},
+		"absent":                    {func(string) error { return nil }, false, ""},
+		"a link that leads nowhere": {func(p string) error { return os.Symlink("nowhere", p) }, false, ""},
+		"a directory":               {func(p string) error { return os.Mkdir(p, 0o755) }, true, "(not readable: read <at>: is a directory)"},
+		"unreadable": {func(p string) error {
+			if err := os.WriteFile(p, []byte("sprint: 7\n"), 0o644); err != nil {
+				return err
+			}
+			return os.Chmod(p, 0)
+		}, true, "(not readable: open <at>: permission denied)"},
+	} {
+		w, _ := basetest.World(t)
+		w.Run = lifeNoGit
+		at := record.SprintViewPath(w.Root, record.SprintImplementation)
+		if err := os.MkdirAll(at[:strings.LastIndex(at, "/")], 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.make(at); err != nil {
+			t.Fatal(err)
+		}
+		s := lifeSidecarRead(w, "auto")
+		if s.HasSprint != c.has || c.has && s.Sprint != strings.ReplaceAll(c.want, "<at>", at) {
+			t.Errorf("%s: %v %q", name, s.HasSprint, s.Sprint)
+		}
+		if strings.Contains(lifeSidecarRender(s), "## sprint-status") != c.has {
+			t.Errorf("%s: the saved text does not say the same", name)
+		}
+	}
+}

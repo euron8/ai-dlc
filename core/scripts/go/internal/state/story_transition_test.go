@@ -840,3 +840,46 @@ func TestStoryTransitionWorktreeWrittenBeside(t *testing.T) {
 		}
 	}
 }
+
+// What the views hold, as they stand: one that is not there has no entry, and one that cannot be read is named.
+func TestStoryTransitionHeld(t *testing.T) {
+	for name, c := range map[string]struct {
+		make func(p string) error
+		has  bool
+		want string // the entry, or what the error says after the view's path
+	}{
+		"no text":                   {func(p string) error { return os.WriteFile(p, []byte("a\x00\xff\n"), 0o644) }, true, "a\x00\xff\n"},
+		"absent":                    {func(string) error { return nil }, false, ""},
+		"a link that leads nowhere": {func(p string) error { return os.Symlink("nowhere", p) }, false, ""},
+		"a directory":               {func(p string) error { return os.Mkdir(p, 0o755) }, false, "is a directory"},
+		"unreadable": {func(p string) error {
+			return errors.Join(os.WriteFile(p, nil, 0o644), os.Chmod(p, 0))
+		}, false, "permission denied"},
+	} {
+		w, _ := basetest.World(t)
+		var views []string
+		for _, v := range record.SprintViews {
+			p := record.SprintViewPath(w.Root, v)
+			views = append(views, strings.TrimPrefix(p, w.Root+"/"))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		last := w.Root + "/" + views[1]
+		if err := errors.Join(os.WriteFile(w.Root+"/"+views[0], []byte("first\n"), 0o644), c.make(last)); err != nil {
+			t.Fatal(err)
+		}
+		held, err := storyTransitionHeld(w, w.Root, views)
+		if !c.has && c.want != "" {
+			if err == nil || !strings.HasPrefix(err.Error(), "the view "+last+" cannot be read: ") || !strings.HasSuffix(err.Error(), c.want) {
+				t.Errorf("%s: %q %v", name, held, err)
+			}
+		} else if got, has := held[views[1]]; err != nil || has != c.has || got != c.want || held[views[0]] != "first\n" {
+			t.Errorf("%s: %q %v", name, held, err)
+		}
+		// Only what was asked for is read.
+		if held, err = storyTransitionHeld(w, w.Root, views[:1]); err != nil || len(held) != 1 || held[views[0]] != "first\n" {
+			t.Errorf("%s, the first alone: %q %v", name, held, err)
+		}
+	}
+}

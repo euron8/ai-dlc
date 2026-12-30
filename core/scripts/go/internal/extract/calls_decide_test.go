@@ -31,6 +31,7 @@ func TestWhatACallDid(t *testing.T) {
 		{"a story's step", engine + " story transition 12-1 done --set current_step_file implementation.md", wrote, false, []string{"1:step:implementation"}},
 		{"the deployment's start", engine + " deploy enter", "RECORD: current_step_file: deploy-validate.md", false, []string{"1:step:deploy-validate"}},
 		{"the deployment's route", engine + " deploy route", "RECORD: current_step_file: retro.md", false, []string{"1:step:retro"}},
+		{"the deployment's route taken back", engine + " deploy unroute 7", "RECORD: sprint_id: 7\nRECORD: current_step_file: deploy-validate.md", false, []string{"1:step:deploy-validate"}},
 		{"a deployment that moved nothing", engine + " deploy route", "HOLD", false, nil},
 		{"a gate opens", engine + " gate arms --gate requirements --step requirements.md", "GATE-RUN requirements arms ADJUDICATE nonce=" + nonce, false,
 			[]string{"1:open:requirements:requirements:" + nonce}},

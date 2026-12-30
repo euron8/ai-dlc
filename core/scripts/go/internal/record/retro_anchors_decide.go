@@ -2,6 +2,8 @@ package record
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -226,4 +228,42 @@ func RetroAnchorsFill(text, label, sprint, sha, when string) (out string, held R
 		}
 	}
 	return out, held, nil
+}
+
+// RetroAnchorsDrop takes a sprint's entry out of an anchors file when it carries that close reason: its opening line and the
+// field lines under it. Every other byte stays. dropped is false, and out the text as it was, when the sprint has no
+// entry or one with another reason or none. An error is an entry that cannot be told from the rest.
+func RetroAnchorsDrop(text, label, sprint, reason string) (out string, dropped bool, err error) {
+	parts, from, err := retroAnchorsParts(text, label)
+	if err != nil {
+		return "", false, err
+	}
+	at := -1
+	for i, p := range parts {
+		if p.Sprint != sprint {
+			continue
+		}
+		if at >= 0 {
+			return "", false, fmt.Errorf("sprint %s has more than one entry", sprint)
+		}
+		at = i
+	}
+	entries := CloseAnchorsParse(text, label).Entries
+	if at < 0 || entries[at].Get("close_reason") != reason {
+		return text, false, nil
+	}
+	end := from[at]
+	for i, l := range strings.SplitAfter(parts[at].Text, "\n") {
+		if i > 0 && !closeAnchorsFieldRE.MatchString(strings.TrimRight(l, "\r\n")) {
+			break
+		}
+		end += len(l)
+	}
+	out = text[:from[at]] + text[end:]
+	// A field that stands apart from its entry would now be read as one of the entry before it.
+	same := func(a, b CloseAnchorsEntry) bool { return maps.Equal(a.Fields, b.Fields) }
+	if !slices.EqualFunc(CloseAnchorsParse(out, label).Entries, slices.Delete(slices.Clone(entries), at, at+1), same) {
+		return "", false, fmt.Errorf("the entry of sprint %s does not stand in one piece", sprint)
+	}
+	return out, true, nil
 }

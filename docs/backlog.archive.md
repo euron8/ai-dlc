@@ -63477,3 +63477,184 @@ Provenance: batch 286, Go unit C2, built on the design the operator signed 2026-
 
 verify: manual
 
+## BL-1411 — the steering audit, the citation check and the timed-decision check in Go
+
+**PARTIAL (v0.1433.0).** Batch 286, Go unit L4. Items 1 to 8 are built. The old scripts are deleted and nothing calls them. The entry stays open for item 10, `verify: manual`.
+
+**PARTIAL (v0.1548.0).** Batch 286, cluster HOOKGATEOWNERS. Item 10 is built; its test is `TestQueuedByPerson` in `internal/steer/session_test.go`. Item 11 is new and open.
+
+**LANDED (v0.1554.0).** Batch 286, cluster HARNESSTEXT. Item 11 is built; its tests are `TestWhoSpoke`, `TestACommandBehindAReminderBlock` and `TestTheDeclarationSaysWhatTheOperatorDidNotType` in `internal/extract/reduce_decide_test.go`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/steer/`, `core/scripts/go/internal/jointest/steer_join_test.go`, and in `core/scripts/go/internal/record/` the function `TranscriptEachLine` with `steer_each_line_test.go`.
+
+Goal, one done condition: every question the pipeline puts to the harness's transcripts about the operator (was the operator starved or run over, did the operator say these words at this time, did this decision proceed on a timer the harness witnessed) is answered by package `steer`, and the shell script has no caller.
+
+Work list:
+
+1. BUILT. `steering audit`: the four conduct checks over one transcript or a directory of them. A foreground call that blocked past the budget and its grace; an operator message followed by a call that moves the pipeline on before the pause is cleared; a run of wait beats past the ceiling; a task join handed an id that is no task's. Findings carry rules `steering-A` to `steering-D`; `--count` prints the count alone and exits 0. The report names the corpus, every file read and how many a `--since` bound left out.
+2. BUILT. `steering cite`: whether a genuine operator message carried a quote, at or after `--since` and within 7200 seconds of `--authorized-at`. Operator words are typed text, the answer side of an answered question whose call the corpus holds, a slash command's arguments, and a message a person queued mid-turn; nothing the harness, a teammate, a subagent or the lead wrote. A quote under 12 UTF-16 units after white space is collapsed is refused before any record is read. `CiteBatch` answers many citations over one corpus, each as a single one is answered.
+3. BUILT. `steering timed`: whether one timed decision may be cited as released. The lead's own closed turn put up the decision's block with option lines only and one recommended; the stated minute is 29 to 60 minutes after the block and has passed; the act came no earlier; no operator record that can answer this decision stands between the decision's first block and the act; exactly one escalation entry names the decision, decided on the recommendation, not reversed, proceeding at the stated minute. `decision verify` reaches it by name: a join test runs the real one through to the real other for a release, three refusals and a transcript that cannot answer.
+4. BUILT. Exits are 0, 1 and 2. Every answer about the operator's words or a decision is exit 0 or 1 with its token in `Values["answer"]`, the tokens of the shell script unchanged; a bound the lead wrote that cannot be read is a refusal, exit 1. Exit 2 is a question that could not be put: usage, a named corpus or a member of it that cannot be read, the harness-origin declaration missing or without its teammate tag, a budget variable that is not digits. An audit with no corpus named and no transcript of this session answers SKIP `empty`.
+5. BUILT. What later units take from the package and do not write again: the budget default and its three variables (`Budget`, `LimitsOf`), the bare-push test, the writes allowed while paused, the built-in Explore allowance, the pause refusal text, the pause-clear command test in its old spelling and its new one, the three operator-text predicates, the decision block's heading and option-line patterns, the tolerance, the floor, the quote normalisation and its length, the reader of an operator-authorization line, "this directory holds a transcript", the pattern of a hook's hold sentence, and the verb words `session clear-pause`, `round converge`, `round converge-state`, `round converge-kinds`, which the units that own those verbs must equal.
+6. BUILT. `SessionKind`: what a transcript says of its session's kind, as three facts kept apart: the last session marker on any raw line, and whether a skills attachment names the pipeline skill or the updater skill. A transcript that cannot be read is an error. `SessionKindOverride`: a Skill call naming either skill decides for that call.
+7. BUILT. `record.TranscriptEachLine`: every non-blank line of transcript bytes with its number, no parse, so that a marker on a line cut off mid-write is read as the hooks read it today.
+8. BUILT. The rows of what replaces each form of the script, in the package's own `replaced_l4.go`, with a test that each row names a verb the package registers; the batch form has no command and says so.
+9. BUILT by BL-1478 (0.1475.0): the callers.
+10. BUILT (batch 286, cluster HOOKGATEOWNERS). `steer.QueuedByPerson` alone decides that a queued message came from the operator; the citation and the Stop check (`hooks/life_continue_jobs_decide.go`) both ask it. No answer changes.
+11. BUILT (batch 286, cluster HARNESSTEXT). `extract/reduce_decide.go` asks `steer.OperatorPrompt` whose words a message holds. It differs from `steer` in two ways, both held by the one method, `typed`: a slash command and a stopped turn are the operator's acts; and another session's message is refused by the openings the extraction reads as notices, which the declaration does not all hold. Three other readers that hold a text against the list of declared openings stay; a reader of the task notification's tag alone asks about a task's end. The pause hook (`hooks/oper_pause.go`, `hooks/oper_pause_decide.go`) is outside the done condition because it judges the prompt it is handed, and the done condition is about questions put to the transcripts; it is also narrower than `steer` on purpose, so that a message which only mentions a harness word still pauses. The Stop check (`hooks/life_continue_question_decide.go`) is outside it because, though it reads the transcript, it asks which line last gave the lead new work, where a notice of an ended task and a typed command count, and nothing about the operator. `CoverageHarnessRaised` in `checks/coverage_decide.go` is outside it because it reads the request history, not a transcript, and asks whether an entry there was raised by the harness: it looks at the entry's declared opening only and, unlike `steer`, does not refuse an entry that mentions the teammate tag further on or opens as the compaction prompt.
+
+Limits: the pipeline runs on these since 0.1475.0 (BL-1478). Every member is read whole, one at a time: a citation with a cited time reads first only the members last written at or after that time less 7200 seconds, and a refusal always reads the whole corpus; on this repository's own transcript directory, 2026-12-25, that is 798 members and 5107 MiB for the whole, 101 members and 1257 MiB written in the last day, 212 and 2179 MiB in the last seven. The shell read members in chunks and a cited-time search through a 256 KB head; no head read exists in the Go file interface. Stricter than the shell: a member of a directory that cannot be read is exit 2 for all three verbs; an audit with a `--since` that cannot be read is exit 2 (the shell ignored the bound); both corpus flags together are refused; a budget variable must be digits (the shell turned check A off on a value it could not read). Different from the shell: a line that is not one JSON object is no record and does not count toward "the corpus holds records"; a null content element is passed over (the shell ended with exit 4); lower-casing is Go's, which differs from the shell's on a final sigma and on U+0130; a history entry is read by its byte count, so an entry whose body holds a fence or a heading, or an entry cut off, answers by the byte-count reader and a malformed entry carries nothing; a zone-less `--authorized-at` with minutes and no seconds is UTC. An escalation file is read twice, and a release needs both readings to agree on one minute. First as the shell read it, from the file text cut as the shell cut it: everything from one `## ` to the next (or from the start of the file to the first) is one entry, the heading line's own text included, so a `**Reversed:**` line anywhere in it refuses, a reversal under a subheading and one written before the first heading included, and its minute is its first `**Proceeds at:**` line. Then section by section, a section opening at a `## ` or `### ` line: the one section whose `**Veto window:**` line names the decision must carry the decided status, the recommendation and that same minute itself, and there must be one such section only. So nothing is released that the shell refused. Stricter than the shell: two `### ` entries for one decision under one `## ` line refuse (the shell took the first); an entry is not released on a status, source or minute that stands in another section or on a heading line; a veto window line written as the text of a heading line names no section, so that entry refuses; an entry with no heading line above it refuses, unless a `### ` entry for the same decision below it, before any `## ` line, is itself sound and states the same minute. A file that opens with a byte order mark has no heading on its first line, so an entry under that line refuses. The corpus path a caller gives is made absolute and cleaned as text (`internal/steer/corpus.go`, where it is joined to the working directory), so a `..` step in it is taken as written and not as the system resolves it; BL-1446 changes that in the base, not here. Times are read by one grammar: a date, or a date, `T` and a time, then `Z`, an offset or no zone, and a space for the `T` only before a zone; the other forms the shell's `Date.parse` took (a zone-less time after a space, two spaces between date and time, a space before the zone, a lower-case `t` or `z`, a month name, `UTC` spelled out, a year and month alone, a signed six-digit year, hour 24) cannot be read, and neither can a day the month does not have, which the shell rolled into the next month; each refuses. A reading program named wholly inside quotes is taken as a write, in both spellings, as the shell took it. The hook-hold discount reads the hook attachment record's standard error, which is established on harness 2.1.358 for PreToolUse, PostToolUse and Stop only; after the cutover the discounted duration is the whole hook process's.
+
+Step: n/a
+
+Provenance: batch 286, Go unit L4, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1465 — the search for a stacked release's base reads only the old subject form
+
+**WITHDRAWN (2a7713047).** Its subject is gone: 0.1475.0 (2a7713047) deleted `scripts/validate-release-version.sh` and `core/fixtures/release-version-triple`. No Go program looks for a stacked base, by design (`core/scripts/go/internal/release/replaced_rl1.go:10` records it): `claimArmC` (`core/scripts/go/internal/release/claim.go:290`) refuses a range with two new release headings and says to put each release on a branch of its own off origin/main, and `release push` refuses (U3, `release/lead_steps.go:71`) a stamp whose base is not origin/main. Searched in `core/scripts/go/internal/release/`, in the same command: `stackedBase|stacked_base` in 0 files, `claimArmC` in 1.
+
+**LANDED (v0.1554.0).** Batch 286, cluster STALERECORDS, text only. Closed by withdrawal, no build, as the WITHDRAWN line above records.
+
+**DEFECT.** Filed 2026-12-25 (batch 286), found by the reader of BL-1464. Owner: `stacked_base` in `scripts/validate-release-version.sh`.
+
+A release stacked on another release that is already pushed takes the pushed one as its range base. The search for it (the `cands=` grep) accepts only commit subjects written `X.Y.Z — `. Release subjects are written `X.Y.Z: ` today, and the newest one with the dash is 0.1199.0 (2026-11-21). The search therefore finds nothing, and a truly stacked release is refused as two releases in one range. It fails closed: nothing passes that should not.
+
+Goal, one done condition: a release stacked on a pushed release with a `X.Y.Z: ` subject is judged on its own range, and a branch's own earlier push still never serves as its base.
+
+Work list:
+
+1. WITHDRAWN, not built. The grep in `stacked_base` accepts the subject form that releases use.
+2. WITHDRAWN, not built. Rows S1 to S6 of `core/fixtures/release-version-triple` use subjects of that form.
+
+Step: n/a
+
+Provenance: batch 286; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1449 — one answer in Go to which lines of a findings file stand in a code fence
+
+**LANDED (v0.1554.0).** Batch 286, cluster FENCEREADERS, owner ai-dlc-bf. Items 1 and 2 shipped in 0.1453.0, item 3 in 0.1549.0 and item 4 in 0.1552.0; item 5 is built, and with it every item. Three readers keep a grammar of their own by the operator's decision, a stated limit below.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/record/fence_decide.go`, the rule, and `core/scripts/go/internal/round/merge_fence_decide.go`, its two answers for findings files.
+
+Goal, one done condition: a Go check that has to know whether a line of an adversarial shard, a pass file or a review shard stands in a code fence, or a line of a finished review, asks the one rule in package `record`, by itself or through the functions of package `round`, so no second copy of the fence rule is written for it.
+
+1. BUILT. `round.MergeAdvFenceLines` answers for an adversarial file as `MergeAdvFindings` reads its findings, `round.MergeReviewFenceLines` for a review shard as the review merge reads its findings. Each gives one answer per line, true for a fence line and for a line inside a fence, and the number of the line that opened a fence still open at the end, 0 for none.
+2. BUILT. Tests that hold each function to the reader it speaks for: on cases written by hand and on generated bytes, the answer is compared with what the reader itself does with a finding put after each line.
+3. BUILT. The review-table check of gate 3, `check gate3-tables 19m` (`checks/tables_map_decide.go`), asks `round.MergeReviewFenceLines` and holds no fence rule of its own. Where it would skip the review and a map heading stands below a fence that is never closed, it fails and names the fence's line.
+4. BUILT. The gate's reader of a review's `reviewed-sha:` lines (`gate/transition_review_decide.go`), the delta route's (`shard/part_diff_route_decide.go`) and the reader of carried findings (`checks/carried_priors_decide.go`) held looser rules of their own and follow the one rule now. It stands in package `record` (`record/fence_decide.go`), because `round` imports `shard`; both functions of `round`, the strategy table and the route call it. The three readers are held to one table of cases, `shard/testdata/review_fences.tsv`. The answers that change for a project are in the CHANGELOG section of this release.
+   A line below a fence that nothing closes cannot be told from an example. In the prior review `check carried-findings` lets it add a finding or put one in doubt, and in the review that is written it answers nothing and can still contradict; it never clears a finding. No earlier review has to be edited for it: a `#### ` heading there that names nothing is asked for by its line number, where one outside such a fence still cannot be carried. A gate-2 pass is let off (`LEGACY:`) by the sha outside its fences or by the checkout, and is checked where the role file at a sha below such a fence asks for `carried:` lines. One case is let off where it was checked before: a sha outside the fences whose role file has no such duty, another one below that leads to no role file with the duty, and a checkout whose role file has it. It is accepted, because it is what the same review gets with no fence in it.
+   A list line below such a fence, in a Critical or Important section with no heading before the fence, is a finding that a `carried:` line answers, with route `FULL`; the forced rewrite of the prior is given up there, and list lines after a heading below the fence are asked for too. Limit: `core/team-roles/code-reviewer.md` says that a prior whose finding is a bullet fails, which is not exact below such a fence.
+5. BUILT. The other readers of a shard, a pass or a review that followed fences by a rule of their own ask `record.Fence` now: `PartLabel` and the waiver reader (`shard/part_ro_decide.go`), `MergeMarkerLast` (`record/merge_marker_decide.go`), which the shard check calls in place of a function of its own, `waitMarkSegments` (`round/wait_mark_decide.go`), `MergeAdvFindings`, `mergeAdvLoopSameSet`, `mergeAdvDeriveMap` and `convElicShardK` (`round`). The rule itself takes one carriage return at a line's end for no part of a fence line.
+   `PartLabel` does not find a label that a fence nothing closes holds, or whose value is such a fence. `PartLabelHidden` names that fence and gives the value, so that a refusal can name the line, `Full-collection run:` still counts against a story, and a capture cited there still counts as cited.
+
+Limit, decided by the operator on 2026-12-30: three readers keep a grammar of their own. Each takes whatever file it is given, so a review can reach it.
+- `walkBlocks` (`derive/blocks_decide.go`) reads a document whose figures stand beside the commands that derive them. Any fence line closes such a block; by the shared rule a line such as `` ```sh `` would not, and `$ ` lines below it could become commands that are run.
+- `partDocClassify` (`shard/part_doc_decide.go`) reads a planning document that is cut into parts for a review. Text may follow a closing fence there; the recorded maps of documents were cut by it.
+- `oldSignCode` (`update/oldsigns_decide.go`) reads a project's own texts when an update looks in them for names of files that a release deleted. A fence may open there behind a list or quote mark, which the shared rule does not know.
+
+The readers of repair parts and repair records (`round/join_seats_decide.go`, `round/join_cites_decide.go`, `round/conv_j2_decide.go`) stand outside the goal, which names shards, passes and reviews; they follow fences by rules of their own.
+
+The two answers can part on any line of a provenance block, the marker lines included, and on the lines after it, so a caller picks the function of its file. The adversarial reader takes the block out before it looks for a fence: none of its lines is fenced, and a fence line inside it neither opens nor closes a fence. The review reader knows no such block. They also part on a last line that opens with a zero byte and has no line end: it is a line to the adversarial reader and none to the review reader.
+
+Not fenced does not mean that a line of a block counts. The adversarial reader takes only keys from a block, never a heading or a finding, and a block that is never closed runs to the end of the file. A caller that looks for headings or table rows in an adversarial file leaves the lines of a block out itself.
+
+Step: n/a
+
+Provenance: batch 286, Go unit D1, second release; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1603 — TestPassOn can wait for ever for the command it stops
+
+**DEFECT.** A test whose verdict moves with load (operator ruling BL-868). Owner: `core/scripts/go/internal/base/terminal_darwin_test.go`.
+
+What hung: `TestPassOn`, in `cmd.Wait()`, for 10 minutes under load. The record shows where it waited. It does not name the table row. A shell left behind (started 07:29:58; its test binary gone) had the command of the row "its own, stopped". As the owner of that run reports, that start is the second of the run's last output, the shell read as state S, not T, and it was gone after one SIGCONT with no other signal sent. That fits the lost continue on the real case and does not show it: how it ended was not seen, and that it is of that run rests on its start time and on exclusion, not on a recorded pid.
+
+Likely cause, as far as the probe shows: in that row the command stopped itself, and the test continued it as soon as it read as stopped. A probe did the same 374 times, but polled without the test's 1 ms pause, so it shows that the loss can happen and not how often it did in the test: 20 commands stayed suspended, all 20 reading as not stopped; one more SIGCONT ended each of them by the TERM. That the kernel marks a process as stopped before it suspends it is read from the published kernel source, not checked against the installed kernel.
+
+Work list:
+
+1. BUILT. Each row's command writes a byte when it is ready, and the test reads it before it sends anything. It then loops while the test's process is there; no row uses `sleep 600`.
+2. BUILT. In the stopped row the test sends the SIGSTOP, and asks once that the command is stopped.
+3. BUILT. Each row is a subtest, so that a hang names its row.
+4. BUILT. A row in which `passOn` sends nothing ends its command with SIGUSR1, sent to the command alone, not with KILL: of two pending signals the lower number is taken first, so KILL would hide a TERM that was sent wrongly.
+5. BUILT. `module_starts_test.go` counts one start of `sleep` fewer in `terminal_darwin_test.go`.
+
+The probe, one command at a time, 3000 for each way or until 20 hung: the command stops itself, 20 hung of 374; the test stops it, 0 of 3000; `sleep 600` signalled right after its start, 0 of 3000.
+
+The mutant: without the SIGCONT in `passOn` the test does not end, and names the row "its own, stopped". With it, 20 runs of the test pass.
+
+Step: n/a
+
+Provenance: batch 286, filed 2026-12-30 from a hang of the test under load; id allocated by the lead.
+
+**LANDED (v0.1554.0).** Batch 286, cluster PASSON. Only tests change.
+
+verify: sh cd core/scripts/go || exit 9; grep -q "^func TestPassOn(" internal/base/terminal_darwin_test.go || exit 9; awk '/^func TestPassOn\(/{f=1} f&&/kill -STOP \$\$/{b=1} f&&/^}/{exit} END{exit b}' internal/base/terminal_darwin_test.go || exit 1; n="$(go test -count=1 -timeout=60s -v -run "^TestPassOn$" ./internal/base | grep -cE "^ +--- PASS: TestPassOn/its_own,_stopped ")" || n=0; [ "$n" -eq 1 ] || exit 1
+
+## BL-1606 — two lines of the Go program were held by no test
+
+**DEFECT.** Two things could be changed with tests staying green. The list `passOn` of basetest, and the line that reads it, decide whether a test that hands a git write to one of the four listed program functions owes a word: package basetest's own tests stayed green with that line made always true, and with any of the four names dropped. In the partition map, a check that the `--narrow-from` file can be read could move ahead of the threshold's answer: the tests of `shard` under the filter `TestPartDiff|TestPartNarrow` stayed green. Moving the whole threshold answer below the narrow block was already caught by the recorded case `map-narrow-serial`.
+
+Work list:
+
+1. BUILT. `checks`, `round`, `shard` and `update` each have a test that hands a write to `closeGit`, `mergeGitPlain`, `partDocGit` or `selfupGit` and reads it listed as the test's.
+2. BUILT. `TestPartDiffShardDirectory` asks a diff below the threshold with a `--narrow-from` file that is not there.
+3. NOT A GAP. `Unset: base.GitVars()` of the git commands of `check gate3-tables` is held by `TestInheritedGitDir`, which fails when the line is deleted.
+
+Done when hand mutants of each of the two gaps fail a test that stands for them.
+
+**LANDED (v0.1554.0).** Batch 286, cluster TESTGAPS. Items 1 and 2 are built; only tests changed.
+
+verify: manual
+
+## BL-1604 — `release go-test` drops a package's pass when the times of the repository root move and its kind and mode do not
+
+**DEFECT.** A package's pass was dropped with "<dir> changed during the run" though no input of it had changed. A test that only asks about the repository root rests on the root's kind and mode, but the check made when the pass is written (`unchanged` in `gopass.go`) went by the time of the root's last change, which moves without either.
+
+Shown on Dec 30 2026:
+
+- 11 of 22 agent worktree roots carried a set mtime: cut to whole milliseconds, with ctime just after it.
+- After a name change the two times of a directory are equal (probe on this machine's file system, APFS).
+- The root of the worktree of the hand that built this was set at 08:58:30, about when the hand was resumed, with no commit at that second.
+
+Inferred, not shown: the agent harness is what sets these times.
+
+The sightings: at 06:41, the passes of `base` and `shard`, in a worktree that is not identified; at 07:40, the passes of `update/pull` and `update/half`. The worktree of the 07:40 sighting carries the mark too, last set at 07:59:41, after the sighting.
+
+The fix: the root's kind and mode are read once at the start of a run and compared at the end. Every directory below the root is judged by its times as before, so a name that comes or goes in one that a test only asked about still drops the pass.
+
+Limit: a mode change of the root undone within one run is not seen.
+
+Limit, read in the code and not observed: when the project root is named by a link that lies inside the repository, every input, sources included, is read as "at another place", so a change of one is not seen; the code did this before this entry, and nobody names a root that way today.
+
+**LANDED (v0.1554.0).** Batch 286, cluster GOPASSKEEP.
+
+Filed 2026-12-30 (batch 286). Owner: `core/scripts/go/internal/release/gopass.go`.
+
+verify: sh cd core/scripts/go || exit 9; n="$(go test -count=1 -v -run "^TestPassThatIsNotKept$" ./internal/release | grep -cE -e "--- PASS: TestPassThatIsNotKept/(the_time_of_the_top_is_set|a_file_in_the_top_is_replaced|the_mode_of_the_top_is_changed|a_name_comes_and_goes_below_the_top|the_top_is_asked_for_by_a_link|the_mode_of_a_top_asked_for_by_a_link_is_changed) ")"; [ "$n" = 6 ] || exit 1
+
+## BL-1605 — a rotation run again archives an entry twice when a block was filed in between
+
+**DEFECT.** Filed 2026-12-30 (batch 286). Owner: `core/scripts/go/internal/update`.
+
+Goal, one done condition: a rotation whose ledger write failed is finished by the next run with each closed entry in the archive once, whatever was filed in between, and the tests named below pass.
+
+Work list:
+
+1. BUILT. The archive's compare leaves out the empty lines at the end of either copy of an entry. An added entry keeps its own bytes, and the bytes already in the archive stay. The entries the archive ends with are found in whatever order they stand there, as after two failed writes in a row.
+2. BUILT. `ledger drain-apply` makes the ledger's directory before it writes, after every check that can refuse the block.
+3. BUILT. Rows for the drain command that a refusal prints with the release alone and with no argument, for a lock that cannot be taken, and for `--digest` or `--id` left out.
+4. BUILT. The line of `update/drain_apply.go` in `statelistLocks` stands in alphabetical order.
+
+Step: n/a
+
+Provenance: batch 286, cluster DRAINROWS; found by reading; id allocated by the lead.
+
+**LANDED (v0.1554.0).** Batch 286, cluster DRAINROWS. Items 1 to 4 are built.
+
+verify: sh cd core/scripts/go || exit 9; grep -qF '"longer by an empty line, with one behind it"' internal/update/ledger_rotate_decide_test.go || exit 1; n="$(go test -count=1 -v -run "^(TestLedgerArchiveTwice|TestLedgerDrainApply|TestLedgerDrainApplyAfterFailedRotation|TestLedgerDrainApplyNoDirectory|TestLedgerDrainApplyNamesTheProjectsClone|TestLedgerDrainApplyCannotRun)$" ./internal/update | grep -cE "^--- PASS: (TestLedgerArchiveTwice|TestLedgerDrainApply|TestLedgerDrainApplyAfterFailedRotation|TestLedgerDrainApplyNoDirectory|TestLedgerDrainApplyNamesTheProjectsClone|TestLedgerDrainApplyCannotRun) ")"; [ "$n" = 6 ] || exit 3

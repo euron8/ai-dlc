@@ -81,13 +81,25 @@ func (t *transitionRun) failure(id string) string {
 	return "take Check " + id + " through Gate Failure in the gate-validation step now, while no adjudicator runs; then " + t.again()
 }
 
+// statusRemedy mends the story's entry in the views of its worktree. Each command stands on a line of its own.
+func (t *transitionRun) statusRemedy() string {
+	on := []string{"--root", ShellWord(t.tree), "--sprint", t.ask.Sprint, "--story", ShellWord(t.ask.Story)}
+	return "in " + base.ShownName(t.tree) + ", in this order:\n" +
+		"  1. If the `status:` of the story file " + base.ShownName(t.ask.Story) + " is wrong, correct it there.\n" +
+		"  2. If either sprint-status view has no entry for the story, or one with no `status:`, write it:\n" +
+		"    " + Command(record.SprintSetVerb, append(on, "--add")...) + "\n" +
+		"  3. Write the story file's status over a wrong one in either view:\n" +
+		"    " + Command(record.SprintDeriveVerb, on...) + "\n" +
+		"  4. Commit the story file and both views there, then " + t.again() + " at the new sha"
+}
+
 // rules runs the checks that are no row of the gate's table: the suppression entries, every story's status on the
 // lead checkout, this story's on the frozen worktree, and the fold of each one-shot fix.
 func (t *transitionRun) rules() {
 	t.arm("2", t.failure("2"), checks.SuppressVerb, []string{"empty"}, "--escalations", pendingFile)
 	t.arm("5", t.failure("5"), record.SprintCheckVerb, nil)
 	t.arm("5", t.failure("5"), record.SprintDeriveVerb, nil, "--check")
-	absent := t.arm("5", "repair the story's status in "+t.tree+" (its story file and both sprint-status copies), commit it, then "+t.again()+" at the new sha",
+	absent := t.arm("5", t.statusRemedy(),
 		record.SprintDeriveVerb, []string{record.SprintOutcomeStoryAbsent},
 		"--check", "--root", t.tree, "--sprint", t.ask.Sprint, "--story", t.ask.Story, "--lead-root", t.w.Root)
 	if absent != "" {

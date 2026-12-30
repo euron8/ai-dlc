@@ -193,36 +193,27 @@ func deployFacts(w base.World, n string) (string, error) {
 
 // DeployCluster is the commits that came onto the trunk after the sprint's own.
 func DeployCluster(w base.World, n string) (string, error) {
-	rel := deployMergeRel(n)
-	text, found, err := retroReadText(w, retroAt(w, rel))
+	m, why, err := deployMergeRead(w, n)
 	if err != nil {
 		return "", err
 	}
-	if !found {
-		return "", fmt.Errorf("%s is absent; run `ai-dlc %s` first", rel, DeployRecordMergeVerb)
-	}
-	lines := retroLines(string(text))
-	f := []string{}
-	if len(lines) == 1 {
-		f = base.FieldsBlank(lines[0])
-	}
-	if len(f) != 3 || !retroHex40Re.MatchString(f[2]) {
-		return "", fmt.Errorf("%s is not one line of three fields that ends in a full commit name", rel)
+	if why != "" {
+		return "", errors.New(why)
 	}
 	if _, err := retroGit(w, "fetch", "-q", "origin", "main"); err != nil {
 		return "", err
 	}
-	if have, err := retroIsCommit(w, f[2]); err != nil {
+	if have, err := retroIsCommit(w, m.Squash); err != nil {
 		return "", err
 	} else if !have {
-		return "", fmt.Errorf("squash %s is not a local commit", f[2])
+		return "", fmt.Errorf("squash %s is not a local commit", m.Squash)
 	}
-	log, err := retroGit(w, "log", "--no-color", "--no-show-signature", "--no-merges", "--format=- %h %s", f[2]+".."+retroTrunk)
+	log, err := retroGit(w, "log", "--no-color", "--no-show-signature", "--no-merges", "--format=- %h %s", m.Squash+".."+retroTrunk)
 	if err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("Cluster members (commit subjects after %s on origin/main, merges excluded):\n%sCluster count: %d (before the exclusions the lead records with PR and rationale)\n",
-		f[2], log, len(retroLines(log))), nil
+		m.Squash, log, len(retroLines(log))), nil
 }
 
 // DeployEscalationCounts counts the pending entries by their status.

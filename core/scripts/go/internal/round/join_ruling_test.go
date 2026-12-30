@@ -74,6 +74,75 @@ func TestJoinRulingHistories(t *testing.T) {
 	}
 }
 
+// A time or a hash that stands only inside a message's body resolves nothing; the same line of a real entry does.
+func TestJoinRulingQuoted(t *testing.T) {
+	w, _ := basetest.World(t)
+	requests, answers := record.HistoryRequestsPath(w), record.HistoryAnswersPath(w)
+	const realAt, quotedAt = "2030-01-01T00:00:00Z", "2030-01-01T00:00:09Z"
+	realHex, quotedHex := strings.Repeat("0a", 32), strings.Repeat("0c", 32)
+	// An entry of another tree, pasted whole into a message: it is on record in neither history.
+	quoted := "see\n" + record.DecHistFormat(record.DecHistEntry{Heading: quotedAt + " -- (typed)", After: []string{"- SHA256: " + quotedHex}, Body: "other words"})
+	joinRulingTestPut(t, requests, "# H\n\n"+record.DecHistFormat(record.DecHistEntry{Heading: realAt + " -- (typed)", Body: quoted}))
+	joinRulingTestPut(t, answers, "# H\n\n## "+realAt+" -- q\n- SHA256: "+realHex+"\n\n"+record.DecHistFormat(record.DecHistEntry{Heading: realAt + " -- AskUserQuestion", Body: quoted}))
+	none := func(cite, path string) string {
+		return "5.md: the F-1 entry's ruling cite '" + cite + "' resolves to nothing in " + path + "; an operator-ruling applies an answer the operator gave, and the cite is how the join finds it"
+	}
+	for _, c := range []struct{ label, cite, want string }{
+		{"a time inside a message", quotedAt, none(quotedAt, requests)},
+		{"a time of a real entry", realAt, ""},
+		{"a hash inside a message", quotedHex, none(quotedHex, answers)},
+		{"a hash of a real entry", realHex, ""},
+	} {
+		refusals, _, fault := joinRulingCheck(w, []joinRulingCite{{File: "5.md", Part: "5.md", Entry: "F-1", ID: "F-1", Cite: c.cite}}, "/r/planning-artifacts/s7/shards/x", "")
+		if got := strings.Join(refusals, "\n"); got != c.want || fault != "" {
+			t.Errorf("%s: %q, fault %q, want %q", c.label, got, fault, c.want)
+		}
+	}
+}
+
+// An entry cut off before its closing fence holds the entry after it, whose time then resolves no cite.
+func TestJoinRulingAfterCutOff(t *testing.T) {
+	w, _ := basetest.World(t)
+	requests := record.HistoryRequestsPath(w)
+	const at = "2030-01-01T00:00:05Z"
+	next := record.DecHistFormat(record.DecHistEntry{Heading: at + " -- (typed)", Body: "yes"})
+	ask := func(history string) string {
+		t.Helper()
+		joinRulingTestPut(t, requests, "# H\n\n"+history+next)
+		refusals, _, fault := joinRulingCheck(w, []joinRulingCite{{File: "5.md", Part: "5.md", Entry: "F-1", ID: "F-1", Cite: at}}, "/r/planning-artifacts/s7/shards/x", "")
+		if fault != "" {
+			t.Errorf("fault %q", fault)
+		}
+		return strings.Join(refusals, "\n")
+	}
+	if got := ask("## 2030-01-01T00:00:00Z -- (typed)\n- Bytes: 40\n\n```text\nshort\n"); !strings.Contains(got, "'"+at+"' resolves to nothing in "+requests+";") {
+		t.Errorf("behind a cut-off entry: %q", got)
+	}
+	if got := ask(record.DecHistFormat(record.DecHistEntry{Heading: "2030-01-01T00:00:00Z -- (typed)", Body: "short"})); got != "" {
+		t.Errorf("behind a whole entry: %q", got)
+	}
+}
+
+// The history beside the one a cite names is read too: one that cannot be read is a fault that names it.
+func TestJoinRulingOtherHistoryUnreadable(t *testing.T) {
+	for _, c := range []struct {
+		cite  string
+		other func(base.World) string
+	}{
+		{"2030-01-01T00:00:00Z", record.HistoryAnswersPath},
+		{strings.Repeat("0a", 32), record.HistoryRequestsPath},
+	} {
+		w, _ := basetest.World(t)
+		if err := os.MkdirAll(c.other(w), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		refusals, _, fault := joinRulingCheck(w, []joinRulingCite{{File: "5.md", Part: "5.md", Entry: "F-1", ID: "F-1", Cite: c.cite}}, "/r/planning-artifacts/s7/shards/x", "")
+		if refusals != nil || !strings.Contains(fault, c.other(w)+" cannot be read") {
+			t.Errorf("%s: refusals %q fault %q", c.cite, refusals, fault)
+		}
+	}
+}
+
 // A history that is there and cannot be read is a fault, never an unresolved cite.
 func TestJoinRulingHistoryUnreadable(t *testing.T) {
 	for _, cite := range []string{"2030-01-01T00:00:00Z", "DP-7-1"} {

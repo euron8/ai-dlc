@@ -50,6 +50,8 @@ func (r *convRun) convArmN() *base.Result {
 		}
 		got, res := MergeAdvDerivedSet(r.w, p.File)
 		switch {
+		case got.Open > 0: // an open fence adds a finding and never lets a pass off
+			r.fail("N", p.File, fmt.Sprintf("%s: the set it owed could not be derived: its shard ordinal map cannot be read, because the fence that line %d opens is not closed, or another fence line stands in it. Fix: close that fence where its block ends.", name, got.Open))
 		case res.Exit == 1:
 			r.unjudge("N", convWhyRefused, name+": the set it owed could not be derived: "+got.Refused)
 		case res.Exit != 0:

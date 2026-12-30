@@ -42,19 +42,22 @@ func leadAskedTwice(l *leadLab, all []string) (twice []string, files int) {
 	return twice, files
 }
 
-// A stamp asks one question about a commit once: what was read is handed on. Its claim still reads the
-// release and the members for itself, in the release's worktree.
+// A stamp asks one question about a commit once: what was read is handed on. A commit's version file and ledgers come
+// from one listing, and its parents and message from one log. A member's pick starts one checkout for the files the base
+// holds and one rm for those it lacks, and neither with no path. Its claim still reads the release and the members for
+// itself, in the release's worktree.
 func TestLeadStampReadsOnce(t *testing.T) {
 	basetest.Beside(t)
 	for _, c := range []struct {
 		name  string
-		files int // listings: of a version file, of three ledgers, or of a whole commit
+		files int    // listings: of a version file and three ledgers, or of a whole commit
+		gone  string // of the files a release builds itself, those the base lacks
 		make  func(l *leadLab) []string
 	}{
-		{"three on the base", 10, func(l *leadLab) []string {
+		{"three on the base", 6, "", func(l *leadLab) []string {
 			return []string{l.member("A", "", "", map[string]string{"a": "a\n"}), l.member("B", "one text", "more", map[string]string{"b": "b\n"}), l.member("C", "", "", map[string]string{"c": "c\n"})}
 		}},
-		{"two on an older main and one on the second", 14, func(l *leadLab) []string {
+		{"two on an older main and one on the second", 9, "", func(l *leadLab) []string {
 			a, b := l.member("A", "", "", map[string]string{"a": "a\n"}), l.member("B", "one text", "more", map[string]string{"tool.txt": "a\nb\nc\nd\nB\n"})
 			c := l.commit(b, leadPH+": C\n\nC body\n", map[string]string{
 				leadChangelogPath: strings.Replace(l.file(b, leadChangelogPath), "- B text\n", "- B text\n\n### C\n\n- C text\n", 1),
@@ -62,7 +65,7 @@ func TestLeadStampReadsOnce(t *testing.T) {
 			l.moveMain(l.commit(l.base, "1.5.1: later\n", map[string]string{"tool.txt": "M\nb\nc\nd\ne\n", leadVersionPath: "1.5.1\n"}))
 			return []string{a, b, c}
 		}},
-		{"a base with no archive", 8, func(l *leadLab) []string {
+		{"a base with no archive", 5, leadArchivePath, func(l *leadLab) []string {
 			l.moveMain(l.commit(l.base, "1.5.0: later\n", map[string]string{leadArchivePath: leadLabGone}))
 			return []string{l.member("A", "", "", map[string]string{"a": "a\n"})}
 		}},
@@ -70,10 +73,48 @@ func TestLeadStampReadsOnce(t *testing.T) {
 		l := newLeadLab(t)
 		members := c.make(l)
 		all := l.asked()
-		l.want(LeadStamp, 0, "", append([]string{"--version", "1.6.0", "--branch", "rel"}, members...)...)
+		base := l.want(LeadStamp, 0, "", append([]string{"--version", "1.6.0", "--branch", "rel"}, members...)...).Values["base"]
 		twice, files := leadAskedTwice(l, *all)
 		if len(twice) > 0 || files != c.files {
 			t.Errorf("%s: %d listings, want %d; asked again: %q", c.name, files, c.files, twice)
+		}
+		var checkouts, removes []string
+		for _, a := range *all {
+			dir, words, _ := strings.Cut(a, "\x00")
+			if strings.HasPrefix(words, "checkout ") {
+				checkouts = append(checkouts, words)
+			}
+			if strings.HasPrefix(words, "rm ") {
+				removes = append(removes, words)
+			}
+			if (strings.HasPrefix(words, "checkout ") || strings.HasPrefix(words, "rm ")) && strings.HasSuffix(words, " --") {
+				t.Errorf("%s: started with no path: %q", c.name, words)
+			}
+			for _, sha := range members {
+				if dir == l.w.Root && words == "rev-list --no-walk --parents "+sha {
+					t.Errorf("%s: the parents of member %s were asked for apart from its message", c.name, sha)
+				}
+			}
+		}
+		wantRm := len(members)
+		if c.gone == "" {
+			wantRm = 0
+		}
+		if len(checkouts) != len(members) {
+			t.Errorf("%s: %d checkouts, want %d: %q", c.name, len(checkouts), len(members), checkouts)
+		}
+		for _, words := range checkouts {
+			if !strings.HasPrefix(words, "checkout -q "+base+" -- ") {
+				t.Errorf("%s: a checkout that is not of the base's files: %q", c.name, words)
+			}
+		}
+		if len(removes) != wantRm {
+			t.Errorf("%s: %d removals, want %d: %q", c.name, len(removes), wantRm, removes)
+		}
+		for _, words := range removes {
+			if want := "rm -q --cached --ignore-unmatch -- " + c.gone; words != want {
+				t.Errorf("%s: removed by %q, want %q", c.name, words, want)
+			}
 		}
 		for _, sha := range members {
 			own := 0
@@ -86,6 +127,36 @@ func TestLeadStampReadsOnce(t *testing.T) {
 				t.Errorf("%s: the claim read %d files of member %s itself", c.name, own, sha)
 			}
 		}
+	}
+}
+
+// A member's pick on a base that holds none of the files a release builds itself starts no checkout, for one with no path
+// would move HEAD, and removes all four with one rm. No stamp can be made on such a base, so the pick is asked itself.
+func TestLeadPickOnABareBase(t *testing.T) {
+	basetest.Beside(t)
+	l := newLeadLab(t)
+	bare := l.commit(l.base, "bare\n", map[string]string{leadVersionPath: leadLabGone, leadChangelogPath: leadLabGone, leadBacklogPath: leadLabGone, leadArchivePath: leadLabGone})
+	sha := l.commit(bare, "tidy\n", map[string]string{"a": "a\n", leadChangelogPath: "# Changes\n"})
+	l.git("checkout", "-q", bare)
+	all := l.asked()
+	d := &leadDesk{W: l.w}
+	r := &leadRelease{Tree: leadRepo{l.w, l.w.Root}, Base: bare, Ways: map[string]string{}}
+	m := leadMember{SHA: sha, Short: leadShort(sha), Parent: bare, Its: map[string]leadSideChange{"a": {}, leadChangelogPath: {}}, Held: map[string]bool{}}
+	if err := d.pick(r, m, 1, []string{"a"}, map[string]bool{}); err != nil {
+		t.Fatal(err)
+	}
+	var started []string
+	for _, a := range *all {
+		if _, words, _ := strings.Cut(a, "\x00"); strings.HasPrefix(words, "checkout ") || strings.HasPrefix(words, "rm ") {
+			started = append(started, words)
+		}
+	}
+	want := "rm -q --cached --ignore-unmatch -- " + leadChangelogPath + " " + leadBacklogPath + " " + leadArchivePath + " " + leadVersionPath
+	if len(started) != 1 || started[0] != want {
+		t.Errorf("started %q, want %q alone", started, want)
+	}
+	if staged := l.git("diff", "--cached", "--name-only", bare); staged != "a" || l.there(l.w.Root+"/"+leadChangelogPath) || l.rev("HEAD") != bare {
+		t.Errorf("after the pick: staged %q, the changelog there %v, HEAD %s", staged, l.there(l.w.Root+"/"+leadChangelogPath), l.rev("HEAD"))
 	}
 }
 
@@ -107,6 +178,30 @@ func TestLeadStampReadsTheBaseFirst(t *testing.T) {
 		if l.there(l.home + "/rel") {
 			t.Errorf("%q: the release's directory was made", args)
 		}
+	}
+}
+
+// The one listing of a commit's four files fails where one of its ledgers is no plain file. That stops nothing by itself:
+// what is judged from the version file alone, before a ledger is read, is still answered first, on the base and on a
+// member's older parent.
+func TestLeadStampJudgesBeforeTheLedgers(t *testing.T) {
+	basetest.Beside(t)
+	l := newLeadLab(t)
+	bad := l.commit(l.base, "x: no changelog file\n", map[string]string{leadChangelogPath: leadLabGone, leadChangelogPath + "/x": "x\n"})
+	l.moveMain(bad)
+	l.want(LeadStamp, 1, "S1", "--branch", "rel", "nowhere")
+	l.moveMain(l.commit(bad, "1.5.0: repaired\n", map[string]string{leadChangelogPath + "/x": leadLabGone, leadChangelogPath: leadLabLog}))
+	at := len(l.c.Stderr())
+	l.want(LeadStamp, 1, "S1", "--branch", "rel", l.commit(bad, "v\n", map[string]string{leadVersionPath: "1.6.0\n"}))
+	if s := l.c.Stderr()[at:]; !strings.Contains(s, "changes "+leadVersionPath) {
+		t.Errorf("the member's parent: %s", s)
+	}
+	// Without that change the ledger that cannot be read is what stops the stamp: the member holds it too.
+	tidy := l.commit(bad, "tidy\n", map[string]string{"a": "a\n"})
+	at = len(l.c.Stderr())
+	l.want(LeadStamp, 2, "", "--branch", "rel", tidy)
+	if s := l.c.Stderr()[at:]; !strings.Contains(s, leadChangelogPath+" is not a plain file in commit "+tidy) {
+		t.Errorf("the ledger: %s", s)
 	}
 }
 

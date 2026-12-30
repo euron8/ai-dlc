@@ -202,7 +202,8 @@ func sprintCheckDecide(s *SprintSchema, views []sprintStoryView, ask sprintStory
 			}
 			dstate, dids, dwhy := sprintDeferred(s, e)
 			if dstate == sprintDeferMalformed {
-				find(vw.Path, e.Line, "[%s/%s] `deferred_acs` is not one single-line inline list: %s (line %d). Read as empty it would report the deferral discharged; write it as `deferred_acs: [AC5, AC6]`, or `[]`.", vw.View, key, dwhy, e.Line)
+				find(vw.Path, e.Line, "[%s/%s] `deferred_acs` is not one single-line inline list: %s (line %d). Read as empty it would report the deferral discharged. Replace it whole: `%s`, where <ids> is what the merged QA verdict defers, a comma between two ids, or `none`.", vw.View, key, dwhy, e.Line,
+					sprintListCommand(key, ask.Sprint, true, ask.Tree))
 			} else {
 				ids := append([]string(nil), dids...)
 				sort.Strings(ids)
@@ -316,7 +317,8 @@ func sprintCheckDecide(s *SprintSchema, views []sprintStoryView, ask sprintStory
 	}
 	for _, key := range sprintSortedKeysOf(deferredView) {
 		if text, differ := disagree(deferredView[key], func(x string) string { return "`[" + x + "]`" }); differ {
-			find(where[key].Path, where[key].Line, "[%s] the two views disagree on `deferred_acs`: %s", key, text)
+			find(where[key].Path, where[key].Line, "[%s] the two views disagree on `deferred_acs`: %s. Write one list into both: `%s`, where <ids> is what the merged QA verdict defers, a comma between two ids, or `none`.", key, text,
+				sprintListCommand(key, ask.Sprint, true, ask.Tree))
 		}
 	}
 

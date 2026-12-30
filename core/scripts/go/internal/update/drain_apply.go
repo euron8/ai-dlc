@@ -104,6 +104,9 @@ func ledgerDrainApplyRun(w base.World, args []string) base.Result {
 	if held != "" {
 		return end(1, "%s is filed already, in %s; choose another id", id, base.ShownName(held))
 	}
+	if err := w.FS.Mkdir(filepath.Dir(ledger), 0o755); err != nil {
+		return end(2, "the directory of the ledger %s could not be made: %v", base.ShownName(ledger), err)
+	}
 	if err := w.FS.WriteFile(ledger, ledgerWithBlock(doc, id, release, blocks), mode); err != nil {
 		return end(2, "the ledger %s could not be written: %v", base.ShownName(ledger), err)
 	}

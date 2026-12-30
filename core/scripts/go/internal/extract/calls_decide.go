@@ -223,7 +223,7 @@ func quoted(s hooks.FrameShellSeg) bool {
 
 // pipelineRE is a command text that may run one of the programs judged here.
 var pipelineRE = regexp.MustCompile(stepKey + `|` + strings.ReplaceAll(strings.Join([]string{record.SnapshotUpdateVerb, state.StoryTransitionVerb, gate.ArmsVerb,
-	gate.TransitionVerb, gate.CloseVerb, state.RetroFinishVerb, state.DeployEnterVerb, state.DeployRouteVerb, round.MergeReviewVerb}, `|`), ` `, `\s+`) + `|` + oldPrograms)
+	gate.TransitionVerb, gate.CloseVerb, state.RetroFinishVerb, state.DeployEnterVerb, state.DeployRouteVerb, state.DeployUnrouteVerb, round.MergeReviewVerb}, `|`), ` `, `\s+`) + `|` + oldPrograms)
 
 // onlyReads is the programs that print what is written elsewhere: a success line in their output is a copy.
 var onlyReads = map[string]bool{"cat": true, "head": true, "tail": true, "grep": true, "egrep": true, "rg": true, "sed": true, "awk": true, "jq": true, "ls": true,
@@ -404,7 +404,7 @@ func engineDeeds(s hooks.FrameShellSeg) []deed {
 	switch {
 	case either(state.DeployEnterVerb):
 		return []deed{{Kind: factStep, Step: "deploy-validate", Says: saysPosition}}
-	case either(state.DeployRouteVerb):
+	case either(state.DeployRouteVerb, state.DeployUnrouteVerb):
 		return []deed{{Kind: factStep, Says: saysPosition, Maybe: true}}
 	case either(round.MergeNextGate3Verb):
 		return []deed{gateThree(true)}

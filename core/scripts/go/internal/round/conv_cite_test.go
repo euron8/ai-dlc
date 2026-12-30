@@ -221,11 +221,42 @@ func TestConvCiteTimed(t *testing.T) {
 		t.Errorf("an answer with a NUL before the id leaves the gate's release standing")
 	}
 
+	// An entry cut off before its closing fence holds the operator's answer after it.
+	answer := func(decision string) string {
+		return record.DecHistFormat(record.DecHistEntry{Heading: "2026-05-01T02:50:00Z -- UserPromptSubmit", Before: []string{"- Session: s", "- Pending decision: " + decision}, Body: "no"})
+	}
+	s.put(requests, "# Requests\n\n## 2026-05-01T02:00:00Z -- UserPromptSubmit\n- Bytes: 40\n\n```text\nshort\n"+answer(id))
+	if s.gate().core.Resolved {
+		t.Errorf("an answer after a cut-off entry leaves the gate's release standing")
+	}
+	s.put(requests, "# Requests\n\n"+record.DecHistFormat(record.DecHistEntry{Heading: "2026-05-01T02:00:00Z -- UserPromptSubmit", Body: "short"})+answer("DP-7-3"))
+	if !s.gate().core.Resolved {
+		t.Errorf("an answer to another decision behind a whole entry ended the release\n%s", s.c.Stderr())
+	}
+
+	// Two entries under one heading, alike up to a NUL: the reading that ends a line there takes the second for a quote of
+	// the first, and only the reading of whole lines finds its tag.
+	tagged := func(decision string) string {
+		return record.DecHistFormat(record.DecHistEntry{Heading: "2026-05-01T02:50:00Z -- UserPromptSubmit", Before: []string{"- Session: s", "- Pending decision: \x00" + decision}, Body: "no"})
+	}
+	s.put(requests, "# Requests\n\n"+tagged("DP-7-3")+tagged(id))
+	if s.gate().core.Resolved {
+		t.Errorf("a tag only the reading of whole lines finds leaves the gate's release standing")
+	}
+
 	// The same tag inside a message, under a heading typed there.
 	quoted := "## 2026-05-01T02:55:00Z -- UserPromptSubmit\n- Pending decision: " + id
 	s.put(requests, "# Requests\n\n"+record.DecHistFormat(record.DecHistEntry{Heading: "2026-05-01T02:50:00Z -- UserPromptSubmit", Before: []string{"- Session: s"}, Body: "see\n" + quoted}))
+	if !s.gate().core.Resolved {
+		t.Errorf("a tag inside a message ended the gate's release\n%s", s.c.Stderr())
+	}
+	s.put(requests, "# Requests\n\n"+record.DecHistFormat(record.DecHistEntry{Heading: "2026-05-01T02:50:00Z -- UserPromptSubmit", Before: []string{"- Session: s", "- Pending decision: " + id}, Body: "see\n" + quoted}))
 	if s.gate().core.Resolved {
-		t.Errorf("a tag inside a message leaves the gate's release standing")
+		t.Errorf("a tag on a real entry's own field line leaves the gate's release standing")
+	}
+	s.put(requests, "# Requests\n\n"+record.DecHistFormat(record.DecHistEntry{Heading: "2026-05-01T02:50:00Z -- UserPromptSubmit", Before: []string{"```text", "- Session: s", "- Pending decision: " + id}, Body: "see\n```\nafter it"}))
+	if s.gate().core.Resolved {
+		t.Errorf("a tagged entry with fence lines above its tag and in its body leaves the gate's release standing")
 	}
 	os.Remove(requests)
 
@@ -286,6 +317,28 @@ func TestConvCiteTimed(t *testing.T) {
 		// A later pass ran on the release it was given: no new decision can come before that pass.
 		next()
 		s.want(c.name+", a later pass has run", c.after)
+	}
+
+	// The record's project is not the World's root: a quote is known by that project's histories.
+	build()
+	project := s.w
+	project.Root = s.dir
+	rootHeld, err := os.ReadFile(record.DecPendingPaths(s.w)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.put(record.DecPendingPaths(project)[0], string(rootHeld))
+	onRecord := record.DecHistFormat(record.DecHistEntry{Heading: "2026-05-01T00:00:00Z -- UserPromptSubmit", Before: []string{"- Session: s", "- Pending decision: DP-7-3"}, Body: "keep it"})
+	s.put(record.HistoryRequestsPath(project), onRecord)
+	s.says(posted("CHANGE_APPROACH"), wrote("2026-05-01T02:41:00Z"))
+	s.want("two roots, no message", "RESOLVED")
+	if !s.gate().core.Resolved {
+		t.Errorf("two roots, no message: the gate refused the timer\n%s", s.c.Stderr())
+	}
+	s.says(posted("CHANGE_APPROACH"), convSceneTyped("2026-05-01T02:20:00Z", "no, stop that\n"+onRecord), wrote("2026-05-01T02:41:00Z"))
+	s.want("two roots, the operator's no over a quote the project has on record", "DIVERGENT")
+	if s.gate().core.Resolved {
+		t.Errorf("two roots: the gate took a timer the operator answered")
 	}
 
 	// The operator picked an answer on a menu after the work proceeded: only the answers history holds it.

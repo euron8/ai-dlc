@@ -66,6 +66,9 @@ names per artifact — they are not interchangeable:
   from this archive. Add an `Open Items` entry to `_bmad-output/pipeline-snapshot.md` naming the archive
   and its span.
 
+  For `context-mode-protection-log.md`, the next retro reads the archive in section 3 of
+  `retro.md`, not in §4b.
+
   Do **not** invent a status token in the basename (`-pending` and the like): the
   directory is the only sprint slot and no basename may carry a sprint token
   (Rule 25).
@@ -268,6 +271,8 @@ loops through: `implementation` → `sprint-review` → `deploy-validate`.
 (`scripts/ai-dlc/go/ai-dlc deploy route next` sets `current_step_file: implementation.md`),
 not the router.
 
+The same command closes the shipped sprint, rolls the status files and sets the next `sprint_id`.
+
 **Note:** For `feature` variant, the requirements step is scoped — it updates
 existing artifacts rather than creating from scratch.
 
@@ -328,7 +333,7 @@ state, so the command REFUSES it with exit 1 and names the file. Restore
       [--name "<sprint name>"] [--variant <variant>] [--intensity <intensity>]
 
 A pipeline start rotates here and nowhere else; the next sprint of a multi-sprint plan is rotated by
-`deploy-validate.md` section 7. The command is idempotent — on a
+`deploy route next` (`deploy-validate.md` section 7). The command is idempotent — on a
 re-plan (`sprint_id` unchanged) it is a no-op, so it is always safe to run.
 When the prior sprint is closed it freezes that sprint to
 `s<N>/sprint-status.yaml` — the path grammar's slot, not the

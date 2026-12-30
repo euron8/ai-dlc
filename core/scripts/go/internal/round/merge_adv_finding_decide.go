@@ -5,6 +5,7 @@ import (
 
 	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/prov"
+	"ai-dlc/internal/record"
 )
 
 // The reading of an adversarial findings file: one pass, line by line, over the bytes. The adversarial merge,
@@ -57,9 +58,6 @@ func (p MergeAdvParsed) Field(key string) (string, bool) {
 var (
 	mergeAdvKeyRE       = regexp.MustCompile(`^[a-z_]+:`)
 	mergeAdvCommentRE   = regexp.MustCompile(`[ \t]+#.*$`)
-	mergeAdvFenceEnd    = regexp.MustCompile("^[ \t]*(```+|~~~+)[ \t]*$")
-	mergeAdvFenceStart  = regexp.MustCompile("^[ \t]*(```+[^`]*|~~~+.*)$")
-	mergeAdvFenceRun    = regexp.MustCompile("^(```+|~~~+)")
 	mergeAdvShardCrossG = regexp.MustCompile(`^cross-(story|section|part) group [0-9]+`)
 	mergeAdvShardCross  = regexp.MustCompile(`^cross-(story|section|part)[ \t]*$`)
 	mergeAdvShardPart   = regexp.MustCompile(`^(story|section|part) [0-9]+`)
@@ -155,12 +153,11 @@ func MergeAdvFindings(data []byte, cite, other string) MergeAdvParsed {
 	var p MergeAdvParsed
 	seen := map[string]bool{}
 	var (
-		fence, inFindings bool
-		fenceChar         byte
-		fenceLen, fenceAt int
-		scan              = prov.BlockScan()
-		open              = -1 // index in p.Findings of the finding being read
-		headingLine       int  // line of the finding heading just opened; 0 when none is open
+		inFindings  bool
+		fence       record.Fence
+		scan        = prov.BlockScan()
+		open        = -1 // index in p.Findings of the finding being read
+		headingLine int  // line of the finding heading just opened; 0 when none is open
 	)
 	closeFinding := func() { open, headingLine = -1, 0 }
 	for i, line := range mergeAdvLines(data) {
@@ -187,24 +184,7 @@ func MergeAdvFindings(data []byte, cite, other string) MergeAdvParsed {
 			}
 			continue
 		}
-		if !fence {
-			fenceAt = nr
-		}
-		if fence && mergeAdvFenceEnd.MatchString(line) {
-			run := strings.NewReplacer(" ", "", "\t", "").Replace(line)
-			if run[0] == fenceChar && len(run) >= fenceLen {
-				fence = false
-				continue
-			}
-		}
-		if !fence && mergeAdvFenceStart.MatchString(line) {
-			fence = true
-			rest := strings.TrimLeft(line, " \t")
-			fenceChar = rest[0]
-			fenceLen = len(mergeAdvFenceRun.FindString(rest))
-			continue
-		}
-		if fence {
+		if fence.At(nr, line) {
 			continue
 		}
 		if strings.HasPrefix(line, "## Shard: ") {
@@ -252,8 +232,6 @@ func MergeAdvFindings(data []byte, cite, other string) MergeAdvParsed {
 			}
 		}
 	}
-	if fence {
-		p.OpenFence = fenceAt
-	}
+	p.OpenFence = fence.Opened()
 	return p
 }

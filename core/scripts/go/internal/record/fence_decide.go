@@ -14,7 +14,9 @@ var (
 )
 
 // Fence follows code fences down a text. A fence opens on a run of three or more backticks (no other backtick on
-// the line) or tildes, and closes on a line holding nothing but a run of the same character at least as long.
+// the line) or tildes, and closes on a line holding nothing but a run of the same character at least as long. Blanks
+// may stand before the run, and after one that closes. One carriage return at a line's end is no part of the line; any
+// other is a character like the rest. The caller ends a line at its first NUL.
 type Fence struct {
 	char   byte
 	size   int // of the run that opened the fence, 0 outside one
@@ -26,6 +28,7 @@ func (f *Fence) Skip(line string) bool { return f.At(0, line) }
 
 // At is Skip for a caller that asks Opened: nr is the line's number.
 func (f *Fence) At(nr int, line string) bool {
+	line = strings.TrimSuffix(line, "\r")
 	if f.size > 0 {
 		if fenceEnd.MatchString(line) {
 			if run := fenceBlank.Replace(line); run[0] == f.char && len(run) >= f.size {

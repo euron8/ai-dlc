@@ -585,7 +585,7 @@ func TestTablesMap(t *testing.T) {
 		{"a fence nothing closes below a map that says not applicable", head + "N/A\n```\n" + head, 1, "", "opened at line 3 is never closed"},
 		{"a fence nothing closes with no map in it", "```\n" + all, 0, "no-map-heading", ""},
 		{"a map in a closed fence, then one nothing closes", "```\n" + head + "```\n~~~\n", 0, "no-map-heading", ""},
-		{"a closing line with a carriage return closes nothing", "```\r\n```\r\n" + head + all, 1, "", "opened at line 1 is never closed"},
+		{"a closing line with a carriage return closes", "```\r\n```\r\n" + head + all, 0, "", "PASS"},
 		{"by slug", head + "reviewer-asserts-without-rerun: clear\nancestor-check-fabrication: clear\nrubber-stamp-without-repl: not matched\n", 0, "", "PASS"},
 		{"complete only as a whole", head + "Pattern 1: clear\n## Next\nPattern 2: clear\nPattern 3: clear\n", 0, "", "(whole review)"},
 		{"the second section", head + "x\n" + head + all, 0, "", "line 3: Patterns 1-3 named and disposed of (section 2 of 2)"},

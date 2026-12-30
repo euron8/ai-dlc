@@ -92,7 +92,8 @@ func kitLay(t *testing.T, root string, files []kitFile, moved ...string) {
 func newNewerKit(t *testing.T) *newerKit {
 	t.Helper()
 	c := newerCopied(t)
-	dw, _ := basetest.World(t) // a stamp names its place in one word
+	// Its own release, whose place a stamp names in one word: a settled kit is for a test that needs none.
+	dw, _ := basetest.WorldToChange(t, basetest.OtherChange("some of these tests commit another release, and all of them lay theirs by this one call"))
 	kitLay(t, dw.Root, c.release)
 	return c.project(t, dw.Root, c.own)
 }
@@ -109,10 +110,11 @@ func newerCopied(t *testing.T) *newerCopy {
 	return newerKept.newerCopy
 }
 
-// project is a project of the test's own that holds the files own, over the release at dist.
+// project is a project of the test's own that holds the files own, over the release at dist. The word is that of most such tests: they commit,
+// or move a branch, between two steps of an update.
 func (c *newerCopy) project(t *testing.T, dist string, own []kitFile, moved ...string) *newerKit {
 	t.Helper()
-	w, _ := basetest.World(t, basetest.Named("it's a b"), basetest.Installed())
+	w, _ := basetest.WorldToChange(t, basetest.BetweenRuns, basetest.Named("it's a b"), basetest.Installed())
 	kitLay(t, w.Root, own, append(moved, c.dist, dist, c.root, w.Root)...)
 	proj, gitDir, err := pullProject(w)
 	must(t, err)

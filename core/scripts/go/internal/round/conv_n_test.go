@@ -255,6 +255,13 @@ func TestConvArmNEdges(t *testing.T) {
 	if res := r.convArmN(); res != nil || len(r.findings) != 0 || strings.Join(r.unjudged, "") != "N\trefused" {
 		t.Errorf("no map: %+v %v %+v", res, r.unjudged, r.findings)
 	}
+	// A map that a fence nothing closes hides is a finding, and names the fence's line.
+	r = open()
+	cut := strings.Replace(string(r.passes[1].Data), "\n```\n\n## Findings", "\n\n## Findings", 1)
+	convTestWrite(t, w, r.passes[1].File, cut)
+	if res := r.convArmN(); cut == string(r.passes[1].Data) || res != nil || len(r.unjudged) != 0 || len(r.findings) != 1 || !strings.Contains(r.failText, fmt.Sprintf("the fence that line %d opens", strings.Count(cut[:strings.Index(cut, "```")], "\n")+1)) {
+		t.Errorf("an open map: %+v %v %+v %s", res, r.unjudged, r.findings, r.failText)
+	}
 	r = open()
 	alone := w.Root + "/st/s2/stories-adversarial-p2.md"
 	convTestWrite(t, w, alone, string(r.passes[1].Data))

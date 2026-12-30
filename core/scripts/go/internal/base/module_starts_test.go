@@ -59,7 +59,7 @@ var startsUnmarked = []struct {
 	{"true, sleep, ps, mkfifo or touch, which read no file of the repository", map[string]int{
 		"internal/base/ends_own_test.go":         1,
 		"internal/base/root_lock_test.go":        2,
-		"internal/base/terminal_darwin_test.go":  6,
+		"internal/base/terminal_darwin_test.go":  5,
 		"internal/basetest/ending_test.go":       1,
 		"internal/checks/close_retro_test.go":    1,
 		"internal/checks/conserve_test.go":       1,

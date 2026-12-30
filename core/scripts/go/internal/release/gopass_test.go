@@ -303,6 +303,19 @@ func TestPassThatIsNotKept(t *testing.T) {
 	log := func(change func(log string) string) func(l *passLab) {
 		return func(l *passLab) { l.logs["ai-dlc/internal/a log"] = change(l.logs["ai-dlc/internal/a log"]) }
 	}
+	// the top of the repository is only asked of: the line of the log that opens it is taken out
+	topAsked := log(func(s string) string { return strings.Replace(s, "open ../../../../..\n", "", 1) })
+	linked := func(l *passLab) { // the repository is asked for by a link to it, for the whole run
+		topAsked(l)
+		at := l.TempDir() + "/link"
+		l.do(os.Symlink(l.w.Root, at))
+		l.w.Root = at
+	}
+	modeOfTop := func(l *passLab) { // changed, and left so
+		st, err := os.Stat(l.w.Root)
+		l.do(err)
+		l.do(os.Chmod(l.w.Root, st.Mode().Perm()^0o001))
+	}
 	for name, c := range map[string]struct {
 		before, during func(l *passLab)
 		args           []string
@@ -318,6 +331,21 @@ func TestPassThatIsNotKept(t *testing.T) {
 		"a source comes and goes":           {during: passing(passModule + "a/z.go"), says: "internal/a changed during the run"},
 		"a name in a directory it read":     {during: passing("docs/list/two"), says: "docs/list changed during the run"},
 		"what was not there comes and goes": {during: passing("docs/two"), says: "docs changed during the run"},
+		"the time of the top is set": {before: topAsked, during: func(l *passLab) {
+			at := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
+			l.do(os.Chtimes(l.w.Root, at, at))
+		}},
+		"a file in the top is replaced": {before: func(l *passLab) {
+			l.put("CHANGELOG.md", "one\n")
+			topAsked(l)
+		}, during: func(l *passLab) {
+			l.put("CHANGELOG.new", "two\n")
+			l.do(os.Rename(l.at("CHANGELOG.new"), l.at("CHANGELOG.md")))
+		}},
+		"the mode of the top is changed":                   {before: topAsked, during: modeOfTop, says: "changed during the run"},
+		"the top is asked for by a link":                   {before: linked},
+		"the mode of a top asked for by a link is changed": {before: linked, during: modeOfTop, says: "/link changed during the run"},
+		"a name comes and goes below the top":              {during: passing("docs/stood/two"), says: "docs/stood changed during the run"},
 		"a look through a link": {before: func(l *passLab) {
 			l.do(os.Symlink("far", l.at("docs/way")))
 			l.logs["ai-dlc/internal/a log"] += "open " + l.w.Root + "/docs/way/target\n"

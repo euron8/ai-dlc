@@ -76,10 +76,22 @@ func mergeReviewCanonHeldNote(role mergeEraRole, m mergeReviewSetManifest) strin
 	return " (held: qa.md is neither tracked at " + m.Sha + ":" + p + " nor on disk at " + m.Worktree + "/" + p + ", either layout)"
 }
 
+// hidden refuses a label that is there and is not read because of a fence that nothing closes; nil when none is.
+func (a mergeReviewCanonAsk) hidden(label string) *mergeReviewRefusal {
+	_, open := shard.PartLabelHidden(a.Data, label)
+	if open == 0 {
+		return nil
+	}
+	return a.refuse("%s reads PASS and its '%s' line cannot be read: the code fence opened at line %d is never closed; close it", a.File, label, open)
+}
+
 // mergeReviewCanonClaim reads the canonical run's line: a run, or a claim (true) that none was owed.
 func mergeReviewCanonClaim(a mergeReviewCanonAsk) (run string, claim bool, bad *mergeReviewRefusal) {
 	run, found := shard.PartLabel(a.Data, "Canonical run:")
 	if !found {
+		if bad := a.hidden("Canonical run:"); bad != nil {
+			return "", false, bad
+		}
 		return "", false, a.refuse("%s reads PASS and carries no 'Canonical run:' line; a PASS waits for QA's own canonical full-collection run: write 'Canonical run: <invocation and working directory>' and 'Canonical result: <its summary line with counts>' (or 'Canonical run: none, <reason>' when the story's diff is record-only). A consumer whose overrides/ entry shadows qa.md's Validation Checklist adopts these two lines into it (the reconcile's HARD-OVERRIDE-DRIFT-SECTION adjudication)", a.File)
 	}
 	if shard.PartRunShape(run, a.Conv) {
@@ -155,6 +167,9 @@ func mergeReviewCanonResult(a mergeReviewCanonAsk, run string) (result string, b
 	result, found := shard.PartLabel(a.Data, "Canonical result:")
 	switch {
 	case !found:
+		if bad := a.hidden("Canonical result:"); bad != nil {
+			return "", bad
+		}
 		return "", a.refuse("%s reads PASS with no 'Canonical result:' line; a PASS waits for the canonical run's summary line: write 'Canonical result: <its counts>'", a.File)
 	case mergeReviewCanonRunning.MatchString(result):
 		return "", a.refuse("%s 'Canonical result: %s' says the run has not finished; a PASS waits for the run's summary line", a.File, result)

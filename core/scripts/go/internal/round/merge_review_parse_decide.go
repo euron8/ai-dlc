@@ -317,33 +317,6 @@ func mergeReviewMarkRead(data []byte) mergeReviewMark {
 	return m
 }
 
-var mergeReviewMarkFence = regexp.MustCompile("^[ \t]*(```+|~~~+)")
-
-// mergeReviewHasMarker says whether a file ends in a completion marker: its last non-blank line opens with the
-// label, holds no carriage return and stands in no open fence.
-func mergeReviewHasMarker(data []byte) bool {
-	text := mergeReviewText(data)
-	var open byte
-	size := 0
-	for _, line := range mergeAdvLines(text) {
-		head := mergeReviewMarkFence.FindString(line)
-		if head == "" {
-			continue
-		}
-		run, rest := strings.TrimLeft(head, " \t"), line[len(head):]
-		switch {
-		case open == 0:
-			if run[0] != '`' || !strings.Contains(rest, "`") {
-				open, size = run[0], len(run)
-			}
-		case run[0] == open && len(run) >= size && strings.Trim(rest, " \t\r") == "":
-			open, size = 0, 0
-		}
-	}
-	last := seal.LastLine(text)
-	return open == 0 && !strings.Contains(last, "\r") && strings.HasPrefix(last, mergeReviewMarkLabel)
-}
-
 // What a marker's hash says about the text above it.
 const (
 	mergeReviewSealed    = "sealed" // the hash is that of the text

@@ -58,9 +58,16 @@ func SprintClose(w base.World, args []string) base.Result {
 			views = append(views, sprintCloseView{View: name, Path: got.Path, Raw: string(got.Data), File: f})
 		}
 	}
-	writes, refusal := sprintClosePlan(s, views, want, hasWant, vals["--evidence"], vals["--closed-at"], vals["--retro-doc"])
-	if refusal != "" {
-		fmt.Fprintf(w.Stderr, "sprint close: %s\n", base.ShownName(refusal))
+	root := "" // for a printed command
+	if _, given := vals["--root"]; given || tree != w.Root {
+		root = tree
+	}
+	writes, refusal := sprintClosePlan(s, views, want, hasWant, vals["--evidence"], vals["--closed-at"], vals["--retro-doc"], root)
+	if refusal != nil {
+		fmt.Fprintf(w.Stderr, "sprint close: %s\n", base.ShownName(refusal[0]))
+		for _, ln := range refusal[1:] {
+			fmt.Fprintln(w.Stderr, base.ShownName(ln))
+		}
 		return base.Result{Exit: 1}
 	}
 	changes := false

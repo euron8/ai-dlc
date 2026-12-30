@@ -47,7 +47,7 @@ func TestMergeMarkerLast(t *testing.T) {
 		{m, true}, {"x\n" + m + "\n", true}, {m + "\n\n \t\n", true},
 		{"", false}, {m + "\nx\n", false}, {m + "\r\n", false}, {m + "\n\r\n", false}, {" " + m, false},
 		{"```\n" + m, false}, {"```\nx\n```\n" + m, true},
-		{"~~~\n```\n" + m, false}, {"~~~\n~~~~ \r\n" + m, true},
+		{"~~~\n```\n" + m, false}, {"~~~\n~~~~ \r\n" + m, true}, {"~~~\n~~~~\r\r\n" + m, false},
 		{"````\n```\n" + m, false}, {"````\n````\n" + m, true},
 		{"```\n``` x\n" + m, false}, {"``` a`b\n" + m, true}, {"~~~ a`b\n" + m, false},
 		{"\t  ```go\n" + m, false}, {"``\n" + m, true},

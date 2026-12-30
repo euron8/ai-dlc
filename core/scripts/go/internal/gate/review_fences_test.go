@@ -15,7 +15,7 @@ func TestTransitionReviewFences(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-	if len(rows) != 11 {
+	if len(rows) != 13 {
 		t.Fatalf("%d rows", len(rows))
 	}
 	for _, row := range rows {

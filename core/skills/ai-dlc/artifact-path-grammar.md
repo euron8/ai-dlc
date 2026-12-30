@@ -476,8 +476,10 @@ already gives that number.
 **AN ORDINAL ARCHIVE MUST STATE ITS SPAN IN ITS FIRST LINE, AND `mv` CANNOT DO THAT.** The move
 preserves bytes, so the archive opens with the live log's re-seeded header and claims a span it
 does not have. Write the line explicitly after the move, in the form
-`<!-- covers s<first>..s<last> -->`. The next sprint's retro opens the flow log's inter-sprint
-archives in the closed sprint's slot and reads their span from that line (`retro.md`, the steerability audit).
+`<!-- covers s<first>..s<last> -->`. The next sprint's retro opens the inter-sprint archives of
+the flow log and of the context-mode protection log in the closed sprint's slot and reads their
+span from that line (`retro.md`: the flow log in the steerability audit, the protection log in
+section 3).
 
 **A BASENAME ALREADY ON DISK MAY VIOLATE ALL OF THIS, AND NOTHING MIGRATES IT.** Measured on the
 reference consumer: `s251/gate-log-archive-pre.md` carries exactly the status token this rule

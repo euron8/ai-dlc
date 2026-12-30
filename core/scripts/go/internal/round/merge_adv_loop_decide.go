@@ -220,24 +220,16 @@ func mergeAdvLoopFinding(m mergeAdvMapped, s mergeAdvLoopShard, f MergeAdvFindin
 }
 
 // mergeAdvLoopSameSet: a citation line under a shard's findings names exactly these ordinals. Order, padding,
-// repeats and any word that is no number are not read.
+// repeats and any word that is no number are not read. A line of a provenance block is no heading and no citation.
 func mergeAdvLoopSameSet(data []byte, cite string, want []int) bool {
 	var spelled []string
 	for _, n := range want {
 		spelled = append(spelled, strconv.Itoa(n))
 	}
-	fence, in := "", false
-	for _, line := range mergeAdvLines(data) {
-		bare := strings.TrimLeft(line, " \t")
-		if fence != "" {
-			run := strings.TrimRight(bare, " \t")
-			if mergeAdvFenceEnd.MatchString(line) && run[0] == fence[0] && len(run) >= len(fence) {
-				fence = ""
-			}
-			continue
-		}
-		if mergeAdvFenceStart.MatchString(line) {
-			fence = mergeAdvFenceRun.FindString(bare)
+	fenced, _ := MergeAdvFenceLines(data)
+	in, scan := false, prov.BlockScan()
+	for i, line := range mergeAdvLines(data) {
+		if scan.Next(line) != prov.Outside || fenced[i] {
 			continue
 		}
 		if strings.HasPrefix(line, "## ") {

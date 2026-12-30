@@ -18,6 +18,10 @@ type selfupStand struct {
 func (p *selfupPush) stand() (s selfupStand, err error) {
 	run := p.refs.Proj.Run
 	if s.branch, err = selfupHead(run); err != nil {
+		// git leaves a rebase on no branch: the operation says more than that.
+		if open := p.midway(); open != nil {
+			err = fmt.Errorf("%w; %w", err, open)
+		}
 		return s, err
 	}
 	got, err := selfupGit(run, base.Cmd{}, "rev-parse", "--verify", "refs/heads/"+s.branch+"^{commit}")
@@ -29,8 +33,21 @@ func (p *selfupPush) stand() (s selfupStand, err error) {
 	return s, err
 }
 
-// still is an error when the project no longer stands where it was judged, or when git is in the middle of
-// something there that a checkout would end without a word.
+// midway is an error when an operation of git is open in the project, or when that could not be read.
+func (p *selfupPush) midway() error {
+	what, err := pullOpen(p.w, p.gitDir)
+	if err != nil {
+		return fmt.Errorf("whether an operation of git is open could not be read: %w", err)
+	}
+	if what == "" {
+		return nil
+	}
+	state, way := pullOpenState(what)
+	return fmt.Errorf("a %s is %s in the project, and a checkout would end it or carry it onto the self-update's branch. The self-update was not begun. How it ends is for whoever began it to decide. %s Then start the update again from its first step", what, state, way)
+}
+
+// still is an error when the project no longer stands where it was judged, or when an operation of git is open
+// there, which a checkout would end or carry along.
 func (p *selfupPush) still() error {
 	now, err := p.stand()
 	if err != nil {
@@ -43,14 +60,7 @@ func (p *selfupPush) still() error {
 		return fmt.Errorf("the project was on %s at %s and is now on %s at %s: somebody worked in it meanwhile. Nothing was written; run the gate again, then push again",
 			base.ShownName(p.from.branch), p.from.commit, base.ShownName(now.branch), now.commit)
 	}
-	for _, in := range []struct{ file, what string }{{"MERGE_HEAD", "merge"}, {"CHERRY_PICK_HEAD", "cherry-pick"}, {"REVERT_HEAD", "revert"}} {
-		if _, err := p.w.FS.Lstat(p.gitDir + "/" + in.file); err == nil {
-			return fmt.Errorf("a %s is in progress in the project, and a checkout would end it: finish it or abort it, then push again", in.what)
-		} else if !base.NothingThere(err) {
-			return err
-		}
-	}
-	return nil
+	return p.midway()
 }
 
 // selfupWhole is the two git commands that give the project the whole Go tree of the commit wanted, whatever a checkout

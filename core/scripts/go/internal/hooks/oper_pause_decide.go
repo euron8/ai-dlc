@@ -233,8 +233,9 @@ func (r operPauseReplyTo) lines() []string {
 // operPauseAnswered is the decisions a reply answers. own is the body without the lines of a quoted entry: the
 // ones it names win, then the ones named anywhere in the body, so that a reply that quotes an entry and names it
 // in no word of its own still answers it. Naming none, it answers the one open decision. With several open it may
-// answer any of them, and those are shared: the open ones that the steering check holds for these words, so words that
-// name some other decision answer none. Where one is open and the words name only others, a closed one or none there is, it
+// answer any of them, and those are shared: the open ones these words can answer by the ids named in the whole body,
+// quoted lines included, so words that name some other decision answer none. The steering check looks at the operator's
+// own lines alone, so the two can differ. Where one is open and the words name only others, a closed one or none there is, it
 // is astray: the check of the open one shows the words, and nobody takes them as its answer. Of several open ones the
 // decision whose scope the words confirm is told apart. A command that resumes or hands off a session answers none it does not name, and
 // one id open alone, but under two headings, gets no answer.

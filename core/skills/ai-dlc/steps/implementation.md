@@ -230,7 +230,8 @@ Instruct all teammates:
 - Implement the smallest diff that satisfies the ACs (SKILL.md Rule
   26): no speculative abstraction, no parallel path beside a proven
   one, no guard machinery the story does not require
-- Update sprint-status.yaml in same commit as story status changes
+- Update sprint-status.yaml in same commit as story status changes, by the
+  `sprint derive` call under "mandatory evidence requirements" below
 
 **Dev teammates — mandatory evidence requirements:**
 - Before each commit: run `git diff --staged` and verify every changed

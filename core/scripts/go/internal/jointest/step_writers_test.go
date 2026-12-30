@@ -12,7 +12,7 @@ import (
 // not cover. It knows the programs below. A new caller of `snapshot update`'s function is a new way to change the step:
 // give extract/calls_decide.go its rule and a seed, or say here that it sets no step.
 var stepWriters = map[string]string{
-	"state/deploy_verbs.go":     "deploy enter and deploy route",
+	"state/deploy_verbs.go":     "deploy enter, deploy route and deploy unroute",
 	"state/story_transition.go": "story transition, when its extra operations set the step",
 	"state/drive.go":            "sets no step: it closes items",
 	"state/retro_finish.go":     "retro finish",

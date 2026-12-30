@@ -8,6 +8,7 @@ import (
 
 	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/record"
 	"ai-dlc/internal/shard"
 )
 
@@ -206,26 +207,41 @@ func mergeAdvDerivePredProvisional(data []byte) (provisional, ok bool) {
 
 var mergeAdvDeriveMapHead = regexp.MustCompile(`^## Shard ordinal map[ \t]*$`)
 
+// mergeAdvDeriveMark is the beginning of a line that opens or closes a fence, or tries to.
+var mergeAdvDeriveMark = regexp.MustCompile("^[ \t]*(```|~~~)")
+
 // mergeAdvDeriveMap is the fenced block under a merged pass's `## Shard ordinal map` heading, one row a line;
-// nil when it has none or an empty one.
-func mergeAdvDeriveMap(data []byte) []string {
-	const seek, headed, inside = 0, 1, 2
-	state := seek
-	var rows []string
-	for _, l := range mergeAdvLines(data) {
-		fence := strings.HasPrefix(l, "```")
-		switch {
-		case mergeAdvDeriveMapHead.MatchString(l):
-			state = headed
-		case state == headed && fence:
-			state = inside
-		case state == inside && fence:
-			return rows
-		case state == inside:
+// nil when it has none or an empty one. A heading in a closed fence is an example. open is the
+// line, counted from 1, of the fence that keeps the map from being read, 0 for none: nothing closes it, or it is the
+// map's own and another fence line stands in it, so that the line that closed it is lost.
+func mergeAdvDeriveMap(data []byte) (rows []string, open int) {
+	var (
+		fence  record.Fence
+		headed bool
+		last   int // the last heading's line, in a fence or not
+	)
+	for i, l := range mergeAdvLines(data) {
+		head := mergeAdvDeriveMapHead.MatchString(l)
+		if head {
+			last = i + 1
+		}
+		was := fence.In()
+		switch in := fence.At(i+1, l); {
+		case !in:
+			headed = headed || head
+		case !headed || !was: // another fence, or the line that opens the map's
+		case !fence.In():
+			return rows, 0
+		case mergeAdvDeriveMark.MatchString(l):
+			return nil, fence.Opened()
+		default:
 			rows = append(rows, l)
 		}
 	}
-	return rows
+	if fence.In() && (headed || last > fence.Opened()) {
+		return nil, fence.Opened()
+	}
+	return nil, 0
 }
 
 // mergeAdvDerivePair is one `<stem>=<sha>` (or `<stem>@<sha>`) of an artifact_sha list, the sha lowercased.
@@ -491,7 +507,7 @@ func mergeAdvDeriveByStory(pred, cur []mergeAdvDeriveRow, before []mergeAdvDeriv
 // mergeAdvDeriveJoin is the derivation over a predecessor's bytes once the era and the confirming-pass rule
 // allow it: the owed ordinals, or why the full map is owed.
 func mergeAdvDeriveJoin(in mergeAdvDeriveIn, name string, data []byte) (owed []string, full string, err error) {
-	rows := mergeAdvDeriveMap(data)
+	rows, _ := mergeAdvDeriveMap(data)
 	cite, other := "sections", "stories"
 	if in.Mode == mergeAdvDeriveFiles {
 		cite, other = "stories", ""

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/round"
 )
 
 // The inventory of an architecture step's records in its changelog.
@@ -38,22 +39,15 @@ func archRecordOf(name string) archRecordKind {
 
 var archDispositionRe = regexp.MustCompile(`^- disposition: *([A-Za-z_-]*)`)
 
-// archField is the value of a record's last line with that key.
-func archField(lines []string, key string) string {
-	v := ""
-	for _, l := range lines {
-		if rest, ok := strings.CutPrefix(l, key+":"); ok {
-			v = strings.TrimLeft(strings.TrimSuffix(rest, "\r"), " ")
-		}
-	}
-	return v
+// archPassField is the value of a key in a pass's provenance block, without the CR of a CRLF line end.
+func archPassField(text, key string) string {
+	return strings.TrimSuffix(round.ConvBlockField([]byte(text), key), "\r")
 }
 
 // archInventoryLine is one record's line of the inventory.
 func archInventoryLine(name, text string, kind archRecordKind) string {
-	lines := retroLines(text)
 	if kind == archPassRecord {
-		verdict, sha := archField(lines, "verdict"), []rune(archField(lines, "artifact_sha"))
+		verdict, sha := archPassField(text, "verdict"), []rune(archPassField(text, "artifact_sha"))
 		if verdict == "" {
 			verdict = "none recorded"
 		}
@@ -63,7 +57,7 @@ func archInventoryLine(name, text string, kind archRecordKind) string {
 		return fmt.Sprintf("- `%s` -- verdict: %s; artifact_sha: %s\n", name, verdict, string(sha))
 	}
 	sources, count := 0, map[string]int{}
-	for _, l := range lines {
+	for _, l := range retroLines(text) {
 		if strings.HasPrefix(l, "- source:") {
 			sources++
 		}

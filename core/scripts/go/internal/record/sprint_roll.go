@@ -13,7 +13,7 @@ import (
 // SprintRollVerb freezes the closed sprint and starts the next.
 const SprintRollVerb = "sprint roll"
 
-const sprintRollUsage = "--sprint <N> [--name <s>] [--variant <s>] [--intensity <s>] [--root <dir>]"
+const sprintRollUsage = "--sprint <N> [--name <s>] [--variant <s>] [--intensity <s>] [--keep-freeze <view[,view]>] [--keep-view <view[,view]>] [--root <dir>]"
 
 // sprintRollLook reads what roll decides from: every view that is there and, for a view with a sprint
 // number, that sprint's freeze slot. seen lists every path looked at, for the check made before the writes.
@@ -37,7 +37,7 @@ func sprintRollLook(w base.World, s *SprintSchema, tree string) (views []sprintR
 			return nil, nil, err
 		}
 		v := sprintRollView{View: name, Path: p, Raw: got.Data, Text: f.Text,
-			HasSprint: f.HasSprint, Sprint: f.Sprint, HasStatus: f.HasStatus, Status: f.Status}
+			HasSprint: f.HasSprint, Sprint: f.Sprint, HasStatus: f.HasStatus, Status: f.Status, Closes: f.Housekeeping}
 		if f.HasSprint {
 			slot := tree + "/" + sprintSlotRel(name, f.Sprint)
 			v.SlotDir = path.Dir(slot)
@@ -83,7 +83,7 @@ func sprintRollLook(w base.World, s *SprintSchema, tree string) (views []sprintR
 // writes, each read back. The writes are not one step: a failure there leaves the earlier ones in place, and
 // a re-run completes them.
 func SprintRoll(w base.World, args []string) base.Result {
-	vals, ok := sprintArgs(args, map[string]bool{"--sprint": true, "--name": true, "--variant": true, "--intensity": true, "--root": true})
+	vals, ok := sprintArgs(args, map[string]bool{"--sprint": true, "--name": true, "--variant": true, "--intensity": true, sprintKeepFreeze: true, sprintKeepView: true, "--root": true})
 	target, err := sprintNumber(vals["--sprint"])
 	if !ok || err != nil || target < 0 || !sprintDigits.MatchString(vals["--sprint"]) {
 		return base.Usage(w, SprintRollVerb)
@@ -96,6 +96,10 @@ func SprintRoll(w base.World, args []string) base.Result {
 	if strings.ContainsAny(vals["--name"], "\r\n") {
 		return base.Usage(w, SprintRollVerb)
 	}
+	keep, ok := sprintRollKeep(vals)
+	if !ok {
+		return base.Usage(w, SprintRollVerb)
+	}
 	s, err := SprintLoadSchema(w)
 	if err != nil {
 		return sprintResult(w, SprintRollVerb, err)
@@ -103,6 +107,10 @@ func SprintRoll(w base.World, args []string) base.Result {
 	tree, err := SprintTree(w, vals["--root"])
 	if err != nil {
 		return sprintResult(w, SprintRollVerb, err)
+	}
+	ask := sprintRollAsk{Sprint: target, Name: vals["--name"], Variant: vals["--variant"], Intensity: vals["--intensity"], Keep: keep}
+	if _, given := vals["--root"]; given || tree != w.Root {
+		ask.Root = tree
 	}
 	envelope := []byte(sprintEnvelope(target, vals["--name"], vals["--variant"], vals["--intensity"]))
 
@@ -113,7 +121,7 @@ func SprintRoll(w base.World, args []string) base.Result {
 	// This file has no other creator. With no view there, seed the primary one only: seeding both would make
 	// the second copy the two-view drift is made of.
 	linked := sprintAliased(w, sprintSeenPaths(seen))
-	if len(views) == 0 {
+	if len(views) == 0 && len(keep) == 0 {
 		// Creation writes too: it does not seed one file under both views' names.
 		if linked != "" {
 			fmt.Fprintf(w.Stderr, "sprint roll: refused: %s\n", base.ShownName(linked))
@@ -129,7 +137,7 @@ func SprintRoll(w base.World, args []string) base.Result {
 		fmt.Fprintf(w.Stdout, "sprint roll: created %s at sprint %d\n", base.ShownName(primary), target)
 		return base.Result{}
 	}
-	steps, refusals := sprintRollPlan(target, views)
+	steps, refusals := sprintRollPlan(s, ask, views)
 	// A link between two of the paths just looked at: what was read through it is not what a plan can be made
 	// from, so with anything to write or to refuse the link is the refusal. A tree already rolled stays a no-op.
 	if linked != "" && (refusals != nil || len(steps) > 0) {
@@ -139,7 +147,10 @@ func SprintRoll(w base.World, args []string) base.Result {
 	if refusals != nil {
 		fmt.Fprintf(w.Stderr, "sprint roll: refused, NOTHING was written (%d refusal%s):\n", len(refusals), sprintPlural(len(refusals), "", "s"))
 		for _, r := range refusals {
-			fmt.Fprintf(w.Stderr, "  - %s\n", base.ShownName(r))
+			fmt.Fprintf(w.Stderr, "  - %s\n", base.ShownName(r[0]))
+			for _, ln := range r[1:] {
+				fmt.Fprintf(w.Stderr, "%s\n", base.ShownName(ln))
+			}
 		}
 		return base.Result{Exit: 1}
 	}
@@ -192,7 +203,7 @@ func SprintRoll(w base.World, args []string) base.Result {
 			if err := still(st.Path); err != nil {
 				return failed(err)
 			}
-			if st.MoveFrom == "" && st.Remove == "" {
+			if st.FreezeTo != st.MoveFrom && st.FreezeTo != st.Remove { // that one was just looked at, and is gone
 				if err := still(st.FreezeTo); err != nil {
 					return failed(err)
 				}
@@ -200,7 +211,11 @@ func SprintRoll(w base.World, args []string) base.Result {
 			if err := sprintWrite(w, st.FreezeTo, st.Freeze, st.View+" freeze"); err != nil {
 				return failed(err)
 			}
-			moved = append(moved, st.FreezeTo)
+			if st.Replaces {
+				moved = append(moved, st.FreezeTo+" (the freeze that differed is replaced)")
+			} else {
+				moved = append(moved, st.FreezeTo)
+			}
 		}
 	}
 	for _, st := range steps {
