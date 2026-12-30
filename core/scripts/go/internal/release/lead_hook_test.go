@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -22,6 +23,7 @@ import (
 type hookLab struct {
 	*leadLab
 	log, said string
+	goflags   string // the caller's GOFLAGS
 }
 
 func newHookLab(t *testing.T) *hookLab {
@@ -51,7 +53,7 @@ func newHookLab(t *testing.T) *hookLab {
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(strings.Replace(stage("go"), "cat > ", "echo \"$GOPROXY $GOTOOLCHAIN ${AI_DLC_GO_CACHE:+cache}\" > ", 1)), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(strings.Replace(stage("go"), "cat > ", "echo \"$GOPROXY $GOTOOLCHAIN ${AI_DLC_GO_CACHE:+cache} $GOFLAGS\" > ", 1)), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	l.git("add", "-A")
@@ -61,7 +63,7 @@ func newHookLab(t *testing.T) *hookLab {
 }
 
 func (l *hookLab) env(path string) []string {
-	return append(basetest.CleanEnv(), "PATH="+path, "TMPDIR="+l.log)
+	return append(basetest.CleanEnv(), "PATH="+path, "TMPDIR="+l.log, "GOFLAGS="+l.goflags)
 }
 
 func (l *hookLab) pushed(args ...string) bool {
@@ -102,7 +104,7 @@ func TestCutoverHook(t *testing.T) {
 	if lines != l.kept("lines.ai-dlc-release") || !strings.Contains(lines, " "+head+" refs/heads/one "+zeros+"\n") || !strings.Contains(lines, "(delete) "+zeros+" refs/heads/old "+head+"\n") || strings.Count(lines, "\n") != 2 {
 		t.Errorf("lines: %q and %q", lines, l.kept("lines.ai-dlc-release"))
 	}
-	if l.kept("lines.go") != "off local cache\n" || l.kept("root") != l.w.Root+"\n" {
+	if l.kept("lines.go") != "off local cache -trimpath\n" || l.kept("root") != l.w.Root+"\n" {
 		t.Errorf("the Go tests' environment %q, the root %q", l.kept("lines.go"), l.kept("root"))
 	}
 	if l.kept("marker") != strings.Repeat("1\n", 4) || l.markers() != 0 {
@@ -165,6 +167,25 @@ func TestCutoverHook(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
+	// The verb gives its go tests the flags that this hook gives its go, but for a -trimpath that the hook repeats.
+	if err := os.WriteFile(l.log+"/fail.go", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w := base.World{Env: func(name string) string {
+		return map[string]string{goTestCacheEnv: "/the/cache", "GOFLAGS": l.goflags}[name]
+	}}
+	for _, l.goflags = range []string{"", "-mod=mod -v", "-v -trimpath=false", "-trimpath"} {
+		os.Remove(l.log + "/lines.go")
+		out, _ := hook(l.log + "/bin:" + os.Getenv("PATH"))
+		got, found := strings.CutPrefix(l.kept("lines.go"), "off local cache ")
+		flags := strings.Join(slices.Compact(strings.Fields(got)), " ")
+		if want := []string{goTestCacheEnv + "=/the/cache", "GOFLAGS=" + flags}; !found || !strings.HasSuffix(flags, "-trimpath") || !slices.Equal(goTestEnv(w), want) {
+			t.Errorf("GOFLAGS %q: the hook gives %q, the verb %q: %s", l.goflags, got, goTestEnv(w), out)
+		}
+	}
+	l.goflags = ""
+	os.Remove(l.log + "/fail.go")
+
 	bare := t.TempDir()
 	for _, name := range []string{"bash", "git", "mktemp", "rm", "cat", "ps", "ls", "grep", "sh"} {
 		if p, err := exec.LookPath(name); err != nil {

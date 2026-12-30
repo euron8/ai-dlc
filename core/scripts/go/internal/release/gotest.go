@@ -33,7 +33,8 @@ type goTestEnd struct {
 // waiting: while a push gate's marker is live no package starts, and one that runs is stopped and run again when the
 // gate has ended. A stop sends TERM to the group of that go test and to every group found under it, and waits until every process that
 // was found under it has ended; it never sends KILL. A package that passed is not run again. What go printed goes out when its package has
-// ended; the verb's own lines go to standard error.
+// ended; the verb's own lines go to standard error. After the last package it trims Go's shared build cache (trimCache), which changes
+// nothing of the answer.
 //
 // Exit 0: every package passed. Exit 1, Values "outcome": T1 a package failed. Exit 2: it could not run.
 func LeadGoTest(w base.World, args []string) base.Result {
@@ -117,6 +118,7 @@ func (r *goTestRun) all() (map[string]string, error) {
 		return nil, r.broken
 	}
 	r.tell("%d package(s) passed, %d failed; %d run(s) were stopped for a push gate and run again", r.passed, len(r.failed), r.stops)
+	r.tellTrim()
 	values := map[string]string{"passed": strconv.Itoa(r.passed), "stopped": strconv.Itoa(r.stops)}
 	if len(r.failed) > 0 {
 		return values, leadRefuse("T1", fmt.Sprintf("%d package(s) failed", len(r.failed)), strings.Join(r.failed, " "), "")
@@ -191,16 +193,24 @@ func (r *goTestRun) stopping(live bool) {
 	}
 }
 
-// goTestEnv is the variable without which package basetest refuses a go test: the build cache the caller has set, else the
-// default of core/scripts/go/launch. A receipt of the backlog gets it too, for it starts go test itself: the push hook runs
-// receipts, and the verb would wait there for the very gate it is part of. None: no HOME.
-func goTestEnv(w base.World) []string {
+// goTestCacheDir is the directory of the programs built by core/scripts/go/launch: the one the caller has set, else launch's default.
+// "": no HOME. It is not Go's own build cache.
+func goTestCacheDir(w base.World) string {
 	at := w.Env(goTestCacheEnv)
-	if at == "" {
-		if w.Env("HOME") == "" {
-			return nil
-		}
+	if at == "" && w.Env("HOME") != "" {
 		at = w.Env("HOME") + "/.cache/ai-dlc/go-build"
 	}
-	return []string{goTestCacheEnv + "=" + at}
+	return at
+}
+
+// goTestEnv is what every go test is started with: the variable without which package basetest refuses one, and the flags of the push
+// hook's go (goTestFlags). A go that a test starts itself, as package basetest/share does, inherits both. A receipt of the backlog gets
+// them too, for it starts go test itself: the push hook runs receipts, and the verb would wait there for the very gate it is part of.
+// None: no HOME.
+func goTestEnv(w base.World) []string {
+	at := goTestCacheDir(w)
+	if at == "" {
+		return nil
+	}
+	return []string{goTestCacheEnv + "=" + at, "GOFLAGS=" + goTestFlags(w.Env("GOFLAGS"))}
 }

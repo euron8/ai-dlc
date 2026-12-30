@@ -19,6 +19,17 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1533.0] - 2026-12-29
+
+### The test verb keeps Go's build cache small, and worktrees share what is compiled (BL-1590)
+
+- For work on ai-dlc itself; nothing changes in a project. Go's build cache on the machine where ai-dlc is built had grown to 675 GiB in five days: Go removes only what was not used for five days, and knows no size. After its last package `core/scripts/go/ai-dlc-release release go-test` now trims that cache, at most once an hour for all worktrees together. It removes what was not used for 24 hours, then the oldest until 60 GiB are left. What can have been used in the last two hours stays, above 60 GiB too. A trim stops after 60 seconds, and a later run goes on.
+- The trim gives way to a push, and touches only a cache that `go env GOCACHE` names, whose path ends in `/go-build`, that looks like Go's own and that neither lies in this repository nor holds it. One line on standard error says what it removed, or why it did not trim. The verb's answer about the tests stays the same.
+- The push hook and `release go-test` give every `go vet` and `go test` they start `-trimpath`, after the flags of the caller's `GOFLAGS`. What one worktree has compiled then serves another that holds the same code.
+- The build steps for ai-dlc name `go vet` with `-trimpath` too.
+- At the pace of 2026-12-29 60 GiB hold about the last eight hours of use. A session that comes back to a tree after longer than that compiles it once more.
+- Still open: how much less is written in a day is not measured yet.
+
 ## [0.1532.0] - 2026-12-29
 
 ### A hold that could not be closed no longer sends the lead to edit the snapshot by hand (BL-1592)
