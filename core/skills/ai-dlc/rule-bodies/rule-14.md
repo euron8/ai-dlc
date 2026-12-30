@@ -10,6 +10,10 @@ standalone value. Each sprint is deployed and validated at the
 production checkpoint, or routed on there by a released timed decision,
 before the next sprint begins.
 
+The split is made in `steps/stories-test-strategy.md` section 2: each later sprint gets its own
+`_bmad-output/planning-artifacts/s<M>/locked-requirements.md`, and its stories are written when it begins.
+`scripts/ai-dlc/go/ai-dlc deploy route next <N>` begins it (`steps/deploy-validate.md` section 7).
+
 **Minimum mechanism (Rule 26(c)).** Failure caught: a feature too large
 or too risky for one sprint shipped whole, or a phase started on top of
 an unvalidated one. False-positive cost: one extra production checkpoint

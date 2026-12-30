@@ -627,6 +627,11 @@ whether the story's own ACs pass their validation. A story whose ACs
 are internally consistent but which does not address the original
 requirement has failed its purpose and cannot pass the gate.
 
+**A sprint of a multi-sprint plan (Rule 14).** An element that another sprint of the plan delivers counts as covered: for a
+later sprint, when `_bmad-output/planning-artifacts/s<M>/locked-requirements.md` holds the requirement's bullet with its LR id;
+for an earlier one, when that sprint's production validation checkpoint marks the element delivered. Name the sprint and
+the line. In the last sprint whose file holds the bullet, only an earlier sprint's checkpoint covers what the stories do not.
+
 **Remediation.** Expand the story's acceptance criteria to cover the
 uncovered elements, re-validate the story, and re-run Check 3a. If
 the story cannot reasonably be expanded to cover the requirement

@@ -31,7 +31,7 @@ func remedCheck(w base.World, p Payload) Answer {
 	clock := remedClock{now: w.Now, end: p.Deadline}
 	log := &remedLog{now: c.Now, session: c.Session}
 	answer := remedDecide(w, clock, log, c)
-	remedLogWrite(w, clock, log)
+	answer.Message = remedLogWrite(w, clock, log)
 	return answer
 }
 
@@ -45,15 +45,21 @@ func remedFile(input json.RawMessage) string {
 }
 
 // remedLogWrite puts the call's events in the flow log, in one append, after the answer is known. A log that is not
-// there yet is created only with the time to wait for another writer creating it; nothing here changes the answer.
-func remedLogWrite(w base.World, clock remedClock, log *remedLog) {
+// there yet is created only with the time to wait for another writer creating it. It returns "" when there was
+// nothing to write or the row was written, else the sentence that tells the operator the row is not in the log and
+// why. Such a row is not tried again. Nothing here changes what is allowed or refused.
+func remedLogWrite(w base.World, clock remedClock, log *remedLog) string {
 	if log.b.Len() == 0 {
-		return
+		return ""
 	}
-	if _, err := w.FS.Stat(record.HandoffLogPath(w)); err != nil && !clock.has(remedLogTime) {
-		return
+	const lost = "gate-remediation-guard: this call's row is not in the flow log: "
+	if _, err := w.FS.Stat(record.HandoffLogPath(w)); errors.Is(err, fs.ErrNotExist) && !clock.has(remedLogTime) {
+		return lost + "too little time was left to start the log"
 	}
-	record.HandoffLogAppend(w, log.b.String())
+	if err := record.HandoffLogAppend(w, log.b.String()); err != nil {
+		return lost + err.Error()
+	}
+	return ""
 }
 
 func remedDecide(w base.World, clock remedClock, log *remedLog, c remedCall) Answer {

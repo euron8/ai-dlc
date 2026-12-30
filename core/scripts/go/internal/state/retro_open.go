@@ -30,7 +30,7 @@ func RetroOpen(w base.World, args []string) base.Result {
 	if no != nil {
 		return *no
 	}
-	o := retroOpening{w: w, branch: args[0], n: args[1], retro: "ai-dlc/retro/sprint-" + args[1]}
+	o := retroOpening{w: w, verb: RetroOpenVerb, branch: args[0], n: args[1], retro: "ai-dlc/retro/sprint-" + args[1], onto: "the retro branch"}
 	outcome, line, err := o.run()
 	if err != nil {
 		return retroCannot(w, RetroOpenVerb, err)
@@ -48,9 +48,16 @@ func RetroOpen(w base.World, args []string) base.Result {
 	return retroAnswer(1, outcome)
 }
 
+// retroOpening cuts a branch from the trunk and carries a sprint branch's late commits onto it: the retro's, and the next
+// sprint's of `deploy route next`.
 type retroOpening struct {
 	w                base.World
-	branch, n, retro string
+	verb             string   // the verb that runs it, as its error lines name it
+	branch, n, retro string   // the sprint branch, its sprint, and the branch that is cut
+	onto             string   // the branch that is cut, in words
+	stay             bool     // a conflict stays open for a hand to resolve, and a pick that comes out empty is kept
+	clash            []string // the files of that conflict
+	date             string   // the flag that dates the bookkeeping commit, "" for the time it is made
 	onDisk, dirty    []string
 	before, kept     string // the sprint tip before the bookkeeping commit, and that commit; "" when none was made
 	trunk            string // the commit of origin/main the retro branch was cut at: a fetch of another process moves the name
@@ -75,7 +82,7 @@ func (o *retroOpening) run() (outcome, line string, err error) {
 	if was == o.branch {
 		state = record.OutputName + "/"
 	}
-	if err := o.hold(state); err != nil {
+	if err := o.hold(retroTrunk, state); err != nil {
 		return "", "", err
 	}
 	switch {
@@ -85,7 +92,7 @@ func (o *retroOpening) run() (outcome, line string, err error) {
 		return "dirty", "HARD_BLOCK dirty — each DIRTY path holds a tracked change and origin/main changes it; commit each DIRTY path on the sprint branch (never stash: the carry takes that commit onto the retro branch) and re-run the block", nil
 	}
 	if state != "" {
-		if err := o.bookkeeping(state); err != nil {
+		if err := o.bookkeeping("chore(s"+o.n+"): bookkeeping before retro carry", nil, state); err != nil {
 			fmt.Fprintf(w.Stderr, "%s: %v\n", RetroOpenVerb, retroSaid(err))
 			return "landing", fmt.Sprintf("HARD_BLOCK landing — the bookkeeping commit of the tracked changes under %s on %s failed; no retro branch was cut and no pick ran", state, was), nil
 		}
@@ -165,13 +172,13 @@ func retroSet(list []string) map[string]bool {
 	return set
 }
 
-// hold fills in the paths that keep the retro from being opened.
-func (o *retroOpening) hold(skip string) error {
+// hold fills in the paths that keep a checkout of that commit from being made.
+func (o *retroOpening) hold(to string, skip ...string) error {
 	tracked, err := retroTracked(o.w)
 	if err != nil {
 		return err
 	}
-	changed, err := retroGitNames(o.w, "diff", "-z", "--name-only", "--no-renames", "HEAD", retroTrunk)
+	changed, err := retroGitNames(o.w, "diff", "-z", "--name-only", "--no-renames", "HEAD", to)
 	if err != nil {
 		return err
 	}
@@ -179,7 +186,7 @@ func (o *retroOpening) hold(skip string) error {
 	if err != nil {
 		return err
 	}
-	o.onDisk, o.dirty = retroHold(changed, inHead, there, retroSet(tracked), skip)
+	o.onDisk, o.dirty = retroHold(changed, inHead, there, retroSet(tracked), skip...)
 	return nil
 }
 
@@ -200,14 +207,16 @@ func retroStands(w base.World, paths []string) (inHead, there map[string]bool, e
 	return inHead, there, nil
 }
 
-// bookkeeping commits every tracked change below the state directory. A change that is only staged is
+// bookkeeping commits every tracked change below places, and the new files fresh names. A change that is only staged is
 // committed as it was staged.
-func (o *retroOpening) bookkeeping(state string) error {
+func (o *retroOpening) bookkeeping(subject string, fresh []string, places ...string) error {
 	w := o.w
-	paths, err := retroTracked(w, state)
-	if err != nil || len(paths) == 0 {
+	paths, err := retroTracked(w, places...)
+	if err != nil || len(paths)+len(fresh) == 0 {
 		return err
 	}
+	// git refuses a pathspec that matches nothing it tracks.
+	places = retroChanged(places, paths)
 	before, err := retroGitLine(w, "rev-parse", "HEAD")
 	if err != nil {
 		return err
@@ -223,16 +232,27 @@ func (o *retroOpening) bookkeeping(state string) error {
 			}
 		}
 	}
-	if _, err := retroGit(w, "add", "-u", "--", state); err != nil {
-		return err
+	if len(places) > 0 {
+		if _, err := retroGit(w, append([]string{"add", "-u", "--"}, places...)...); err != nil {
+			return err
+		}
+	}
+	if len(fresh) > 0 {
+		if _, err := retroGit(w, append([]string{"--literal-pathspecs", "add", "--"}, fresh...)...); err != nil {
+			return err
+		}
 	}
 	// Asked again directly before the commit: another process can have switched the branch since the run began.
 	if at, err := retroHeadBranch(w); err != nil {
 		return err
 	} else if at != o.branch {
-		return fmt.Errorf("the checkout left %s while the changes under %s were staged; nothing was committed", o.branch, state)
+		return fmt.Errorf("the checkout left %s while the changes under %s were staged; nothing was committed", o.branch, strings.Join(append(places, fresh...), " "))
 	}
-	if _, err := retroGit(w, "commit", "-q", "-m", "chore(s"+o.n+"): bookkeeping before retro carry", "--", state); err != nil {
+	args := []string{"--literal-pathspecs", "commit", "-q", "-m", subject}
+	if o.date != "" {
+		args = append(args, o.date)
+	}
+	if _, err := retroGit(w, append(append(append(args, "--"), places...), fresh...)...); err != nil {
 		return err
 	}
 	kept, err := retroGitLine(w, "rev-parse", "HEAD")
@@ -258,7 +278,7 @@ func (o *retroOpening) lines(args ...string) ([]string, error) {
 	return retroLines(s), err
 }
 
-// carry picks the sprint commits past the pull request's head onto the retro branch, which HEAD is.
+// carry picks the sprint commits past the pull request's head onto the branch that was cut, which HEAD is.
 func (o *retroOpening) carry(tip string) (outcome, line string, err error) {
 	if landed, err := o.onTrunk(tip); err != nil {
 		return "", "", err
@@ -279,13 +299,26 @@ func (o *retroOpening) carry(tip string) (outcome, line string, err error) {
 	if count == "0" {
 		return "none", "none — no sprint commit follows PR head " + head + from, nil
 	}
-	pick := []string{"cherry-pick", "--no-merges", tip, "--not", head, o.trunk}
+	// Without the order, git goes by the commits' clocks, and can pick one of a merged side before its parent.
+	pick := []string{"cherry-pick", "--topo-order", "--no-merges", tip, "--not", head, o.trunk}
+	if o.stay {
+		pick = append([]string{"cherry-pick", "--keep-redundant-commits", "--no-rerere-autoupdate"}, pick[1:]...)
+	}
 	out := base.Git(o.w, o.w.Root, pick...)
 	if out.Err == nil && out.Exit == 0 {
-		return "carried", count + " commit(s) past PR head " + head + from + " carried onto the retro branch", nil
+		return "carried", count + " commit(s) past PR head " + head + from + " carried onto " + o.onto, nil
 	}
 	failed := retroGitError(pick, out)
-	fmt.Fprintf(o.w.Stderr, "%s: %v\n", RetroOpenVerb, retroSaid(failed))
+	fmt.Fprintf(o.w.Stderr, "%s: %v\n", o.verb, retroSaid(failed))
+	if o.stay {
+		if o.clash, err = retroGitNames(o.w, "diff", "-z", "--name-only", "--diff-filter=U"); err != nil {
+			return "", "", err
+		}
+		if out.Err == nil && len(o.clash) > 0 {
+			return "conflict", "", nil
+		}
+		return "", "", failed
+	}
 	if _, err := retroGit(o.w, "cherry-pick", "--abort"); err != nil {
 		return "", "", fmt.Errorf("%w; and the pick was not aborted: %w", failed, err)
 	}

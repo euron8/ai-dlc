@@ -64104,3 +64104,73 @@ Provenance: batch 286, cluster LOSTEXIT; sighting reported by ai-dlc-d9; id allo
 
 verify: manual
 
+## BL-1395 — two hooks that write the pipeline's flow log at once lose or tear a row
+
+**DEFECT.** Filed 2026-12-24 (batch 286). Owner: `core/scripts/go/internal/record/history.go`, `core/scripts/go/internal/hooks/remed_check.go` and `core/scripts/go/internal/hooks/life_continue.go`.
+
+Goal: every row a hook writes to `_bmad-output/pipeline-continuation-log.md` survives, whole, when hooks run at once. One done condition: any two of the hooks below, forced to start together on a missing log, end with every row present and in one piece, and item 7 is settled.
+
+Work list:
+
+1. BUILT. A hook that found the log missing wrote its header with a truncating write, which took a row another hook had written in between. Five hooks did so: `ai-dlc-pause.sh`, `ai-dlc-answer-capture.sh`, `ai-dlc-acknowledge.sh`, `ai-dlc-continue.sh` and `ai-dlc-escalation-delivery.sh`, all under `core/hooks/`. Now only the hook that creates the file writes the header, and it appends. The header's bytes are unchanged and the same in all five (73 lines, 4,431 bytes).
+2. BUILT for `ai-dlc-pause.sh` and `ai-dlc-answer-capture.sh`. Each row is built whole and appended in one write, a single `cat`, whole up to 1,000,000 bytes; rows are small.
+3. CLOSED. Every append to the flow log goes through `record.HandoffLogAppend` (`core/scripts/go/internal/record/handoff_pending.go:105`), one write for each call; the header is made whole under a lock (`record/history.go:24`). As filed: OPEN, not probed under the race. The rows of `ai-dlc-acknowledge.sh`, `ai-dlc-continue.sh` (23 appends) and `ai-dlc-escalation-delivery.sh` are still several writes each.
+4. CLOSED. The protection log appends its header under a lock (`core/scripts/go/internal/hooks/write_protect.go:85`); the compaction log appends header and row in one write (`StatefileCompactionAppend`, `record/statefile_compaction.go:14`). As filed: OPEN, read from code, not probed. The same truncating header on two other logs: `core/hooks/ai-dlc-protect.sh:57-58` (`context-mode-protection-log.md`) and `core/hooks/ai-dlc-postcompact.sh:127-128` (`compaction-log.md`).
+5. CLOSED. `core/scripts/go/internal/hooks/oper_ack.go:221` uses the same `HandoffLogAppend`, so a log it starts gets the header. As filed: OPEN, read, not run. `ai-dlc-acknowledge.sh` appends rows above its own header test, so a log that it starts never gets a header.
+6. BUILT, in the step text. The retro step takes an archive's first line for its span only when it is a span line, `<!-- covers s<first>..s<last> -->`; any other first line, the header or a log entry, means that the span was never written. The step that rotates the log between two sprints (`core/skills/ai-dlc/steps/route-fresh-start.md`) names that form. No program reads the line. As filed: the retro step reads a rotated archive's first line for its span (`core/skills/ai-dlc/steps/retro.md`, "Each such archive states its span in its first line"). With another hook's row above the header, that line is neither a span nor the header, so a missing span goes unnoticed. Either the header is first in every log a hook starts, or the step's test stops depending on the first line.
+7. BUILT (batch 286, cluster FLOWLOG). `remedLogWrite` (`core/scripts/go/internal/hooks/remed_check.go`) now returns a sentence when the call's row does not get into the flow log: the log is not there and too little time is left to start it, or the append fails, whether the log is there or not. `gate-remediation-guard` shows that sentence to the operator. It names the check and says why. What is allowed or refused is unchanged. The row is still not written and is not tried again. As filed: OPEN, by reading, not forced (batch 286, cluster STALERECORDS). A flow-log row can be lost while the log is not there yet. `appendWithHeader` (`core/scripts/go/internal/record/history.go:24-51`) returns an error and writes no row when it cannot have the header lock within its wait (`historyHeaderWait`, 10 seconds). `remedLogWrite` (`core/scripts/go/internal/hooks/remed_check.go:53-56`) writes no row when too little time is left, and ignores the error of the append, so both losses are silent. The stop hook (`core/scripts/go/internal/hooks/life_continue.go:358`, `:370-376`) can lose its row in the same two cases, but says so with a note. `core/scripts/go/internal/hooks/oper_ack.go` (`:207-210`, `:221-224`) can lose its row in the same two cases, and `oper_pause.go` (`:37`, `:79`) and `agent_delivery.go` (`:17`) when the lock cannot be had; all three report it. `remedLogWrite` ignores any other error of the append as well, also when the log is there. Two hooks that only start together do not reach the lock's wait: the lock is held for the write of the header alone. Whether the entry may close with this as a stated limit, or stays open until the silent loss is at least reported, is with the operator.
+
+**PARTIAL (v0.1413.0).** Batch 286, cluster QUOTEREAD. Items 1 and 2 are built; items 3, 4, 5 and 6 are open, so the entry stays open, `verify: manual`.
+
+**PARTIAL (v0.1543.0).** Batch 286, cluster STEPPROSE, text only. Item 6 is built; items 3, 4 and 5 are open and were not looked at, `verify: manual`.
+
+**PARTIAL (v0.1554.0).** Batch 286, cluster STALERECORDS, text only. Items 3, 4 and 5 are closed as written, by the Go hooks of 0.1475.0, read from the code. The done condition's two hooks that start together are met by reading and by the existing test of the shared helper; no hook was forced against another in Go. Item 7, new, stays open, so the entry stays open, `verify: manual`.
+
+**LANDED (v0.1557.0).** Batch 286, cluster FLOWLOG. Item 7 is built and every item is closed. One limit stays: no two hooks were forced to start together on the flow log in Go. That part of the done condition is met by reading and by `TestHistoryFirstCreation`, which starts twenty processes on the same helper on the requests history. A row can still be missing in the cases of item 7, but no longer in silence.
+
+Result, items 1 and 2: two hooks forced to start together on a missing log, 30 runs a pair.
+
+| Pair | Runs with a lost row, before / after | Runs with mixed rows, before / after |
+|---|---|---|
+| pause and pause | 6 / 0 | 3 / 0 |
+| answers and answers | 5 / 0 | 25 / 0 |
+| pause and answers | 8 / 0 | 7 / 0 |
+
+Limits:
+
+- Another hook's row can land above the header (4 of 30 pause and pause runs). No program reads the header's position, but the retro step reads a rotated archive's first line (`core/skills/ai-dlc/steps/retro.md`, "Each such archive states its span in its first line"), and with a row on top that line is neither a span nor the header, so a missing span goes unnoticed (item 6).
+- An existing empty log gets no header. The retro step's sentence on when a hook writes the header was corrected to match: only when the file is absent.
+- Items 3 and 5: no hook was forced against another in Go. `TestHistoryFirstCreation` (`core/scripts/go/internal/record/history_test.go`) starts twenty processes on the same helper, on the requests history and not on the flow log.
+- Item 4: two first compactions at once could write the compaction log's header twice, because the look at the file and the append are two steps. By reading, no row is lost.
+
+Related: BL-1378 item 11 (the same repair on the two operator histories).
+
+Step: n/a
+
+Provenance: batch 286, cluster QUOTEREAD, owner ai-dlc-7d; found by a hand that read the hooks during BL-1378; id allocated by lead ai-dlc-99.
+
+verify: manual
+
+## BL-1609 — the delivery of an update calls a file renamed by letter case one that was taken out of git's index
+
+**DEFECT.** Where a release renames a core file by letter case alone, the apply takes the old name out of the index and renames the file on disk, and leaves the new name unstaged. On a volume that takes the two names for one, the delivery found the new file at the old name and printed "NOTE deliver-untracked <old name> was taken out of git's index and is still on disk: the update commits its removal". That was false: the commit holds the file under its new name. The delivery passed over only a rename that the status pairs, and the status does not pair a removal from the index with an untracked file. For the same reason it was silent where a paired rename left the old name free and another file, which git ignores, stood there. There the note is true.
+
+Work list:
+
+1. BUILT. `goneNotes` in `core/scripts/go/internal/update/pull_deliver_commit.go` asks the names of the commit's tree whether one of them is the file at the old name under another spelling. If so it says nothing; if not it prints the note.
+2. BUILT. The files of the commit's tree are listed once, for `goneNotes` and `releaseNotes` together.
+3. BUILT. `TestDeliverACaseRename` holds the exact notes, with and without the pull's records, and no longer allows the false one. A row of `TestPullDeliver` holds the note for another file at the old name of a rename.
+4. BUILT. A path that a link in place of its directory still finds is told of as gone, not as still on disk, for git holds nothing below a link. That holds with and without the pull's records, and for a path that the release changes or that `--whole` names. Before, nothing was said of such a file where git showed the move as a rename, and otherwise it was called still on disk. A row of `TestPullDeliver` holds it with records, and one of `TestDeliverWithoutRecords` without.
+
+Limits, read in the code and not run:
+
+- Whether two names are one file is asked through links (`applySpelled`, `SameFile`). A link that cannot be followed (it names nothing, or loops, or its target may not be reached) and is renamed by letter case therefore gets the note. Before, the delivery was silent when that rename was staged.
+- Where one of the two names is outside ASCII, a link or hard link that was taken out of the index can be taken for the other spelling of a file that the commit holds, and then the note is missing: git on a Mac holds the composed form of a name, and the disk the decomposed one.
+
+Done when the delivery prints no `deliver-untracked` note for a file that its commit holds under another spelling, and prints one for another file at the old name.
+
+**LANDED (v0.1557.0).** Batch 286, cluster CASENOTE. Items 1 to 4 are built.
+
+Provenance: batch 286, cluster CASENOTE, found by ai-dlc-21; id allocated by lead ai-dlc-manager.
+
+verify: manual

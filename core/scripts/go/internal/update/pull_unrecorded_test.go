@@ -157,6 +157,31 @@ func TestDeliverWithoutRecords(t *testing.T) {
 			t.Errorf("the commit holds %q of %s", got, marked)
 		}
 	})
+	t.Run("a finished update whose scripts directory is now a link to files that git ignores", func(t *testing.T) {
+		basetest.Beside(t)
+		k := &world{newerKit: newNewerKit(t), holds: "plain 2"}
+		k.at(k.typedRelease(classifyFiles{"core/scripts/down.sh": "down\n", "core/scripts/up.sh": "up\n"},
+			classifyFiles{"core/scripts/down.sh": "down 2\n", "core/scripts/up.sh": "up 2\n"}), k.b)
+		k.pair, k.remote = []string{k.b, k.th}, k.github()
+		k.types("the apply", append([]string{PullApplyVerb}, k.pair...), 0)
+		k.types("the finish", append([]string{PullFinishVerb}, k.pair...), 0)
+		must(t, os.RemoveAll(filepath.Join(k.gitDir, "ai-dlc-pull")))
+		link := strings.TrimSuffix(pullScripts, "/")
+		g(k, "rm", "-r", "-q", "--cached", "--", link)
+		put(t, k.gitDir, "info/exclude", "/shared/\n")
+		must(t, os.Rename(filepath.Join(k.w.Root, link), filepath.Join(k.w.Root, "shared")))
+		must(t, os.Symlink("../shared", filepath.Join(k.w.Root, link)))
+		g(k, "add", "--", link)
+		delivered(k, append([]string{PullDeliverVerb, "--whole", link}, k.pair...))
+		want := []string{"NOTE bmad-probe no-manifest", pullNoSnapshotNote, pullUnrecordedNote}
+		for _, name := range []string{"down.sh", "go/a.go", "go/launch", "one.sh", "up.sh"} { // all that the directory held; the release changes down.sh and up.sh
+			want = append(want, "NOTE deliver-gone "+pullScripts+name+" is gone: the update commits its removal")
+		}
+		sameNotes(t, "told", k.said, want)
+		if got := g(k, "ls-tree", "-r", "--name-only", "HEAD", "scripts", "shared"); got != link {
+			t.Errorf("the commit holds %q", got)
+		}
+	})
 	t.Run("a finished update with the marks of a merge in a file", func(t *testing.T) {
 		basetest.Beside(t)
 		k := lost(t)
@@ -676,16 +701,6 @@ func TestDeliverACaseRename(t *testing.T) {
 				want = append(want, pullNoSnapshotNote, pullUnrecordedNote)
 			} else {
 				want = append(want, "NOTE deliver-state-unfiltered open <root>/.claude/schemas/pipeline-state-paths.json: no such file or directory -- pipeline state files changed since the first apply may be in this commit, and so may files of yours made, removed or edited since the last step: none is looked for")
-			}
-			// The program tells of the old name of a rename by letter case alone as taken out of the index and still on disk, although
-			// goneNotes says that "A rename's old name that is still there is passed over, for on a disk that ignores case the new name
-			// answers for it": the status pairs no removal from the index with an untracked file. On such a volume one line for each of these
-			// two files is tolerated, not required.
-			for _, c := range spellingRenames[:2] {
-				tolerated := "NOTE deliver-untracked " + pullScripts + c.old + " was taken out of git's index and is still on disk: the update commits its removal"
-				if at := slices.Index(notes, tolerated); one[c.new] && at >= 0 {
-					notes = slices.Delete(notes, at, at+1)
-				}
 			}
 			if len(spelled) > 0 {
 				want = append(want, pullSpelledNote(spelled, ""))

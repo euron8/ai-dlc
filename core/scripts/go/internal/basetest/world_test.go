@@ -179,9 +179,67 @@ func TestOwnedBelow(t *testing.T) {
 	running := func(pid int) bool { return pid == 7 }
 	for tmp, want := range map[string]bool{"/q/7": true, "/q/7/T/001": true, "/q/8/T/001": false, "/q": false, "/q/": false,
 		"/q/x/T": false, "/q/7x/T": false, "/qq/7": false, "/other/7": false, "": false, "/q/-7/T": false,
-		"/q//7": false, "/q/../q/7": false} {
+		"/q//7": false, "/q/../q/7": false, "/q/07/T": false, "/q/+7/T": false} {
 		if got := ownedBelow("/q", tmp, running); got != want {
 			t.Errorf("%q: %v, want %v", tmp, got, want)
+		}
+	}
+}
+
+// Where a process makes its files: in the directory of a running process that it was given, on the disk or on a volume in memory; else in the
+// place it is given, else on the disk. A place that cannot be used is an error and never the disk.
+func TestTestDir(t *testing.T) {
+	uid := fmt.Sprint(os.Getuid())
+	const quiet = "/ai-dlc-go-test-"
+	for name, c := range map[string]struct {
+		given, tmp string // below the disk's directory; tmp "" is none
+		want       string // "": an error
+	}{
+		"nothing given":                       {"", "", quiet + uid + "/13"},
+		"a place":                             {"/place", "", "/place" + quiet + uid + "/13"},
+		"a place that is not there":           {"/none", "", ""},
+		"a place that is a file":              {"/file", "", ""},
+		"a place whose directory is open":     {"/open", "", ""},
+		"a running process on the disk":       {"", quiet + uid + "/7/T", quiet + uid + "/7/T"},
+		"the same, and a place":               {"/place", quiet + uid + "/7/T", quiet + uid + "/7/T"},
+		"the same, and an unusable place":     {"/none", quiet + uid + "/7/T", quiet + uid + "/7/T"},
+		"a running process in memory":         {"", "/ai-dlc-go-mem-" + uid + "/5" + quiet + uid + "/7/T", "/ai-dlc-go-mem-" + uid + "/5" + quiet + uid + "/7/T"},
+		"a dead process on the disk":          {"/place", quiet + uid + "/8/T", "/place" + quiet + uid + "/13"},
+		"a dead process in memory":            {"", "/ai-dlc-go-mem-" + uid + "/5" + quiet + uid + "/8/T", quiet + uid + "/13"},
+		"another user's directory in memory":  {"", "/ai-dlc-go-mem-" + uid + "/5" + quiet + uid + "1/7/T", quiet + uid + "/13"},
+		"another user's volume":               {"", "/ai-dlc-go-mem-" + uid + "1/5" + quiet + uid + "/7/T", quiet + uid + "/13"},
+		"a volume of no process":              {"", "/ai-dlc-go-mem-" + uid + "/05" + quiet + uid + "/7/T", quiet + uid + "/13"},
+		"the directory above the volumes":     {"", "/ai-dlc-go-mem-" + uid + quiet + uid + "/7/T", quiet + uid + "/13"},
+		"a volume whose directory is open":    {"", "/ai-dlc-go-mem-" + uid + "/6" + quiet + uid + "/7/T", quiet + uid + "/13"},
+		"a volume with the number in its uid": {"", "/ai-dlc-go-mem-" + uid + "-5" + quiet + uid + "/7/T", quiet + uid + "/13"},
+	} {
+		disk := t.TempDir()
+		for at, mode := range map[string]os.FileMode{quiet + uid + "/8/left": 0o700, "/place": 0o755, "/open" + quiet + uid: 0o755, "/ai-dlc-go-mem-" + uid + "/5": 0o700,
+			"/ai-dlc-go-mem-" + uid + "/05": 0o700, "/ai-dlc-go-mem-" + uid + "1/5": 0o700, "/ai-dlc-go-mem-" + uid + "-5": 0o700, "/ai-dlc-go-mem-" + uid + "/6" + quiet + uid: 0o755} {
+			if err := os.MkdirAll(disk+at, mode); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chmod(disk+quiet+uid, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(disk+"/file", nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		below := func(at string) string {
+			if at != "" {
+				at = disk + at
+			}
+			return at
+		}
+		got, err := testDir(disk, below(c.given), below(c.tmp), 13, func(pid int) bool { return pid == 7 })
+		if got != below(c.want) || (err != nil) != (c.want == "") {
+			t.Errorf("%s: %q, %v", name, strings.TrimPrefix(got, disk), err)
+		}
+		// What a dead process left on the disk goes, unless the process keeps a directory it was given.
+		_, err = os.Stat(disk + quiet + uid + "/8")
+		if kept := c.tmp != "" && c.want == c.tmp; os.IsNotExist(err) == kept {
+			t.Errorf("%s: a dead process's directory: %v", name, err)
 		}
 	}
 }
@@ -218,7 +276,7 @@ func TestWhatACopyStartsWith(t *testing.T) {
 	if err != nil {
 		t.Skipf("no shared directory here: %v", err)
 	}
-	given, later := t.TempDir(), t.TempDir()
+	given, later, place := t.TempDir(), t.TempDir(), t.TempDir()
 	file := func(name, text string) string {
 		at := filepath.Join(later, name)
 		if err := os.WriteFile(at, []byte(text), 0o644); err != nil {
@@ -229,25 +287,38 @@ func TestWhatACopyStartsWith(t *testing.T) {
 	ours, other := file("ours", quietGit), file("other", "[user]\n\tname = leaked\n")
 	for _, c := range []struct {
 		name, tmp, config string
+		place             string // PlaceEnv
 		keepsTmp          bool
 		keepsConfig       bool
 	}{
-		{"a directory of a running test, the kit's file", given, ours, true, true},
-		{"no file", given, "", true, false},
-		{"a file that is gone", given, later + "/none", true, false},
-		{"a person's file", given, other, true, false},
-		{"a directory no process owns", quiet + "/x/T", "", false, false},
+		{"a directory of a running test, the kit's file", given, ours, "", true, true},
+		{"no file", given, "", "", true, false},
+		{"a file that is gone", given, later + "/none", "", true, false},
+		{"a person's file", given, other, "", true, false},
+		{"a directory no process owns", quiet + "/x/T", "", "", false, false},
+		{"a place", "", "", place, false, false},
+		{"a place, and a directory of a running test", given, "", place, true, false},
+		{"a place that cannot be used", "", "", later + "/none", false, false},
 	} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestWhatACopyStartsWith$")
 		cmd.Dir = t.TempDir()
-		cmd.Env = append(CleanEnv(), "GIT_CONFIG_GLOBAL="+c.config, say+"="+later, "TMPDIR="+c.tmp)
+		cmd.Env = append(CleanEnv(), "GIT_CONFIG_GLOBAL="+c.config, say+"="+later, "TMPDIR="+c.tmp, PlaceEnv+"="+c.place)
 		out, err := cmd.CombinedOutput()
 		_, line, _ := strings.Cut(string(out), "<")
 		line, _, _ = strings.Cut(line, ">")
 		said := strings.Split(line, "|")
+		if c.place == later+"/none" {
+			if cmd.ProcessState.ExitCode() != 2 || !strings.Contains(string(out), "cannot make their files in "+c.place) || len(said) != 1 {
+				t.Errorf("%s: %v\n%s", c.name, err, out)
+			}
+			continue
+		}
 		if err != nil || len(said) != 5 {
 			t.Errorf("%s: %v\n%s", c.name, err, out)
 			continue
+		}
+		if in := strings.HasPrefix(said[0], c.place+"/ai-dlc-go-test-"); c.place != "" && in == c.keepsTmp {
+			t.Errorf("%s: given the place %s, it began in %s", c.name, c.place, said[0])
 		}
 		if said[0] != said[1] || (said[0] == c.tmp) != c.keepsTmp {
 			t.Errorf("%s: given %s, it began in %s and keeps %s", c.name, c.tmp, said[0], said[1])

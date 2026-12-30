@@ -1244,7 +1244,7 @@ non_catalog_units:
       - core/schemas/sprint-status.json
     call_sites:
       - site: route-fresh-start.md Step 6 (sprint-id)
-        posture: BLOCKS on exit 1 (the two canonical copies disagree on `sprint:`)
+        posture: BLOCKS on exit 1 (the two canonical copies disagree on `sprint:`, or the next sprint is already planned)
         why: pipeline start is the only place the sprint number is derived, and every
           downstream consumer reads it from the snapshot rather than re-deriving it.
           It used to be four prose rules the model applied by hand, with NO case for a
@@ -1263,7 +1263,8 @@ non_catalog_units:
         posture: BLOCKS on exit 1 (prior sprint not closed, or a frozen archive differs)
         why: >-
           the next sprint of a plan starts here and not at the router. The one command closes
-          the sprint, rolls, and writes its successor's number to the snapshot last.
+          the sprint, rolls, cuts its successor's branch from the trunk with the commits made after
+          the merge, and writes its successor's number to the snapshot last.
     checks:
       - id: preamble-only-never-greenfield
         asserts: a canonical with no `sprint:` key REFUSES (exit 1), never resolves to 1

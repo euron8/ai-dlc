@@ -374,25 +374,33 @@ func SprintFrozen(w base.World, tree, view string, n int) (f SprintFile, at stri
 	return f, "", false, nil
 }
 
-// SprintIntensity is the validation intensity recorded for sprint n: from the first of the planning view's
-// freeze slot, the planning view and the implementation view that is there and whose sprint is n. The first
-// such file answers, an empty value included; found is false when none holds sprint n.
-func SprintIntensity(w base.World, tree string, n int) (intensity, from string, found bool, err error) {
+// SprintIntensity is the validation intensity recorded for one sprint, dir being the sprint's own physical directory,
+// which need not lie in the project, and sprint its digits. Three files are asked in this order: the status file in dir,
+// the one beside dir, and the implementation view's beside the directory that one lies in. The first whose sprint is the
+// one asked for answers, an empty value included, and from is its path; no later one is read. from is "" when none
+// answers, and unread is then the last of them that has a value at `sprint:` which is no plain number. A file that is
+// there and cannot be read, or whose number is too large to hold, is an error.
+func SprintIntensity(w base.World, dir, sprint string) (intensity, from, unread string, err error) {
 	s, err := SprintLoadSchema(w)
 	if err != nil {
-		return "", "", false, err
+		return "", "", "", err
 	}
-	for _, rel := range []string{sprintSlotRel(SprintPlanning, n), sprintViewRel(SprintPlanning), sprintViewRel(SprintImplementation)} {
-		p := tree + "/" + rel
+	views := path.Dir(dir)
+	building := path.Dir(views) + "/" + path.Base(sprintArea(SprintImplementation))
+	for _, d := range []string{dir, views, building} {
+		p := d + "/" + sprintFileName
 		f, there, err := sprintReadPath(w, s, p)
-		if err != nil {
-			return "", "", false, err
-		}
-		if there && f.HasSprint && f.Sprint == n {
-			return f.Intensity, p, true, nil
+		switch {
+		case err != nil:
+			return "", "", "", err
+		case !there:
+		case sprintIsNumbered(f, sprint):
+			return f.Intensity, p, "", nil
+		case !f.HasSprint && f.Top["sprint"] != "":
+			unread = p
 		}
 	}
-	return "", "", false, nil
+	return "", "", unread, nil
 }
 
 // SprintStoriesDir is the stories directory of one sprint, from the root of a tree.

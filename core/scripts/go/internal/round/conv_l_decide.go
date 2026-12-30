@@ -175,53 +175,6 @@ func convElicOddFinding(sprint, line string) string {
 	return fmt.Sprintf("s%s: the snapshot's line %+q holds a byte outside printable ASCII in its name or its value, so what the sprint owes cannot be told from it. Fix: write the line again with `- <name>: <value>` in ASCII letters, digits and blanks.", sprint, line)
 }
 
-// What a sprint status says of a sprint.
-type convElicStatusState int
-
-const (
-	convElicStatusOther convElicStatusState = iota // it names no sprint, or another one
-	convElicStatusOdd                              // its sprint is no plain number
-	convElicStatusMine                             // it is the sprint's
-)
-
-// convElicStatusOf reads a sprint status: the intensity it gives a sprint, "" when it gives none. A key is taken
-// from the first line that opens with it and gives it a value; a value is what follows the colon, without the
-// spaces and tabs around it, its comment and its double quotes. The sprint is the sprint's own when it is spelled
-// as the sprint is; words after it stand before the intensity.
-func convElicStatusOf(lines []string, sprint string) (intensity string, state convElicStatusState) {
-	first := func(key string) string {
-		for _, l := range lines {
-			if v, ok := strings.CutPrefix(l, key+":"); ok {
-				v = strings.ReplaceAll(convElicUncomment(strings.TrimLeft(v, " \t")), `"`, "")
-				if v = strings.TrimRight(v, " \t"); v != "" {
-					return v
-				}
-			}
-		}
-		return ""
-	}
-	number := first("sprint")
-	word, intensity, _ := strings.Cut(number+" "+first("validation_intensity"), " ")
-	switch {
-	case word == sprint:
-		return intensity, convElicStatusMine
-	case number == "", convDigits(number) && convBare(number) != convBare(sprint):
-		return "", convElicStatusOther
-	}
-	return "", convElicStatusOdd
-}
-
-// convElicUncomment drops a comment, a # after a space or a tab, and the blanks before it.
-func convElicUncomment(v string) string {
-	for i := 1; i < len(v); i++ {
-		if v[i] == '#' && (v[i-1] == ' ' || v[i-1] == '\t') {
-			v = v[:i]
-			break
-		}
-	}
-	return strings.TrimRight(v, " \t")
-}
-
 // convElicRevision judges a current sprint at carry-over-single: what it says about its k stories and its
 // variant, a finding each.
 func convElicRevision(sprint string, k int, dir, variant string) (texts []string) {

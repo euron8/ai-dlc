@@ -445,13 +445,15 @@ func TestFrameCaptureSwitch(t *testing.T) {
 	}
 }
 
-// The note `launch` hands over stands ahead of the rows' messages, and a deny beside it is kept.
+// The note `launch` hands over stands ahead of the rows' messages, and a deny beside it is kept, at exit 0.
 func TestFrameNote(t *testing.T) {
 	frameSet(t, "foreground-budget", evPre, 1, func(base.World, Payload) Answer { return Answer{Deny: "no", Message: "row message"} })
 	w, c, _ := frameWorld(t)
 	c.SetEnv(frameNoteEnv, "an earlier build is answering")
 	c.SetStdin(frameBytes(t, "payloads", "PreToolUse-Bash"))
-	frameMain(w, []string{evPre})
+	if exit := frameMain(w, []string{evPre}); exit != 0 {
+		t.Fatalf("exit %d, stderr %q", exit, c.Stderr())
+	}
 	o := frameOne(t, c.Stdout())
 	if frameStr(o, "systemMessage") != "an earlier build is answering"+frameJoin+"row message" ||
 		frameStr(frameSpecOf(o), "permissionDecision") != "deny" {

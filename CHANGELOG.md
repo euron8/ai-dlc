@@ -19,6 +19,107 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1557.0] - 2026-12-30
+
+### The remediation guard says when its row is not in the flow log (BL-1395)
+
+- When `gate-remediation-guard` cannot put a call's row in the pipeline's flow log, you now see a message that names the check and says why. Before, the row was lost in silence.
+- The two reasons are that too little time was left to start the log, or that writing to it failed, with the error.
+- What the guard allows and refuses does not change.
+- The row is still not written in those cases, and it is not tried again.
+
+### Go's build cache was measured for half a day: it is far smaller, but does not stay near 60 GiB (BL-1590)
+
+- Text only, for work on ai-dlc itself; nothing changes in a project that uses it.
+- In 14 readings on December 30, from 00:05 to 12:40, the cache held between 54 and 89 GiB, against 164.5 GiB before the first hourly trim. Two of the trims stopped at their limit of 60 seconds after 46 and 13 of its 256 directories, and the cache grew to 88.9 GiB. Why they were so slow is not known. This is the new item 7 of the entry, and it is open.
+- 130.5 GiB were made from 00:00 to 12:00 that day, more than on the whole of December 28. How much `-trimpath` saves cannot be read from that, for the days differ in work.
+- The operator ended the readings after 12:40, so there is no figure for a whole day.
+- Unrelated to the cache: the lead of a batch now holds the roll call every 55 minutes instead of 45, on the operator's order (`docs/roll-call.md`).
+
+### A plan of several sprints goes from planning to the next sprint's stories by the commands the steps name (BL-1599)
+
+- When a plan is split into sprints, each later sprint now has its own `s<M>/locked-requirements.md`, with a copy of the requirements it delivers. The split is made in the stories step (`stories-test-strategy.md` section 2), before any story file is written. A later sprint's stories are written when that sprint begins, not at planning.
+- `deploy route next <N>` now also gives the next sprint what it starts from: it copies the spec package and the architecture spine to the slots of sprint N+1, commits the pipeline's open files, and cuts the branch `ai-dlc/sprint-<N+1>` from `origin/main` with every commit made after sprint N's merge on it. The next step is the stories step; it was the implementation step. Before, no step named a branch, and nothing carried those commits to the trunk.
+- When a carried commit conflicts, the pick stays open on the new branch, and the command prints the files and how to finish. The same command then goes on. When the carry fails for another reason, the sprint's branch is checked out again and the new one is deleted. Every stop names the way on; most need only the same command again.
+- The command deletes a branch of the next sprint only when it is an unfinished carry and is not on origin. One that holds another commit or a new file is left alone and named.
+- It refuses, before it writes anything, when sprint N+1 has no `locked-requirements.md`, when HEAD does not hold sprint N's merge record and the head it names, when the snapshot or the name `ai-dlc/sprint-<N>` shows another branch as the sprint's own, or when the copy or the checkout would write over content that is in no commit.
+- `deploy unroute <N>` takes the branch back too: it checks out sprint N's branch and deletes the new one. It refuses once sprint N+1 has a commit, a new or edited file or a story entry, or its branch is on origin.
+- `sprint id` and `deploy route retro <N>` refuse while a next sprint is planned and has not begun, and name the two ways on: begin it, or put its withdrawal to the operator.
+- A coverage line of the production validation checkpoint now says `phased — s<M>`, the sprint that delivers the requirement. It used to cite stories, which do not exist yet at that time. Gate Check 3a counts what another sprint of the plan delivers as covered.
+- **A project in the middle of a split plan at its update:** before sprint N's checkpoint, write the later sprints' `locked-requirements.md` (`deploy-validate.md` section 5). `deploy route next` refuses without the next one. Stories already written for it under `s<N>/` are filed under its own number in its stories step. A project that is already in the later sprint is refused nothing.
+- `retro open` and `deploy route next` pick the commits made after a merge parents first. Git's own order goes by the commits' clocks, and could pick a commit of a merged side branch before its parent, which stopped the carry with a conflict.
+- A reply that released a route still releases it when the same command is run again: the checkpoint is dated by when its commit was written, not by when it was carried to another branch.
+- Not built, by the operator's decision: a check that a later sprint still fits what the earlier one delivered, and a second reading of the scope by the operator for a later sprint. No failure of either kind is on record.
+
+### The convergence check and the resume check read the sprint status file through the shared reader (BL-1404)
+
+Two checks read `sprint-status.yaml` by rules of their own. Both now ask the shared reader, package `record`'s, which `sprint check` and `sprint id` use.
+
+**`round converge`, arm L** (the stories of a sprint at full intensity were elicited one by one). Where the snapshot does not give the sprint's intensity, it comes from the sprint status files. The answer changes for these files, sprint 9 being judged.
+
+A finding goes away, or is no longer judged:
+
+- A file with `sprint: "9"`, the number in quotes, is passed over, because the reader takes a sprint only as a plain number. A later status file of sprint 9 then answers, and where it says `standard` nothing is owed. When no other file answers, the arm is not judged, for the reason `unreadable`.
+- A file with `sprint: "9"` above `sprint: 8` is sprint 8's file and no longer sprint 9's. When no other file answers, the arm is not judged, for the reason `no-record`. The same reason is given for `sprint: ""` above `sprint: "9"`.
+- These values are no longer read as `full`, and the arm is not judged:
+  - a tab before the comment of the intensity (the comment stays part of the value; write a space);
+  - an empty quoted intensity above a filled one (the empty one counts, reason `no-record`);
+  - a quote inside the word or behind it that nothing opens (`full"`), or a word cut by its quotes, as in `"fu"ll`;
+  - a comment inside the quotes, or a blank before the closing one.
+- A file that was passed over before and is read now answers first and ends the search. With CRLF line ends, `sprint: 9` and `standard` in the sprint's own directory, a `full` in a later file no longer counts, and nothing is owed. The same holds for `sprint: 09`, `sprint: 9` for a directory `s09`, `sprint: 9# text`, and `sprint: nine` above `sprint: 9`.
+- A lone carriage return ends a line, so a `validation_intensity: standard` or a `sprint: 8` behind one counts when it stands above the line that was read before.
+- A NUL byte no longer ends its line, and a finding can go away there. Behind `full` it is part of the value, which is then none of the four. Behind the number of `sprint:` the file names no plain number: a later file can answer, and else the reason is `unreadable`.
+
+"Not judged" is no refusal. In place of the finding the check prints one line, `NOT JUDGED (L): <last pass>: ` and one of these:
+
+- `s9: validation_intensity "<value>" is none of the four intensities (<file>)`
+- `the sprint of the sprint status <file> is no plain number, and nothing else records a validation_intensity for sprint 9`
+- `neither the snapshot nor a sprint status records a validation_intensity for sprint 9`
+
+With no finding from another arm the verdict is `PASS` and the exit is 0. The answer's `unjudged` value names the arm and the reason.
+
+Read and judged now, where the arm was not judged before or passed the file over:
+
+- a file with CRLF line ends, or with a lone carriage return for one;
+- `validation_intensity: 'full'`, in single quotes;
+- text after the closing quote of the intensity, and a backslash inside its quotes;
+- a form feed, a no-break space or another wide blank around the intensity;
+- `sprint: 09`, and `sprint: 9` for a directory `s09`;
+- `sprint: 9# text`, a comment that touches the number;
+- `sprint: nine` above `sprint: 9`: the plain number counts.
+
+Other changes:
+
+- `sprint: 9 of 12` names no sprint, so a later status file can answer. Before, the search ended there.
+- `sprint: "8"`, another sprint in quotes, gives the reason `unreadable` in place of `no-record` when nothing else answers.
+- `sprint: ""` above a `sprint:` line that is no plain number, a `sprint:` or an intensity that holds only a form feed, and `validation_intensity: ''` give `no-record` in place of `unreadable`.
+- A sprint number too large to hold ends the check with exit 2, and so does a path that is there and leads to no plain file: a pipe, a socket, a device, a loop of links, or a link whose target runs through a plain file. Before, each was passed over. A directory, and a link to nothing, still are.
+
+**`session preflight`, check 7** (a resume in the last step of a sprint that is done). It stops when the reader gives the status as done, or when the first `status:` line of the file says so. Everything that stopped before still stops. New stops:
+
+- an empty `status:` line above `status: done`;
+- a `status:` line of more than one word, such as `in progress`, above `status: done`;
+- a lone carriage return before the `status: done` line, or directly behind the word `done`.
+
+### An update's delivery no longer calls a file renamed by letter case one taken out of git's index (BL-1609)
+
+For whoever runs an update of a project.
+
+- Where a release renamed a core file by letter case alone, on a disk that takes the two names for one, the delivery printed `NOTE deliver-untracked <old name> was taken out of git's index and is still on disk: the update commits its removal`. That was false: the commit holds the file under its new name. The delivery now says nothing of the old name.
+- **A changed answer.** Where a file was renamed and another file, which git ignores, stands at the old name, the delivery now prints that note for the old name. Before, it said nothing, though the commit removes the old name and the file there stays on disk without git.
+- **A changed answer.** A file whose directory has become a link is told of as gone (`NOTE deliver-gone`), not as still on disk, also where the link leads to a file of that name, and also for a file of the release and in an update without records. Before, nothing was said of such a file where git showed the move as a rename, and otherwise it was called still on disk.
+- **A changed answer.** A link that cannot be followed (it names nothing, or loops, or its target may not be reached), renamed by letter case and staged, now gets the `deliver-untracked` note. Before, nothing was said of it.
+
+### The Go tests make their files on a volume in memory (BL-1591)
+
+For work on ai-dlc itself; nothing changes in a project that uses it.
+
+- `release go-gate` and `release go-test` make one volume in memory for each run in which a package runs, 4 GiB at the most. The tests make their files there, and the run removes the volume at its end, also after a signal. A signal or a time limit while the device is being made, or a detach that fails, can leave it.
+- When the volume cannot be made, the whole run uses the disk, as before, and one line says why. The run also says how long the making and the removing took, and what Spotlight says of the volume.
+- A run that is killed leaves its volume. The next run of the same user removes it, when that process is gone and the volume lies on a device in memory. A device that is left without a mounted volume stays until the restart; `hdiutil info` lists it.
+- Where the tests' files lie is no input of a pass: a pass of a run on the disk holds for a run in memory.
+- Whether a whole gate gets faster, or the box less busy, is not known until the gate that delivers this. BL-1591 item 7 says what that gate must show.
+
 ## [0.1556.0] - 2026-12-30
 
 ### The push hook, the build launcher and uninstall no longer skip the wait for a command (BL-1387)

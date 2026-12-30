@@ -16,6 +16,7 @@ const (
 	SprintOutcomeComparedNothing = "compared-nothing"
 	SprintOutcomeNoStoryFiles    = "no-story-files"
 	SprintOutcomeStoryAbsent     = "story-absent"
+	SprintOutcomePlanned         = "planned"
 )
 
 // sprintViewTop is what the sprint decisions read of one view that is there.

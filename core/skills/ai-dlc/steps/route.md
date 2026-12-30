@@ -17,7 +17,7 @@ nextStepFile: dynamically determined by routing logic
 - `has_architecture`: boolean
 - `has_stories`: boolean
 - `has_carry_over_items`: boolean
-- `has_ready_sprint`: boolean (stories of the CURRENT sprint — the one `scripts/ai-dlc/go/ai-dlc sprint id` resolves — have status ready-for-dev or in-progress; a story left in a closed sprint's block does not count)
+- `has_ready_sprint`: boolean (stories of the CURRENT sprint — the one `scripts/ai-dlc/go/ai-dlc sprint id` resolves — have status ready-for-dev or in-progress; a story left in a closed sprint's block does not count; when that command refuses because the next sprint is already planned, the value is false and `route-fresh-start.md`, "Resolve `sprint_id`", says how to go on)
 - `is_ui_epic`: boolean (determined during planning, not routing)
 
 ## EXECUTION SEQUENCE

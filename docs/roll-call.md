@@ -1,6 +1,6 @@
 # Roll call
 
-The lead runs this every 45 minutes while builder sessions are active.
+The lead runs this every 55 minutes while builder sessions are active.
 
 ## Procedure
 

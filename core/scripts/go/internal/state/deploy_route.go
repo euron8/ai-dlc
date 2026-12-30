@@ -93,7 +93,7 @@ func deployAsked(w base.World, r deployRouting, n string) (string, error) {
 		return "", err
 	}
 	if head != "" {
-		out, err := retroGit(w, "log", "--diff-filter=A", "--format=%ct", "--", rel)
+		out, err := retroGit(w, "log", "--diff-filter=A", "--format=%at", "--", rel)
 		if err != nil {
 			return "", err
 		}
@@ -181,6 +181,95 @@ func deployNextRead(w base.World, n string) (p deployNextPlan, outcome, why stri
 	return p, "", "", nil
 }
 
+func deployAlready(w base.World, n string) base.Result {
+	fmt.Fprintf(w.Stdout, "ROUTE: sprint %s is already routed: the snapshot and the status views hold sprint %s; nothing was written\n", n, deployNextSprint(n))
+	return retroAnswer(0, "already")
+}
+
+// deployLeft is why a route that the records call done is not: the snapshot stands where the route puts it, and HEAD is not the
+// branch it names. An unroute that was stopped leaves that.
+func deployLeft(w base.World, n string) (string, error) {
+	snap, _, err := retroReadText(w, record.SnapshotPath(w))
+	if err != nil {
+		return "", err
+	}
+	doc, to := record.SnapshotParse(snap), deployNextBranch(n)
+	if named, _ := record.SnapshotBranch(doc); named != to || record.SnapshotPosition(doc).StepFile != deployNextStep {
+		return "", nil
+	}
+	at, err := retroHeadBranch(w)
+	if err != nil || at == to {
+		return "", err
+	}
+	is := "the snapshot stands on " + to + " and HEAD is " + deployShownBranch(at) + ": "
+	if there, err := deployBranchThere(w, to); err != nil {
+		return "", err
+	} else if there {
+		return is + "run `git checkout " + to + "`, then the same command again", nil
+	}
+	return is + "that branch is gone, so the route is taken back in part. Run `scripts/ai-dlc/go/ai-dlc deploy unroute " + n + "`, then the same command again", nil
+}
+
+// deployNextStands answers, before the decision is asked, a route that is done and one that has no place to go on from: a
+// carry that is stopped has the decision's own files in the middle. done nil goes on, with cut read.
+func deployNextStands(w base.World, n string, cut *deployCut, block func(int, string, string) base.Result) (done *base.Result, err error) {
+	// What cannot be read here is no answer: deployNextRead reads it again, and says so.
+	if p, _, why, err := deployNextRead(w, n); err == nil && why == "" && p.already {
+		away, err := deployLeft(w, n)
+		if err != nil {
+			return nil, err
+		}
+		r := deployAlready
+		if away != "" {
+			r = func(base.World, string) base.Result { return block(1, "branch", away+"; nothing was written") }
+		}
+		answer := r(w, n)
+		return &answer, nil
+	}
+	if *cut, err = deployCutRead(w, n); err != nil {
+		return nil, err
+	}
+	refuse := func(outcome, why string) (*base.Result, error) {
+		r := block(1, outcome, why+"; nothing was written")
+		return &r, nil
+	}
+	if cut.was == cut.to {
+		switch {
+		case cut.sprint.name == "":
+			return refuse("carry", "HEAD is "+cut.to+", and no branch holds the merge record "+deployMergeRel(n)+" and the head it names, so whether every commit is carried is not known: check out the branch that sprint "+n+" was merged from, then run the same command again")
+		case cut.stands == deployOther:
+			return refuse("branch", "HEAD is "+cut.to+". "+cut.other()+". Put it to the operator")
+		case cut.open:
+			return refuse("carry", "HEAD is "+cut.to+" and a pick is going on there: "+deployFinish+". Then run the same command again")
+		case cut.mixed, cut.stands == deployPart && len(cut.extra) > 0 && len(cut.rivals) > 0:
+			return refuse("carry", "HEAD is "+cut.to+", and what is left to carry differs by the sprint's branch: "+cut.checkout()+", then run the same command again")
+		case cut.stands == deployPart && len(cut.extra) > 0:
+			return refuse("carry", "HEAD is "+cut.to+" and not every commit is carried. "+cut.other()+", so the branch is not cut anew. Carry what is left here: run "+cut.rest()+", then the same command again")
+		case cut.stands == deployPart:
+			return refuse("carry", "HEAD is "+cut.to+" and not every commit is carried: "+cut.checkout()+", then the same command again, which cuts the branch anew")
+		}
+		return nil, nil
+	}
+	return nil, nil
+}
+
+// deployPlanned is why sprint n has no retro yet: the next one is planned and no status view holds it. "" when none waits.
+func deployPlanned(w base.World, n string) (string, error) {
+	if there, err := record.SprintLocked(w, w.Root, retroAtoi(n)+1); err != nil || !there {
+		return "", err
+	}
+	views, err := deployViews(w)
+	if err != nil {
+		return "", err
+	}
+	for _, v := range views {
+		if v.file.HasSprint && v.file.Sprint == retroAtoi(n)+1 {
+			return "", nil
+		}
+	}
+	return record.SprintPlannedText(retroAtoi(n)), nil
+}
+
 // deployViews reads the status views that are there.
 func deployViews(w base.World) ([]deployView, error) {
 	tree, err := record.SprintTree(w, "")
@@ -246,7 +335,7 @@ func deployNextRun(w base.World, n string, p deployNextPlan) *base.Result {
 
 // DeployRoute records where the pipeline goes after the checkpoint: to the retro, or to the next sprint. It
 // needs a timed decision that releases exactly that route, or a later message of the operator's own. On the way to the
-// next sprint it closes, anchors and rolls this one first, and the snapshot is written last.
+// next sprint it closes, anchors and rolls this one first and gives the next one its branch, and the snapshot is written last.
 func DeployRoute(w base.World, args []string) base.Result {
 	if len(args) < 3 || !retroSprintOK(args[1]) {
 		return base.Usage(w, DeployRouteVerb)
@@ -270,28 +359,48 @@ func DeployRoute(w base.World, args []string) base.Result {
 		fmt.Fprintf(w.Stdout, "ROUTE: HARD_BLOCK %s — %s\n", outcome, why)
 		return retroAnswer(exit, outcome)
 	}
+	wrote := false
+	plan, at, cut := deployNextPlan{}, w, deployCut{}
+	at.Cwd = w.Root // the verbs a route to the next sprint calls look for the project from where the caller stands
+	if to == "next" {
+		done, err := deployNextStands(at, n, &cut, block)
+		if err != nil {
+			return retroCannot(w, DeployRouteVerb, err)
+		}
+		if done != nil {
+			return *done
+		}
+	}
 	if r := retroCall(w, record.DecArm, "--sprint", "S"+n); r.Exit != 0 {
 		retroShow(w, r)
 		return block(r.Exit, "arm", "a timed decision for an act that cannot be undone has no dated release")
 	}
-	wrote := false
-	plan, at := deployNextPlan{}, w
-	at.Cwd = w.Root // the verbs a route to the next sprint calls look for the project from where the caller stands
 	// ready reads what such a route starts from, before anything is written; done is an answer that ends the call.
 	ready := func() (done *base.Result) {
 		if to != "next" {
+			why, err := deployPlanned(at, n)
+			if err != nil {
+				r := retroCannot(w, DeployRouteVerb, err)
+				return &r
+			}
+			if why != "" {
+				r := block(1, record.SprintOutcomePlanned, why+"; nothing was written")
+				return &r
+			}
 			return nil
 		}
 		p, outcome, why, err := deployNextRead(at, n)
+		if err == nil && why == "" && !p.already {
+			outcome, why, err = cut.ready(at, p)
+		}
 		var r base.Result
 		switch {
 		case err != nil:
 			r = retroCannot(w, DeployRouteVerb, err)
 		case why != "":
 			r = block(1, outcome, why+"; nothing was written")
-		case p.already:
-			fmt.Fprintf(w.Stdout, "ROUTE: sprint %s is already routed: the snapshot and the status views hold sprint %s; nothing was written\n", n, deployNextSprint(n))
-			r = retroAnswer(0, "already")
+		case p.already: // since the first look
+			r = deployAlready(w, n)
 		default:
 			plan = p
 			return nil
@@ -364,14 +473,17 @@ func DeployRoute(w base.World, args []string) base.Result {
 		if no := deployNextRun(at, n, plan); no != nil {
 			return *no
 		}
-		fields = append([]deployField{deploySprintID(deployNextSprint(n))}, fields...)
+		if no := cut.run(at); no != nil {
+			return *no
+		}
+		fields = append([]deployField{deploySprintID(deployNextSprint(n)), {deployBranchKey, cut.to, deployPosition}}, fields...)
 	}
 	if r := deploySet(w, fields...); r.Exit != 0 {
 		retroShow(w, r)
 		done := "nothing was written"
 		switch {
 		case to == "next":
-			done = "sprint " + n + " is closed, anchored and rolled; run the same command again"
+			done = "sprint " + n + " is closed, anchored and rolled, and HEAD is " + cut.to + "; run the same command again"
 		case wrote:
 			done = "the reply line is recorded; run the same command again"
 		}

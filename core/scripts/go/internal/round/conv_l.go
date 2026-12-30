@@ -54,12 +54,13 @@ type convElicPlan struct {
 	From      string // the file it was read from
 	Current   bool   // the snapshot stands in this sprint
 	Variant   string // the snapshot's pipeline variant
-	Unread    string // with no intensity: a sprint status whose sprint is no plain number
+	Unread    string // with no From: the last sprint status asked whose `sprint:` is no plain number
 	Odd       string // the first line of the snapshot that names one of the three outside printable ASCII
 }
 
 // convElicPlanRead reads the intensity of a sprint, dir being its physical directory: the snapshot's when the
-// snapshot stands in that sprint and names one of the four, else the sprint status's.
+// snapshot stands in that sprint and names one of the four, else the one record.SprintIntensity
+// finds.
 func (r *convRun) convElicPlanRead(dir, sprint string) (p convElicPlan, err error) {
 	snapshot := convDir(convDir(dir)) + "/" + record.SnapshotName
 	snap, err := r.convFile(snapshot)
@@ -78,31 +79,8 @@ func (r *convRun) convElicPlanRead(dir, sprint string) (p convElicPlan, err erro
 			return p, nil
 		}
 	}
-	p.Intensity, p.From, p.Unread, err = r.convElicStatus(dir, sprint)
+	p.Intensity, p.From, p.Unread, err = record.SprintIntensity(r.w, dir, sprint)
 	return p, err
-}
-
-// convElicStatus is the intensity in the first sprint status of a sprint, dir being its physical directory: the
-// one in dir, the one beside dir, the implementation one beside that one's directory. unread is the last of them
-// whose sprint is no plain number, when none of them answers. A status that is there and cannot be read is an
-// error.
-func (r *convRun) convElicStatus(dir, sprint string) (value, from, unread string, err error) {
-	building := strings.TrimPrefix(record.SprintViewPath("", record.SprintImplementation), "/"+record.OutputName)
-	name := "/" + convBase(building)
-	for _, p := range []string{dir + name, convDir(dir) + name, convDir(convDir(dir)) + building} {
-		f, err := r.convFile(p)
-		if err != nil {
-			return "", "", "", err
-		}
-		value, state := convElicStatusOf(mergeAdvLines(f.Data), sprint)
-		switch state {
-		case convElicStatusMine:
-			return value, p, "", nil
-		case convElicStatusOdd:
-			unread = p
-		}
-	}
-	return "", "", unread, nil
 }
 
 // convElicProject is the root of the project a series belongs to, dir being its sprint's directory: this project, or

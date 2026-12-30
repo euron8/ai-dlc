@@ -107,6 +107,7 @@ var statelistDirs = map[string]int{
 	"seal/check.go":                      1,
 	"seal/review.go":                     1,
 	"shard/part_dir.go":                  1,
+	"state/deploy_cut_decide.go":         1,
 	"state/requirements_seal.go":         1,
 	"state/session_remedy_decide.go":     1,
 }

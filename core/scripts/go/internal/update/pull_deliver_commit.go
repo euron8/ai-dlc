@@ -3,6 +3,7 @@ package update
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -205,7 +206,12 @@ func (d *pullDelivery) commit() error {
 	for _, path := range set {
 		d.note(pullModeSetNote(path, ships[path].Mode))
 	}
-	if err := errors.Join(d.goneNotes(g, s), d.releaseNotes(s, ships)); err != nil {
+	tree, err := pullTree(p, s.Tree)
+	if err != nil {
+		return pullUnknown("deliver-stage", err)
+	}
+	like := applyAlike(maps.Keys(tree))
+	if err := errors.Join(d.goneNotes(g, s, like), d.releaseNotes(s, ships, tree, like)); err != nil {
 		if cut := (*pullRefused)(nil); errors.As(err, &cut) {
 			return cut
 		}
@@ -270,13 +276,11 @@ func (d *pullDelivery) commit() error {
 
 // goneNotes tells of each removal in the commit s, whatever let it in, but for one that --whole names, or that a step recorded where the
 // steps tell of what they record: not of a state file, nor of an agent definition, nor without a snapshot. A file still on disk is told of in
-// any case: an ignored one that was taken out of the index, as the update itself advises. A rename's old name that is still there is passed
-// over, for on a disk that ignores case the new name answers for it.
-func (d *pullDelivery) goneNotes(g pullGathered, s pullStaged) error {
-	renamed := map[string]bool{}
-	for _, r := range g.Selected.Take {
-		renamed[r.Path] = renamed[r.Path] || strings.HasSuffix(r.Pair, "o")
-	}
+// any case: an ignored one that was taken out of the index, as the update itself advises. One that a link in its path still finds is told of in any
+// case too, as gone: git holds nothing below a link. Where the commit holds that same file under another spelling of the name, as after a
+// rename by letter case on a volume that takes the two for one, there is nothing to tell. like gives, for a name, those in the commit's tree
+// that a volume may take for the same.
+func (d *pullDelivery) goneNotes(g pullGathered, s pullStaged, like func(rel string) iter.Seq[string]) error {
 	known := pullSet(d.ask.Whole)
 	if d.kept.Writes.Theirs == d.pair.theirs && g.Begun && g.State != nil {
 		for _, r := range d.kept.Writes.Rows {
@@ -297,10 +301,23 @@ func (d *pullDelivery) goneNotes(g pullGathered, s pullStaged) error {
 		if err != nil {
 			return err
 		}
+		below := false
+		if there = there && !info.IsDir; there {
+			if below, err = pullBelowLink(d.Proj, path); err != nil {
+				return err
+			}
+			there = !below
+		}
 		switch {
-		case there && !info.IsDir && !renamed[path]:
-			d.note("NOTE deliver-untracked " + base.ShownName(path) + " was taken out of git's index and is still on disk: the update commits its removal")
-		case there && !info.IsDir || known[path]:
+		case there:
+			spelled, err := applySpelled(d.W, like(path), path)
+			if err != nil {
+				return err
+			}
+			if spelled == "" {
+				d.note("NOTE deliver-untracked " + base.ShownName(path) + " was taken out of git's index and is still on disk: the update commits its removal")
+			}
+		case known[path] && !below:
 		default:
 			d.note("NOTE deliver-gone " + base.ShownName(path) + " is gone: the update commits its removal")
 		}
@@ -328,11 +345,8 @@ func pullGoBlind(p Proj) (blind, sparse bool, err error) {
 // releaseNotes holds the commit s against the release: a file that is on disk as the release ships it and not in the commit so, one that the
 // release takes away, that is gone from disk and that the commit holds, and a mode that is not the update's. A commit that would hold the
 // Go tree in part is refused; one that holds none of it is the project's choice, and a note.
-func (d *pullDelivery) releaseNotes(s pullStaged, ships map[string]applySide) error {
-	tree, err := pullTree(d.Proj, s.Tree)
-	if err != nil {
-		return err
-	}
+// tree is the files of the commit, and like gives, for a name, those of them that a volume may take for the same.
+func (d *pullDelivery) releaseNotes(s pullStaged, ships map[string]applySide, tree map[string]pullEntry, like func(rel string) iter.Seq[string]) error {
 	none, other, modes := pullAgainstRelease(ships, s.old, tree)
 	// Most files that the commit holds otherwise are the project's own versions: they are not on disk as shipped, and git is not asked.
 	asShipped := func(files []string) (same []string, err error) {
@@ -347,7 +361,6 @@ func (d *pullDelivery) releaseNotes(s pullStaged, ships map[string]applySide) er
 	}
 	var bare []string // those that the commit holds under no other spelling, or so with another text
 	var spelt, composed []string
-	like := applyAlike(maps.Keys(tree))
 	for _, path := range none {
 		if _, there, err := d.Proj.Lstat(path); err != nil {
 			return err
@@ -379,7 +392,8 @@ func (d *pullDelivery) releaseNotes(s pullStaged, ships map[string]applySide) er
 	if err := errors.Join(d.noteList("deliver.spelled", spelt, pullSpelledNote), d.noteList("deliver.composed", composed, pullComposedNote)); err != nil {
 		return err
 	}
-	if none, err = asShipped(bare); err != nil {
+	none, err := asShipped(bare)
+	if err != nil {
 		return err
 	}
 	if other, err = asShipped(other); err != nil {

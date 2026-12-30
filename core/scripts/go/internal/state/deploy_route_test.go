@@ -1,6 +1,8 @@
 package state
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -48,6 +50,7 @@ type routeKit struct {
 	exit          int
 	answer        string
 	binds         string // the literal the decision's own text names; "" for any
+	head          string // of the merged pull request, for a route to the next sprint
 	rev, said     string // for a route to the next sprint: the squash commit, and evidence other than the route's own
 }
 
@@ -58,10 +61,7 @@ func routeNew(t *testing.T) *routeKit {
 
 func routeOn(t *testing.T, k *retroKit) *routeKit {
 	t.Helper()
-	x := &routeKit{retroKit: k, answer: routeMatch, binds: "ROUTE retro S7"}
-	rel := func(p string) string { return strings.TrimPrefix(p, x.w.Root+"/") }
-	paths := record.DecPendingPaths(x.w)
-	x.live, x.archive = rel(paths[0]), rel(paths[1])
+	x := routeBare(t, k)
 	basetest.Stub(t, record.DecSteeringVerb, func(_ base.World, args []string) base.Result {
 		// The check finds a release only for what the decision's own text names.
 		for i, a := range args {
@@ -71,6 +71,24 @@ func routeOn(t *testing.T, k *retroKit) *routeKit {
 		}
 		return base.Result{Exit: x.exit, Values: map[string]string{"answer": x.answer}}
 	})
+	return x
+}
+
+// routeBare is routeOn with the program's own steering check, so its test can run beside others.
+func routeBare(t *testing.T, k *retroKit) *routeKit {
+	t.Helper()
+	x := routeWith(t, k)
+	x.put(deployCheckpointRel("7"), "# Checkpoint\n")
+	retroSnapshot(x.retroKit, deployStep, "7")
+	return x
+}
+
+func routeWith(t *testing.T, k *retroKit) *routeKit {
+	t.Helper()
+	x := &routeKit{retroKit: k, answer: routeMatch, binds: "ROUTE retro S7"}
+	rel := func(p string) string { return strings.TrimPrefix(p, x.w.Root+"/") }
+	paths := record.DecPendingPaths(x.w)
+	x.live, x.archive = rel(paths[0]), rel(paths[1])
 	home := t.TempDir()
 	dir := filepath.Join(home, ".claude", "projects", record.TranscriptSlug(x.w.Root))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -81,8 +99,6 @@ func routeOn(t *testing.T, k *retroKit) *routeKit {
 	}
 	x.c.SetEnv("HOME", home)
 	x.c.SetEnv("CLAUDE_CODE_SESSION_ID", "s-1")
-	x.put(deployCheckpointRel("7"), "# Checkpoint\n")
-	retroSnapshot(x.retroKit, deployStep, "7")
 	return x
 }
 
@@ -380,7 +396,8 @@ func TestDeployRoutePartial(t *testing.T) {
 	}
 }
 
-// With no routing entry a checkpoint is dated by the commit that added it, and with no commit by its file.
+// With no routing entry a checkpoint is dated by the commit that added it, by when that was written and not by when it was carried,
+// and with no commit by its file.
 func TestDeployAsked(t *testing.T) {
 	basetest.Beside(t)
 	k := retroNewToChange(t, basetest.OnlyThisTest)
@@ -400,7 +417,7 @@ func TestDeployAsked(t *testing.T) {
 	at("2030-01-02T03:04:05")
 	run := k.w.Run
 	k.w.Run = func(c base.Cmd) base.Out {
-		c.Env = append(c.Env, "GIT_COMMITTER_DATE=2029-05-06T07:08:09+02:00")
+		c.Env = append(c.Env, "GIT_AUTHOR_DATE=2029-05-06T07:08:09+02:00", "GIT_COMMITTER_DATE=2031-01-01T00:00:00Z")
 		return run(c)
 	}
 	k.commit("add")
@@ -520,16 +537,96 @@ func TestRetroMerge(t *testing.T) {
 	x.want("none", 2, "", RetroMerge, nil)
 }
 
-// nextMade is a project of two commits, each of which can be the squash, with the two schemas a route to the next sprint reads, and both status views at
-// sprint 7, its stories done and the sprint still open. Several tests begin from it, and none changes it with git.
-var nextMade = retroPrepare(func(x *retroMaking) {
+// nextMade is a project of a plan of two sprints, with the two schemas a route to the next sprint reads. Sprint 7 was merged from the branch `sprint`, which
+// HEAD is and which holds the merge record; its stories are done and the sprint is still open. The trunk has two commits past
+// the base, each of which can be the squash. Several tests begin from it.
+var nextMade = retroPrepare(nextBuild)
+
+func nextBuild(x *retroMaking) {
 	x.schema("sprint-status.json")
 	x.schema("audit-anchors.json")
 	x.put(nextView("implementation"), nextOpen)
 	x.put(nextView("planning"), nextOpen)
-	x.commit("one")
-	x.commit("two")
+	x.put("docs/escalations/pending.md", "# Pending\n")
+	x.commit("base")
+	x.git("checkout", "-q", "-b", "sprint")
+	x.put("work", "1\n")
+	x.put(retroStateRel("specs", "s7", "one", "SPEC.md"), "the spec\n")
+	x.put(retroStateRel("specs", "s7", "one", ".memlog.md"), "the log\n")
+	x.put(retroStateRel(retroPlanning, "s7", "architecture-spine", "ARCHITECTURE-SPINE.md"), "the spine\n")
+	x.put(retroStateRel(retroPlanning, "s7", "architecture-spine-lint.json"), "{}\n")
+	x.put(retroStateRel(retroPlanning, "s7", "locked-requirements.md"), "- R1\n- R2\n")
+	x.put(nextLocked, "- R2\n")
+	x.commit("work")
+	x.git("checkout", "-q", "main")
+	x.git("merge", "-q", "--squash", "sprint")
+	x.git("commit", "-q", "-m", "squash")
+	x.put("trunk", "1\n")
+	x.commit("trunk")
+	x.remote()
+	x.git("checkout", "-q", "sprint")
+	sha := func(rev string) string {
+		return strings.TrimSpace(string(base.Git(x.w, x.w.Root, "rev-parse", rev).Stdout))
+	}
+	if x.err == nil {
+		x.verb("recorded", DeployRecordMerge, "7", "12", sha("sprint"), sha("main~1"))
+	}
+}
+
+// nextReady is nextBuild with what routeBare and nextBeside add to it, so that a route by the reply can follow.
+func nextReady(x *retroMaking) {
+	nextBuild(x)
+	x.put(deployCheckpointRel("7"), "# Checkpoint\n")
+	x.put(retroStateRel(record.HistoryRequestsName), routeHistory(record.DecHistEntry{Heading: nextLater, Body: "go"}))
+	x.verb("", record.SnapshotUpdate, "--init", deployStep, "7")
+}
+
+// nextStopped is a route that could not write the snapshot: the branch is cut, and the sprint branch has nothing left to commit.
+var nextStopped = retroPrepare(func(x *retroMaking) {
+	nextReady(x)
+	at := deployCandidate(x.w)
+	x.put(at+"/x", "")
+	if x.err == nil {
+		if r := DeployRoute(x.w, nextReply); r.Exit != 2 || r.Values["outcome"] != "refused" {
+			x.err = fmt.Errorf("the route: exit %d %s", r.Exit, r.Values["outcome"])
+		}
+	}
+	x.err = errors.Join(x.err, os.RemoveAll(filepath.Join(x.w.Root, at)))
 })
+
+// nextMoved is a finished route over a trunk that has moved since the merge.
+var nextMoved = retroPrepare(func(x *retroMaking) {
+	nextReady(x)
+	x.git("checkout", "-q", "--detach", "origin/main")
+	x.put(retroStateRel("log"), "trunk\n")
+	x.commitOnly(retroStateRel("log"))
+	x.git("push", "-q", "origin", "HEAD:main")
+	x.git("checkout", "-q", "sprint")
+	x.verb("routed", DeployRoute, nextReply...)
+})
+
+func (x *retroMaking) commitOnly(rel string) {
+	x.git("add", rel)
+	x.git("commit", "-q", "-m", "more trunk")
+}
+
+// nextAt is a copy of a state that nextReady is under; squash and head are where the merge's two commits stand in it.
+func nextAt(t *testing.T, made *basetest.Prepared, squash, head string, why ...basetest.WhyChange) *routeKit {
+	t.Helper()
+	x := routeWith(t, retroFrom(t, made, why))
+	x.rev = squash
+	x.rev, x.head = x.squash(), x.git("rev-parse", head)
+	return x
+}
+
+func deployCandidate(w base.World) string {
+	return retroStateRel(".pipeline-snapshot.md.candidate.") + strconv.Itoa(w.Pid)
+}
+
+const (
+	nextLocked = "_bmad-output/planning-artifacts/s8/locked-requirements.md"
+	nextBranch = "ai-dlc/sprint-8"
+)
 
 const nextOpen = "sprint: 7\nname: seven\nstatus: in_progress\nstories:\n  story-7-1:\n    status: done\n    deferred_acs: []\n"
 
@@ -540,21 +637,36 @@ func nextFreeze(view string) string {
 
 var nextArgs = []string{"next", "7", "DP-7-2"}
 
-// nextNew is a copy of nextMade at its deploy validation, with the merge record and a released decision that routes sprint 7
-// to the next one. The squash is the first of the two commits, until a test says rev.
-func nextNew(t *testing.T) *routeKit {
+// nextLater is the heading of a reply that is later than any clock: a checkpoint with no routing decision is dated by its file.
+const nextLater = "9999-01-01T00:00:00Z -- text"
+
+var nextReply = []string{"next", "7", "--operator-reply", nextLater}
+
+// nextNew is a copy of nextMade at its deploy validation, with a released decision that routes sprint 7
+// to the next one. The squash is the first of the two commits, until a test says rev. A test that changes it with git says why.
+func nextNew(t *testing.T, why ...basetest.WhyChange) *routeKit {
 	t.Helper()
-	x := routeOn(t, retroFrom(t, nextMade, nil))
-	x.binds, x.rev = "ROUTE next S7", "HEAD~1"
+	x := routeOn(t, retroFrom(t, nextMade, why))
+	x.binds, x.rev, x.head = "ROUTE next S7", "origin/main~1", x.git("rev-parse", "sprint~1")
 	x.put(x.live, routeEntry("DP-7-2", "next", "7"))
-	x.put(deployMergeRel("7"), x.record())
+	return x
+}
+
+// nextBeside is the project of nextNew, released by the operator's reply and not by a decision: nothing in it is the whole
+// process's own, so its test can run beside others. The commands are those of nextReply.
+func nextBeside(t *testing.T, why ...basetest.WhyChange) *routeKit {
+	t.Helper()
+	x := routeBare(t, retroFrom(t, nextMade, why))
+	x.rev, x.head = "origin/main~1", x.git("rev-parse", "sprint~1")
+	x.put(x.live, "# Pending\n")
+	x.history(record.DecHistEntry{Heading: nextLater, Body: "go"})
 	return x
 }
 
 func (x *routeKit) squash() string { x.t.Helper(); return x.git("rev-parse", x.rev) }
 func (x *routeKit) record() string {
 	x.t.Helper()
-	return "12 " + strings.Repeat("a", 40) + " " + x.squash() + "\n"
+	return "12 " + x.head + " " + x.squash() + "\n"
 }
 func (x *routeKit) evidence() string {
 	x.t.Helper()
@@ -635,7 +747,10 @@ func (x *routeKit) stands(label, sprint, step string) {
 // routed fails unless sprint 7 is closed, frozen and anchored, and the views and the snapshot hold sprint 8.
 func (x *routeKit) routed(label string) {
 	x.t.Helper()
-	x.stands(label, "8", "implementation.md")
+	x.stands(label, "8", "stories-test-strategy.md")
+	if at := x.git("symbolic-ref", "--short", "HEAD"); at != nextBranch {
+		x.t.Errorf("%s: HEAD is %s", label, at)
+	}
 	for _, view := range record.SprintViews {
 		f, found, err := record.SprintRead(x.w, x.w.Root, view)
 		if err != nil || !found || f.Sprint != 8 || f.Status != "in_progress" || f.StoriesState != record.SprintEmpty {
@@ -660,7 +775,7 @@ func nextClosed(evidence string) string {
 
 func TestDeployRouteNext(t *testing.T) {
 	x := nextNew(t)
-	x.want("routed", 0, "routed", DeployRoute, nextArgs, "RECORD: sprint_id: 8\n", "RECORD: current_step_file: implementation.md\n", "RECORD: last_completed_step_file: "+deployStep)
+	x.want("routed", 0, "routed", DeployRoute, nextArgs, "RECORD: sprint_id: 8\n", "RECORD: branch: "+nextBranch+"\n", "RECORD: current_step_file: stories-test-strategy.md\n", "RECORD: last_completed_step_file: "+deployStep)
 	x.routed("whole")
 	was := x.files()
 	x.want("again", 0, "already", DeployRoute, nextArgs, "ROUTE: sprint 7 is already routed")
@@ -719,13 +834,16 @@ func TestDeployRouteNextGoesOn(t *testing.T) {
 			x.must(record.SnapshotUpdate, "--set", deployStepKey, "implementation.md", deployPosition)
 		},
 	} {
-		x := nextNew(t)
-		state(x)
-		x.want(name, 0, "routed", DeployRoute, nextArgs)
-		x.routed(name)
-		if x.get(nextView("implementation")) != envelope || x.get(nextView("planning")) != envelope {
-			t.Errorf("%s: a view is not the new sprint's envelope", name)
-		}
+		t.Run(name, func(t *testing.T) {
+			basetest.Beside(t)
+			x := nextBeside(t)
+			state(x)
+			x.want(name, 0, "routed", DeployRoute, nextReply)
+			x.routed(name)
+			if x.get(nextView("implementation")) != envelope || x.get(nextView("planning")) != envelope {
+				t.Errorf("%s: a view is not the new sprint's envelope", name)
+			}
+		})
 	}
 }
 
@@ -738,7 +856,7 @@ func TestDeployRouteNextOneView(t *testing.T) {
 	x.must(RetroAnchor, "7")
 	anchors := x.get(retroAnchorsRel())
 	x.want("routed", 0, "routed", DeployRoute, nextArgs)
-	x.stands("routed", "8", "implementation.md")
+	x.stands("routed", "8", "stories-test-strategy.md")
 	if x.get(nextFreeze("implementation")) != nextClosed(x.evidence()) || x.there(nextView("planning")) || x.get(retroAnchorsRel()) != anchors {
 		t.Errorf("the freeze is\n%s\nthe anchors file is\n%s", x.get(nextFreeze("implementation")), x.get(retroAnchorsRel()))
 	}
@@ -888,7 +1006,7 @@ func TestDeployRouteNextRefuses(t *testing.T) {
 	}
 	// The control: the same project, with nothing taken away, is routed by the reply.
 	x.want("the reply", 0, "routed", DeployRoute, []string{"next", "7", "--operator-reply", routeReply})
-	x.stands("the reply", "8", "implementation.md")
+	x.stands("the reply", "8", "stories-test-strategy.md")
 	if !strings.Contains(x.get(x.live), "**Operator reply:** "+routeReply) || x.get(nextFreeze("planning")) != nextClosed(x.evidence()) {
 		t.Error("the reply is not recorded")
 	}

@@ -73,6 +73,13 @@ func sessionClosed(status string) bool {
 	}, status) == "done"
 }
 
+// sessionDone says whether a sprint status file records its sprint as done. Either of two readings is enough: status, the
+// one package record's reader gives, or the first "status:" line of the bytes. The second is asked beside it because it
+// can only stop more: it takes a done that record does not, such as one with a space in the word.
+func sessionDone(status, raw string) bool {
+	return sessionClosed(status) || sessionClosed(sessionStatusLine(raw))
+}
+
 // sessionStatusLine is what stands behind the first "status:" that begins a line of a status file.
 func sessionStatusLine(raw string) string {
 	for _, l := range strings.Split(raw, "\n") {

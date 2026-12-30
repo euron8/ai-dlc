@@ -67,13 +67,34 @@ func SprintID(w base.World, args []string) base.Result {
 	tree, err := SprintTree(w, vals["--root"])
 	n := 0
 	if err == nil {
-		n, err = SprintNext(w, tree)
+		n, err = sprintIDNext(w, tree)
 	}
 	if err != nil {
 		return sprintResult(w, SprintIDVerb, err)
 	}
 	fmt.Fprintln(w.Stdout, n)
 	return base.Result{Values: map[string]string{"sprint": strconv.Itoa(n), "outcome": SprintOutcomeOK}}
+}
+
+// sprintIDNext is SprintNext for a new pipeline: the number after a sprint that is done is refused while the plan gives it to
+// a sprint that waits.
+func sprintIDNext(w base.World, tree string) (int, error) {
+	n, err := SprintNext(w, tree)
+	if err != nil {
+		return 0, err
+	}
+	held, has, err := SprintOnDisk(w, tree)
+	if err != nil || !has || held == n {
+		return n, err
+	}
+	planned, err := SprintLocked(w, tree, n)
+	if err != nil {
+		return 0, err
+	}
+	if planned {
+		return 0, sprintRefused(SprintOutcomePlanned, "%s", SprintPlannedText(held))
+	}
+	return n, nil
 }
 
 func init() {

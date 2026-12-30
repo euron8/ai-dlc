@@ -22,6 +22,7 @@ const (
 	goTestQuit     = 30 * time.Second       // so long it may say where it stood and end what it started; basetest and basetest/share need less
 	goTestCacheEnv = "AI_DLC_GO_CACHE"      // package basetest refuses a run that has none
 	goTestAllEnv   = "AI_DLC_GO_TEST_ALL"   // 1: no pass is used, and every package runs
+	goTestPlaceEnv = "AI_DLC_GO_TEST_PLACE" // where the tests make their files; package basetest reads it
 )
 
 func init() {
@@ -58,6 +59,7 @@ func LeadGoTest(w base.World, args []string) base.Result {
 			return nil, fmt.Errorf("%w (a flag and its value are one word: -run=TestX)", err)
 		}
 		t.plan(packages)
+		t.useMemory()
 		if err := t.all(); err != nil {
 			return nil, err
 		}
@@ -93,7 +95,7 @@ const goTestPath = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin
 const goTestTrim = "GOFLAGS=-trimpath"
 
 // goTestPlaces is the variables that only say where something lies: they are no input of a pass. Sessions have each a HOME of their own.
-var goTestPlaces = []string{"HOME", "TMPDIR", "GOCACHE", goTestCacheEnv, base.StartsFileEnv}
+var goTestPlaces = []string{"HOME", "TMPDIR", "GOCACHE", goTestCacheEnv, goTestPlaceEnv, base.StartsFileEnv}
 
 // goTestWhole is every variable that a go started here gets. Nothing else of the caller's reaches it, so that a test answers the same
 // under every session and under the push hook. nil: there is no place for the build cache.

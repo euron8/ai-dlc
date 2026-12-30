@@ -140,7 +140,8 @@ func TestSessionPreflight(t *testing.T) {
 	sessionTestSame(t, "git, installed", instGit, sessionTestGitState(t, inst))
 }
 
-// Check 7 needs both halves: the last step, and a sprint that is closed.
+// Check 7 needs both halves: the last step, and a sprint that is closed. The sprint is closed when package record
+// reads its status as done, or when the first status line of the bytes says so.
 func TestSessionPreflightStranded(t *testing.T) {
 	w, out := sessionTestPreflight(t, sessionTestSeven)
 	at := record.OutputName + "/implementation-artifacts/sprint-status.yaml"
@@ -170,6 +171,15 @@ func TestSessionPreflightStranded(t *testing.T) {
 		"a NUL, another step":    {"implementation.md", "\x00done", 0},
 		"the largest number":     {sessionStranded, "done", 1},
 		"a number too large":     {sessionStranded, "open", 2},
+
+		"an empty line above":          {sessionStranded, "\nstatus: done", 1},
+		"an empty line above, open":    {sessionStranded, "\nstatus: open", 0},
+		"two words above":              {sessionStranded, "in progress\nstatus: done", 1},
+		"two words above, open":        {sessionStranded, "in progress\nstatus: open", 0},
+		"a lone carriage return":       {sessionStranded, "sprint: 7\nname: x\rstatus: done\n", 1},
+		"a lone carriage return, open": {sessionStranded, "sprint: 7\nname: x\rstatus: open\n", 0},
+		"one behind the word":          {sessionStranded, "done\rname: x", 1},
+		"one behind the word, open":    {sessionStranded, "open\rname: x", 0},
 	} {
 		syncTestPut(t, w, record.OutputName+"/"+record.SnapshotName, sessionTestSnapshot("- current_step"+"_file: "+c.step+"\n"+sessionTestGateLine, ""))
 		number := "7"
@@ -179,8 +189,12 @@ func TestSessionPreflightStranded(t *testing.T) {
 		case "a number too large":
 			number = "9223372036854775807"
 		}
+		text := "sprint: " + number + "\n" + "status" + ": " + c.state + "\n"
+		if strings.HasPrefix(c.state, "sprint:") { // the whole file
+			text = c.state
+		}
 		if c.state != "" {
-			syncTestPut(t, w, at, "sprint: "+number+"\n"+"status"+": "+c.state+"\n")
+			syncTestPut(t, w, at, text)
 		} else if err := os.RemoveAll(w.Root + "/" + at); err != nil {
 			t.Fatal(err)
 		}

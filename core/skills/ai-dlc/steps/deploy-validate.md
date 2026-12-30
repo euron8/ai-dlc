@@ -591,8 +591,8 @@ See: docs/escalations/pending.md
 See: _bmad-output/planning-artifacts/s<N>/locked-requirements.md
 - [one line per bullet of this sprint's LOCKED_REQUIREMENTS block,
   verbatim]: <kind>: delivered — <evidence> / deferred / descoped /
-  phased — <the story or stories that deliver it>
-  / partial — <each clause: delivered — <evidence>, phased — <story>,
+  phased — s<M>, the later sprint that delivers it
+  / partial — <each clause: delivered — <evidence>, phased — s<M>,
   operator-owned — <LR id>, or undelivered>
   - [<kind> is operation / artifact / constraint / decision; an operation's
     evidence is the gate-log file:line of this deploy's §3, §3b, §4 or §4b
@@ -685,30 +685,31 @@ That row names the bullet's target, and a bullet naming several targets cites on
 "This deploy" is any deploy made under this sprint's deploy-validate, each later roll included, never a prior sprint's; the line names, beside each cited row, the deployed sha of the service that wrote the row, so the operator can see a stale row, and no rule reads that sha as a verdict.
 Not admissible for an `operation` bullet: a unit, integration or test-double result; a health-only or availability-only record; a record none of whose rows names the bullet's target; a §3b zero-expected-activity PASS; a `NOT_EVALUATED` record.
 An `artifact` bullet's evidence is the trunk merge sha and the `file:line`, or a verification command's output, at the deployed sha; a `constraint` bullet's evidence is `honoured —` and a read showing the forbidden event absent, beside its control; a `decision` bullet's evidence is the captured operator answer's `file:line`. A `decision` bullet a timed decision released cites `timed DP-<s>-<n>` instead.
-A bullet some of whose clauses are delivered and some not is `partial`, never `delivered`, unless its one undelivered action is a degraded branch the operator accepted, which is `descoped` as above; a `partial` line names each delivered clause with its evidence and each other clause as `phased — <story>`, `operator-owned — <LR id>` or undelivered.
+A bullet some of whose clauses are delivered and some not is `partial`, never `delivered`, unless its one undelivered action is a degraded branch the operator accepted, which is `descoped` as above; a `partial` line names each delivered clause with its evidence and each other clause as `phased — s<M>`, `operator-owned — <LR id>` or undelivered.
 A `phased —` clause is one a later phase of the same Rule 14 plan delivers: it owes nothing until the plan's final checkpoint, every `phased` rule below applies to it as to a `phased` bullet, and at that final checkpoint one not delivered is an undelivered clause.
 An `operator-owned —` clause is one that the operator's own locked text, a bullet carrying no `(lead interpretation)` label, assigns to the operator or excludes; it owes no disposition. A `(lead interpretation, timed DP-<s>-<n>)` label counts as that label.
 Every undelivered clause of a `partial` bullet owes the Tier 1 `HARD_BLOCK` with a recorded disposition that a deferred bullet owes, and the checkpoint is withheld for it as for a deferred bullet.
+Before the first coverage line of a plan with later sprints is written, every later sprint `<M>` has its
+`_bmad-output/planning-artifacts/s<M>/locked-requirements.md`. Write each one that is not there as
+`steps/stories-test-strategy.md`, "2. Epics and Stories", says.
 A bullet a later phase of the same Rule 14 plan delivers is marked
-`phased — <the story or stories that deliver it>`.
-Each cited story carries the requirement's LR id in its own
-LOCKED_REQUIREMENTS block, verbatim or in any form
-`steps/stories-test-strategy.md` §2a permits (`requires_context:`
-included), and its status in `sprint-status.yaml` is not a closed one (section 1).
-A bullet split across phases cites every story that carries a part of it.
+`phased — s<M>`, `<M>` being that phase's sprint number.
+`_bmad-output/planning-artifacts/s<M>/locked-requirements.md` holds the bullet with its LR id, and sprint `<M>` has not
+been closed in `sprint-status.yaml`.
+A bullet split across phases cites every later sprint whose file holds it, and the last of them owes the whole bullet.
 Each phase of a Rule 14 plan is a sprint with its own number, its own `s<N>` slots and its own sprint in
 `sprint-status.yaml`.
 A `phased` bullet owes no disposition until the plan's final checkpoint
-— the one of the plan's last sprint, after which every story of the plan
-is closed, each in the `sprint-status.yaml` of its own sprint — where any
+— the one of the last sprint of the plan that has a `locked-requirements.md` — where any
 bullet not delivered counts as deferred and owes its `HARD_BLOCK`.
 At a later checkpoint of a Rule 14 plan the block also carries every
 bullet an earlier checkpoint of that plan marked `phased`, read from that
 earlier sprint's `locked-requirements.md`.
 It carries every `phased —` clause of a line an earlier checkpoint of that plan marked `partial` the same way.
-A `phased` line citing no story counts as deferred at any checkpoint.
-A `phased` line citing a story that is closed, or one that does not carry
-the LR id, is not `phased` and counts as deferred.
+A bullet that this sprint's own `locked-requirements.md` holds too has one line in the block, not two.
+A `phased` line citing no sprint counts as deferred at any checkpoint.
+A `phased` line citing a sprint that is closed, or one whose `locked-requirements.md` does not hold
+the bullet, is not `phased` and counts as deferred.
 A bullet that slips its planned phase becomes deferred the moment it
 slips.
 A sprint that ships no `locked-requirements.md` reports `none recorded`
@@ -844,12 +845,13 @@ validation. On any non-zero exit the route was not written; act on the `ROUTE: H
 - If **multi-sprint and more sprints remain:** `<N>` is the sprint just validated and `<N+1>` the next one.
   Run these in order.
 
-  1. The `route next` form above. It closes sprint `<N>`, writes its audit anchor with the reason `phased`, rolls the
-     status files to sprint `<N+1>` and sets the snapshot last. On a non-zero exit, and after any stop, mend what the
-     lines name and run the same command again until it exits 0.
-  2. With the story files of sprint `<N+1>` standing in `_bmad-output/planning-artifacts/s<N+1>/stories/`, write the
-     sprint's planned close and its story entries as `steps/stories-test-strategy.md`, "3. Sprint Planning", says.
-  3. **READ AND FOLLOW:** `{project-root}/.claude/skills/ai-dlc/steps/implementation.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)
+  1. The `route next` form above, on the sprint branch. It closes sprint `<N>`, writes its audit anchor with the reason
+     `phased`, rolls the status files to sprint `<N+1>`, copies the spec package and the architecture spine into the slots of
+     sprint `<N+1>`, cuts the branch `ai-dlc/sprint-<N+1>` from the trunk with the commits made after the merge on it, and
+     sets the snapshot last. On a non-zero exit, and after any stop, mend what the lines name and run the same command
+     again until it exits 0. When a carried commit conflicts, stay on the new branch, resolve the files it names, finish
+     the pick with the command it prints, then run the same command again.
+  2. **READ AND FOLLOW:** `{project-root}/.claude/skills/ai-dlc/steps/stories-test-strategy.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)
 
 - If **single sprint or final sprint:** Proceed to retro, once every
   locked requirement that needs a disposition under §5's

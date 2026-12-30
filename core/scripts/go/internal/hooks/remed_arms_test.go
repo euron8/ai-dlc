@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -297,27 +298,102 @@ func TestRemedRows(t *testing.T) {
 	}
 }
 
-// Nothing that fails to be written changes an answer, and a flow log that is not there is created only with the time
-// to wait for another that creates it.
+// Nothing that fails to be written changes what is allowed or refused. A flow log that is not there is created only
+// with the time to wait for another that creates it, and a row that does not get into the log is told to the operator.
 func TestRemedWritesChangeNoAnswer(t *testing.T) {
 	basetest.Beside(t)
 	b := remedNew(t)
 	b.verdict(remedPass1, remedFail("core", "3a"), true)
-	b.deny("no log, too little time", remedArch, nil, remedLeft(b, remedLogTime-1))
-	if b.flow() != "" {
-		t.Errorf("the log was created: %s", b.flow())
+	const lost = "gate-remediation-guard: this call's row is not in the flow log: "
+	rows := func() int { return strings.Count(b.flow(), "-- GATE_REMEDIATION_DENIED\n") }
+	// refused runs one edit by the lead, which is refused whatever became of its row.
+	refused := func(name, message string, count int, more ...func(p *Payload)) Answer {
+		t.Helper()
+		a := b.call(remedArch, more...)
+		if a.Deny == "" {
+			t.Errorf("%s: the edit is allowed", name)
+		}
+		if a.Message != message {
+			t.Errorf("%s: the message is %q, want %q", name, a.Message, message)
+		}
+		if got := rows(); got != count {
+			t.Errorf("%s: %d rows, want %d: %s", name, got, count, b.flow())
+		}
+		return a
 	}
-	b.deny("no log, time enough", remedArch, nil, remedLeft(b, remedLogTime))
-	if strings.Count(b.flow(), "-- GATE_REMEDIATION_DENIED\n") != 1 {
-		t.Errorf("the log: %s", b.flow())
+	noLog := func(name string) {
+		t.Helper()
+		// b.flow() is also "" for a log that holds its legend alone
+		if _, err := os.Stat(b.path(record.HandoffLogPath(b.w))); !os.IsNotExist(err) {
+			t.Errorf("%s: the log was created: %v", name, err)
+		}
 	}
-	b.deny("a log, no time", remedArch, nil, remedLeft(b, 0))
-	if strings.Count(b.flow(), "-- GATE_REMEDIATION_DENIED\n") != 2 {
-		t.Errorf("the log: %s", b.flow())
+
+	refused("no log, too little time", lost+"too little time was left to start the log", 0, remedLeft(b, remedLogTime-1))
+	noLog("no log, too little time")
+	lock := b.w.Lock
+	b.w.Lock = func(base.LockSpec) (func(), error) { return nil, errors.New("the header lock is held") }
+	refused("no log, the header lock refused", lost+"the header lock is held", 0)
+	noLog("no log, the header lock refused")
+	b.w.Lock = lock
+	// A log that cannot be looked at is not a log that is missing: with little time left the real error is told.
+	loop := b.path(record.HandoffLogPath(b.w))
+	if err := os.Symlink(filepath.Base(loop), loop); err != nil {
+		t.Fatal(err)
 	}
+	a := b.call(remedArch, remedLeft(b, remedLogTime-1))
+	if a.Deny == "" {
+		t.Error("the log's name a link loop: the edit is allowed")
+	}
+	if reason, ok := strings.CutPrefix(a.Message, lost); !ok || reason == "" || strings.Contains(reason, "too little time") {
+		t.Errorf("the log's name a link loop: the message is %q, want %q and the error", a.Message, lost)
+	}
+	if err := os.Remove(loop); err != nil {
+		t.Fatal(err)
+	}
+	refused("no log, time enough", "", 1, remedLeft(b, remedLogTime))
+	refused("a log, no time", "", 2, remedLeft(b, 0))
 	b.w.FS = remedReadOnly{b.w.FS}
-	b.deny("a disk that takes nothing", remedArch, nil)
-	b.allow("a teammate, on that disk", remedState+remedPlanning+"s7/x"+".md", remedAgentCallOf("a1"))
+	denied := refused("a disk that takes nothing", lost+"read-only", 2)
+	teammate := b.call(remedState+remedPlanning+"s7/x"+".md", remedAgentCallOf("a1"))
+	if teammate.Deny != "" || teammate.Message != "" { // it has no row for the flow log
+		t.Errorf("a teammate, on that disk: deny %.300q, message %q", teammate.Deny, teammate.Message)
+	}
+
+	// What the harness is given: the message stands beside the decision and changes nothing of it.
+	rendered := func(a Answer) map[string]any {
+		t.Helper()
+		tot := frameTotal{Event: evPre}
+		tot.add(frameResult{Row: rowOf("gate-remediation-guard", evPre, 1), Answer: a})
+		out, _ := frameRender(tot)
+		return frameObjectOf(t, out)
+	}
+	quiet := denied
+	quiet.Message = ""
+	with, without := rendered(denied), rendered(quiet)
+	for name, m := range map[string]map[string]any{"with the message": with, "without it": without} {
+		if s := frameSpecificOf(m); s["permissionDecision"] != "deny" || s["permissionDecisionReason"] != denied.Deny {
+			t.Errorf("a refusal %s: %v", name, m)
+		}
+	}
+	if with["systemMessage"] != lost+"read-only" {
+		t.Errorf("a refusal with the message: systemMessage is %v", with["systemMessage"])
+	}
+	delete(with, "systemMessage")
+	if !reflect.DeepEqual(with, without) {
+		t.Errorf("the message changed more than systemMessage: %v, without it %v", with, without)
+	}
+
+	// An allowed call has a row too: the newest pass is no verdict, so the gate cannot be judged.
+	b.put(remedState+remedGateDir+remedPass1+remedVerdictSuffix, "{")
+	allowed := b.call(remedArch)
+	if allowed.Deny != "" || allowed.Message != lost+"read-only" {
+		t.Errorf("an allowed edit: deny %.300q, message %q", allowed.Deny, allowed.Message)
+	}
+	m := rendered(allowed)
+	if _, has := frameSpecificOf(m)["permissionDecision"]; has || m["systemMessage"] != lost+"read-only" {
+		t.Errorf("an allowed edit with a message: %v", m)
+	}
 }
 
 type remedReadOnly struct{ base.FS }

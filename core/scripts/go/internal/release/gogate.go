@@ -50,6 +50,7 @@ func LeadGoGate(w base.World, args []string) base.Result {
 		before := g.record()
 		g.plan(packages)
 		g.queue = goGateOrder(g.queue, before)
+		g.useMemory() // before the readings and the clock begin: neither holds the making
 
 		over, read := make(chan struct{}), make(chan goGateBoxRead, 1)
 		if len(g.queue) > 0 {

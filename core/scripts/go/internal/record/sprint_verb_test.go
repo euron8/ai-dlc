@@ -857,18 +857,19 @@ func TestSprintEdgesRefusals(t *testing.T) {
 
 func TestSprintIntensity(t *testing.T) {
 	x := newWorld(t)
+	slot := func(n int) string { return filepath.Dir(x.abs(sprintSlotRel(SprintPlanning, n))) }
 	x.put(implView, "sprint: 4\nstatus: x\nvalidation_intensity: low\n")
 	x.put(planView, "sprint: 4\nstatus: x\n")
 	x.put(sprintSlotRel(SprintPlanning, 3), "sprint: 3\nstatus: done\nvalidation_intensity: high\n")
 	x.put(sprintSlotRel(SprintImplementation, 3), "sprint: 3\nstatus: done\nvalidation_intensity: other\n")
-	if got, from, found, err := SprintIntensity(x.w, x.w.Root, 3); err != nil || !found || got != "high" || !strings.HasSuffix(from, sprintSlotRel(SprintPlanning, 3)) {
-		t.Fatalf("sprint 3: %q %s %v %v", got, from, found, err)
+	if got, from, _, err := SprintIntensity(x.w, slot(3), "3"); err != nil || got != "high" || !strings.HasSuffix(from, sprintSlotRel(SprintPlanning, 3)) {
+		t.Fatalf("sprint 3: %q %s %v", got, from, err)
 	}
 	// The first file that holds the sprint answers, an empty value included.
-	if got, from, found, _ := SprintIntensity(x.w, x.w.Root, 4); !found || got != "" || !strings.HasSuffix(from, planView) {
-		t.Fatalf("sprint 4: %q %s %v", got, from, found)
+	if got, from, _, _ := SprintIntensity(x.w, slot(4), "4"); got != "" || !strings.HasSuffix(from, planView) {
+		t.Fatalf("sprint 4: %q %s", got, from)
 	}
-	if _, _, found, _ := SprintIntensity(x.w, x.w.Root, 9); found {
+	if _, from, unread, err := SprintIntensity(x.w, slot(9), "9"); from+unread != "" || err != nil {
 		t.Fatal("a sprint no file holds was found")
 	}
 }
