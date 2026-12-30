@@ -139,6 +139,13 @@ func decidePass(s Schema, profileName, passPath, text, override string) (plan st
 	if !ok {
 		return plan, 1, fmt.Sprintf("terminal pass %s's provenance block is malformed", passPath)
 	}
+	if twice := Clashes(s, plan.Block.Body); len(twice) > 0 {
+		fix := "Write the next pass, which gives the key once"
+		if plan.OneShot { // no pass follows it
+			fix = "Have the reviewer give the key once in its block, with the value the review ran with"
+		}
+		return plan, 1, fmt.Sprintf("terminal pass %s: %s. %s, then stamp again", passPath, twice[0], fix)
+	}
 	plan.Pass = f
 	plan.Verdict = f.Get("verdict")
 
@@ -280,12 +287,13 @@ func storyArtifact(s Schema, text string) string {
 	return f.Get("artifact")
 }
 
-// backfill writes the id into the pass: the first "tool_use_id:" line of the block that was read gets the
-// id, and no other byte of the pass changes. raw is the pass as it is on disk and text the same pass as
-// Text returns it, which is what the block's offsets count in. changed is false when the block has no such
-// line at the start of a line.
+// backfill writes the id into the pass: every "tool_use_id:" line of the block that was read gets the id,
+// for one left as it was would give the key two values, and no other byte of the pass changes. raw is the
+// pass as it is on disk and text the same pass as Text returns it, which is what the block's offsets count
+// in. changed is false when the block has no such line at the start of a line.
 func backfill(raw []byte, text string, b Block, tid string) (out []byte, changed bool) {
 	from, to := rawOffset(raw, b.Start), rawOffset(raw, b.End)
+	kept := 0 // the bytes of raw that out holds, as they were or rewritten
 	const key = "tool_use_id:"
 	for i := from; i < to; i++ {
 		atLineStart := i == from || raw[i-1] == '\n' || raw[i-1] == '\r'
@@ -297,14 +305,15 @@ func backfill(raw []byte, text string, b Block, tid string) (out []byte, changed
 			end++
 		}
 		line := key + " " + tid
-		if string(raw[i:end]) == line {
-			return raw, false
+		if string(raw[i:end]) != line {
+			out = append(append(out, raw[kept:i]...), line...)
+			kept = end
 		}
-		out = append(out, raw[:i]...)
-		out = append(out, line...)
-		return append(out, raw[end:]...), true
 	}
-	return raw, false
+	if kept == 0 {
+		return raw, false
+	}
+	return append(out, raw[kept:]...), true
 }
 
 // rawOffset turns an offset in a text Text returned into the offset of the same place in the file's

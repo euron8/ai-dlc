@@ -136,9 +136,16 @@ func leadStep(w base.World, verb string, run func(d *leadDesk) (map[string]strin
 	return base.Result{Exit: 1, Values: values}
 }
 
-// read reads a file that may not be there; anything else that keeps it from being read is an error.
-func (d *leadDesk) read(path string) (leadFile, error) {
-	b, err := d.W.FS.ReadFile(path)
+// read reads a file that may not be there, a path the caller typed among them; anything else that keeps it from being read is an error.
+func (d *leadDesk) read(path string) (leadFile, error) { return leadRead(path, d.W.FS.ReadFile) }
+
+// readPlain is read for a name that a listing gave, or one inside a listed directory: a pipe there is an error and is never opened.
+func (d *leadDesk) readPlain(path string) (leadFile, error) {
+	return leadRead(path, func(p string) ([]byte, error) { return base.ReadPlain(d.W.FS, p) })
+}
+
+func leadRead(path string, from func(path string) ([]byte, error)) (leadFile, error) {
+	b, err := from(path)
 	if err != nil {
 		if base.NothingThere(err) {
 			return leadFile{}, nil
@@ -148,9 +155,9 @@ func (d *leadDesk) read(path string) (leadFile, error) {
 	return leadFile{b, true}, nil
 }
 
-// first is a file's first line, "" when the file is not there.
+// first is the first line of a file in a release's directory, "" when the file is not there.
 func (d *leadDesk) first(path string) (string, error) {
-	f, err := d.read(path)
+	f, err := d.readPlain(path)
 	line, _, _ := strings.Cut(string(f.Data), "\n")
 	return line, err
 }
@@ -203,7 +210,7 @@ func (d *leadDesk) held() ([]leadHeld, error) {
 			continue
 		}
 		dir := d.Home + "/" + n
-		f, err := d.read(dir + "/" + leadStampFile)
+		f, err := d.readPlain(dir + "/" + leadStampFile)
 		if err != nil {
 			return nil, err
 		}

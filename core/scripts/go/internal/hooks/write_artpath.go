@@ -327,7 +327,7 @@ func writeArtpathMarked(w base.World, marks string) map[string]string {
 		if st, err := w.FS.Stat(marks + "/" + name); err != nil || !st.IsDir {
 			continue
 		}
-		b, _ := w.FS.ReadFile(marks + "/" + name + "/path")
+		b, _ := base.ReadPlain(w.FS, marks+"/"+name+"/path")
 		marked[name] = strings.TrimSuffix(string(b), "\n")
 	}
 	return marked

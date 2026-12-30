@@ -127,7 +127,7 @@ var (
 	suppressCatRE     = regexp.MustCompile(`^\[[^\]]*\]`)
 	suppressDigitsRE  = regexp.MustCompile(`[0-9]+`)
 	suppressDecision  = regexp.MustCompile(`DP-[0-9]+-[0-9]+`)
-	suppressStampRE   = regexp.MustCompile(`[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}`)
+	suppressStampRE   = regexp.MustCompile(`[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?`)
 	suppressProceedRE = regexp.MustCompile(`[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}`)
 )
 

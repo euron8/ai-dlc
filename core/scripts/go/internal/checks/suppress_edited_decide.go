@@ -51,7 +51,7 @@ func (j *suppressJudge) edited(g suppressGate) {
 		if now, ok := suppressWindow(r.Expires); ok && wasOK && now > was {
 			grown = append(grown, fmt.Sprintf("its lifetime was %d gates and reads %d", was, now))
 		}
-		if r.Auth > had.Authorized {
+		if r.Auth > had.Authorized && !suppressSameTurn(r.Auth, had.Authorized) {
 			grown = append(grown, fmt.Sprintf("its authorization time was %s and reads %s", had.Authorized, r.Auth))
 		}
 		if grown == nil {

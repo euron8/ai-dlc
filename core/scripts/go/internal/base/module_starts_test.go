@@ -52,7 +52,6 @@ var startsUnmarked = []struct {
 		"internal/basetest/repo.go":               1,
 		"internal/checks/artpath_test.go":         1,
 		"internal/checks/conserve_test.go":        1,
-		"internal/hooks/life_postcompact_test.go": 1,
 		"internal/release/backlog_rotate_test.go": 1,
 		"internal/release/lead_hook_test.go":      1,
 		"internal/release/lead_lab_test.go":       1,

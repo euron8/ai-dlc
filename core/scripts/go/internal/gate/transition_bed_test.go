@@ -28,6 +28,7 @@ type transitionBed struct {
 	t    *testing.T
 	w    base.World
 	c    *basetest.Control
+	asks func(base.Cmd) base.Out // the World's own, which remembers no answer
 	tree string
 	base string
 	sha  string // the first commit past base
@@ -53,7 +54,7 @@ func newTransitionBed(t *testing.T) *transitionBed {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := &transitionBed{t: t, w: w, c: c, tree: filepath.Join(tmp, "dev")}
+	b := &transitionBed{t: t, w: w, c: c, asks: w.Run, tree: filepath.Join(tmp, "dev")}
 	b.w.Run = rememberFixed(w.Run)
 	if m := transitionMade; m.root != "" {
 		copyTree(t, m.root, w.Root)

@@ -4,11 +4,12 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/prov"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/shard"
 )
 
-// The three arms on how the terminal pass was dispatched. They run for the gate's verdict alone, and judge the
+// Arms K, K2 and K3 ask how the terminal pass was dispatched. They run for the gate's verdict alone, and judge the
 // terminal pass alone: a pass written after it the right way clears them.
 
 func (r *convRun) convKLast() convPass { return r.passes[len(r.passes)-1] }
@@ -16,14 +17,51 @@ func (r *convRun) convKLast() convPass { return r.passes[len(r.passes)-1] }
 // convKReopen clears a pass whose directory holds no sound map record.
 const convKReopen = "open the next pass with `ai-dlc " + shard.PartDirVerb + "`, which writes the record, review the artifact again and write it as the next pass number."
 
-// convArmK: a pass over a directory of two or more files is the merge of a sharded review.
+// convArmTwice: the last pass gives no key two values. An earlier pass that does is named and refuses nothing: to
+// correct it can move a count that the pass after it was judged by.
+func (r *convRun) convArmTwice() *base.Result {
+	for i, p := range r.passes {
+		twice, err := convTwice(r.w, p.Data)
+		if err != nil && i < len(r.passes)-1 {
+			r.say("NOTE (A): %s gives a key twice, and which keys count cannot be told: %v. A later pass stands after it, so it refuses nothing.", convBase(p.File), err)
+			continue
+		}
+		if err != nil {
+			return r.convHFault("%s gives a key twice, and which keys count cannot be told: %v", convBase(p.File), err)
+		}
+		for _, c := range twice {
+			if i < len(r.passes)-1 {
+				r.say("NOTE (A): %s: %s. The series reads the first. A later pass stands after it, so it refuses nothing.", convBase(p.File), c)
+				continue
+			}
+			r.fail("A", p.File, "in the last pass "+c.String()+". Fix: write the next pass, and give the key once in it.")
+		}
+	}
+	return nil
+}
+
+// convTwice is the keys that a block of a file gives with two different values.
+func convTwice(w base.World, data []byte) ([]prov.Clash, error) {
+	return prov.ClashesIn(mergeAdvLines(data), func() (prov.Schema, error) { return prov.LoadSchema(w) })
+}
+
+// convArmK: a pass over a directory of two or more files is the merge of a sharded review, and a pass that one
+// adversary wrote names what it reviewed: without that name nothing can tell whether it was a directory.
 func (r *convRun) convArmK() *base.Result {
 	p := r.convKLast()
 	if convKHasIDs(ConvBlockField(p.Data, "shard_tool_use_ids")) {
 		return nil
 	}
 	name := convBase(p.File)
-	dir, err := convKFind(r.w, p.File, convKFirstArtifact(p.Data), true)
+	token := convKFirstArtifact(p.Data)
+	if token == "" || token[0] == '#' || prov.Unfilled(token) {
+		saw := name + " carries no shard_tool_use_ids and does not say in `artifact` what it reviewed"
+		if stamp, ok := r.convKBinds("K", convKRelease, saw); ok {
+			r.fail("K", p.File, saw+". The series opened ("+r.passes[0].At+") after "+convKRelease+" was installed ("+stamp+"), so a pass over a directory of stories is owed in shards, and this one cannot be told from it. Fix: review the artifact again and write the next pass number, with its path in `artifact`.")
+		}
+		return nil
+	}
+	dir, err := convKFind(r.w, p.File, token, true)
 	if err != nil {
 		return r.convHFault("arm K: the artifact of %s cannot be looked at: %v", name, err)
 	}

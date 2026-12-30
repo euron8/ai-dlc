@@ -136,6 +136,16 @@ func (x *openKit) open(label string, exit int, outcome string, prints ...string)
 	return out
 }
 
+// underivable asks head, which the verb asks once the retro branch is cut, about the sprint branch as it is now, and expects
+// no head for that reason.
+func (x *openKit) underivable(label, reason string) {
+	x.t.Helper()
+	o := retroOpening{w: retroWorld(x.w), branch: "sprint", n: "7", retro: "ai-dlc/retro/sprint-7", trunk: x.squash}
+	if head, from, why, err := o.head("sprint"); err != nil || head != "" || !strings.Contains(why, reason) {
+		x.t.Errorf("%s: %q %q %q %v, want %q", label, head, from, why, err, reason)
+	}
+}
+
 // retry goes back to the sprint branch and drops the retro branch.
 func (x *openKit) retry() {
 	x.t.Helper()
@@ -183,14 +193,11 @@ func TestRetroOpenByRecord(t *testing.T) {
 		}
 		return run(c)
 	}
-	x.open("no record and gh fails", 1, "underivable", "gh fallback: gh pr list exited non-zero")
-	x.retry()
+	x.underivable("no record and gh fails", "gh fallback: gh pr list exited non-zero")
 	gh = base.Out{Err: os.ErrNotExist}
-	x.open("no gh", 1, "underivable", "gh fallback: gh unavailable")
-	x.retry()
+	x.underivable("no gh", "gh fallback: gh unavailable")
 	gh = base.Out{Stdout: []byte("12 " + x.head + " " + x.squash + "\n")}
-	x.open("gh names a merge that is not the fork", 1, "underivable", "not exactly one merged PR from sprint has merge commit ")
-	x.retry()
+	x.underivable("gh names a merge that is not the fork", "not exactly one merged PR from sprint has merge commit ")
 	x.record("")
 	x.put("late", "1\n")
 	x.commit("late")
@@ -208,31 +215,29 @@ func TestRetroOpenRecordRefused(t *testing.T) {
 	x.retry()
 	x.put(deployMergeRel("7"), "12 "+x.head+" "+x.head+"\n")
 	x.commit("another squash")
-	x.open("a squash that is not on the trunk", 1, "underivable", "squash "+x.head+" of #12 is not on origin/main")
-	x.retry()
+	x.underivable("a squash that is not on the trunk", "squash "+x.head+" of #12 is not on origin/main")
 	x.put(deployMergeRel("7"), "12 "+openA+" "+x.squash+"\n")
 	x.commit("another head")
-	x.open("a head that is nowhere", 1, "underivable", "not local and not fetchable")
-	x.retry()
+	x.underivable("a head that is nowhere", "not local and not fetchable")
 	x.put(deployMergeRel("7"), "12 "+x.squash+" "+x.squash+"\n")
 	x.commit("a head of another line")
-	x.open("a head that is not on the branch", 1, "underivable", "is not an ancestor of the sprint tip")
+	x.underivable("a head that is not on the branch", "is not an ancestor of the sprint tip")
 
 	x = openNew(t, true, basetest.OnlyThisTest)
 	x.put(deployMergeRel("7")+"/x", "12\n")
 	x.commit("a directory")
-	x.open("a record that is a directory", 1, "underivable", "it is no file but a tree")
+	x.underivable("a record that is a directory", "it is no file but a tree")
 
 	x = openNew(t, true, basetest.OnlyThisTest)
 	x.git("update-index", "--add", "--cacheinfo", "160000,"+openA+","+deployMergeRel("7"))
 	x.git("commit", "-q", "-m", "a submodule")
-	x.open("a record that is a submodule", 1, "underivable", "it is no file but a commit")
+	x.underivable("a record that is a submodule", "it is no file but a commit")
 }
 
 // The pull request GitHub names is taken when its head has the content of its merge commit.
 func TestRetroOpenByGitHub(t *testing.T) {
 	basetest.Beside(t)
-	x := openNew(t, false, basetest.BetweenRuns)
+	x := openNew(t, false, basetest.OnlyThisTest)
 	// The trunk's merge commit is the sprint's own fork point: the branch went on from it.
 	x.git("reset", "-q", "--hard", x.squash)
 	x.put("late", "1\n")
@@ -248,9 +253,8 @@ func TestRetroOpenByGitHub(t *testing.T) {
 	if got := x.carried(); got != "late" {
 		t.Errorf("carried %q", got)
 	}
-	x.retry()
 	rows += "13 " + x.head + " " + openC + "\n"
-	x.open("one that cannot be compared", 1, "underivable", "merged PR(s) #13 from sprint descend from #12")
+	x.underivable("one that cannot be compared", "merged PR(s) #13 from sprint descend from #12")
 
 	y := openNew(t, true, basetest.OnlyThisTest)
 	y.git("reset", "-q", "--hard", y.squash)
@@ -264,7 +268,7 @@ func TestRetroOpenByGitHub(t *testing.T) {
 		}
 		return run(c)
 	}
-	y.open("a head without the merge's content", 1, "underivable", "differs from the tree of merge commit "+y.squash+" of #12")
+	y.underivable("a head without the merge's content", "differs from the tree of merge commit "+y.squash+" of #12")
 }
 
 func TestRetroOpenHeld(t *testing.T) {

@@ -14,14 +14,15 @@ import (
 	"ai-dlc/internal/steer"
 )
 
-// EscResolutionVerb is the rule on escalations the record says the operator decided. Its three forms:
+// EscResolutionVerb is the rule on escalations the record says the operator decided. Its four forms:
 // `accepted` (does the escalation file hold an operator authorization with the shape of a citation),
-// `releases CORE-EDIT <path>` (does a timed decision release that edit) and `sprint <N>` (the gate rule:
+// `releases CORE-EDIT <path>` (does a timed decision release that edit), `entry <header>` (escEntryCited: is every citation of
+// one entry the operator's, a captured answer accepted) and `sprint <N>` (the gate rule:
 // every such entry of the sprint, and every suppression in force, is backed by words the operator sent at
 // the cited time or by a timed decision they let pass, and no hard block was relabelled as the lead's own).
 const EscResolutionVerb = base.EscalationResolutionVerb
 
-const escResolutionUsage = "accepted | releases CORE-EDIT <path> | sprint <N> [--escalations <file>] [--transcript <file>] [--dir <directory>]"
+const escResolutionUsage = "accepted | releases CORE-EDIT <path> | sprint <N> [--escalations <file>] [--transcript <file>] [--dir <directory>] | entry '<header>' --dir <directory>"
 
 func init() {
 	base.Register(base.Verb{Name: EscResolutionVerb, Usage: escResolutionUsage, Run: EscResolution})
@@ -172,6 +173,8 @@ func EscResolution(w base.World, args []string) base.Result {
 		return escReleases(w, args[2])
 	case "sprint":
 		return escSprint(w, args[1:])
+	case "entry":
+		return escEntryCited(w, args[1:])
 	}
 	return base.Usage(w, EscResolutionVerb)
 }
@@ -316,7 +319,7 @@ func escCorpus(w base.World, transcript, dir string) (steer.Corpus, bool, error)
 	return steer.Corpus{}, false, nil
 }
 
-// escNamesTranscript says whether a directory has a transcript, a file that can be read, under a name that does not open
+// escNamesTranscript says whether a directory has a transcript, a plain file that can be read, under a name that does not open
 // with a dot. steer.HoldsTranscript also counts a directory of such a name, and the corpus then read holds the dot-named
 // files beside it. Where such a directory and no such file is there, this alone refuses a citation that a dot-named file
 // bears out.
@@ -327,6 +330,9 @@ func escNamesTranscript(w base.World, dir string) bool {
 	}
 	for _, name := range names {
 		if strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".jsonl") {
+			continue
+		}
+		if st, err := w.FS.Stat(dir + "/" + name); err != nil || !st.IsRegular {
 			continue
 		}
 		if _, err := w.FS.ReadTail(dir+"/"+name, 0); err == nil {

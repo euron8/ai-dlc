@@ -86,7 +86,7 @@ func ArchFanout(w base.World, args []string) base.Result {
 		if loose[p] {
 			late++
 		}
-		data, err := w.FS.ReadFile(retroAt(w, p))
+		data, err := base.ReadPlain(w.FS, retroAt(w, p))
 		if base.NothingThere(err) {
 			gone++ // the index still holds it
 			continue

@@ -28,7 +28,7 @@ func (d *leadDesk) liveGates() (live []string, dead int, err error) {
 		if !ok {
 			continue
 		}
-		f, err := d.read(d.Common + "/" + n)
+		f, err := d.readPlain(d.Common + "/" + n)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -515,7 +515,7 @@ func (d *leadDesk) stampAgain(r *leadRelease, branch, version, main string, held
 	if version == "" {
 		ask.Version = r.Version
 	}
-	f, err := d.read(r.Dir + "/members")
+	f, err := d.readPlain(r.Dir + "/members")
 	if err != nil {
 		return nil, err
 	}
@@ -528,7 +528,7 @@ func (d *leadDesk) stampAgain(r *leadRelease, branch, version, main string, held
 		return nil, fmt.Errorf("%s does not name the members and the subject", r.Dir)
 	}
 	ask.Subject = leadPlainSubject(subject, r.Version)
-	if f, err = d.read(r.Dir + "/candidates"); err != nil {
+	if f, err = d.readPlain(r.Dir + "/candidates"); err != nil {
 		return nil, err
 	}
 	ask.Candidates = leadMemberNames(f)

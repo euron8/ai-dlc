@@ -54,6 +54,12 @@ func operAckPut(t *testing.T, path, text string) {
 func newOperAckRig(t *testing.T, lines ...string) *operAckRig {
 	t.Helper()
 	w, c := basetest.World(t)
+	return operAckRigOver(t, w, c, lines...)
+}
+
+// operAckRigOver is newOperAckRig's rig over a project that is there.
+func operAckRigOver(t *testing.T, w base.World, c *basetest.Control, lines ...string) *operAckRig {
+	t.Helper()
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

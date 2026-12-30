@@ -24,6 +24,19 @@ type writeDerivBench struct {
 func writeDerivNew(t *testing.T) writeDerivBench {
 	t.Helper()
 	w, c := writeWorld(t)
+	return writeDerivOver(t, w, c)
+}
+
+// writeDerivNewToChange is writeDerivNew for a test that then changes the repository with git itself.
+func writeDerivNewToChange(t *testing.T, why basetest.WhyChange) writeDerivBench {
+	t.Helper()
+	w, c := writeTestWorldToChange(t, why, basetest.Installed())
+	writeSkillDir(t, w)
+	return writeDerivOver(t, w, c)
+}
+
+func writeDerivOver(t *testing.T, w base.World, c *basetest.Control) writeDerivBench {
+	t.Helper()
 	b := writeDerivBench{t, w, c, t.TempDir()}
 	c.SetEnv("TMPDIR", b.tmp)
 	return b

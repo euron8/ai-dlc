@@ -49,12 +49,15 @@ func convSceneOver(t *testing.T, w base.World, c *basetest.Control) *convScene {
 }
 
 // convSceneDeclaration is the harness-origin declaration this tree ships.
-func convSceneDeclaration(t *testing.T) string {
+func convSceneDeclaration(t *testing.T) string { return convSceneSchema(t, "harness-origin.json") }
+
+// convSceneSchema is a file of core/schemas as this tree ships it.
+func convSceneSchema(t *testing.T, name string) string {
 	t.Helper()
 	d, err := os.Getwd()
 	for ; err == nil; d = filepath.Dir(d) {
 		for _, rel := range []string{"core/schemas", ".claude" + "/schemas"} {
-			if b, e := os.ReadFile(filepath.Join(d, rel, "harness-origin.json")); e == nil {
+			if b, e := os.ReadFile(filepath.Join(d, rel, name)); e == nil {
 				return string(b)
 			}
 		}
@@ -62,7 +65,7 @@ func convSceneDeclaration(t *testing.T) string {
 			break
 		}
 	}
-	t.Fatal("no harness-origin declaration above the test")
+	t.Fatal("no " + name + " above the test")
 	return ""
 }
 

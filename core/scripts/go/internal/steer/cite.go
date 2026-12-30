@@ -66,7 +66,7 @@ func newCiter(w base.World, c Corpus, since string) (*citer, error) {
 	if ci.o, err = c.open(w, ci.since); err != nil {
 		return nil, err
 	}
-	ci.rd = newReader(w, origin)
+	ci.rd = newReader(w, origin, ci.o.single)
 	return ci, nil
 }
 

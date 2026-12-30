@@ -17,7 +17,7 @@ func mergeReviewReadable(w base.World, path string) (data []byte, there bool, er
 		return nil, true, nil
 	}
 	if err == nil {
-		data, err = w.FS.ReadFile(path)
+		data, err = base.ReadPlain(w.FS, path)
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("%s cannot be read: %w", path, err)

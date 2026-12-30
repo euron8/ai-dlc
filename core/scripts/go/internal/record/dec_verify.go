@@ -225,7 +225,7 @@ func (r *decRun) recordsNaming() (named []string, err error) {
 			continue
 		}
 		f := filepath.Join(dir, name)
-		b, err := r.w.FS.ReadFile(f)
+		b, err := base.ReadPlain(r.w.FS, f)
 		if err != nil {
 			return nil, errors.New(f + " could not be read")
 		}

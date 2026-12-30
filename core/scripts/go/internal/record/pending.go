@@ -102,7 +102,7 @@ func PendingOverlap(w base.World, h PendingHold) bool {
 		if !pendingOther(name, h.Session, h.ToolUse) {
 			continue
 		}
-		data, err := w.FS.ReadFile(filepath.Join(PendingDir(w), name))
+		data, err := base.ReadPlain(w.FS, filepath.Join(PendingDir(w), name))
 		if err != nil {
 			continue // cleared since the listing, or not a marker
 		}

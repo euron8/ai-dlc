@@ -133,8 +133,8 @@ A `HARD_BLOCK` is put on that route when it is filed, with your recommendation, 
 the work it blocks waits. A value or an action only the operator can supply has no
 recommendation to wait on: it stays open until they supply it.
 
-1. File the decision's own entry with `**Filed at step:** <current_step_file of the snapshot>`,
-   and on the block's `(Recommended)` line put the literal its record needs, copied whole
+1. File the decision's own entry with `scripts/ai-dlc/go/ai-dlc decision file`
+   (`rule-bodies/rule-11.md`), and on the block's `(Recommended)` line put the literal its record needs, copied whole
    (one line may carry several):
 
    | Record | `verify --release` | Literal on the `(Recommended)` line |

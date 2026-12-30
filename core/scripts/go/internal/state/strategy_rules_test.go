@@ -59,7 +59,7 @@ func strategyReal(t *testing.T, spoil [3]string, opts ...basetest.Option) (w bas
 		plan + "/spec/.memlog.md":                              "- (capability) CAP-1 LR-S1-1\n",
 		plan + "/prd.md":                                       "- FR-1 (CAP-1)\n",
 		plan + "/stories-adversarial-p1.md": "# pass\n<!-- SKILL_INVOCATION_" + "PROVENANCE v1\nverdict: EXIT_CONDITION_MET\nfindings_critical: 0\nfindings_major: 0\n" +
-			"invoked_at: 2026-05-01T01:00:00Z\nSKILL_INVOCATION_" + "PROVENANCE_END -->\nbody\n",
+			"artifact: docs/gone.md\ninvoked_at: 2026-05-01T01:00:00Z\nSKILL_INVOCATION_" + "PROVENANCE_END -->\nbody\n",
 		"talk/none.txt": "x\n",
 	}
 	if spoil[0] != "" {

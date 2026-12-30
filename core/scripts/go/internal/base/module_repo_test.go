@@ -43,7 +43,6 @@ var startsPastTheWorld = map[string]int{
 	"internal/checks/mutate_test.go":               1,
 	"internal/checks/scope_test.go":                2,
 	"internal/checks/spec_names_rows_test.go":      2,
-	"internal/hooks/life_postcompact_test.go":      1,
 	"internal/hooks/shcmd_advisor_test.go":         1,
 	"internal/hooks/write_artpath_test.go":         2,
 	"internal/hooks/write_deriv_test.go":           1,

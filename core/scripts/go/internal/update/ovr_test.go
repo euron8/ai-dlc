@@ -33,17 +33,25 @@ func ovrText(what string) string {
 	return "---\nbase_sha:  " + sha + "\n---\nline four\n" + line + "\nsix\nseven\neight\nnine\nten\neleven\n" + end + "\nlast\n"
 }
 
+// ovrMade is a project that has committed the override and another file.
+var ovrMade = basetest.Prepare(func(m *basetest.Making) error {
+	t, w := preparing{}, m.World
+	put(t, w.Root, ovrName, ovrText("H"))
+	put(t, w.Root, "other", "x")
+	gitMade(w, w.Root, "add", "-A")
+	gitMade(w, w.Root, "commit", "-qm", "one")
+	return nil
+}, basetest.Installed())
+
 // ovrPlay runs the steps in a project of its own and returns the record's row after each write that is recorded,
 // the index stamp as "-" or "stamp N", N counting the different ones.
 func ovrPlay(t *testing.T, steps string) []string {
 	t.Helper()
-	w, p := openProj(t)
+	w, _, _ := ovrMade.CopyToChange(t, basetest.BetweenRuns)
+	p, err := ProjOpen(w, w.Root)
+	must(t, err)
 	r := p.Root()
 	at := filepath.Join(r, ovrName)
-	put(t, r, ovrName, ovrText("H"))
-	put(t, r, "other", "x")
-	git(t, w, r, "add", "-A")
-	git(t, w, r, "commit", "-qm", "one")
 	set := func(what string) {
 		if what == "" {
 			must(t, os.RemoveAll(at))
@@ -89,10 +97,11 @@ func ovrPlay(t *testing.T, steps string) []string {
 	return rows
 }
 
+// ovrSteps has no row that another row begins with: the longer one compares the same writes.
 var ovrSteps = []string{
-	"merge:M", "stamp:S", "retire", "write:O merge:MO", "write:O stamp:SO", "write:O retire",
-	"merge:M stamp:SM", "merge:M stamp:SM retire", "merge:M write:MO retire", "merge:M write:MO merge:MOS", "merge:M write:H merge:M", "merge:M write:C merge:CS",
-	"merge:M write:C stamp:CS", "merge:M checkout write:C stamp:CS", "merge:M add stamp:SM", "merge:M commit stamp:SM", "merge:M write:O merge:MO",
+	"retire", "write:O merge:MO", "write:O retire",
+	"merge:M stamp:SM retire", "merge:M write:MO retire", "merge:M write:MO merge:MOS", "merge:M write:H merge:M", "merge:M write:C merge:CS",
+	"merge:M write:C stamp:CS", "merge:M add stamp:SM", "merge:M commit stamp:SM", "merge:M write:O merge:MO",
 	"stamp:S write:C stamp:CS", "stamp:SM write:C stamp:CS", "stamp:SM write:SC stamp:TC", "stamp:S write:SO stamp:TO", "stamp:S checkout write:O stamp:SO",
 	"write:O stamp:SO stamp:TO", "write:O stamp:SO merge:MO", "write:O stamp:SO write:H stamp:S", "merge:M retire write:H merge:M", "merge:M retire write:O merge:MO",
 	"write:O add write:H retire", "merge:M add retire", "merge:M write:C retire", "merge:M checkout merge:M", "merge:MS write:C stamp:CS",
@@ -235,7 +244,7 @@ func TestOvrMergeText(t *testing.T) {
 // path from the top, finds nothing there, and writes the row as unsure.
 func TestOvrRecordBelowTheTop(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	root := filepath.Join(w.Root, "sub/project")
 	put(t, root, "o", ovrText("H"))
 	git(t, w, w.Root, "add", "-A")

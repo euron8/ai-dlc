@@ -79,49 +79,69 @@ func (r *lifeRig) row0() {
 	r.asked()
 }
 
-// lifeMade is the .git directory of a repository a handoff test starts from, by name: file to bytes. It is made once and copied,
-// and names a remote that is gone: nothing here talks to one.
+// lifeMade is the .git directory of a repository a handoff test starts from, by name: file to bytes. It is made once, in a rig of its
+// own, and every test gets a copy. It names a remote that is gone: nothing here talks to one.
 var lifeMade = map[string]map[string][]byte{}
 
-// repo is the pushed repository, which each layout has its own of.
-func (r *lifeRig) repo(layout string) {
+// lifeMaking is a rig that a repository of lifeMade is made in. What it commits is its own files, so it holds those of a test's rig.
+func lifeMaking(t *testing.T, opts ...basetest.Option) *lifeRig {
+	t.Helper()
+	return newLifeRigToChange(t, basetest.OtherChange("made once for the process and copied without starting git, where a copy of a preparation refreshes the index"), opts...)
+}
+
+// repo is the pushed repository, which each layout has its own of. The options are the rig's.
+func (r *lifeRig) repo(opts ...basetest.Option) {
 	r.t.Helper()
-	r.put(r.w.Root+"/work.txt", "one\n")
-	r.made(layout, func() {
-		r.git("symbolic-ref", "HEAD", "refs/heads/main")
-		r.git("add", "-A")
-		r.git("commit", "-q", "-m", "first")
-		r.git("remote", "add", "origin", filepath.Join(r.t.TempDir(), "remote.git"))
-		r.git("update-ref", "refs/remotes/origin/main", "HEAD")
-		r.git("branch", "-q", "--set-upstream-to=origin/main")
+	work := func(r *lifeRig) { r.put(r.w.Root+"/work.txt", "one\n") }
+	work(r)
+	r.made(map[bool]string{true: "installed", false: "distribution"}[len(opts) > 0], func() *lifeRig {
+		m := lifeMaking(r.t, opts...)
+		work(m)
+		m.git("symbolic-ref", "HEAD", "refs/heads/main")
+		m.git("add", "-A")
+		m.git("commit", "-q", "-m", "first")
+		m.git("remote", "add", "origin", filepath.Join(r.t.TempDir(), "remote.git"))
+		m.git("update-ref", "refs/remotes/origin/main", "HEAD")
+		m.git("branch", "-q", "--set-upstream-to=origin/main")
+		return m
 	})
 }
 
 // ahead commits new.txt on top of what is pushed, in a rig of the distribution that has changed nothing yet.
 func (r *lifeRig) ahead() {
 	r.t.Helper()
-	r.put(r.w.Root+"/new.txt", "x\n")
-	r.made("ahead", func() {
-		r.git("add", "-A")
-		r.git("commit", "-q", "-m", "second")
+	work := func(r *lifeRig) { r.put(r.w.Root+"/new.txt", "x\n") }
+	work(r)
+	r.made("ahead", func() *lifeRig {
+		m := lifeMaking(r.t)
+		m.repo()
+		m.asked()
+		work(m)
+		m.git("add", "-A")
+		m.git("commit", "-q", "-m", "second")
+		return m
 	})
 }
 
-// made lays the repository of this name down in place of the rig's, or has build make it there the first time.
-func (r *lifeRig) made(name string, build func()) {
+// made lays the repository of this name down in place of the rig's. The first time, build makes it in the rig it returns.
+func (r *lifeRig) made(name string, build func() *lifeRig) {
 	r.t.Helper()
-	dir := filepath.Join(r.w.Root, ".git")
-	if lifeMade[name] != nil {
-		if err := os.RemoveAll(dir); err != nil {
-			r.t.Fatal(err)
-		}
-		for p, data := range lifeMade[name] {
-			r.put(filepath.Join(dir, p), string(data))
-		}
-		return
+	if lifeMade[name] == nil {
+		lifeMade[name] = build().kept()
 	}
-	build()
-	made := map[string][]byte{}
+	dir := filepath.Join(r.w.Root, ".git")
+	if err := os.RemoveAll(dir); err != nil {
+		r.t.Fatal(err)
+	}
+	for p, data := range lifeMade[name] {
+		r.put(filepath.Join(dir, p), string(data))
+	}
+}
+
+// kept is every file of the rig's .git directory but the hooks, by its path there.
+func (r *lifeRig) kept() map[string][]byte {
+	r.t.Helper()
+	dir, made := filepath.Join(r.w.Root, ".git"), map[string][]byte{}
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -139,7 +159,7 @@ func (r *lifeRig) made(name string, build func()) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	lifeMade[name] = made
+	return made
 }
 
 // asked is what the session of a handoff holds beside its repository.
@@ -153,9 +173,20 @@ func (r *lifeRig) asked() {
 // newLifeHandoff is a session whose operator asked for a handoff, with every step of it done.
 func newLifeHandoff(t *testing.T, opts ...basetest.Option) *lifeRig {
 	t.Helper()
-	r := newLifeRig(t, opts...)
-	lifeSeriesIs(t, lifeSeries{})
-	r.repo(map[bool]string{true: "installed", false: "distribution"}[len(opts) > 0])
+	return newLifeRig(t, opts...).handoff(opts...)
+}
+
+// newLifeHandoffToChange is newLifeHandoff, in the distribution's layout, for a test that then changes the repository with git itself.
+func newLifeHandoffToChange(t *testing.T, why basetest.WhyChange) *lifeRig {
+	t.Helper()
+	return newLifeRigToChange(t, why).handoff()
+}
+
+// handoff brings a new rig to a handoff with every step done. The options are the rig's.
+func (r *lifeRig) handoff(opts ...basetest.Option) *lifeRig {
+	r.t.Helper()
+	lifeSeriesIs(r.t, lifeSeries{})
+	r.repo(opts...)
 	r.asked()
 	return r
 }
@@ -251,9 +282,12 @@ func TestLifeGuardHolds(t *testing.T) {
 		{"the earliest first", []func(*lifeRig){ahead, func(r *lifeRig) { r.put(r.w.Root+"/more.txt", "x\n") }, silent, marker}, "step 2's commit has NOT landed", "step 2: the commit has not landed; step 3: the push has not landed; step 4: no delimited resume block; step 5"},
 	} {
 		r := same
-		if slices.Contains([]string{"work not committed", "not pushed", "never pushed", "the earliest first"}, c.name) { // git answers otherwise
+		switch {
+		case c.name == "never pushed": // a branch of its own
+			r = newLifeHandoffToChange(t, basetest.OnlyThisTest)
+		case slices.Contains([]string{"work not committed", "not pushed", "the earliest first"}, c.name): // git answers otherwise
 			r = newLifeHandoff(t)
-		} else {
+		default:
 			r.row0()
 		}
 		for _, set := range c.set {
@@ -473,7 +507,7 @@ func TestLifeGuardPushRefused(t *testing.T) {
 // verb that reads the refusal pauses and says stop, and the stop that follows is let go. It is held before the verb has
 // run, whoever raised a pause, when what it printed is not in the lead's own calls, and once nothing refuses.
 func TestLifeGuardRefusedBelow(t *testing.T) {
-	r := newLifeHandoff(t)
+	r := newLifeHandoffToChange(t, basetest.OnlyThisTest)
 	r.ahead()
 	below := r.git("rev-parse", "HEAD")
 	path, err := record.PrepushRecordPath(r.w, r.w.Root)
@@ -561,7 +595,7 @@ func TestLifeGuardRefusedBelow(t *testing.T) {
 // With no marker, the handoff commit holds work and no repair of the refused commit below it: the verb pauses, and the stop
 // that follows is let go. Once a push of HEAD went through the hook, it is held.
 func TestLifeGuardRefusedBelowNoMarker(t *testing.T) {
-	r := newLifeHandoff(t)
+	r := newLifeHandoffToChange(t, basetest.OnlyThisTest)
 	r.ahead()
 	path, err := record.PrepushRecordPath(r.w, r.w.Root)
 	if err != nil {

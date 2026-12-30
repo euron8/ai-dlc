@@ -25,6 +25,9 @@ func mergeAdvLoopRead(w base.World, m mergeAdvMapped, set mergeAdvSetFound) (out
 		}
 		s.ModTime = info.ModTime
 		s.Parsed = mergeAdvHdrParse(s.Data, m.Cite(), m.Other())
+		if s.Twice, err = convTwice(w, mergeAdvHdrText(s.Data)); err != nil {
+			return nil, mergeAdvMainCannot("%s gives a key twice, and which keys count cannot be told: %v", s.Path, err)
+		}
 		s.MarkerN, s.Marked = mergeAdvHdrMarkerN(s.Data)
 		out = append(out, s)
 	}

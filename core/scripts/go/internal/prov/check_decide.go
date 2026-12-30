@@ -110,6 +110,9 @@ func decideCheck(in checkInput) checkAnswer {
 			continue
 		}
 		parsed = append(parsed, f)
+		for _, c := range Clashes(s, b.Body) {
+			out = append(out, find(RuleField, b.Line, "block #%d: %s. Give the key once", idx, c))
+		}
 		for _, spec := range s.Fields {
 			if !spec.Required {
 				continue

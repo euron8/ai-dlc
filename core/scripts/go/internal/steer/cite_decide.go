@@ -93,10 +93,10 @@ func AuthRowQuote(line string) string {
 	return longest
 }
 
-var authRowTimeRe = regexp.MustCompile(`[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2})?`)
+var authRowTimeRe = regexp.MustCompile(`[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?(Z|[+-][0-9]{2}:?[0-9]{2})?`)
 
-// AuthRowTime is the time an operator-authorization line states: the first full timestamp on its first
-// line that holds one, "" when it holds none.
+// AuthRowTime is the time an operator-authorization line states: the first date with a time of day, to the minute at least,
+// on its first line that holds one; "" when it holds none. A time to the minute is that minute.
 func AuthRowTime(line string) string {
 	for _, l := range strings.Split(line, "\n") {
 		if m := authRowTimeRe.FindString(l); m != "" {
@@ -104,6 +104,44 @@ func AuthRowTime(line string) string {
 		}
 	}
 	return ""
+}
+
+// AuthSlot is one citation of an operator-authorization line, `<time> | "<quote>"`: the quote is what stands between the
+// marks directly after the bar, and no other quoted text of the line stands in for it.
+type AuthSlot struct {
+	At     string // the time nearest before the bar, "" when a date with a time of day does not stand there
+	Quote  string
+	Quoted bool // false: no closed quote stands directly after the bar
+}
+
+// AuthRowSlots are the citations of one operator-authorization line, in order. The first bar opens one whatever stands
+// around it. A later bar, outside every citation's quote, opens one when a quote follows it or a time stands before it;
+// any other is a bar of the prose.
+func AuthRowSlots(line string) []AuthSlot {
+	var out []AuthSlot
+	before := ""
+	for {
+		head, rest, bar := strings.Cut(line, "|")
+		before += head
+		if !bar {
+			return out
+		}
+		s := AuthSlot{}
+		if all := authRowTimeRe.FindAllString(before, -1); len(all) > 0 {
+			s.At = all[len(all)-1]
+		}
+		opened, marked := strings.CutPrefix(strings.TrimLeft(rest, " \t"), `"`)
+		if marked {
+			if quote, after, closed := strings.Cut(opened, `"`); closed {
+				s.Quote, s.Quoted, rest = quote, true, after
+			}
+		}
+		if marked || s.At != "" || len(out) == 0 {
+			out = append(out, s)
+			before = ""
+		}
+		line = rest
+	}
 }
 
 // answerBlock is the answers one result block gives, and the tool use it replies to.

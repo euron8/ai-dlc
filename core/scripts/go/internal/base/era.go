@@ -44,7 +44,7 @@ func eraOpen(w World, sprintDir, stem, pass string) (opening int, ok bool, unrea
 	first, err := w.FS.Stat(eraShardDir(sprintDir, stem, 1))
 	note(err)
 	opening, file := eraOpening(sprintDir, stem, marked, err == nil && first.IsDir)
-	text, err := w.FS.ReadFile(file)
+	text, err := ReadPlain(w.FS, file)
 	note(err)
 	if err != nil || !eraMarked(string(text)) {
 		return 0, false, unread

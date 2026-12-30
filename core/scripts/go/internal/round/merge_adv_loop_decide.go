@@ -20,8 +20,9 @@ type mergeAdvLoopShard struct {
 	Parsed    MergeAdvParsed
 	ModTime   time.Time
 	Marked    bool
-	MarkerN   string // the count its completion marker declares
-	ID        string // the dispatch that wrote it, "" when no row says
+	MarkerN   string       // the count its completion marker declares
+	Twice     []prov.Clash // the keys its header gives with two values
+	ID        string       // the dispatch that wrote it, "" when no row says
 }
 
 // mergeAdvLoopSum is what the shards add up to.
@@ -64,6 +65,9 @@ func mergeAdvLoopMarks(shards []mergeAdvLoopShard, dir string) (marked []string,
 // refusal ends the shard.
 func mergeAdvLoopHeader(sum *mergeAdvLoopSum, s mergeAdvLoopShard, axis, writes string) (v mergeAdvHdrValues, refusal string) {
 	if v, refusal = mergeAdvHdrCore(s.Parsed, s.Path, axis); refusal != "" {
+		return v, refusal
+	}
+	if refusal = mergeAdvHdrTwice(s.Path, s.Twice); refusal != "" {
 		return v, refusal
 	}
 	sum.Divergent = sum.Divergent || v.Divergent

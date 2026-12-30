@@ -17,7 +17,7 @@ import (
 func TestFrameInheritedRepository(t *testing.T) {
 	frameSet(t, "derivation-capture", evPost, 1, writeDeriv)
 	frameSet(t, "commit-inflight-guard", evPre, 1, shcmdCommitRow)
-	b := writeDerivNew(t)
+	b := writeDerivNewToChange(t, basetest.OnlyThisTest)
 	b.put("data.txt", "one\n")
 	b.git(b.w.Root, "add", "-A")
 	b.git(b.w.Root, "commit", "-q", "-m", "x")

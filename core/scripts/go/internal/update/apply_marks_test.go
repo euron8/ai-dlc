@@ -29,6 +29,16 @@ func TestApplyMarkLines(t *testing.T) {
 	}
 }
 
+// mergeOwedKept is an applied update that left the project's own one.sh to be merged.
+var mergeOwedKept = settled(func(k *newerKit) (remote, said string) {
+	k.at(k.from, k.b)
+	put(k.t, k.w.Root, pullScripts+"one.sh", "one mine\n")
+	k.commit()
+	remote = k.github()
+	k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+	return remote, ""
+})
+
 // The marks of a conflict reach no commit of the update, whenever they come into a file that it merged.
 func TestConflictMarksAreHeld(t *testing.T) {
 	const marks = "<<<<<<< ours\none mine\n=======\none 2\n>>>>>>> theirs\n"
@@ -48,13 +58,7 @@ func TestConflictMarksAreHeld(t *testing.T) {
 	for _, when := range []string{"before the finish", "after it, and recorded"} {
 		t.Run(when, func(t *testing.T) {
 			basetest.Beside(t)
-			k := newNewerKit(t)
-			k.t = t
-			k.at(k.from, k.b)
-			put(t, k.w.Root, one, "one mine\n")
-			k.commit()
-			k.github()
-			k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+			k, _, _ := mergeOwedKept.kit(t)
 			if when == "before the finish" {
 				put(t, k.w.Root, one, marks)
 				settled(k, "the finish", rowOf(t, k.rows(k.types("held", []string{PullFinishVerb, k.b, k.th}, 1)), "finish-conflict-marks"), PullFinishVerb)

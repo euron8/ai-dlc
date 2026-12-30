@@ -6,6 +6,7 @@ import "ai-dlc/internal/base"
 // other verbs reaches one of them.
 func (r *convRun) convGateArms() []func() *base.Result {
 	return []func() *base.Result{
+		r.convArmTwice,
 		r.convArmK, r.convArmK2, r.convArmK3,
 		r.convArmN, r.convArmR, r.convArmL,
 		r.convArmH, r.convArmJ2,

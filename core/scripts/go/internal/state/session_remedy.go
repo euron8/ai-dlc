@@ -329,7 +329,7 @@ type sessionMarkerUnread struct{ error }
 
 // logged is what the remedy's log holds, and the moves it lists under sha.
 func (r *sessionRemedy) logged(sha string) (string, []sessionPair, error) {
-	log, err := r.w.FS.ReadFile(r.log)
+	log, err := base.ReadPlain(r.w.FS, r.log)
 	if err != nil && !base.NothingThere(err) {
 		return "", nil, err
 	}
@@ -338,7 +338,7 @@ func (r *sessionRemedy) logged(sha string) (string, []sessionPair, error) {
 
 // standing is the sha the marker names and how HEAD stands to it; no marker is a stale one.
 func (r *sessionRemedy) standing() (string, sessionMarkerMode, error) {
-	data, err := r.w.FS.ReadFile(r.marker)
+	data, err := base.ReadPlain(r.w.FS, r.marker)
 	if err != nil {
 		if base.NothingThere(err) {
 			return "", sessionMarkerStale, nil

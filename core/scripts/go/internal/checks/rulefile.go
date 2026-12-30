@@ -300,7 +300,7 @@ func rulefileDormant(w base.World) (rulefileClass, error) {
 	}
 	gh := rulefileOnPath(w, "gh")
 	for _, n := range names {
-		data, err := w.FS.ReadFile(w.Root + "/" + dir + "/" + n)
+		data, err := base.ReadPlain(w.FS, w.Root+"/"+dir+"/"+n)
 		if err != nil {
 			return c, err
 		}

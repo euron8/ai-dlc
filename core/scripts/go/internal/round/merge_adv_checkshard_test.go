@@ -71,7 +71,13 @@ func TestMergeAdvCheckShardFiles(t *testing.T) {
 	stories := []string{mergeAdvCSTestSprint + "/stories/a.md", "one", mergeAdvCSTestSprint + "/stories/b.md", "two"}
 	sib := "/shards/stories-p2/1.md"
 	other := mergeAdvCSTestSeal(sound("bmad-review", "bmad-other"), 1)
+	schema := []string{"core/schemas/provenance-block.json", convSceneSchema(t, "provenance-block.json")}
+	const twice = ": `mode` is given twice with different values"
 	mergeAdvCSTestRun(t, stories, []mergeAdvCSTest{
+		{name: "a mode twice", files: schema, shard: "stories-p2/2.md", text: sound("mode: sharded", "mode: sharded\nmode: subagent"), n: 1, exit: 1, want: "REFUSED: " + path + twice},
+		{name: "a mode twice beside another refusal", files: schema, shard: "stories-p2/2.md", text: sound("mode: sharded", "mode: sharded\nmode: subagent"), n: 2, exit: 1, want: "counting the shard's findings\nREFUSED: " + path + twice},
+		{name: "the same mode twice", shard: "stories-p2/2.md", text: sound("mode: sharded", "mode: sharded\nmode: sharded # again"), n: 1, want: "SHARD-OK\n"},
+		{name: "a mode twice and no schema", shard: "stories-p2/2.md", text: sound("mode: sharded", "mode: sharded\nmode: subagent"), n: 1, exit: 2, warn: "which keys count cannot be told"},
 		{name: "sound", shard: "stories-p2/2.md", text: sound(), n: 1, want: "SHARD-OK\n"},
 		{name: "sound, its own marker", shard: "stories-p2/02.md", text: sound("## Notes\ntext\n", "seat-complete: s findings=1\n"), n: 7, want: "SHARD-OK\n"},
 		{name: "count", shard: "stories-p2/2.md", text: sound(), n: 2, exit: 1, want: "REFUSED: " + path + " ends in 'seat-complete: ... findings=2'"},
@@ -160,6 +166,7 @@ func TestMergeAdvCheckShardDocument(t *testing.T) {
 func TestMergeAdvCheckShardPlace(t *testing.T) {
 	basetest.Beside(t)
 	alone := mergeAdvHdrTestShard(t, "bmad-review", "bmad-advanced-elicitation", "verdict: EXIT_CONDITION_MET\n", "")
+	schema := []string{"core/schemas/provenance-block.json", convSceneSchema(t, "provenance-block.json")}
 	mergeAdvCSTestRun(t, nil, []mergeAdvCSTest{
 		{name: "draft", shard: "arch-p1/1.md.draft", want: "SKIP: 1.md.draft is a draft; only a shard is checked\n"},
 		{name: "stranger", shard: "arch-p1/notes.md", want: "SKIP: notes.md is not a shard name; the shard-set walk is the merge's\n"},
@@ -171,6 +178,7 @@ func TestMergeAdvCheckShardPlace(t *testing.T) {
 		{name: "not under shards", files: []string{mergeAdvCSTestSprint + "/shards/x", ""}, shard: "../arch-p1/1.md", want: "is not under a shards/ directory"},
 		{name: "elicitation, sound", shard: "arch-elicitation/1.md", text: alone, want: "SKIP: arch-elicitation is an elicitation shard dir; no merge reads it -- the self-only checks ran and passed (check_header (elicitation axis))"},
 		{name: "elicitation, a zero byte", shard: "arch-elicitation/1.md", text: alone + "\x00", exit: 1, want: " holds a zero byte; "},
+		{name: "elicitation, a mode twice", files: schema, shard: "arch-elicitation/1.md", text: strings.Replace(alone, "mode: sharded", "mode: sharded\nmode: subagent", 1), exit: 1, want: "`mode` is given twice"},
 		{name: "elicitation, refused", shard: "arch-elicitation/1.md", text: mergeAdvHdrTestShard(t), exit: 1, want: "declares a verdict"},
 	})
 }

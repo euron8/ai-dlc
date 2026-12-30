@@ -930,8 +930,8 @@ func TestDecReplacedRowsNameRegisteredVerbs(t *testing.T) {
 			t.Errorf("row %q is not in the table", r.Form)
 		}
 	}
-	if verbs != 5 || notes != 4 {
-		t.Fatalf("%d rows with a verb and %d with a note, want 5 and 4", verbs, notes)
+	if verbs != 6 || notes != 4 {
+		t.Fatalf("%d rows with a verb and %d with a note, want 6 and 4", verbs, notes)
 	}
 	x := newWorld(t)
 	if _, _, errOut := x.run("decision release"); !strings.Contains(errOut, "not built") {

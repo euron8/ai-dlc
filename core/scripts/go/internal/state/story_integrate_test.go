@@ -1,6 +1,7 @@
 package state
 
 import (
+	"bufio"
 	"errors"
 	"os"
 	"path/filepath"
@@ -65,6 +66,19 @@ var (
 	// storyIntegrateTwoStories has s2 beside it, with a file of its own too.
 	storyIntegrateTwoStories = basetest.Prepare(func(m *basetest.Making) error {
 		return errors.Join(storyIntegrateFirst(m), storyIntegrateBranch(m.World, "s1", "one.txt", "1\n"), storyIntegrateBranch(m.World, "s2", "two.txt", "2\n"))
+	})
+	// storyIntegrateWays has old/a on sprint, and from there a branch for each kind of name a story can bring: file, dir and
+	// name add ig1, d/f and d, gone has a file old in place of the directory. s2 is a story that nothing keeps out.
+	storyIntegrateWays = basetest.Prepare(func(m *basetest.Making) error {
+		err := errors.Join(storyIntegrateFirst(m), sessionTestCommit(m.World, "old", map[string]string{"old/a": "a\n"}))
+		for _, b := range [][2]string{{"file", "ig1"}, {"dir", "d/f"}, {"name", "d"}, {"gone", "old"}} {
+			err = errors.Join(err, sessionTestGits(m.World, []string{"checkout", "-q", "-b", b[0], "sprint"}))
+			if b[0] == "gone" {
+				err = errors.Join(err, sessionTestGits(m.World, []string{"rm", "-q", "-r", "old"}))
+			}
+			err = errors.Join(err, sessionTestCommit(m.World, b[0], map[string]string{b[1]: "story\n"}))
+		}
+		return errors.Join(err, storyIntegrateBranch(m.World, "s2", "two.txt", "2\n"))
 	})
 	// storyIntegrateSubmodule has main and sprint hold another repository at the first of its three commits, under sub.
 	// That repository is the place "src".
@@ -166,12 +180,59 @@ func (f *storyIntegrateWorldT) run(exit int, args ...string) (stdout, stderr str
 	return stdout, stderr
 }
 
+// merge runs the verb from its merges on, for a test whose subject is a merge or its undo, and returns what it printed. What
+// comes before them (ready, strategy, unfinished), what comes after them and the RESULT line are left out: the tests that
+// call run or the program hold those. The tree is on sprint, and fit for the verb.
+func (f *storyIntegrateWorldT) merge(exit int, branches ...string) (stdout, stderr string) {
+	f.t.Helper()
+	got := storyIntegrateMerges(f.w, branches)
+	stdout, stderr = f.c.Stdout()[f.seen:], f.c.Stderr()[f.errs:]
+	f.seen, f.errs = len(f.c.Stdout()), len(f.c.Stderr())
+	if got != exit {
+		f.t.Errorf("%q: exit %d, want %d\n%s%s", branches, got, exit, stdout, stderr)
+	}
+	if exit == 2 && stderr == "" {
+		f.t.Errorf("%q: a refusal said nothing", branches)
+	}
+	return stdout, stderr
+}
+
+// storyIntegrateMerges is the step merges of the verb, with what ready finds out for it, and the exit the verb gives its end.
+func storyIntegrateMerges(w base.World, branches []string) int {
+	w = base.GitWorld(w)
+	r := &storyIntegrateRun{w: w, a: storyIntegrateArgs{Branches: branches, Onto: "sprint"}, top: w.Root, onRef: "refs/heads/sprint"}
+	head, err := r.commit("HEAD")
+	if r.head = head; err == nil {
+		err = r.merges()
+	}
+	if err != nil {
+		return storyRefuse(w, "%s: %v", StoryIntegrateVerb, err).Exit
+	}
+	return min(r.findings, 1)
+}
+
+// asked is a run of the verb whose questions a test puts one at a time.
+func (f *storyIntegrateWorldT) asked() *storyIntegrateRun {
+	return &storyIntegrateRun{w: base.GitWorld(f.w), top: f.w.Root}
+}
+
 // untouched runs args, which must be refused with words, and asserts that HEAD and the tree are as before.
 func (f *storyIntegrateWorldT) untouched(words string, args ...string) {
 	f.t.Helper()
+	f.refused(words, args, f.run)
+}
+
+// unmerged is untouched for a run that begins at the merges.
+func (f *storyIntegrateWorldT) unmerged(words string, branches ...string) {
+	f.t.Helper()
+	f.refused(words, branches, f.merge)
+}
+
+func (f *storyIntegrateWorldT) refused(words string, args []string, run func(int, ...string) (string, string)) {
+	f.t.Helper()
 	look := func() string { return f.git("rev-parse", "HEAD") + f.git("status", "--porcelain") }
 	before := look()
-	if stdout, stderr := f.run(2, args...); !strings.Contains(stderr, words) || stdout != "" {
+	if stdout, stderr := run(2, args...); !strings.Contains(stderr, words) || stdout != "" {
 		f.t.Errorf("%q: %q %q, want %q", args, stdout, stderr, words)
 	}
 	if after := look(); after != before {
@@ -294,8 +355,8 @@ func TestStoryIntegrateMergeRefused(t *testing.T) {
 	f := storyIntegrateCopy(t, storyIntegrateOneStory)
 	f.put("one.txt", "mine\n")
 	head := f.git("rev-parse", "HEAD")
-	out, stderr := f.run(1, "--onto", "sprint", "s1")
-	if !strings.HasPrefix(out, "CONFLICT s1\nRESULT FAIL 1 ") || !strings.Contains(stderr, "one.txt") {
+	out, stderr := f.merge(1, "s1")
+	if out != "CONFLICT s1\n" || !strings.Contains(stderr, "one.txt") {
 		t.Errorf("%q %q", out, stderr)
 	}
 	if f.get("one.txt") != "mine\n" || f.git("rev-parse", "HEAD") != head {
@@ -314,7 +375,7 @@ func TestStoryIntegrateBrokenHistory(t *testing.T) {
 	if err := os.Remove(f.path(".git/objects/" + sha[:2] + "/" + sha[2:])); err != nil {
 		t.Fatal(err)
 	}
-	f.untouched("cannot tell whether s2 is in HEAD", "--onto", "sprint", "s2")
+	f.unmerged("cannot tell whether s2 is in HEAD", "s2")
 }
 
 // Must-not 16: MERGED means a merge commit in HEAD. A configuration that asks for merges without one does not
@@ -336,7 +397,7 @@ func TestStoryIntegrateMergedIsCommitted(t *testing.T) {
 	if err := os.Chmod(f.path(".git/hooks/post-merge"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	out, stderr := f.run(2, "--onto", "sprint", "s1")
+	out, stderr := f.merge(2, "s1")
 	if out != "" || !strings.Contains(stderr, "did not end in a commit") || strings.Contains(stderr, "not undone") {
 		t.Errorf("%q %q", out, stderr)
 	}
@@ -595,14 +656,25 @@ func TestStoryIntegrateSuiteAfterConflict(t *testing.T) {
 }
 
 // signalled starts a merge of s1 and ends the run with a signal where git merge would have run; at does what git
-// had done by then. more is arguments beside the merge's.
-func (f *storyIntegrateWorldT) signalled(at func(git func(base.Cmd) base.Out, merge base.Cmd), more ...string) {
+// had done by then. The run begins at the merges.
+func (f *storyIntegrateWorldT) signalled(at func(git func(base.Cmd) base.Out, merge base.Cmd)) {
 	f.t.Helper()
-	f.signalledAt("merge", at, more...)
+	f.signalledAt("merge", at)
 }
 
 // signalledAt ends the run where the git command of that name would have run.
-func (f *storyIntegrateWorldT) signalledAt(word string, at func(git func(base.Cmd) base.Out, k base.Cmd), more ...string) {
+func (f *storyIntegrateWorldT) signalledAt(word string, at func(git func(base.Cmd) base.Out, k base.Cmd)) {
+	f.t.Helper()
+	f.signalledIn(func(w base.World) { storyIntegrateMerges(w, []string{"s1"}) }, word, at)
+}
+
+// signalledWhole is signalled for the whole verb. more is arguments beside the merge's.
+func (f *storyIntegrateWorldT) signalledWhole(at func(git func(base.Cmd) base.Out, merge base.Cmd), more ...string) {
+	f.t.Helper()
+	f.signalledIn(func(w base.World) { StoryIntegrate(w, append(more, "--onto", "sprint", "s1")) }, "merge", at)
+}
+
+func (f *storyIntegrateWorldT) signalledIn(verb func(base.World), word string, at func(git func(base.Cmd) base.Out, k base.Cmd)) {
 	f.t.Helper()
 	run := f.w.Run
 	w := f.w
@@ -617,7 +689,7 @@ func (f *storyIntegrateWorldT) signalledAt(word string, at func(git func(base.Cm
 	}
 	go func() {
 		defer func() { ended <- -1 }() // the verb ended, or a test helper did, before the signal
-		StoryIntegrate(w, append(more, "--onto", "sprint", "s1"))
+		verb(w)
 	}()
 	if exit := <-ended; exit != 143 {
 		f.t.Errorf("exit %d", exit)
@@ -650,7 +722,11 @@ func TestStoryIntegrateSignalMidMerge(t *testing.T) {
 			t.Fatal(err)
 		}
 		head, shared := f.git("rev-parse", "HEAD"), f.get("shared.txt")
-		f.signalled(func(git func(base.Cmd) base.Out, merge base.Cmd) {
+		signalled := f.signalled
+		if c == conflict {
+			signalled = func(at func(func(base.Cmd) base.Out, base.Cmd)) { f.signalledWhole(at) }
+		}
+		signalled(func(git func(base.Cmd) base.Out, merge base.Cmd) {
 			switch c {
 			case conflict:
 				if out := git(merge); out.Exit != 1 || !f.merging() {
@@ -676,7 +752,12 @@ func TestStoryIntegrateSignalMidMerge(t *testing.T) {
 		if _, err := os.Stat(f.path("empty")); err != nil && c == files {
 			t.Errorf("%s: a directory that was there is gone", c)
 		}
-		if c != conflict {
+		switch c {
+		case files:
+			if out, _ := f.merge(0, "s1"); out != "MERGED s1\n" || f.get("new/deep/a_new") != "story\n" {
+				t.Errorf("%s: %q", c, out)
+			}
+		case index: // and by the whole verb
 			if out, _ := f.run(0, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "MERGED s1\nRESULT PASS ") || f.get("new/deep/a_new") != "story\n" {
 				t.Errorf("%s: %q", c, out)
 			}
@@ -740,7 +821,11 @@ func TestStoryIntegrateSignalOtherChange(t *testing.T) {
 			f.git("checkout", "-q", "-B", "sprint")
 			f.branch("s1", "sprint", name, "story\n")
 			head := f.git("rev-parse", "HEAD")
-			f.signalled(func(git func(base.Cmd) base.Out, merge base.Cmd) {
+			signalled := f.signalled
+			if name == "shared.txt" && index {
+				signalled = func(at func(func(base.Cmd) base.Out, base.Cmd)) { f.signalledWhole(at) }
+			}
+			signalled(func(git func(base.Cmd) base.Out, merge base.Cmd) {
 				f.written(git, merge, index)
 				if f.get(name) != "story\n" {
 					t.Error("git merge wrote nothing")
@@ -843,7 +928,7 @@ func TestStoryIntegrateNamedHEAD(t *testing.T) {
 		f.commit("s1")
 		f.git("checkout", "-q", "sprint", "--")
 		before := f.tree()
-		if out, stderr := f.run(1, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "CONFLICT s1 shared.txt\n") || stderr != "" {
+		if out, stderr := f.merge(1, "s1"); !strings.HasPrefix(out, "CONFLICT s1 shared.txt\n") || stderr != "" {
 			t.Errorf("story %v: %q %q", story, out, stderr)
 		}
 		if f.tree() != before || f.merging() || f.git("status", "--porcelain") != "" {
@@ -950,7 +1035,7 @@ func TestStoryIntegrateGitsOwnFiles(t *testing.T) {
 	}
 	list("sb")
 	before := f.tree()
-	if out, stderr := f.run(1, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "CONFLICT s1 .gitmodules\n") || stderr != "" {
+	if out, stderr := f.merge(1, "s1"); !strings.HasPrefix(out, "CONFLICT s1 .gitmodules\n") || stderr != "" {
 		t.Errorf("%q %q", out, stderr)
 	}
 	if f.tree() != before || f.merging() || f.git("status", "--porcelain") != "" {
@@ -971,7 +1056,7 @@ func TestStoryIntegrateGitsOwnFiles(t *testing.T) {
 	f.commit("mine")
 	f.put("log.txt", "one\r\ntwo\r\n")
 	f.git("add", "log.txt")
-	if out, stderr := f.run(1, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "CONFLICT s1 shared.txt\n") || stderr != "" || f.get("log.txt") != "one\r\ntwo\r\n" || f.git("status", "--porcelain") != "" {
+	if out, stderr := f.merge(1, "s1"); !strings.HasPrefix(out, "CONFLICT s1 shared.txt\n") || stderr != "" || f.get("log.txt") != "one\r\ntwo\r\n" || f.git("status", "--porcelain") != "" {
 		t.Errorf("%q %q %q, status %q", out, stderr, f.get("log.txt"), f.git("status", "--porcelain"))
 	}
 }
@@ -1002,7 +1087,7 @@ func TestStoryIntegrateAttributesHide(t *testing.T) {
 		}
 		return run(k)
 	}
-	if out, stderr := f.run(1, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "CONFLICT s1 ") || stderr != "" {
+	if out, stderr := f.merge(1, "s1"); !strings.HasPrefix(out, "CONFLICT s1 ") || stderr != "" {
 		t.Errorf("%q %q", out, stderr)
 	}
 	if f.tree() != before || f.git("status", "--porcelain") != "" {
@@ -1041,8 +1126,8 @@ func TestStoryIntegrateSubmoduleMoved(t *testing.T) {
 			text = "1\nmine\n"
 			f.put("sub/t", text)
 		}
-		out, stderr := f.run(1, "--onto", "sprint", "s0", "s1", "s2")
-		if !strings.HasPrefix(out, "MERGED s0\nCONFLICT s1 shared.txt\nMERGED s2\nRESULT FAIL 1 ") || stderr != "" {
+		out, stderr := f.merge(1, "s0", "s1", "s2")
+		if out != "MERGED s0\nCONFLICT s1 shared.txt\nMERGED s2\n" || stderr != "" {
 			t.Errorf("dirty %v: %q %q", dirty, out, stderr)
 		}
 		if f.get("sub/t") != text || f.git("-C", "sub", "rev-parse", "HEAD") != at[0] || f.get("shared.txt") != "sprint\n" {
@@ -1089,7 +1174,7 @@ func TestStoryIntegrateSubmoduleUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(f.path("sub"), 0o755) })
-	out, stderr := f.run(1, "--onto", "sprint", "s1", "s2")
+	out, stderr := f.merge(1, "s1", "s2")
 	if !strings.HasPrefix(out, "CONFLICT s1 shared.txt\nMERGED s2\n") || stderr != "" || f.get("shared.txt") != "sprint\n" {
 		t.Errorf("%q %q, shared.txt holds %q", out, stderr, f.get("shared.txt"))
 	}
@@ -1124,7 +1209,7 @@ func TestStoryIntegrateIndexTells(t *testing.T) {
 		}
 		return run(k)
 	}
-	out, stderr := f.run(1, "--onto", "sprint", "s1")
+	out, stderr := f.merge(1, "s1")
 	if !strings.HasPrefix(out, "CONFLICT s1 shared.txt\n") || stderr != "" || f.get("old.txt") == "<absent>" || f.get("shared.txt") != "sprint\n" {
 		t.Errorf("%q %q, status %q", out, stderr, f.git("status", "--porcelain"))
 	}
@@ -1152,6 +1237,11 @@ func storyIntegrateSignalInSuite(t *testing.T, old string) {
 	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	ends, err := os.OpenFile(pipe, os.O_RDWR, 0) // both ends, so that no open waits for the other side
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ends.Close()
 	pgid := 0
 	run := f.w.Run
 	w := f.w
@@ -1161,12 +1251,15 @@ func storyIntegrateSignalInSuite(t *testing.T, old string) {
 		}
 		return run(k)
 	}
-	go StoryIntegrate(w, []string{"--story-file", "story.md", "--suite", `echo part; sleep 600 & echo $(ps -o pgid= -p $$) >"$PIPE"; wait`, "--suite-summary", "sum"})
-	line, err := os.ReadFile(pipe) // answers when the suite has written its number
+	go func() {
+		StoryIntegrate(w, []string{"--story-file", "story.md", "--suite", `echo part; sleep 600 & echo $(ps -o pgid= -p $$) >"$PIPE"; wait`, "--suite-summary", "sum"})
+		ends.WriteString("0\n") // where it ended before its suite wrote, the test says so and does not wait
+	}()
+	line, err := bufio.NewReader(ends).ReadString('\n') // answers when the suite has written its number
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range strings.Trim(string(line), "\n ") {
+	for _, d := range strings.Trim(line, "\n ") {
 		pgid = pgid*10 + int(d-'0')
 	}
 	if pgid < 2 || syscall.Kill(-pgid, 0) != nil || len(f.logs()) != 1 {
@@ -1257,7 +1350,7 @@ func TestStoryIntegrateSignalNames(t *testing.T) {
 		if after := f.tree(); after != before || f.git("status", "--porcelain") != "" || f.c.Stderr() != "" {
 			t.Errorf("%s: status %q, said %q, the tree is\n%swas\n%s", c.name, f.git("status", "--porcelain"), f.c.Stderr(), after, before)
 		}
-		if out, _ := f.run(c.rerun, "--onto", "sprint", "s1"); c.rerun == 0 && !strings.HasPrefix(out, "MERGED s1\nRESULT PASS ") {
+		if out, _ := f.merge(c.rerun, "s1"); c.rerun == 0 && out != "MERGED s1\n" {
 			t.Errorf("%s: %q", c.name, out)
 		}
 	}
@@ -1293,63 +1386,85 @@ func (f *storyIntegrateWorldT) tree() string {
 }
 
 // Must-not 16 and 21: a file or a link of the caller's in the merge's way that git does not track, ignored or not,
-// has the branch reported and not merged. The merge is not started, so no signal can come to it, and the run goes on.
+// has the branch reported and not merged. The merge is not started, so no signal can come to it, and the run goes on:
+// one row runs the verb for that, and every row asks look, which the verb asks before each merge, in one tree.
 func TestStoryIntegrateInTheWay(t *testing.T) {
 	storySideBySide(t)
+	f := storyIntegrateCopy(t, storyIntegrateWays)
+	f.put(".git/info/exclude", "ig1\n")
+	f.put("ig1", "mine\n")
+	before, merges := f.tree(), 0
+	run := f.w.Run
+	f.w.Run = func(k base.Cmd) base.Out {
+		if len(k.Argv) > 1 && k.Argv[1] == "merge" {
+			merges++
+		}
+		return run(k)
+	}
+	out, stderr := f.run(1, "--onto", "sprint", "file")
+	if !strings.HasPrefix(out, "CONFLICT file\nRESULT FAIL 1 ") || !strings.Contains(stderr, ": ig1 is in the merge's way") {
+		t.Errorf("%q %q", out, stderr)
+	}
+	if after := f.tree(); after != before || merges != 0 {
+		t.Errorf("%d merges, the tree is\n%swas\n%s", merges, after, before)
+	}
+	f.put(".git/info/exclude", "") // a file that git does not ignore does not stop the run either
+	if out, _ := f.run(1, "--onto", "sprint", "file", "s2"); !strings.HasPrefix(out, "CONFLICT file\nMERGED s2\n") {
+		t.Errorf("%q", out)
+	}
+
 	outside := t.TempDir()
 	if err := os.WriteFile(outside+"/f", []byte("outside\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	link := func(f *storyIntegrateWorldT) {
-		if err := os.Symlink(outside, f.path("d")); err != nil {
+	f = storyIntegrateCopy(t, storyIntegrateWays)
+	r := f.asked()
+	at := map[string]string{}
+	for _, name := range []string{"HEAD", "file", "dir", "name", "gone"} {
+		sha, err := r.commit(name)
+		if err != nil || sha == "" {
+			t.Fatalf("%s: %q %v", name, sha, err)
+		}
+		at[name] = sha
+	}
+	for name, c := range map[string]struct{ branch, way, put string }{ // put is the file of the caller's, "" for a link under d
+		"a file":                                {"file", "ig1", "ig1"},
+		"a file for a directory":                {"dir", "d", "d"},
+		"a link for a directory":                {"dir", "d", ""},
+		"a link for a file":                     {"name", "d", ""},
+		"a file in a directory for a file":      {"name", "d/in/mine", "d/in/mine"},
+		"a file in HEAD's directory for a file": {"gone", "old/mine", "old/mine"},
+	} {
+		for ignore, text := range map[string]string{"ignored": "ig1\n/d\nmine\n", "not ignored": ""} {
+			for _, p := range []string{"ig1", "d", "old/mine"} { // each row's, whatever row came before
+				if err := os.RemoveAll(f.path(p)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.put(".git/info/exclude", text)
+			if c.put != "" {
+				f.put(c.put, "mine\n")
+			} else if err := os.Symlink(outside, f.path("d")); err != nil {
+				t.Fatal(err)
+			}
+			before := f.tree()
+			if _, way, err := r.look(c.branch, at["HEAD"], at[c.branch]); err != nil || way != c.way {
+				t.Errorf("%s, %s: %q %v", name, ignore, way, err)
+			}
+			if after := f.tree(); after != before {
+				t.Errorf("%s, %s: the tree is\n%swas\n%s", name, ignore, after, before)
+			}
+		}
+	}
+	// The nearest miss: with nothing of the caller's there, no branch has anything in its way.
+	for _, p := range []string{"ig1", "d", "old/mine"} {
+		if err := os.RemoveAll(f.path(p)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, c := range []struct {
-		name, file, way string
-		here            func(f *storyIntegrateWorldT)
-	}{
-		{"a file", "ig1", "ig1", func(f *storyIntegrateWorldT) { f.put("ig1", "mine\n") }},
-		{"a file for a directory", "d/f", "d", func(f *storyIntegrateWorldT) { f.put("d", "mine\n") }},
-		{"a link for a directory", "d/f", "d", link},
-		{"a link for a file", "d", "d", link},
-		{"a file in a directory for a file", "d", "d/in/mine", func(f *storyIntegrateWorldT) { f.put("d/in/mine", "mine\n") }},
-		{"a file in HEAD's directory for a file", "old", "old/mine", func(f *storyIntegrateWorldT) { f.put("old/mine", "mine\n") }},
-	} {
-		for _, ignored := range []bool{true, false} {
-			f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
-			f.put("old/a", "a\n")
-			f.commit("old")
-			f.git("checkout", "-q", "-b", "s1")
-			if c.file == "old" {
-				f.git("rm", "-q", "-r", "old")
-			}
-			f.put(c.file, "story\n")
-			f.commit("s1")
-			f.git("checkout", "-q", "sprint")
-			f.branch("s2", "main", "two.txt", "2\n")
-			if ignored {
-				f.put(".git/info/exclude", "ig1\n/d\nmine\n")
-			}
-			c.here(f)
-			before, merges := f.tree(), 0
-			run := f.w.Run
-			f.w.Run = func(k base.Cmd) base.Out {
-				if len(k.Argv) > 1 && k.Argv[1] == "merge" {
-					merges++
-				}
-				return run(k)
-			}
-			out, stderr := f.run(1, "--onto", "sprint", "s1")
-			if !strings.HasPrefix(out, "CONFLICT s1\nRESULT FAIL 1 ") || !strings.Contains(stderr, ": "+c.way+" is in the merge's way") {
-				t.Errorf("%s, ignored %v: %q %q", c.name, ignored, out, stderr)
-			}
-			if after := f.tree(); after != before || merges != 0 {
-				t.Errorf("%s, ignored %v: %d merges, the tree is\n%swas\n%s", c.name, ignored, merges, after, before)
-			}
-			if out, _ := f.run(1, "--onto", "sprint", "s1", "s2"); !strings.HasPrefix(out, "CONFLICT s1\nMERGED s2\n") {
-				t.Errorf("%s, ignored %v: %q", c.name, ignored, out)
-			}
+	for _, b := range []string{"file", "dir", "name", "gone"} {
+		if _, way, err := r.look(b, at["HEAD"], at[b]); err != nil || way != "" {
+			t.Errorf("%s, nothing there: %q %v", b, way, err)
 		}
 	}
 	if b, err := os.ReadFile(outside + "/f"); err != nil || string(b) != "outside\n" {
@@ -1370,7 +1485,7 @@ func TestStoryIntegrateNotInTheWay(t *testing.T) {
 		f.put(c[1], "a\n")
 		f.commit("s1")
 		f.git("checkout", "-q", "sprint")
-		if out, stderr := f.run(0, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "MERGED s1\n") || f.get(c[1]) != "a\n" {
+		if out, stderr := f.merge(0, "s1"); !strings.HasPrefix(out, "MERGED s1\n") || f.get(c[1]) != "a\n" {
 			t.Errorf("%v: %q %q", c, out, stderr)
 		}
 	}
@@ -1450,7 +1565,7 @@ func TestStoryIntegrateCannotLook(t *testing.T) {
 			}
 			return run(k)
 		}
-		f.untouched(words, "--onto", "sprint", "s1")
+		f.unmerged(words, "s1")
 	}
 }
 
@@ -1503,9 +1618,9 @@ func TestStoryIntegrateBlind(t *testing.T) {
 		{"a story file", "/story.md", false, 0, []string{"--story-file", "story.md"}},
 		{"the registry", "/ci-local", false, 0, []string{"--base", "main", "--registry", "ci-local"}},
 		{"the summary", "/sum", false, 0, append([]string{"--suite", "true", "--suite-summary", "sum"}, merge...)},
-		{"a file in the way", "/ci-local", false, 0, merge},
-		{"a new file", "/one.txt", true, 1, merge},
-		{"a file of a merge that stopped", "/shared.txt", true, 2, merge},
+		{"a file in the way", "/ci-local", false, 0, nil}, // these three begin at the merges
+		{"a new file", "/one.txt", true, 1, nil},
+		{"a file of a merge that stopped", "/shared.txt", true, 2, nil},
 	} {
 		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.git("checkout", "-q", "-b", "s1")
@@ -1529,9 +1644,14 @@ func TestStoryIntegrateBlind(t *testing.T) {
 			f.put("shared.txt", "story\n")
 			return base.Out{Exit: c.exit}
 		}
-		res := StoryIntegrate(w, c.args)
-		if res.Exit != 2 || !strings.Contains(f.c.Stderr(), "cannot look at "+c.path) || f.c.Stdout() != "" || f.git("rev-parse", "HEAD") != head {
-			t.Errorf("%s: exit %d, %q %q", c.name, res.Exit, f.c.Stdout(), f.c.Stderr())
+		var exit int
+		if c.args == nil {
+			exit = storyIntegrateMerges(w, []string{"s1"})
+		} else {
+			exit = StoryIntegrate(w, c.args).Exit
+		}
+		if exit != 2 || !strings.Contains(f.c.Stderr(), "cannot look at "+c.path) || f.c.Stdout() != "" || f.git("rev-parse", "HEAD") != head {
+			t.Errorf("%s: exit %d, %q %q", c.name, exit, f.c.Stdout(), f.c.Stderr())
 		}
 	}
 	f := storyIntegrateWorld(t)
@@ -1576,6 +1696,10 @@ func TestStoryIntegrateGitFails(t *testing.T) {
 			}
 			return run(k)
 		}
+		if word == "s1^{commit}" { // the merges ask it, the steps before them the others
+			f.unmerged("exit 128: fatal: broken", "s1")
+			continue
+		}
 		f.untouched("exit 128: fatal: broken", "--onto", "sprint", "s1")
 	}
 }
@@ -1606,7 +1730,7 @@ func TestStoryIntegrateCannotLookOn(t *testing.T) {
 	f.put("one.txt", "1\n")
 	f.commit("s1")
 	f.git("checkout", "-q", "sprint")
-	f.untouched("refusing to merge unrelated histories", "--onto", "sprint", "s1")
+	f.unmerged("refusing to merge unrelated histories", "s1")
 
 	if os.Getuid() == 0 {
 		t.Skip("every directory can be read")
@@ -1617,7 +1741,7 @@ func TestStoryIntegrateCannotLookOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(f.path("shut"), 0o755)
-	f.untouched("shut/one.txt: permission denied", "--onto", "sprint", "s1")
+	f.unmerged("shut/one.txt: permission denied", "s1")
 }
 
 // Must-not 16 and 21: HEAD has a file or a link where the story edits a file in a directory. The conflict is put
@@ -1640,13 +1764,13 @@ func TestStoryIntegrateDirectoryTurned(t *testing.T) {
 		}
 		f.commit("turned")
 		before := f.tree()
-		if out, stderr := f.run(1, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "CONFLICT s1 ") {
+		if out, stderr := f.merge(1, "s1"); !strings.HasPrefix(out, "CONFLICT s1 ") {
 			t.Errorf("link %v: %q %q", link, out, stderr)
 		}
 		if after := f.tree(); after != before || f.merging() || f.git("status", "--porcelain") != "" {
 			t.Errorf("link %v: status %q, the tree is\n%swas\n%s", link, f.git("status", "--porcelain"), after, before)
 		}
-		if out, _ := f.run(1, "--onto", "sprint", "s1", "s2"); !strings.HasPrefix(out, "CONFLICT s1 ") || !strings.Contains(out, "\nMERGED s2\n") {
+		if out, _ := f.merge(1, "s1", "s2"); !strings.HasPrefix(out, "CONFLICT s1 ") || !strings.Contains(out, "\nMERGED s2\n") {
 			t.Errorf("link %v: %q", link, out)
 		}
 	}
@@ -1718,7 +1842,7 @@ func TestStoryIntegrateSignalUntold(t *testing.T) {
 			if after := f.tree(); after != before || f.merging() || f.git("status", "--porcelain") != "" || said != "" {
 				t.Errorf("%s, %s: status %q, said %q, the tree is\n%swas\n%s", c.name, stop, f.git("status", "--porcelain"), said, after, before)
 			}
-			out, _ := f.run(c.exit, "--onto", "sprint", "s1")
+			out, _ := f.merge(c.exit, "s1")
 			if !strings.HasPrefix(out, c.answer) || f.merging() || f.git("status", "--porcelain") != "" || (f.get("f") == wrote) != (c.exit == 0) {
 				t.Errorf("%s, %s: %q", c.name, stop, out)
 			}
@@ -1754,7 +1878,7 @@ func TestStoryIntegrateLeftOutUntold(t *testing.T) {
 					t.Error(err)
 				}
 			})
-		} else if out, stderr := f.run(1, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "CONFLICT s1 f\n") || stderr != "" {
+		} else if out, stderr := f.merge(1, "s1"); !strings.HasPrefix(out, "CONFLICT s1 f\n") || stderr != "" {
 			t.Errorf("%+v: %q %q", c, out, stderr)
 		}
 		if _, err := os.Stat(f.path("f")); err != nil {
@@ -1784,7 +1908,7 @@ func TestStoryIntegrateBrokenProgram(t *testing.T) {
 	f.put("shared.txt", "sprint\n")
 	f.commit("mine")
 	before := f.tree()
-	if out, stderr := f.run(1, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "CONFLICT s1 shared.txt\n") || stderr != "" {
+	if out, stderr := f.merge(1, "s1"); !strings.HasPrefix(out, "CONFLICT s1 shared.txt\n") || stderr != "" {
 		t.Errorf("%q %q", out, stderr)
 	}
 	if f.tree() != before || f.git("status", "--porcelain") != "" {
@@ -1820,7 +1944,7 @@ func TestStoryIntegrateSignalSpelling(t *testing.T) {
 			if f.merging() || f.git("status", "--porcelain") != "" || f.c.Stderr() != "" || f.get("a.txt") != "a\n" || f.get("old/a") != "a\n" {
 				t.Errorf("%v, index %v: status %q, said %q", c, index, f.git("status", "--porcelain"), f.c.Stderr())
 			}
-			if out, stderr := f.run(0, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "MERGED s1\n") {
+			if out, stderr := f.merge(0, "s1"); !strings.HasPrefix(out, "MERGED s1\n") {
 				t.Errorf("%v, index %v: %q %q", c, index, out, stderr)
 			}
 		}
@@ -1839,7 +1963,7 @@ func TestStoryIntegrateSecondName(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := f.tree()
-	if out, stderr := f.run(1, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "CONFLICT s1\n") || !strings.Contains(stderr, ": b.txt is in the merge's way") || f.tree() != before {
+	if out, stderr := f.merge(1, "s1"); !strings.HasPrefix(out, "CONFLICT s1\n") || !strings.Contains(stderr, ": b.txt is in the merge's way") || f.tree() != before {
 		t.Errorf("%q %q", out, stderr)
 	}
 }
@@ -1879,7 +2003,7 @@ func TestStoryIntegrateModuleReplaced(t *testing.T) {
 		f := world()
 		f.put("sub/in/mine", "mine\n")
 		before := f.tree()
-		if out, stderr := f.run(1, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "CONFLICT s1\n") || !strings.Contains(stderr, ": sub/in/mine is in the merge's way") || f.tree() != before {
+		if out, stderr := f.merge(1, "s1"); !strings.HasPrefix(out, "CONFLICT s1\n") || !strings.Contains(stderr, ": sub/in/mine is in the merge's way") || f.tree() != before {
 			t.Errorf("link %v: %q %q", link, out, stderr)
 		}
 		f = world()
@@ -1892,7 +2016,7 @@ func TestStoryIntegrateModuleReplaced(t *testing.T) {
 		if after := f.tree(); after != before || f.c.Stderr() != "" {
 			t.Errorf("link %v: said %q, the tree is\n%swas\n%s", link, f.c.Stderr(), after, before)
 		}
-		if out, stderr := f.run(0, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "MERGED s1\n") {
+		if out, stderr := f.merge(0, "s1"); !strings.HasPrefix(out, "MERGED s1\n") {
 			t.Errorf("link %v: %q %q", link, out, stderr)
 		}
 	}
@@ -1926,7 +2050,7 @@ func TestStoryIntegrateModuleAdded(t *testing.T) {
 	f.module("sub")
 	f.git("checkout", "-q", "sprint")
 	f.put("sub/mine", "mine\n")
-	if out, stderr := f.run(0, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "MERGED s1\n") || f.get("sub/mine") != "mine\n" {
+	if out, stderr := f.merge(0, "s1"); !strings.HasPrefix(out, "MERGED s1\n") || f.get("sub/mine") != "mine\n" {
 		t.Errorf("%q %q", out, stderr)
 	}
 }
@@ -2011,7 +2135,7 @@ func TestStoryIntegrateSummaryBeforeSuite(t *testing.T) {
 			}
 		}
 		f := world()
-		f.signalled(func(git func(base.Cmd) base.Out, merge base.Cmd) { f.written(git, merge, true) }, suite...)
+		f.signalledWhole(func(git func(base.Cmd) base.Out, merge base.Cmd) { f.written(git, merge, true) }, suite...)
 		if f.c.Stderr() != "" {
 			t.Errorf("%s: said %q", c.name, f.c.Stderr())
 		}
@@ -2062,7 +2186,7 @@ func TestStoryIntegrateMergeDies(t *testing.T) {
 	world := func() *storyIntegrateWorldT { return storyIntegrateCopy(t, storyIntegrateTwoStories) }
 	f := world()
 	f.put(".git/config", f.get(".git/config")+"[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = /usr/bin/false\n")
-	f.untouched("git merge s1 ended with exit 128 and was undone: ", "--onto", "sprint", "s1", "s2")
+	f.unmerged("git merge s1 ended with exit 128 and was undone: ", "s1", "s2")
 	if f.merging() || f.get("one.txt") != "<absent>" {
 		t.Error("the merge was not undone")
 	}
@@ -2134,7 +2258,7 @@ func TestStoryIntegrateHidden(t *testing.T) {
 		if i%2 == 1 {
 			f.aged("x.txt")
 		}
-		if out, stderr := f.run(1, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "CONFLICT s1 shared.txt\n") || stderr != "" {
+		if out, stderr := f.merge(1, "s1"); !strings.HasPrefix(out, "CONFLICT s1 shared.txt\n") || stderr != "" {
 			t.Errorf("%s %q: %q %q", c.file, c.is, out, stderr)
 		}
 		if f.tree() != before || f.get("x.txt") != c.text || f.git("status", "--porcelain") != "" {
@@ -2157,7 +2281,7 @@ func TestStoryIntegrateHookHides(t *testing.T) {
 		if err := os.Chmod(f.path(".git/hooks/pre-merge-commit"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if _, stderr := f.run(2, "--onto", "sprint", "s1"); !strings.HasSuffix(stderr, "the sprint tree has uncommitted changes: [\"x.txt\"]\n") {
+		if _, stderr := f.merge(2, "s1"); !strings.HasSuffix(stderr, "the sprint tree has uncommitted changes: [\"x.txt\"]\n") {
 			t.Errorf("%q: %q", attributes, stderr)
 		}
 		if f.get("x.txt") != "ABC\n" || f.get(".gitattributes") != "# none\n" || f.merging() {
@@ -2191,12 +2315,12 @@ func TestStoryIntegrateStoppedDirectory(t *testing.T) {
 			return base.Out{Exit: 2}
 		}
 		if holds == "story\n" {
-			if out, _ := f.run(1, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "CONFLICT s1\n") || f.get("d/x") != "x\n" {
+			if out, _ := f.merge(1, "s1"); !strings.HasPrefix(out, "CONFLICT s1\n") || f.get("d/x") != "x\n" {
 				t.Errorf("%q, d/x holds %q", out, f.get("d/x"))
 			}
 			continue
 		}
-		if _, stderr := f.run(2, "--onto", "sprint", "s1"); !strings.HasSuffix(stderr, "the sprint tree has uncommitted changes: [\"d/x\"]\n") || f.get("d") != holds {
+		if _, stderr := f.merge(2, "s1"); !strings.HasSuffix(stderr, "the sprint tree has uncommitted changes: [\"d/x\"]\n") || f.get("d") != holds {
 			t.Errorf("%q, d holds %q", stderr, f.get("d"))
 		}
 	}
@@ -2218,12 +2342,12 @@ func TestStoryIntegrateHookDirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 		if adds == "" {
-			if out, _ := f.run(1, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "CONFLICT s1\n") || f.get("shared.txt") != "base\n" || f.git("status", "--porcelain") != "" {
+			if out, _ := f.merge(1, "s1"); !strings.HasPrefix(out, "CONFLICT s1\n") || f.get("shared.txt") != "base\n" || f.git("status", "--porcelain") != "" {
 				t.Errorf("%q, status %q", out, f.git("status", "--porcelain"))
 			}
 			continue
 		}
-		if _, stderr := f.run(2, "--onto", "sprint", "s1"); !strings.HasSuffix(stderr, "the sprint tree has uncommitted changes: [\"shared.txt\"]\n") || f.get("shared.txt/theirs") != "mine\n" || f.get("shared.txt/new") != "<absent>" {
+		if _, stderr := f.merge(2, "s1"); !strings.HasSuffix(stderr, "the sprint tree has uncommitted changes: [\"shared.txt\"]\n") || f.get("shared.txt/theirs") != "mine\n" || f.get("shared.txt/new") != "<absent>" {
 			t.Errorf("%q, theirs holds %q", stderr, f.get("shared.txt/theirs"))
 		}
 	}
@@ -2264,7 +2388,7 @@ func TestStoryIntegrateStoppedLinks(t *testing.T) {
 			}
 			return out
 		}
-		out, stderr := f.run(1, "--onto", "sprint", "s1", "s2")
+		out, stderr := f.merge(1, "s1", "s2")
 		if err := os.Chmod(f.path("z"), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -2309,7 +2433,7 @@ func TestStoryIntegrateLeftOutFiles(t *testing.T) {
 		} else {
 			f.put("in/cfg", holds)
 		}
-		out, stderr := f.run(1, "--onto", "sprint", "s1", "s2")
+		out, stderr := f.merge(1, "s1", "s2")
 		told := strings.Contains(stderr, ": in/cfg is in the merge's way and git's index flags it as left out of the tree\n")
 		if !strings.HasPrefix(out, "CONFLICT s1") || !strings.Contains(out, "\nMERGED s2\n") || told != (holds != "<absent>") {
 			t.Errorf("%q, removed %v: %q %q", holds, removes, out, stderr)
@@ -2329,9 +2453,12 @@ func TestStoryIntegrateUnreadable(t *testing.T) {
 	was := f.git("rev-parse", "HEAD")
 	f.put("sub/log", "b\n")
 	f.commit("lost")
-	for _, p := range []string{"sub/none", "none/x", "log.txt/x", "./none", "sub//none"} {
-		if out, _ := f.run(0, "--base", was, "--append-only", p); !strings.HasPrefix(out, "ABSENT-AT-BASE "+p+"\n") {
-			t.Errorf("%s: %q", p, out)
+	if out, _ := f.run(0, "--base", was, "--append-only", "sub/none"); !strings.HasPrefix(out, "ABSENT-AT-BASE sub/none\n") {
+		t.Errorf("%q", out)
+	}
+	for _, p := range []string{"none/x", "log.txt/x", "./none", "sub//none"} {
+		if _, there, err := f.asked().blob(was, p); err != nil || there {
+			t.Errorf("%s: %v %v", p, there, err)
 		}
 	}
 	if out, _ := f.run(1, "--base", was, "--append-only", "sub/log"); !strings.HasPrefix(out, "LOST-LINE sub/log a\n") {
@@ -2347,9 +2474,12 @@ func TestStoryIntegrateUnreadable(t *testing.T) {
 	f.untouched("git cannot look up sub/log in "+was, "--base", was, "--append-only", "sub/log")
 
 	f = storyIntegrateToChange(t, storyIntegrateMade, basetest.BetweenRuns)
-	for _, name := range []string{"none", "none/x", "sprint/x", "none~2", "none@{1}", "main:log.txt", ":/no such words"} {
-		if out, _ := f.run(1, "--onto", "sprint", name); !strings.HasPrefix(out, "NO-REF "+name+"\n") {
-			t.Errorf("%s: %q", name, out)
+	if out, _ := f.run(1, "--onto", "sprint", "none"); !strings.HasPrefix(out, "NO-REF none\n") {
+		t.Errorf("%q", out)
+	}
+	for _, name := range []string{"none/x", "sprint/x", "none~2", "none@{1}", "main:log.txt", ":/no such words"} {
+		if sha, err := f.asked().commit(name); err != nil || sha != "" {
+			t.Errorf("%s: %q %v", name, sha, err)
 		}
 	}
 	for _, name := range []string{"s1", "s2", "s3"} {
@@ -2363,9 +2493,12 @@ func TestStoryIntegrateUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(f.path(".git/refs/heads/s2"), 0o644)
-	for _, name := range []string{"s1", "s1~1", "s2", "s2^", "refs/heads/s2", "tag", "o", strings.Repeat("ab", 20)} {
-		if out, stderr := f.run(2, "--onto", "sprint", name); out != "" || stderr != "story integrate: git cannot read what "+name+" names\n" {
-			t.Errorf("%s: %q %q", name, out, stderr)
+	if out, stderr := f.run(2, "--onto", "sprint", "s1"); out != "" || stderr != "story integrate: git cannot read what s1 names\n" {
+		t.Errorf("%q %q", out, stderr)
+	}
+	for _, name := range []string{"s1~1", "s2", "s2^", "refs/heads/s2", "tag", "o", strings.Repeat("ab", 20)} {
+		if sha, err := f.asked().commit(name); sha != "" || err == nil || err.Error() != "git cannot read what "+name+" names" {
+			t.Errorf("%s: %q %v", name, sha, err)
 		}
 	}
 }
@@ -2382,7 +2515,7 @@ func TestStoryIntegrateMergeExits(t *testing.T) {
 			}
 			return run(k)
 		}
-		out, stderr := f.run(exit, "--onto", "sprint", "s1")
+		out, stderr := f.merge(exit, "s1")
 		if strings.HasPrefix(out, "CONFLICT s1\n") != (exit == 1) || strings.Contains(stderr, "and was undone") != (exit == 2) {
 			t.Errorf("%d: %q %q", ended, out, stderr)
 		}

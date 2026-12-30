@@ -321,7 +321,7 @@ func incomingSweep(w base.World, home string) (others map[string]bool, err error
 			continue
 		}
 		at := home + "/" + incomingMarkName(tree, pid)
-		text, err := w.FS.ReadFile(at)
+		text, err := base.ReadPlain(w.FS, at)
 		if base.NothingThere(err) {
 			continue // its process took it away just now
 		}

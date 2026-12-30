@@ -208,6 +208,8 @@ func TestEscSprintVerb(t *testing.T) {
 	forged := "**Operator authorization:** " + escTestSaidAt + " | \"words nobody ever wrote here\""
 	far := "**Operator authorization:** 2030-03-01T00:00:00Z | \"" + escTestSaid + "\""
 	untimed := "**Operator authorization:** \"" + escTestSaid + "\""
+	minute := "**Operator authorization:** 2030-01-02T01:00Z | \"" + escTestSaid + "\""
+	farMinute := "**Operator authorization:** 2030-01-02T09:00Z | \"" + escTestSaid + "\""
 	cases := []struct {
 		name    string
 		pending *string
@@ -229,6 +231,8 @@ func TestEscSprintVerb(t *testing.T) {
 		{"a suppression of this sprint, cited", escStr(escTestEntry("## S50 a", "SUPPRESSED", escTestCite)), nil, "dir", 0, false, "", "1"},
 		{"words nobody wrote", escStr(escTestEntry("## S50 a", "RESOLVED", forged)), nil, "dir", 1, false, escRuleUnsaid, "1"},
 		{"the words at another time", escStr(escTestEntry("## S50 a", "RESOLVED", far)), nil, "dir", 1, false, escRuleUnsaid, "1"},
+		{"a time written to the minute", escStr(escTestEntry("## S50 a", "RESOLVED", minute)), nil, "dir", 0, false, "", "1"},
+		{"the words hours from a time written to the minute", escStr(escTestEntry("## S50 a", "RESOLVED", farMinute)), nil, "dir", 1, false, escRuleUnsaid, "1"},
 		{"no authorization", escStr(escTestEntry("## S50 a", "RESOLVED")), nil, "dir", 1, false, escRuleUncited, "1"},
 		{"a short quote", escStr(escTestEntry("## S50 a", "RESOLVED", "**Operator authorization:** \"yes\"")), nil, "dir", 1, false, escRuleShort, "1"},
 		{"a citation and nothing to check it against", escStr(escTestEntry("## S50 a", "RESOLVED", escTestCite)), nil, "none", 1, false, escRuleNoCorpus, "1"},

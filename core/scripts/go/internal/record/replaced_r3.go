@@ -13,6 +13,7 @@ func decReplaced() []base.Replacement {
 		{Old: timed, Form: "verify", Verb: program + DecVerifyVerb},
 		{Old: timed, Form: "pre-act", Verb: program + DecPreActVerb},
 		{Old: timed, Form: "arm", Verb: program + DecArmVerb},
+		{Old: timed, Form: "entry filed by hand", Verb: program + DecFileVerb},
 		{Old: timed, Form: "entries", Note: replacedLibraryNote},
 		{Old: timed, Form: "own-words", Note: replacedLibraryNote},
 		{Old: rulings, Form: "lookup", Verb: program + DecRulingLookupVerb},

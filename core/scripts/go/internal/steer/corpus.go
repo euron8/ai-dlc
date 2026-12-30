@@ -43,7 +43,7 @@ func HoldsTranscript(w base.World, dir string) bool {
 		}
 		p := under(dir, n)
 		st, err := w.FS.Stat(p)
-		if err != nil {
+		if err != nil || !st.IsDir && !st.IsRegular {
 			continue
 		}
 		if st.IsDir {
@@ -186,6 +186,7 @@ type reader struct {
 	origin Origin
 	zone   *time.Location
 	keep   bool // keep the records, for the audit
+	typed  bool // the corpus is the one file the caller named, which is opened whatever it is
 	// see gets every record of the lead, in corpus order, as it is read: the record's file, and the answers it carries.
 	see    func(file string, r rec, answers []answerBlock)
 	mtimes map[string]int64 // when each member was last written, for the span of a damaged line; nil for none known
@@ -193,12 +194,12 @@ type reader struct {
 	failed map[string]error
 }
 
-func newReader(w base.World, o Origin) *reader {
-	return &reader{w: w, origin: o, zone: LocalZone(w), cache: map[string]*member{}, failed: map[string]error{}}
+func newReader(w base.World, o Origin, typed bool) *reader {
+	return &reader{w: w, origin: o, zone: LocalZone(w), typed: typed, cache: map[string]*member{}, failed: map[string]error{}}
 }
 
 // read gives a member. One that cannot be read is an error, at every later use too: an answer is never
-// taken over a corpus with a hole in it.
+// taken over a corpus with a hole in it. A member that a listing gave and that is no plain file is never opened.
 func (rd *reader) read(path string) (*member, error) {
 	if m, ok := rd.cache[path]; ok {
 		return m, nil
@@ -206,7 +207,11 @@ func (rd *reader) read(path string) (*member, error) {
 	if err, ok := rd.failed[path]; ok {
 		return nil, err
 	}
-	data, err := rd.w.FS.ReadFile(path)
+	from := func(p string) ([]byte, error) { return base.ReadPlain(rd.w.FS, p) }
+	if rd.typed {
+		from = rd.w.FS.ReadFile
+	}
+	data, err := from(path)
 	if err != nil {
 		err = fmt.Errorf("the transcript %s cannot be read: %w", base.ShownName(path), err)
 		rd.failed[path] = err

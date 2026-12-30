@@ -322,7 +322,7 @@ func TestSelfupPushRefusesTwoUrls(t *testing.T) {
 	// The url a push goes to is not the one a fetch comes from.
 	other := filepath.Join(t.TempDir(), "other.git")
 	x.git("remote", "set-url", "--delete", "origin", "elsewhere")
-	x.git("init", "-q", "--bare", other)
+	basetest.EmptyBareAtToChange(t, x.w, other, basetest.OnlyThisTest)
 	x.git("remote", "set-url", "--push", "origin", other)
 	x.git("remote", "set-url", "origin", x.bare+".is.not.there")
 	r, out := x.push()
@@ -487,7 +487,10 @@ func (f selfupCountFS) Remove(p string) error {
 func TestSelfupPushResumesOnlyItsOwn(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	again := x.save()
+	x.ready()
+	x.hook("#!/bin/sh\ncp .git/ai-dlc-pull/" + selfupNoteName + " .git/kept\n")
+	r, _ := x.push()
+	again := x.save() // pushed, and its note kept
 	for name, change := range map[string]func(*selfupPushWorld){
 		"a file taken out": func(x *selfupPushWorld) { x.git("rm", "-q", "mine/work") },
 		"a file more":      func(x *selfupPushWorld) { x.put("mine/more", "m"); x.git("add", "-A") },
@@ -497,9 +500,6 @@ func TestSelfupPushResumesOnlyItsOwn(t *testing.T) {
 		},
 	} {
 		again()
-		x.ready()
-		x.hook("#!/bin/sh\ncp .git/ai-dlc-pull/" + selfupNoteName + " .git/kept\n")
-		r, _ := x.push()
 		change(x)
 		x.git("commit", "-q", "--amend", "--no-edit")
 		note := strings.Replace(x.read(".git/kept"), r.Values["sha"], x.git("rev-parse", "HEAD"), 1)
@@ -629,6 +629,7 @@ func TestSelfupPushBranchUnread(t *testing.T) {
 func TestSelfupPushHookShapes(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
+	x.ready() // the gate reads neither the pre-push file git runs nor git's settings of one
 	again := x.save()
 	at := filepath.Join(x.w.Root, ".git/hooks/pre-push")
 	run, toEnd := x.w.Run, 0
@@ -659,7 +660,6 @@ func TestSelfupPushHookShapes(t *testing.T) {
 	} {
 		again()
 		k.lay()
-		x.ready()
 		if r, out := x.push(); !strings.HasPrefix(out, k.first) || !strings.Contains(x.c.Stderr(), k.says) || (x.remote() != "") != (r.Exit == 0) {
 			t.Errorf("%s: %+v\n%s\n%s", name, r, out, x.c.Stderr())
 		}
@@ -669,7 +669,6 @@ func TestSelfupPushHookShapes(t *testing.T) {
 	}
 	// The branch is on the remote already: git feeds its pre-push file nothing, and so do we.
 	again()
-	x.ready()
 	x.hook("#!/bin/sh\n[ -e .git/kept ] || cp .git/ai-dlc-pull/" + selfupNoteName + " .git/kept\nprintf '<' >.git/hook.seen\ncat >>.git/hook.seen\n")
 	first, _ := x.push()
 	if x.read(".git/hook.seen") == "<" {

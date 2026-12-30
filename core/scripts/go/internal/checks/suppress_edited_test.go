@@ -105,3 +105,18 @@ func TestSuppressEdited(t *testing.T) {
 		}
 	}
 }
+
+// Seconds written into an authorization time that a gate recorded to the minute are no later time; a later turn is.
+func TestSuppressEditedToTheMinute(t *testing.T) {
+	row := suppressLine(suppressG1, "core", "5", "FAIL", suppressVerdictFile+suppressUnder(`["e","1","2029-01-01T00:00"]`))
+	for auth, edited := range map[string]bool{"2029-01-01T00:00Z": false, "2029-01-01T00:00:45Z": false, "2029-01-01T00:01Z": false, "2029-01-01T00:01:05Z": true, "2029-01-01T00:02Z": true, "2029-01-01T03:00Z": true} {
+		r := suppressJudgeTexts(t, suppressEntry("e", "5", "1", auth), "", row)
+		found := false
+		for _, f := range r.Findings {
+			found = found || f.Rule == SuppressRuleEdited
+		}
+		if found != edited {
+			t.Errorf("%s: edited %v, want %v: %+v", auth, found, edited, r.Findings)
+		}
+	}
+}

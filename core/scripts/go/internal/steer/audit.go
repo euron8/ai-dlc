@@ -61,7 +61,7 @@ func Audit(w base.World, q AuditQuery) (AuditReport, error) {
 	if err != nil {
 		return AuditReport{}, err
 	}
-	rd := newReader(w, origin)
+	rd := newReader(w, origin, o.single)
 	rd.keep = true
 	var t tally
 	rep := AuditReport{Limits: lim, Corpus: o.id, Excluded: o.excluded, Since: q.Since}
