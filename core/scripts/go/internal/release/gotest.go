@@ -152,6 +152,7 @@ type goTestRun struct {
 	passed        int
 	ended         func(goTestEnd) // called for each package that ended, one after another
 	broken        error           // why the verb cannot go on: no package starts any more
+	look          func()          // called again and again while packages run; nil: the tests have no volume in memory
 }
 
 // newGoTestRun is a run whose packages are started by start.
@@ -179,6 +180,9 @@ func (r *goTestRun) all() error {
 		}
 		if r.running == 0 {
 			return r.broken
+		}
+		if r.look != nil {
+			r.look()
 		}
 		r.W.Sleep(goTestLook)
 	}

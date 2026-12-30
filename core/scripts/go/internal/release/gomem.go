@@ -14,7 +14,10 @@ import (
 )
 
 const (
-	goMemLimit = 30 * time.Second // of each command
+	goMemLimit = 30 * time.Second // of each command that makes or removes the volume
+	// goMemEvery is the time from the end of one reading of its use to the next, and the limit of each, for the loop that reads starts the
+	// packages too: a df that does not end is stopped after it, which can take 2 s more.
+	goMemEvery = 2 * time.Second
 	hdiutil    = "/usr/bin/hdiutil"
 	diskutil   = "/usr/sbin/diskutil"
 	mdutil     = "/usr/bin/mdutil"
@@ -41,15 +44,21 @@ func (t *goTester) onMemory() {
 		return
 	}
 	t.env = append(t.env, goTestPlaceEnv+"="+at)
+	t.look = func() { m.look(t.W, at) }
 	t.tell("the tests make their files on a volume in memory, %s, made in %.1f s; Spotlight: %s", at, t.W.Now().Sub(from).Seconds(), spotlight)
 }
 
 // goMem is the volume of one run.
 type goMem struct {
 	verb string
-	mu   sync.Mutex // an exit function reads the two below on another goroutine after a signal. It is never held while a command runs
+	next time.Time  // when its use is read again: for look alone
+	mu   sync.Mutex // an exit function reads what is below on another goroutine after a signal. It is never held while a command runs
 	on   string     // what detach is given: the device in memory, or the mount point once the volume is seen there; "": nothing is to be detached
 	at   string     // the directory made for the mount; "": none
+	most int        // the highest use read, in KiB
+	read int        // how many readings of the use worked
+	fail int        // how many failed
+	bad  error      // why the first of these did
 }
 
 func (m *goMem) is(on, at string) {
@@ -62,10 +71,48 @@ func (m *goMem) tell(w base.World, format string, a ...any) {
 	(&goTestRun{leadDesk: &leadDesk{W: w, Verb: m.verb}}).tell(format, a...)
 }
 
-// goMemRun is what a command of the system printed. Any other end than exit 0 is an error, and one that wraps another where the command did
-// not end by itself.
+// look reads how much the volume mounted at a place holds, when the last reading is goMemEvery ago. A reading that fails changes nothing but
+// what use says.
+func (m *goMem) look(w base.World, at string) {
+	if w.Now().Before(m.next) {
+		return
+	}
+	kib := 0
+	said, err := goMemRunFor(w, goMemEvery, nil, "/bin/df", "-k", at)
+	if err == nil {
+		kib, err = goMemUsed(said, at)
+	}
+	m.next = w.Now().Add(goMemEvery)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err == nil {
+		m.most, m.read = max(m.most, kib), m.read+1
+		return
+	}
+	if m.fail++; m.bad == nil {
+		m.bad = err
+	}
+}
+
+// use says what the readings gave, or "" when no volume is mounted.
+func (m *goMem) use() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.at == "" || m.on != m.at {
+		return ""
+	}
+	return goMemUse(m.most, m.read, m.fail, m.bad)
+}
+
+// goMemRun is goMemRunFor with the limit goMemLimit.
 func goMemRun(w base.World, stdin []byte, argv ...string) ([]byte, error) {
-	out := w.Run(base.Cmd{Argv: argv, Stdin: stdin, Env: []string{"LC_ALL=C"}, Timeout: goMemLimit, OwnGroup: true})
+	return goMemRunFor(w, goMemLimit, stdin, argv...)
+}
+
+// goMemRunFor is what a command of the system printed. Any other end than exit 0 is an error, and one that wraps another where the command did
+// not end by itself.
+func goMemRunFor(w base.World, limit time.Duration, stdin []byte, argv ...string) ([]byte, error) {
+	out := w.Run(base.Cmd{Argv: argv, Stdin: stdin, Env: []string{"LC_ALL=C"}, Timeout: limit, OwnGroup: true})
 	if out.Err != nil {
 		return nil, fmt.Errorf("%s: %w", strings.Join(argv, " "), out.Err)
 	}
@@ -103,6 +150,9 @@ func (m *goMem) make(w base.World) (at, spotlight string, err error) {
 	m.clear(w, uid)
 
 	w.AtExit(func(w base.World) { // the World it is handed: the verb's own stops at a signal
+		if use := m.use(); use != "" {
+			m.tell(w, "%s", use)
+		}
 		from := w.Now()
 		removed, err := m.remove(w)
 		if err != nil {

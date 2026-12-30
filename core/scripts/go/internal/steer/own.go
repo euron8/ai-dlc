@@ -28,26 +28,37 @@ func (e *historyUnread) Unwrap() error { return e.err }
 // the error names it and wraps the read's own error; with two of them it is both errors joined, the requests history
 // first. They are read by base.ReadPlain: a directory is a read that fails, and what is neither a plain file nor a directory,
 // such as a pipe, is an error and is never opened.
-func OwnLines(w base.World, requests, answers string) func(message string) ([]record.DecHistLine, error) {
+//
+// quoting names other projects, whose two histories also mark quotes: a line is quoted when those of any one of them,
+// or the two above, hold its entry. They are read and fail as the two above do.
+func OwnLines(w base.World, requests, answers string, quoting ...string) func(message string) ([]record.DecHistLine, error) {
 	if requests == "" {
 		requests = record.HistoryRequestsPath(w)
 	}
 	if answers == "" {
 		answers = record.HistoryAnswersPath(w)
 	}
-	histories := sync.OnceValues(func() ([2][]byte, error) {
-		var held [2][]byte
-		var unread [2]error
-		for i, path := range []string{requests, answers} {
-			raw, err := base.ReadPlain(w.FS, path)
-			switch {
-			case err == nil:
-				held[i] = raw
-			case !errors.Is(err, fs.ErrNotExist):
-				unread[i] = &historyUnread{absolute(w, path), err}
+	pairs := [][2]string{{requests, answers}}
+	for _, root := range quoting {
+		project := w
+		project.Root = root
+		pairs = append(pairs, [2]string{record.HistoryRequestsPath(project), record.HistoryAnswersPath(project)})
+	}
+	histories := sync.OnceValues(func() ([][2][]byte, error) {
+		held := make([][2][]byte, len(pairs))
+		var unread []error
+		for n, pair := range pairs {
+			for i, path := range pair {
+				raw, err := base.ReadPlain(w.FS, path)
+				switch {
+				case err == nil:
+					held[n][i] = raw
+				case !errors.Is(err, fs.ErrNotExist):
+					unread = append(unread, &historyUnread{absolute(w, path), err})
+				}
 			}
 		}
-		return held, errors.Join(unread[:]...)
+		return held, errors.Join(unread...)
 	})
 	return func(message string) ([]record.DecHistLine, error) {
 		if !headingLine(message) {
@@ -57,6 +68,10 @@ func OwnLines(w base.World, requests, answers string) func(message string) ([]re
 		if err != nil {
 			return nil, err
 		}
-		return record.DecOwnWords([]byte(message), held[0], held[1]), nil
+		lines := record.DecOwnWords([]byte(message), held[0][0], held[0][1])
+		for _, other := range held[1:] {
+			record.DecMarkQuoted(lines, []byte(message), other[0], other[1])
+		}
+		return lines, nil
 	}
 }

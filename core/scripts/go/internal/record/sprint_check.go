@@ -3,6 +3,7 @@ package record
 import (
 	"errors"
 	"fmt"
+	"path"
 	"strconv"
 	"strings"
 
@@ -129,6 +130,23 @@ func sprintStorySetupOf(w base.World, vals map[string]string) (sprintStorySetup,
 		},
 		Defers:   func(rel string) ([]string, string) { return sprintDefers(w, sprintUnder(tree, rel)) },
 		LeadKeys: func() ([]string, bool, string) { return leadKeys, lead != "", lead },
+	}
+	sprint, story := st.Ask.Sprint, st.Ask.Story
+	st.IO.Named = func(one string) bool {
+		own := sprintUnder(tree, s.StoriesDir(sprint)+"/"+path.Base(story))
+		// A --story with a directory in it is the file it names, read from the tree, as `sprint set` reads it.
+		if strings.Contains(story, "/") {
+			own = sprintUnder(tree, story)
+		}
+		same := false
+		there, err := sprintIsFile(w, own)
+		if err == nil && there {
+			same, err = w.FS.SameFile(sprintUnder(tree, one), own)
+		}
+		if err != nil {
+			sprintNote(fault, sprintBroken("cannot tell whether %s and %s are one file: %v", one, own, err))
+		}
+		return same && err == nil
 	}
 	return st, nil
 }

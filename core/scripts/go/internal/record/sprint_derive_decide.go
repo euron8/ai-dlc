@@ -28,7 +28,10 @@ type sprintDeriveWrite struct {
 // sprintDeriveDecide writes each story file's declared fields back into the entry that names it, or with
 // check only reports the drift. It rewrites a value an entry already carries: it never creates an entry and
 // never adds a field. Only the value token of a line changes; line endings, comments, order and every other
-// byte stay. The required fields of the schema are always derived; the declaration adds to them.
+// byte stay. The required fields of the schema are always derived; the declaration adds to them. With check
+// and a --story, a view of the sprint on disk that holds no entry of the story while another holds one is a
+// finding of its own, beside whatever else was found. A --story that names a story file is held by an entry
+// that leads to that file; a key or an index, by an entry it selects.
 func sprintDeriveDecide(s *SprintSchema, views []sprintStoryView, ask sprintStoryAsk, io sprintStoryIO, decl sprintDecl, check bool) (sprintVerdict, []sprintDeriveWrite) {
 	verb := "sprint derive"
 	var v sprintVerdict
@@ -90,6 +93,18 @@ func sprintDeriveDecide(s *SprintSchema, views []sprintStoryView, ask sprintStor
 	seenEntries, seenResolved := map[string]bool{}, map[string]bool{}
 	noEntryViews, otherViews := 0, 0
 	var writes []sprintDeriveWrite
+	holders := 0 // views of the sprint that hold an entry of --story
+	// A --story that names a story file, and is no entry's key, is held by an entry that leads to that file.
+	byName := strings.HasSuffix(ask.Story, ".md") && !sprintIn(ask.Selected, ask.Story)
+	type lack struct {
+		vw        sprintStoryView
+		elsewhere []string // where the view's selected entries lead
+		another   bool     // one of them leads to another file
+	}
+	var without []lack
+	lacks := func(vw sprintStoryView, elsewhere []string, another bool) {
+		without = append(without, lack{vw, elsewhere, another})
+	}
 
 	for _, vw := range views {
 		note := func(format string, a ...any) { v.say("  %-15s %s", vw.View+":", fmt.Sprintf(format, a...)) }
@@ -112,19 +127,34 @@ func sprintDeriveDecide(s *SprintSchema, views []sprintStoryView, ask sprintStor
 				otherViews++
 			}
 			note("no entry to derive (`stories:` %s)", vw.File.StoriesState)
+			lacks(vw, nil, false)
 			continue
 		}
 		raw := string(vw.File.Raw)
 		lines, ends := sprintSplit(raw)
 		changed := false
 		viewEntries, viewResolved := 0, 0
+		held := false
+		var elsewhere []string // where the selected entries lead that do not hold the story file
+		another := false
 		for _, e := range vw.File.Entries {
 			if ask.Story != "" && !sprintIn(ask.Selected, e.Key) {
 				continue
 			}
 			viewEntries++
 			seenEntries[e.Key] = true
-			one, _ := io.Resolve(vw.View, e, ask.Sprint)
+			one, many := io.Resolve(vw.View, e, ask.Sprint)
+			switch {
+			case !byName || one != "" && io.Named(one):
+				held = true
+			case one != "":
+				another = true
+				elsewhere = append(elsewhere, fmt.Sprintf("its entry `%s` leads to %s", e.Key, one))
+			case len(many) > 0:
+				elsewhere = append(elsewhere, fmt.Sprintf("its entry `%s` leads to %d files: %s", e.Key, len(many), strings.Join(many, ", ")))
+			default:
+				elsewhere = append(elsewhere, fmt.Sprintf("its entry `%s` leads to no story file", e.Key))
+			}
 			if one == "" {
 				continue // unresolved or ambiguous: check reports it; derive does not guess
 			}
@@ -197,6 +227,11 @@ func sprintDeriveDecide(s *SprintSchema, views []sprintStoryView, ask sprintStor
 					Text: fmt.Sprintf("COMPARED NOTHING [%s] %s (%s): every declared field, `status` included, was unreadable", vw.View, e.Key, path.Base(one))})
 			}
 		}
+		if held {
+			holders++
+		} else {
+			lacks(vw, elsewhere, another)
+		}
 		note("%d entr%s, %d resolved", viewEntries, sprintEntries(viewEntries), viewResolved)
 		if changed && !check {
 			writes = append(writes, sprintDeriveWrite{View: vw.View, Path: vw.Path, Was: raw, Data: sprintJoin(lines, ends)})
@@ -205,6 +240,34 @@ func sprintDeriveDecide(s *SprintSchema, views []sprintStoryView, ask sprintStor
 
 	storiesN, entriesN := len(seenResolved), len(seenEntries)
 	v.say("")
+	// A --story that names a file is refused where no view holds it too: an entry selected by another view's
+	// reading, or by a name alone, would else be compared with another file and pass.
+	if !check || len(ask.Selected) == 0 || holders == 0 && !byName {
+		without = nil
+	}
+	var lacking []base.Finding
+	for _, l := range without {
+		text := fmt.Sprintf("NO ENTRY [%s] %s holds no entry for --story %s", l.vw.View, l.vw.Path, ask.Story)
+		if len(l.elsewhere) > 0 {
+			text += " (" + strings.Join(l.elsewhere, "; ") + ")"
+		}
+		if holders > 0 {
+			text += fmt.Sprintf(", and another view of sprint %d does", ask.Sprint)
+		} else {
+			text += fmt.Sprintf(", and no view of sprint %d has an entry that leads to it", ask.Sprint)
+		}
+		if l.another {
+			text += ". If that entry is this story's, correct its `file:` line by hand; if it is the other story's, this story needs its own new key in both views"
+			if holders > 0 {
+				text += ", written by hand"
+			}
+		}
+		lacking = append(lacking, base.Finding{Rule: SprintDeriveRule, Path: l.vw.Path, Text: text})
+	}
+	for _, f := range lacking {
+		v.Findings = append(v.Findings, f)
+		v.say("%s: %s", verb, f.Text)
+	}
 	switch {
 	case filesMatched == 0:
 		tail := ""
@@ -231,6 +294,9 @@ func sprintDeriveDecide(s *SprintSchema, views []sprintStoryView, ask sprintStor
 	case check && len(drifted) > 0:
 		v.Findings = append(v.Findings, drifted...)
 		v.say("%s: FAIL: %d drifted key(s) over %d stor%s, %d entr%s declared; NOTHING was written.", verb, len(drifted), storiesN, sprintEntries(storiesN), entriesN, sprintEntries(entriesN))
+		v.Outcome, v.Exit = SprintOutcomeFindings, 1
+	case len(lacking) > 0:
+		v.say("%s: FAIL: %d view(s) lack the story's entry; NOTHING was written.", verb, len(lacking))
 		v.Outcome, v.Exit = SprintOutcomeFindings, 1
 	case check:
 		v.say("%s: PASS: 0 drifted key(s) over %d stor%s, %d entr%s declared", verb, storiesN, sprintEntries(storiesN), entriesN, sprintEntries(entriesN))

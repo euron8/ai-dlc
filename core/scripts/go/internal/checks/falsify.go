@@ -315,7 +315,12 @@ func (r *falsifyRun) judge() {
 	}
 	planned, source := "", ""
 	for _, v := range views {
-		if c := FalsifyPlannedClose(string(v.file.Raw), v.file.PlannedClose); c != "" {
+		c, twoWays := FalsifyPlannedClose(string(v.file.Raw), v.file.Text, v.file.PlannedClose)
+		if twoWays {
+			r.fail("REFUSED planned-close-two-ways — the 'planned_close:' of %s reads in two ways, so no window is compared with it. Leave one 'planned_close: <time>' line in that file, ended like the others.", base.ShownName(v.path))
+			return
+		}
+		if c != "" {
 			planned, source = c, v.path
 			break
 		}

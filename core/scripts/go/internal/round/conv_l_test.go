@@ -644,7 +644,7 @@ func TestConvArmLIntensity(t *testing.T) {
 	for _, c := range []struct{ name, text, rule, unjudged string }{
 		{"quoted", "sprint: 9\nvalidation_intensity: \"full\"\t# why\n", "converge-l", ""},
 		{"a comment", "sprint: 9\nvalidation_intensity: full # why\n", "converge-l", ""},
-		{"a comment after a tab", "sprint: 9\nvalidation_intensity: full\t# why\n", "", "L\tunreadable"},
+		{"a comment after a tab", "sprint: 9\nvalidation_intensity: full\t# why\n", "converge-l", ""},
 		{"the sprint, quoted", "sprint: \"9\"\nvalidation_intensity: full\n", "", "L\tunreadable"},
 		{"the sprint, quoted, above another", "sprint: \"9\"\nsprint: 8\nvalidation_intensity: full\n", "", "L\tno-record"},
 		{"an empty quoted sprint above a quoted one", "sprint: \"\"\nsprint: \"9\"\nvalidation_intensity: full\n", "", "L\tno-record"},

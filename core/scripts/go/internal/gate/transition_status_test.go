@@ -66,21 +66,21 @@ func TestTransitionThreeStatusMended(t *testing.T) {
 
 	for _, c := range []struct {
 		name       string
-		impl, plan string // the entry in each view of the worktree
-		lead       string // and in both of the lead checkout
-		says       string // what the refusal says; "" for a gate that passes
-		logs       string // what its plan says then
-		derived    int    // the exit of the derive alone
-		alone      bool   // and whether it mends both views
+		impl, plan string   // the entry in each view of the worktree
+		lead       string   // and in both of the lead checkout
+		says       []string // what the refusal says; none for a gate that passes
+		logs       string   // what its plan says then
+		derived    int      // the exit of the derive alone
+		alone      bool     // and whether it mends both views
 	}{
-		{"a wrong status in both", wrong, wrong, right, "DRIFT", "", 0, true},
-		{"missing from the planning view", right, "", right, "", "", 0, false},
-		{"missing from the implementation view", "", right, right, "", "", 0, false},
-		{"missing from one, wrong in the other", wrong, "", right, "DRIFT", "", 0, false},
-		{"no status in one", right, none, right, "COMPARED NOTHING", "", 1, false},
-		{"no status in either", none, none, right, "COMPARED NOTHING", "", 1, false},
-		{"missing from both, on the lead checkout", "", "", right, "", "SKIP reason=story-absent", 1, false},
-		{"missing everywhere", "", "", "", "selects no entry in " + b.tree + " nor in the lead checkout", "", 1, false},
+		{"a wrong status in both", wrong, wrong, right, []string{"DRIFT"}, "", 0, true},
+		{"missing from the planning view", right, "", right, []string{"NO ENTRY [planning]"}, "", 0, false},
+		{"missing from the implementation view", "", right, right, []string{"NO ENTRY [implementation]"}, "", 0, false},
+		{"missing from one, wrong in the other", wrong, "", right, []string{"DRIFT", "NO ENTRY [planning]"}, "", 0, false},
+		{"no status in one", right, none, right, []string{"COMPARED NOTHING"}, "", 1, false},
+		{"no status in either", none, none, right, []string{"COMPARED NOTHING"}, "", 1, false},
+		{"missing from both, on the lead checkout", "", "", right, nil, "SKIP reason=story-absent", 1, false},
+		{"missing everywhere", "", "", "", []string{"selects no entry in " + b.tree + " nor in the lead checkout"}, "", 1, false},
 	} {
 		was := []string{view(c.impl), view(c.plan)}
 		for _, p := range views {
@@ -108,12 +108,12 @@ func TestTransitionThreeStatusMended(t *testing.T) {
 
 		b.commit(views[0], was[0], views[1], was[1])
 		said := remedy // for a gate that passes, what it would have said
-		if c.says == "" {
+		if c.says == nil {
 			if p := b.pass(args...); c.logs != "" {
 				transitionHas(t, c.name, p.All("gate-log"), c.logs)
 			}
 		} else {
-			b.stops(c.name, 1, []string{"REFUSED check-5", c.says, "at the new sha\n"}, args...)
+			b.stops(c.name, 1, append([]string{"REFUSED check-5", "at the new sha\n"}, c.says...), args...)
 			_, _, said = b.run(args...)
 		}
 		b.typed(said, record.SprintSetVerb)

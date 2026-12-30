@@ -80,6 +80,10 @@ func escEntryCited(w base.World, args []string) base.Result {
 		return escCitedTimed(w, e, corpus, files, values, no)
 	}
 
+	quoting, err := record.DecQuotingProjects(w, files)
+	if err != nil {
+		return refuse(err)
+	}
 	var verdicts []escVerdict
 	var findings []base.Finding
 	bad := func(rule string, line int, format string, a ...any) {
@@ -95,7 +99,7 @@ func escEntryCited(w base.World, args []string) base.Result {
 			continue
 		}
 		for _, s := range l.Slots {
-			a := steer.Cite(w, steer.CiteQuery{Corpus: corpus, Quote: s.Quote, AuthorizedAt: s.At, AcceptCaptured: true})
+			a := steer.Cite(w, steer.CiteQuery{Corpus: corpus, Quote: s.Quote, AuthorizedAt: s.At, AcceptCaptured: true, Quoting: quoting})
 			ms, read := steer.ParseTime(s.At, nil)
 			switch {
 			case a.Exit == 0 && read:

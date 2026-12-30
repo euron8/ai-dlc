@@ -969,3 +969,192 @@ func TestSprintStoryNumberTooLarge(t *testing.T) {
 		t.Error("the view changed")
 	}
 }
+
+// --check --story refuses a view of the asked sprint that lacks the entry another view holds; sprint set --add mends each
+// shape but those no entry can be written into.
+func TestSprintDeriveLackingEntry(t *testing.T) {
+	const name = "story-3-1-a.md"
+	for _, c := range []struct {
+		name  string
+		plan  string // the planning view; "" for none
+		finds string // "" for a passing check
+		mends bool
+	}{
+		{"both hold it", "both", "", false},
+		{"no planning view", "", "", false},
+		{"a planning view of another sprint", "sprint: 2\nstatus: done\n", "", false},
+		{"no entry for the story", "sprint: 3\nstatus: in_progress\nstories:\n  story-3-2:\n    status: done\n", "NO ENTRY [planning]", true},
+		{"an empty block", "sprint: 3\nstatus: in_progress\nstories:\n", "NO ENTRY [planning]", true},
+		{"no block", "sprint: 3\nstatus: in_progress\n", "NO ENTRY [planning]", true},
+		{"a block that is a list", "sprint: 3\nstatus: in_progress\nstories:\n  - id: story-3-1\n", "NO ENTRY [planning]", false},
+		{"a value on the stories line", "sprint: 3\nstatus: in_progress\nstories: [story-3-1]\n", "NO ENTRY [planning]", false},
+		{"no sprint line", "status: in_progress\n", "NO ENTRY [planning]", false},
+		{"two stories lines", "sprint: 3\nstatus: in_progress\nstories:\nstories:\n", "NO ENTRY [planning]", false},
+		{"only a one-line entry", "sprint: 3\nstatus: in_progress\nstories:\n  story-3-2: done\n", "NO ENTRY [planning]", false},
+		{"deferred_acs at the indent of the story keys", "sprint: 3\nstatus: in_progress\nstories:\n  deferred_acs:\n", "NO ENTRY [planning]", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			x := newWorld(t)
+			x.put(x.storyRel(3, name), storyText("review"))
+			x.put(implView, viewText(3, "in_progress", entry("story-3-1", "review", name)))
+			switch c.plan {
+			case "":
+			case "both":
+				x.put(planView, x.get(implView))
+			default:
+				x.put(planView, c.plan)
+			}
+			check := func(exit int) (base.Result, string) {
+				t.Helper()
+				r, out, errOut := x.run(SprintDeriveVerb, "--check", "--story", name, "--sprint", "3")
+				wantExit(t, r, exit, out, errOut)
+				return r, out
+			}
+			if c.finds == "" {
+				_, out := check(0)
+				wantHas(t, "stdout", out, "PASS: 0 drifted key(s) over 1 story")
+				return
+			}
+			r, out := check(1)
+			if r.Values["outcome"] != SprintOutcomeFindings || len(r.Findings) != 1 || !strings.Contains(r.Findings[0].Text, c.finds) || !strings.HasSuffix(r.Findings[0].Path, planView) {
+				t.Fatalf("outcome %q findings %v\n%s", r.Values["outcome"], r.Findings, out)
+			}
+			wantHas(t, "stdout", out, c.finds)
+			if strings.Contains(out, "PASS") {
+				t.Fatalf("a PASS line beside the finding:\n%s", out)
+			}
+			// The derive with no --check keeps its exit.
+			p, pout, perr := x.run(SprintDeriveVerb, "--story", name)
+			wantExit(t, p, 0, pout, perr)
+			if !c.mends {
+				x.set(1, "--story", name, "--add")
+				check(1)
+				return
+			}
+			x.set(0, "--story", name, "--add")
+			check(0)
+		})
+	}
+	// A --story that names a file is held by an entry that leads to that file, not by one that only has its key.
+	const mine, other = "story-1-a.md", "story-1-b.md"
+	for _, c := range []struct {
+		name, asked string
+		impl, plan  string // the `file:` of each view's entry; "" for no `file:` line
+		two         bool   // whether the second story file is there
+		finds       int
+		says        string // what the findings say; "" for a passing check
+		set         string // what `sprint set --add` then prints; "" where it is not run
+	}{
+		{"the same file in both", mine, mine, mine, true, 0, "", ""},
+		{"no file line, found by its name", mine, mine, "", false, 0, "", ""},
+		{"by key, the two files", "story-3-1", mine, other, true, 0, "", ""},
+		{"the key leads to another story", mine, mine, other, true, 1, "correct its `file:` line by hand", "No other key can be given"},
+		{"the key leads to no one story", mine, mine, "gone.md", true, 1, "leads to 2 files", "--refile"},
+		{"one view leads to neither, the other to another", mine, "", other, true, 2, "and no view of sprint 3 has", ""},
+		{"the same name in another sprint", mine, mine, "elsewhere", false, 1, "correct its `file:` line by hand", "No other key can be given"},
+		{"both lead to the same name in another sprint", mine, "elsewhere", "elsewhere", false, 2, "and no view of sprint 3 has", ""},
+		{"a name in another letter case", mine, mine, "Story-1-a.md", false, 0, "", "nothing to write"},
+		{"a path that is the entry's file", "legacy/story-1-a.md", "legacy/story-1-a.md", "legacy/story-1-a.md", false, 0, "", ""},
+		{"a path that is not the entry's file of that name", "legacy/story-1-a.md", mine, mine, false, 2, "and no view of sprint 3 has", ""},
+		{"another sprint's path, the entries in this one", "elsewhere", mine, mine, false, 2, "and no view of sprint 3 has", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			x := newWorld(t)
+			x.put(x.storyRel(3, mine), storyText("review"))
+			x.put(x.storyRel(2, mine), storyText("review"))
+			x.put("legacy/story-1-a.md", storyText("review"))
+			if c.two {
+				x.put(x.storyRel(3, other), storyText("review"))
+			}
+			file := func(f string) string {
+				if f == "elsewhere" {
+					return x.storyRel(2, mine)
+				}
+				return f
+			}
+			if c.plan == "Story-1-a.md" {
+				if _, err := os.Stat(x.abs(x.storyRel(3, c.plan))); err != nil {
+					t.Skip("a name opens by its stored name alone on this disk")
+				}
+			}
+			x.put(implView, viewText(3, "in_progress", entry("story-3-1", "review", file(c.impl))))
+			x.put(planView, viewText(3, "in_progress", entry("story-3-1", "review", file(c.plan))))
+			r, out, errOut := x.run(SprintDeriveVerb, "--check", "--story", file(c.asked))
+			if c.says == "" {
+				wantExit(t, r, 0, out, errOut)
+				wantHas(t, "stdout", out, "PASS: 0 drifted key(s)")
+				if c.set != "" {
+					out, _ = x.set(0, "--story", mine, "--add")
+					wantHas(t, "stdout", out, c.set)
+				}
+				return
+			}
+			wantExit(t, r, 1, out, errOut)
+			if len(r.Findings) != c.finds || strings.Contains(out, "PASS") {
+				t.Fatalf("findings %v\n%s", r.Findings, out)
+			}
+			for _, f := range r.Findings {
+				if !strings.Contains(f.Text, "NO ENTRY [") {
+					t.Fatalf("finding %q", f.Text)
+				}
+			}
+			wantHas(t, "stdout", out, c.says)
+			if c.set == "" {
+				return
+			}
+			_, errOut = x.set(1, "--story", mine, "--add")
+			wantHas(t, "stderr", errOut, c.set)
+			if c.set == "--refile" {
+				x.set(0, "--story", mine, "--add", "--refile")
+				r, out, errOut = x.run(SprintDeriveVerb, "--check", "--story", mine)
+				wantExit(t, r, 0, out, errOut)
+			}
+		})
+	}
+	// Where the file system cannot say whether two names are one file, there is no verdict; a key asks nothing of it.
+	t.Run("one file or two cannot be told", func(t *testing.T) {
+		x := newWorld(t)
+		x.put(x.storyRel(3, mine), storyText("review"))
+		x.put(implView, viewText(3, "in_progress", entry("story-3-1", "review", mine)))
+		x.w.FS = sameFS{x.w.FS}
+		r, out, errOut := x.run(SprintDeriveVerb, "--check", "--story", mine)
+		wantExit(t, r, 2, out, errOut)
+		wantHas(t, "stderr", errOut, "cannot tell whether")
+		if out != "" {
+			t.Fatalf("a verdict beside it:\n%s", out)
+		}
+		r, out, errOut = x.run(SprintDeriveVerb, "--check", "--story", "story-3-1")
+		wantExit(t, r, 0, out, errOut)
+	})
+	// Beside a drift, beside an entry nothing was compared in, and beside no story file at all.
+	for _, c := range []struct{ name, impl, story, also string }{
+		{"drift", entry("story-3-1", "dev", name), storyText("review"), "DRIFT"},
+		{"compared nothing", entry("story-3-1", "review", name), "# no status\n", "COMPARED NOTHING"},
+		{"no story file", entry("story-3-1", "review", "gone.md"), "", "MATCHED NO STORY FILES"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			x := newWorld(t)
+			story, asked := c.story, name
+			if story == "" {
+				asked, story = "story-3-1", ""
+			} else {
+				x.put(x.storyRel(3, name), story)
+			}
+			x.put(implView, viewText(3, "in_progress", c.impl))
+			x.put(planView, viewText(3, "in_progress"))
+			r, out, errOut := x.run(SprintDeriveVerb, "--check", "--story", asked)
+			wantExit(t, r, 1, out, errOut)
+			all := ""
+			for _, f := range r.Findings {
+				all += f.Text + "\n"
+			}
+			wantHas(t, "findings", all, c.also)
+			wantHas(t, "findings", all, "NO ENTRY [planning]")
+		})
+	}
+}
+
+// sameFS is a disk that cannot say whether two names are one file.
+type sameFS struct{ base.FS }
+
+func (sameFS) SameFile(string, string) (bool, error) { return false, os.ErrPermission }

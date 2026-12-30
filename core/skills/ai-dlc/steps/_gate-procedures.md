@@ -64,7 +64,7 @@ When a step file says "run sub-step snapshot update", execute:
    path | dispatched-at | status`).
    In-Flight Teammates rows are written by the ai-dlc-inflight-row hook; the lead never adds one by Edit or Write.
    The hook takes the deliverable path from the brief's `Deliverable: <path>`
-   line and stamps `dispatched-at` from the dispatch's spawn-ledger row.
+   line and stamps `dispatched-at` from the dispatch's spawn-ledger row; `-` stands in `dispatched-at` only when no record tells the time.
    **Every dispatch brief that owns an In-Flight row carries one line,
    `Deliverable: <path>`, at line start, naming one path** (the path Rule 20
    requires the brief to name, never invented to fill the cell); each sharded
@@ -76,7 +76,7 @@ When a step file says "run sub-step snapshot update", execute:
    When a brief lacks the line the hook writes no row and you receive its
    message naming the call. Make that call, with `<ts>` the output of
    `scripts/ai-dlc/go/ai-dlc round wait-dispatch-ts <agentId>`, never a
-   clock reading, and the path the brief named:
+   clock reading (`-` only when no record tells the time), and the path the brief named:
 
        scripts/ai-dlc/go/ai-dlc snapshot update --row-add '<agentId> <toolu_id> | <role> | <path> | <ts> | in-flight'
 

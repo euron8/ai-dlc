@@ -452,3 +452,13 @@ func DecHistLines(listed, other []byte, listedIsAnswers bool) []string {
 	}
 	return append(out, "Z")
 }
+
+// DecMarkQuoted marks, in the lines of a message, those that these two histories hold as a quoted entry's. It takes no
+// mark away, so a line is quoted when either these histories or those that marked it before hold it.
+func DecMarkQuoted(lines []DecHistLine, message, requests, answers []byte) {
+	for i, l := range DecOwnWords(message, requests, answers) {
+		if i < len(lines) && l.Quoted {
+			lines[i].Quoted = true
+		}
+	}
+}

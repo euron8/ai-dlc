@@ -549,7 +549,11 @@ func escSprint(w base.World, args []string) base.Result {
 		}
 	}
 	if len(pairs) > 0 {
-		answers, err := steer.CiteBatch(w, corpus, "", pairs)
+		quoting, err := record.DecQuotingProjects(w, files)
+		if err != nil {
+			return refuse(err)
+		}
+		answers, err := steer.CiteBatch(w, corpus, "", pairs, quoting...)
 		for n, i := range waiting {
 			var ans steer.CiteAnswer
 			given := err == nil && n < len(answers)

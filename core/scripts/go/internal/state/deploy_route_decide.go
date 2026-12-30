@@ -2,6 +2,7 @@ package state
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -27,11 +28,22 @@ const (
 // quoted lines left out.
 func deployReplyRead(entries []record.DecHistEntry, heading string) (lines []string, state deployReplyState) {
 	n, bad, own := 0, false, false
+	// A damaged entry can hold, as an entry of its own, a copy of a later heading over another body.
+	var first []record.DecHistLine
+	damaged, later, differ := false, false, false
 	for _, e := range entries {
 		if e.Heading != heading {
+			damaged = damaged || e.Malformed
 			continue
 		}
 		n++
+		if n == 1 {
+			first = e.Lines
+		} else {
+			later = later || damaged
+			differ = differ || !slices.EqualFunc(first, e.Lines, func(a, b record.DecHistLine) bool { return a.Text == b.Text })
+		}
+		damaged = damaged || e.Malformed
 		bad = bad || e.Malformed
 		for _, l := range e.Lines {
 			bad = bad || strings.IndexByte(l.Text, 0) >= 0
@@ -45,7 +57,7 @@ func deployReplyRead(entries []record.DecHistEntry, heading string) (lines []str
 	switch {
 	case n == 0:
 		return nil, deployReplyAbsent
-	case bad:
+	case bad, later && differ:
 		return nil, deployReplyMalformed
 	case !own:
 		return nil, deployReplyQuotes

@@ -108,7 +108,7 @@ func TestJoinPartZeroByteLine(t *testing.T) {
 func TestJoinPartRulingNoName(t *testing.T) {
 	const iso = "2030-01-01T00:00:00Z"
 	w, _ := basetest.World(t)
-	joinPartTestPut(t, w, record.HistoryRequestsPath(w), "# H\n\n## "+iso+" -- (typed)\nwords\n")
+	joinPartTestPut(t, w, record.HistoryRequestsPath(w), "# H\n\n"+record.DecHistFormat(record.DecHistEntry{Heading: iso + " -- (typed)", Body: "words"}))
 	for head, refused := range map[string]bool{"F-1 — x": false, "`": true} {
 		body := strings.Replace(joinPartMoreRuled(iso), "F-1 — x", head, 1)
 		path := record.OutputPath(w, joinPartMoreRel)
@@ -265,7 +265,7 @@ func TestJoinPartRulingFromInsideAnotherTree(t *testing.T) {
 	body := joinPartMoreRuled(iso)
 	far := record.OutputPath(other, joinPartMoreRel)
 	joinPartTestPut(t, w, far, body)
-	joinPartTestPut(t, w, record.HistoryRequestsPath(other), "# H\n\n## "+iso+" -- (typed)\nwords\n")
+	joinPartTestPut(t, w, record.HistoryRequestsPath(other), "# H\n\n"+record.DecHistFormat(record.DecHistEntry{Heading: iso + " -- (typed)", Body: "words"}))
 	if a := JoinCheckPart(w, far, []byte(body)); a.Fault != "" || len(a.Refusals) != 0 {
 		t.Fatalf("by its whole path: %+v", a)
 	}

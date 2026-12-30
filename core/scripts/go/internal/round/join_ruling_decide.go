@@ -2,6 +2,7 @@ package round
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -60,22 +61,20 @@ func joinRulingRead(cite string) (joinRulingForm, string) {
 }
 
 // joinRulingHolds says whether a history's entries have what a cite names, whole: a time is the heading of a
-// typed request, a hash is a field line of an entry.
-func joinRulingHolds(entries []record.DecHistEntry, form joinRulingForm, cite string) bool {
+// typed request, a hash is a field line of an entry. A malformed entry holds nothing; damaged says that only such
+// an entry has what the cite names.
+func joinRulingHolds(entries []record.DecHistEntry, form joinRulingForm, cite string) (held, damaged bool) {
 	for _, e := range entries {
-		if form == joinRulingRequest {
-			if e.Heading == cite+" -- (typed)" {
-				return true
-			}
-			continue
-		}
-		for _, l := range e.Fields {
-			if l == "- SHA256: "+cite {
-				return true
-			}
+		named := form == joinRulingRequest && e.Heading == cite+" -- (typed)" ||
+			form == joinRulingAnswer && slices.Contains(e.Fields, "- SHA256: "+cite)
+		switch {
+		case named && !e.Malformed:
+			return true, false
+		case named:
+			damaged = true
 		}
 	}
-	return false
+	return false, damaged
 }
 
 // joinRulingWhere names the record a timed decision must be bound to: `<record>/<part>`, or `<record>.md` for

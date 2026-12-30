@@ -249,20 +249,11 @@ func (r *convRun) convAnswered(project base.World, id, act string) (string, erro
 // "" for none.
 func (r *convRun) convRecordProject(rec string) (string, error) {
 	above := func(dir string) (string, error) {
-		for {
-			is, err := mergeAdvPlaceIsDir(r.w, strings.TrimSuffix(dir, "/")+"/"+record.OutputName)
-			if err != nil {
-				return "", fmt.Errorf("the project of %s cannot be found: %w", base.ShownName(rec), err)
-			}
-			if is {
-				return dir, nil
-			}
-			i := strings.LastIndexByte(dir, '/')
-			if i <= 0 {
-				return "", nil
-			}
-			dir = dir[:i]
+		home, err := record.ProjectAbove(dir, func(p string) (bool, error) { return mergeAdvPlaceIsDir(r.w, p) })
+		if err != nil {
+			return "", fmt.Errorf("the project of %s cannot be found: %w", base.ShownName(rec), err)
 		}
+		return home, nil
 	}
 	if err := convParentStep(r.w, rec); err != nil && r.reading == convReadOne {
 		r.two = true

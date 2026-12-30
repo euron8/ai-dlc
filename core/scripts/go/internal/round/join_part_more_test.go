@@ -27,7 +27,7 @@ const joinPartMoreRel = "planning-artifacts/s7/shards/stories-repair-p1/1.md"
 // An operator's words are looked up in the state directory the part lies in, never in another one.
 func TestJoinPartRuling(t *testing.T) {
 	const iso = "2030-01-01T00:00:00Z"
-	const history = "# H\n\n## " + iso + " -- (typed)\nwords\n"
+	history := "# H\n\n" + record.DecHistFormat(record.DecHistEntry{Heading: iso + " -- (typed)", Body: "words"})
 	w, _ := basetest.World(t)
 	other := w
 	other.Root = w.Root + "/other"

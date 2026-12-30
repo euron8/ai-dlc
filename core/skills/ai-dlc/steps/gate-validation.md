@@ -1286,7 +1286,7 @@ lacks:
   status`, where `status` is `in-flight`, `delivered-reachable` or
   `stopped`, and `dispatched-at` is the output of
   `scripts/ai-dlc/go/ai-dlc round wait-dispatch-ts <agentId>` (the
-  timestamp of the dispatch's spawn-ledger row), never a clock reading. A row is
+  timestamp of the dispatch's spawn-ledger row), never a clock reading; `-` stands there only when no record tells the time. A row is
   written at dispatch as `in-flight` by the hook; at join it becomes `delivered-reachable`
   if the teammate is still alive and may be messaged again, and is
   **DELETED** once it will not be (see `_gate-procedures.md` "Sub-step

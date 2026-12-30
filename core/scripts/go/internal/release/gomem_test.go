@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,7 +34,9 @@ type goMemLab struct {
 	contained  bool   // createContainer has run
 	filled     bool   // addVolume has run
 	unwritable bool
-	stopAt     string // a signal comes while this command runs
+	stopAt     string // a signal comes while this command runs, or with " #" and a number while it runs for that time
+	hangs      bool   // each df is stopped at its limit
+	atDetach   string // what had been said when the last detach began
 	exits      []func(base.World)
 }
 
@@ -75,14 +78,22 @@ func (l *goMemLab) real(at string) string {
 func (l *goMemLab) command(who string, c base.Cmd) base.Out {
 	words := strings.Join(c.Argv, " ")
 	l.did = append(l.did, who+words)
-	if c.Timeout != 30*time.Second || !c.OwnGroup || !slices.Equal(c.Env, []string{"LC_ALL=C"}) {
+	limit := 30 * time.Second
+	if c.Argv[0] == "/bin/df" {
+		limit = 2 * time.Second // it holds up the start of packages
+	}
+	if c.Timeout != limit || !c.OwnGroup || !slices.Equal(c.Env, []string{"LC_ALL=C"}) {
 		l.Errorf("%s: started with %+v", words, c)
 	}
 	l.times[words]++
-	if words == l.stopAt && who == "" {
+	nth := fmt.Sprintf("%s #%d", words, l.times[words])
+	if (words == l.stopAt || nth == l.stopAt) && who == "" {
 		runtime.Goexit() // after a signal the Run of the verb's World never returns
 	}
-	if out, is := l.swap[fmt.Sprintf("%s #%d", words, l.times[words])]; is {
+	if c.Argv[0] == "/usr/bin/hdiutil" && c.Argv[1] == "detach" {
+		l.atDetach = l.c.Stderr()
+	}
+	if out, is := l.swap[nth]; is {
 		return out
 	}
 	say := func(s string) base.Out { return base.Out{Stdout: []byte(s)} }
@@ -108,6 +119,12 @@ func (l *goMemLab) command(who string, c base.Cmd) base.Out {
 	case c.Argv[0] == "/usr/bin/stat":
 		c.Argv = append(slices.Clone(c.Argv[:len(c.Argv)-1]), l.real(c.Argv[len(c.Argv)-1]))
 		return l.run(c)
+	case words == "/bin/df -k "+l.at:
+		if l.hangs {
+			l.c.Advance(c.Timeout)
+			return base.Out{Exit: -1, Err: base.ErrTimeout}
+		}
+		return say(goMemDf("1024", l.at))
 	case words == "/usr/bin/id -u":
 		return say(itoa(os.Getuid()) + "\n")
 	case words == "/usr/sbin/diskutil mount nobrowse -mountPoint "+l.at+" disk5s1":
@@ -163,6 +180,11 @@ func (f goMemFS) WriteFile(at string, text []byte, mode uint32) error {
 func (f goMemFS) Remove(at string) error {
 	f.note("remove", at)
 	return f.FS.Remove(f.l.real(at))
+}
+
+// goMemDf is what df -k prints for a volume that holds so many KiB.
+func goMemDf(used, at string) string {
+	return "Filesystem   1024-blocks   Used Available Capacity iused    ifree %iused  Mounted on\n/dev/disk5s1     4194264 " + used + "   3659000    13%    40 36590000    0%   " + at + "\n"
 }
 
 // onMemory runs the making as a verb does, and gives the variables that a go test gets.
@@ -425,7 +447,160 @@ func TestGoMemSignal(t *testing.T) {
 				want = append(want, u)
 			}
 			l.didExactly(want...)
+			says := ""
+			if step == 17 { // before the first reading
+				says = "v: how much the volume in memory held is not known: it was not read\n"
+			}
+			if l.atDetach != says {
+				t.Errorf("of the use it says %q, not %q", l.atDetach, says)
+			}
 		})
+	}
+}
+
+// twoPackages is a run of two packages over the lab, of which b fails. They end in the look numbered looks of the loop, a quarter of a second
+// of the test's clock after the one before.
+func (l *goMemLab) twoPackages(looks int) *goTester {
+	over, look := make(chan bool), 0
+	free := sync.OnceFunc(func() { close(over) })
+	l.Cleanup(free)
+	t := &goTester{}
+	sleep := l.w.Sleep
+	l.w.Sleep = func(d time.Duration) {
+		if look++; look == looks {
+			free()
+			for len(t.ends) < 2 {
+				time.Sleep(time.Millisecond)
+			}
+		}
+		sleep(d)
+	}
+	t.goTestRun = newGoTestRun(&leadDesk{W: l.w, Verb: "v"}, []string{"a", "b"}, 2, func(pkg string) base.Out {
+		<-over
+		return base.Out{Exit: map[string]int{"b": 1}[pkg]}
+	})
+	return t
+}
+
+// While packages run, the loop reads every two seconds how much the volume holds, and the end says the highest reading before it removes the
+// volume. Whatever df answers, the packages' results and the verdict stay the same.
+func TestGoMemUse(t *testing.T) {
+	t.Parallel()
+	no := func(why string) base.Out { return base.Out{Exit: 1, Stderr: []byte(why)} }
+	const unknown = "v: how much the volume in memory held is not known: "
+	for name, c := range map[string]struct {
+		looks int        // of the loop: the ninth and the seventeenth come 2 and 4 s after the first
+		df    []base.Out // the readings, in order; those past the last hold 1 MiB
+		hangs bool
+		dfs   int    // how often df is started
+		says  string // AT is the mount point
+	}{
+		"the highest is in the middle": {17, []base.Out{{Stdout: []byte("300000")}, {Stdout: []byte("534145")}, {Stdout: []byte("200")}}, false, 3,
+			"v: the volume in memory held 522 MiB of 4096 at the highest of 3 reading(s), one every 2 s\n"},
+		"the last is not due yet": {16, []base.Out{{Stdout: []byte("300000")}, {Stdout: []byte("534144")}}, false, 2,
+			"v: the volume in memory held 522 MiB of 4096 at the highest of 2 reading(s), one every 2 s\n"},
+		"one reading": {8, []base.Out{{Stdout: []byte("1024")}}, false, 1,
+			"v: the volume in memory held 1 MiB of 4096 at the highest of 1 reading(s), one every 2 s\n"},
+		"df fails once": {17, []base.Out{no("busy"), {Stdout: []byte("4096")}, {Stdout: []byte("2048")}}, false, 3,
+			"v: the volume in memory held 4 MiB of 4096 at the highest of 2 reading(s); 1 more failed: /bin/df -k AT: exit 1: busy\n"},
+		"df fails twice": {17, []base.Out{{Stdout: []byte("4096")}, no("the first"), no("the second")}, false, 3,
+			"v: the volume in memory held 4 MiB of 4096 at the highest of 1 reading(s); 2 more failed: /bin/df -k AT: exit 1: the first\n"},
+		"df always fails": {17, []base.Out{no("the first"), no("the second"), no("the third")}, false, 3,
+			unknown + "/bin/df -k AT: exit 1: the first\n"},
+		"df always hangs": {17, nil, true, 3, // each stopped after 2 s, and the next begins 2 s after that
+			unknown + "/bin/df -k AT: command timed out\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newGoMemLab(t)
+			df := "/bin/df -k " + l.at
+			for i, out := range c.df {
+				if out.Exit == 0 {
+					out.Stdout = []byte(goMemDf(string(out.Stdout), l.at))
+				}
+				l.swap[fmt.Sprintf("%s #%d", df, i+1)] = out
+			}
+			l.hangs = c.hangs
+			r := l.twoPackages(c.looks)
+			r.onMemory()
+			if err := r.all(); err != nil {
+				t.Errorf("it could not run: %v", err)
+			}
+			values, err := r.verdict()
+			if r.passed != 1 || !slices.Equal(r.failed, []string{"b"}) || values["passed"] != "1" || err == nil || !strings.Contains(err.Error(), "1 package(s) failed") {
+				t.Errorf("the verdict is another: passed %d, failed %v, %v, %v", r.passed, r.failed, values, err)
+			}
+			l.end()
+			l.didExactly(slices.Concat(l.making(), slices.Repeat([]string{df}, c.dfs), []string{"exit: /usr/bin/hdiutil detach " + l.at, "exit: remove " + l.at})...)
+			says := strings.ReplaceAll(c.says, "AT", l.at)
+			if !strings.HasSuffix(l.atDetach, "\n"+says) || strings.Count(l.c.Stderr(), "the volume in memory held") != 1 {
+				t.Errorf("before the detach it does not end with %q, or says it again: %s", says, l.c.Stderr())
+			}
+		})
+	}
+	t.Run("a signal within the third reading", func(t *testing.T) {
+		t.Parallel()
+		l := newGoMemLab(t)
+		df := "/bin/df -k " + l.at
+		l.swap[df+" #1"] = base.Out{Stdout: []byte(goMemDf("9000", l.at))}
+		l.stopAt = df + " #3"
+		r := l.twoPackages(40)
+		ended := make(chan bool, 1)
+		go func() {
+			defer close(ended)
+			r.onMemory()
+			r.all()
+			ended <- true
+		}()
+		if <-ended {
+			t.Fatal("the loop ended")
+		}
+		l.end()
+		l.didExactly(slices.Concat(l.making(), []string{df, df, df}, []string{"exit: /usr/bin/hdiutil detach " + l.at, "exit: remove " + l.at})...)
+		if !strings.HasSuffix(l.atDetach, "\nv: the volume in memory held 9 MiB of 4096 at the highest of 2 reading(s), one every 2 s\n") {
+			t.Errorf("before the detach it said %s", l.atDetach)
+		}
+	})
+	t.Run("no volume", func(t *testing.T) {
+		t.Parallel()
+		l := newGoMemLab(t)
+		l.swap["/usr/bin/hdiutil attach -nomount ram://8388608 #1"] = no("it says no")
+		r := l.twoPackages(17)
+		r.onMemory()
+		if err := r.all(); err != nil || r.passed != 1 {
+			t.Errorf("passed %d, %v", r.passed, err)
+		}
+		l.end()
+		l.didExactly(l.making()[:4]...)
+		if says := l.c.Stderr(); !strings.HasPrefix(says, "v: the tests make their files on the disk: ") || strings.Count(says, "\n") != 1 {
+			t.Errorf("it says %s", says)
+		}
+	})
+}
+
+// What df says of the volume at one mount point.
+func TestGoMemUsed(t *testing.T) {
+	t.Parallel()
+	const at = "/private/tmp/ai-dlc-go-mem-501/77"
+	for name, c := range map[string]struct {
+		text string
+		used int
+		says string // "": it is read
+	}{
+		"as df prints it":              {goMemDf("534144", at), 534144, ""},
+		"behind another volume":        {goMemDf("7", at+"8") + goMemDf("0", at), 0, ""},
+		"the volume around it":         {goMemDf("1204095444", "/System/Volumes/Data"), 0, "df names no volume at " + at},
+		"a volume below it":            {goMemDf("7", at+"/x"), 0, "df names no volume at " + at},
+		"nothing":                      {"", 0, "df names no volume at " + at},
+		"a column more":                {goMemDf("7 7", at), 0, "the line of df is not understood"},
+		"a column less":                {goMemDf("", at), 0, "the line of df is not understood"},
+		"what is used is no number":    {goMemDf("-", at), 0, "the line of df is not understood"},
+		"what is used is below nought": {goMemDf("-7", at), 0, "the line of df is not understood"},
+	} {
+		used, err := goMemUsed([]byte(c.text), at)
+		if used != c.used || (err == nil) != (c.says == "") || err != nil && !strings.HasPrefix(err.Error(), c.says) {
+			t.Errorf("%s: %d, %v", name, used, err)
+		}
 	}
 }
 

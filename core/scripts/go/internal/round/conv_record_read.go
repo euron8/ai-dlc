@@ -23,6 +23,7 @@ type convRecordKey struct {
 // record and ends in its fix.
 type convRecordAnswer struct {
 	OK        bool
+	Named     bool // its `resolves:` names the pass it was asked about
 	Why       string
 	After     bool   // its after-state is the only thing wrong
 	Short     string // with After: the part of Why a finding about it holds
@@ -151,6 +152,7 @@ func (r *convRun) convRecordAsk(rec string, idx int) (convRecordAnswer, error) {
 	}
 	f := convRecordFactsOf(file.Data)
 	a := convRecordAnswer{Kind: f.Kind}
+	a.Named = f.Resolves != "" && convResolvesName(f.Resolves) == convBase(div.File)
 	if why := convRecordBound(f, r.passes, idx); why != "" {
 		return refuse(a, why)
 	}

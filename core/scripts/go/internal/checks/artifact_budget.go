@@ -123,15 +123,27 @@ func artifactBudgetStamps(w base.World, call artifactBudgetCall) base.Result {
 	warns = append(append(warns, artifactBudgetNotes(t.Notes, rel)...), t.Damaged...)
 	unsettled := t.Unsettled
 	if len(t.Skipped) > 0 {
-		// A new row is of a dispatch just made, so one that nothing tells the time of is refused too. One that was
-		// in flight before may be of an earlier session, and is judged as the sweep judges it.
-		had, err := artifactBudgetHadRows(w, call.Candidate)
-		if err != nil {
-			return artifactBudgetBroken(w, fmt.Errorf("the snapshot this write replaces cannot be read: %w", err))
+		// A new row with a stamp is of a dispatch just made, so one that nothing tells the time of is refused too. One
+		// that was in flight before may be of an earlier session, and is judged as the sweep judges it, as is every row
+		// with no stamp: it is not asked whether it is new.
+		var stamped, bare []artifactBudgetSkipped
+		for _, s := range t.Skipped {
+			if s.Row.Stamp == "" {
+				bare = append(bare, s)
+			} else {
+				stamped = append(stamped, s)
+			}
 		}
-		added, old := artifactBudgetNewRows(t.Skipped, artifactBudgetDispatchRows(doc, nil), had)
-		unsettled = append(unsettled, added...)
-		warns = append(warns, artifactBudgetSkipLines(old)...)
+		warns = append(warns, artifactBudgetSkipLines(bare)...)
+		if len(stamped) > 0 {
+			had, err := artifactBudgetHadRows(w, call.Candidate)
+			if err != nil {
+				return artifactBudgetBroken(w, fmt.Errorf("the snapshot this write replaces cannot be read: %w", err))
+			}
+			added, old := artifactBudgetNewRows(stamped, artifactBudgetDispatchRows(doc, nil), had)
+			unsettled = append(unsettled, added...)
+			warns = append(warns, artifactBudgetSkipLines(old)...)
+		}
 	}
 	for _, l := range append(warns, unsettled...) {
 		fmt.Fprintln(w.Stderr, l)
@@ -155,7 +167,7 @@ func artifactBudgetBeside(path string) string { return path[:strings.LastIndexBy
 
 // artifactBudgetTimed is what the dispatch times of a snapshot's in-flight rows came to.
 type artifactBudgetTimed struct {
-	NoLedger        bool // there is no row to compare, and no ledger or an empty one
+	NoLedger        bool // no row in flight holds a stamp, and there is no ledger or an empty one
 	Unread          int  // ledger lines that gave no dispatch
 	Backdated, Late []string
 	Unsettled       []string // a line for each row whose dispatch time is not known, for something damaged
@@ -188,14 +200,16 @@ func artifactBudgetHadRows(w base.World, candidate string) ([]artifactBudgetDisp
 	return artifactBudgetDispatchRows(record.SnapshotParse(data), nil), nil
 }
 
-// artifactBudgetTimes compares the in-flight rows of a snapshot with the ledger beside it. A table with no row
-// to compare asks nothing and reads nothing; it only says when there is no ledger.
+// artifactBudgetTimes compares the in-flight rows of a snapshot with the ledger beside it. A table with no row in
+// flight asks nothing and reads nothing. Where none of its rows holds a stamp, it says when there is no ledger.
 func artifactBudgetTimes(w base.World, d record.SnapshotDoc, rel, dir string, keep map[int]bool) (t artifactBudgetTimed) {
 	rows := artifactBudgetDispatchRows(d, keep)
 	path := dir + filepath.Base(record.SpawnLedgerPath(w))
-	if len(rows) == 0 {
+	if !slices.ContainsFunc(rows, func(r artifactBudgetDispatchRow) bool { return r.Stamp != "" }) {
 		st, err := w.FS.Stat(path)
 		t.NoLedger = base.NothingThere(err) || err == nil && st.Size == 0
+	}
+	if len(rows) == 0 {
 		return t
 	}
 	data, err := artifactBudgetRead(w, path)
@@ -208,7 +222,7 @@ func artifactBudgetTimes(w base.World, d record.SnapshotDoc, rel, dir string, ke
 			why = "the spawn ledger cannot be read: " + err.Error()
 		}
 		for _, r := range rows {
-			if line := artifactBudgetUnsettled(r, rel, why); absent {
+			if line := artifactBudgetUnsettled(r, rel, why); absent || r.Stamp == "" {
 				t.Skipped = append(t.Skipped, artifactBudgetSkipped{r, line})
 			} else {
 				t.Unsettled = append(t.Unsettled, line)
@@ -218,8 +232,8 @@ func artifactBudgetTimes(w base.World, d record.SnapshotDoc, rel, dir string, ke
 	}
 	var ledger []artifactBudgetDispatched
 	ledger, t.Unread = artifactBudgetLedger(data)
-	t.Backdated = artifactBudgetBackdated(rows, ledger, round.MergeBackdateTolerance, rel)
-	common := new(string) // git names it once for all the ids: nothing here changes the repository
+	common := new(string)                     // git names it once for all the ids: nothing here changes the repository
+	var unmatched []artifactBudgetDispatchRow // the rows whose cell no record matched: only they can be back-dated
 	for _, r := range rows {
 		var answers []round.WaitDispatch
 		for _, id := range artifactBudgetCandidates(r.Agent) {
@@ -229,7 +243,11 @@ func artifactBudgetTimes(w base.World, d record.SnapshotDoc, rel, dir string, ke
 			}
 			answers = append(answers, a)
 		}
-		switch verdict, line := artifactBudgetLateRow(r, answers, t.Unread, rel); verdict {
+		verdict, line := artifactBudgetLateRow(r, answers, t.Unread, rel)
+		if verdict != artifactBudgetHonest && verdict != artifactBudgetIsDamaged {
+			unmatched = append(unmatched, r)
+		}
+		switch verdict {
 		case artifactBudgetIsLate:
 			t.Late = append(t.Late, line)
 		case artifactBudgetIsUnsettled:
@@ -240,6 +258,7 @@ func artifactBudgetTimes(w base.World, d record.SnapshotDoc, rel, dir string, ke
 			t.Skipped = append(t.Skipped, artifactBudgetSkipped{r, line})
 		}
 	}
+	t.Backdated = artifactBudgetBackdated(unmatched, ledger, round.MergeBackdateTolerance, rel)
 	return t
 }
 

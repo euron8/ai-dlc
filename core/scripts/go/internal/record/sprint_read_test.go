@@ -105,7 +105,8 @@ func TestSprintIntensityReads(t *testing.T) {
 		{"a number too large", "sprint: " + numberLast + "\n" + full, "cannot be read"},
 
 		{"a comment", "sprint: 9\nvalidation_intensity: full # why\n", "answers full"},
-		{"a tab before the comment", "sprint: 9\nvalidation_intensity: full\t# why\n", "answers full\t# why"},
+		{"a tab before the comment", "sprint: 9\nvalidation_intensity: full\t# why\n", "answers full"},
+		{"a tab before a comment that touches", "sprint: 9\nvalidation_intensity: full\t#why\n", "answers full"},
 		{"a comment that touches", "sprint: 9\nvalidation_intensity: full#why\n", "answers full#why"},
 		{"a vertical tab before the comment", "sprint: 9\nvalidation_intensity: full\v# why\n", "answers full\v# why"},
 		{"a no-break space before the comment", "sprint: 9\nvalidation_intensity: full\u00a0# why\n", "answers full\u00a0# why"},
@@ -192,4 +193,22 @@ func TestSprintIntensityPlaces(t *testing.T) {
 			t.Errorf("a pipe in a file's place: %v", err)
 		}
 	}
+}
+
+// A comment after a tab is no part of an entry's value or of a story file's status: nothing drifts, and the
+// derive leaves the line as it is.
+func TestSprintCommentAfterTab(t *testing.T) {
+	const name = "story-3-1-a.md"
+	x := newWorld(t)
+	view := viewText(3, "in_progress", entry("story-3-1", "done\t# x", name))
+	x.put(implView, view)
+	x.put(planView, view)
+	x.put(x.storyRel(3, name), storyText("done\t# y"))
+	for _, verb := range [][]string{{SprintCheckVerb}, {SprintDeriveVerb, "--check"}, {SprintDeriveVerb}} {
+		r, out, errOut := x.run(verb[0], verb[1:]...)
+		if r.Exit != 0 || len(r.Findings) != 0 {
+			t.Errorf("%v: exit %d findings %v\n%s%s", verb, r.Exit, r.Findings, out, errOut)
+		}
+	}
+	x.both(view)
 }

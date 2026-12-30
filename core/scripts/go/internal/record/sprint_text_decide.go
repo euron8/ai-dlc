@@ -140,7 +140,8 @@ func sprintRestoreEnds(raw, edited string) string {
 	return sprintJoin(newT, newE)
 }
 
-// sprintStripValue is one scalar as the line reader sees it: quotes off, or an inline comment off.
+// sprintStripValue is one scalar as the line reader sees it: quotes off, or an inline comment off. The comment
+// of an unquoted value opens at the first `#` after a space or a tab, as sprintCommentRE has it.
 func sprintStripValue(v string) string {
 	v = sprintStrip(v)
 	if v != "" && (v[0] == '\'' || v[0] == '"') {
@@ -149,8 +150,11 @@ func sprintStripValue(v string) string {
 		}
 		return v[1:]
 	}
-	if i := strings.Index(v, " #"); i != -1 {
-		v = v[:i]
+	for i := 1; i < len(v); i++ {
+		if v[i] == '#' && base.IsBlank(v[i-1]) {
+			v = v[:i]
+			break
+		}
 	}
 	return sprintStrip(v)
 }
@@ -684,7 +688,7 @@ const sprintYAMLLead = "-?:,[]{}#&*!|>'\"%@`"
 // The empty string is quoted too: a bare empty value is a null, which is a different value.
 func sprintYAMLScalar(v string) string {
 	if v == "" || strings.ContainsRune(sprintYAMLLead, rune(v[0])) || strings.Contains(v, ": ") ||
-		strings.Contains(v, " #") || strings.HasSuffix(v, ":") || v != sprintStrip(v) {
+		strings.Contains(v, " #") || strings.Contains(v, "\t#") || strings.HasSuffix(v, ":") || v != sprintStrip(v) {
 		return sprintQuote(v)
 	}
 	return v

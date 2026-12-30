@@ -287,7 +287,8 @@ type timedScan struct {
 	turns   []turn     // the lead's records that name their message
 	lost    []lostLine // the damaged lines, in corpus order
 
-	split ownSplit // asked about a message that names a decision id
+	split   ownSplit // the root's marks; asked about a message that names a decision id
+	quoting ownSplit // the marks of the root and the quoting projects together; nil when there is none
 }
 
 // answerable says whether a message, as written, can answer the decision. A bare routing command answers none. The decision
@@ -312,6 +313,18 @@ func answerable(message string, fromArgs bool, id string, split ownSplit) (can, 
 		text = whole
 	}
 	return namesDecisionOrNone(text, id), false
+}
+
+// answerable is answerable by the root's marks alone and, with quoting projects, by the combined marks too. A message that
+// answers under either reading answers, so another project's history never takes an answer away; unsure when neither reading
+// says so and one cannot tell.
+func (s *timedScan) answerable(message string, fromArgs bool) (can, unsure bool) {
+	can, unsure = answerable(message, fromArgs, s.id, s.split)
+	if can || s.quoting == nil {
+		return can, unsure
+	}
+	can, also := answerable(message, fromArgs, s.id, s.quoting)
+	return can, !can && (unsure || also)
 }
 
 func newTimedScan(id string, acted []string, since bound) *timedScan {
@@ -723,7 +736,7 @@ func (s *timedScan) lostQuestion(a timedReply) (lostLine, bool) {
 	if QuoteNormal(text) == "" {
 		return lostLine{}, false
 	}
-	if can, unsure := answerable(text, false, s.id, s.split); !can && !unsure {
+	if can, unsure := s.answerable(text, false); !can && !unsure {
 		return lostLine{}, false
 	}
 	for _, d := range s.lost {
