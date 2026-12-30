@@ -177,3 +177,11 @@ func agentRewriteText(b agentBinding, requested string) (reason, say string) {
 	}
 	return reason, say
 }
+
+// agentSprintNote is said of a dispatch in a project whose snapshot names no sprint that can be read.
+func agentSprintNote() string {
+	return "WARN: the pipeline snapshot names no sprint that can be read, so this dispatch's spawn-ledger row carries none and the spawn check counts it for no sprint. If a sprint is running, the lead writes its number, in digits, before the next dispatch: `" +
+		round.WaitCommand(record.SnapshotUpdateVerb, record.SnapshotSetSprint) + "`. A snapshot without that section gets it first: `" +
+		round.WaitCommand(record.SnapshotUpdateVerb, record.SnapshotAddSprint) + "`. If one of them is refused, only the operator can mend " + record.SnapshotName +
+		": one line `" + record.SnapshotSprintLine + "`, at the left margin, under `## " + record.SnapshotSectionSprint + "`, and no other sprint line."
+}

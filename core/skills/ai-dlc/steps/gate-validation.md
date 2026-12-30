@@ -1253,7 +1253,7 @@ lacks:
   `none` — it is what distinguishes the operator's own bytes from a lead's
   account of them, and a routing record whose verbatim field is a paraphrase,
   a summary, or a pointer to another artifact cannot carry a resolving hash.
-- **Sprint Context** — sprint ID (or `none`); stories in scope with
+- **Sprint Context** — sprint ID; stories in scope with
   statuses, synced with `sprint-status.yaml`
   (stories_completed_this_sprint, stories_in_progress,
   stories_not_started); `validation_intensity` (full | standard |

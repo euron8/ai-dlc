@@ -62407,3 +62407,40 @@ Provenance: batch 286, cluster DROPFORM, by ai-dlc-66; id allocated by lead ai-d
 **LANDED (v0.1519.0).** Batch 286. Item 3; items 1 and 2 are in 0.1517.0.
 
 verify: sh cd core/scripts/go/internal/release || exit 9; grep -q "^func TestBacklogEffRules(" backlog_eff_test.go || exit 9; for r in "dropped by the operator" "dropped, no words" "dropped, beside an outcome that does not hold" "dropped, beside a verdict"; do grep -qF "{\"$r\", effFiling" backlog_eff_test.go || exit 1; done; grep -qF "{\"efficiency close the operator dropped\", pre" backlog_rotate_test.go || exit 1; grep -qF "{\"dropped efficiency close with no words\", pre" backlog_rotate_test.go || exit 1; n="$(go test -count=1 -v -run "^(TestBacklogEffRules|TestBacklogRotateRefusals|TestBacklogRotateQuietCases)$" . | grep -c -E "^--- PASS: TestBacklog(EffRules|RotateRefusals|RotateQuietCases) ")"; [ "$n" = 3 ] || exit 3
+## BL-1587 — a dispatch is recorded with no sprint while a sprint runs, and nobody is told
+
+Done when `snapshot update --set` refuses a sprint that is no number, and a dispatch whose snapshot names no sprint is told so and goes through.
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/scripts/go/internal/record/snapshot_ops_decide.go` and `core/scripts/go/internal/hooks/agent_dispatch.go`.
+
+Reported as PC-S327-DISPATCH-GUARD-SPRINT-FIELD-NULL: the writer of the spawn ledger still writes a null `sprint`, and it is to fill the field on every row or to refuse the null.
+
+The writer writes what its caller read, and both callers read the pipeline snapshot. The reader takes the plain and the bold form of the line (BL-146). The null came in earlier: `snapshot update --init` refuses a sprint that is no number, but `--set sprint_id none 'Sprint Context'` was written with exit 0, and an indented sprint line, which is not read, stayed indented. Every dispatch after that was recorded with a null, in silence. The spawn check counts only the rows of the sprint it is asked about, so such rows were left out of it.
+
+Work list:
+
+1. BUILT. `--set` refuses a `sprint_id` that `--init` would refuse. With the section named, an indented sprint line is replaced by one at the left margin, where it is read, at the section's end. No other line changes.
+2. BUILT. When there is a snapshot that is not empty and no sprint can be read from it, the dispatch guard says so. It prints the command that writes the sprint, the one that adds the section when it is missing, and what the operator writes when a command is refused. It never refuses the dispatch for this.
+3. BUILT. `gate-validation.md` told the lead to write the "sprint ID (or `none`)" at each gate, against `route-fresh-start.md`, where it is an integer and never `none`. "(or `none`)" is gone. A search of the shipped steps, roles, rules and templates by wording found no other place.
+
+Between sprints the line stays as it is: nothing is written. The next start of the pipeline archives the snapshot and writes the new number with `snapshot update --init`. A dispatch before that carries the number of the sprint that ended.
+
+A null stays, on purpose, for one meaning: no sprint is running. A dispatch without a snapshot, or with an empty one, as it is between the archiving of the old snapshot and `--init`, is recorded with a null and nothing is said. To refuse it would block work outside a sprint, and to fill it from another file could name a sprint that is closed.
+
+Limits:
+
+- A line written by hand as `13x` is read as sprint 13, as before: the reader takes the digits that open the value, because `12 (b)` is a form it must read. `--set` no longer writes either form.
+- The record of a teammate that ended (`subagent-context.jsonl`) also carries a null for such a snapshot, and its hook says nothing: its answer could hold the teammate's stop.
+- `--set sprint_id` is refused, as before, for two sprint lines, for one that has lines of its own below it, for one that is a part of the line above it, and where one stands outside the section and none inside. No `--set` mends these: the message leaves them to the operator, for a hook refuses the lead's Edit and Write of the snapshot.
+- Without the section named, `--set sprint_id` is refused for an indented line too.
+- A sprint line at the left margin above the section is read first, as before. `--set` with the section named does not change it.
+- Rows already written are not changed.
+- No record shows which way the reported rows came about; the words in item 3 are a likely one.
+
+Step: n/a
+
+Provenance: batch 286, cluster DISPATCHNULL, by ai-dlc-9e; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1528.0).** Batch 286. Items 1 to 3.
+
+verify: sh cd core/scripts/go || exit 9; grep -q "^func TestAgentDispatchSprintMended(" internal/hooks/agent_dispatch_test.go || exit 9; grep -q "^func TestSnapshotSprintIsWrittenAsItIsRead(" internal/record/snapshot_sprint_set_test.go || exit 9; n="$(go test -count=1 -v -run "^(TestAgentDispatchSprintMended|TestSnapshotSprintIsWrittenAsItIsRead|TestSnapshotSprintReplacesOneLine)$" ./internal/hooks ./internal/record | grep -cE "^--- PASS: (TestAgentDispatchSprintMended|TestSnapshotSprintIsWrittenAsItIsRead|TestSnapshotSprintReplacesOneLine) ")"; [ "$n" = 3 ] || exit 3

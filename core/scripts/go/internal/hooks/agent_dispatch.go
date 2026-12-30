@@ -231,6 +231,9 @@ func (g *agentGuard) judge(p Payload) (d agentDecision, deny string, ours bool) 
 		}
 	}
 	d.Row = agentRow(c, b, l, m, sprint)
+	if len(snapshot) > 0 && d.Row.Sprint == nil {
+		d.Notes = append(d.Notes, agentSprintNote())
+	}
 	if pass := agentSerialSeal(role, l.Shard, m); pass != "" {
 		d.Notes = append(d.Notes, agentSerialNote(m.File, pass))
 	}
