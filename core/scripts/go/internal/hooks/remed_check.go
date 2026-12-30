@@ -73,9 +73,18 @@ func remedDecide(w base.World, clock remedClock, log *remedLog, c remedCall) Ans
 	if form, ok := remedDirForm(w, w.Root); ok {
 		root = form.Held
 	}
-	if product, ok := remedProductOf(w, place, root); ok && remedPipelineSession(w, clock, log, c, product) {
+	product, ok, unsure := remedProductOf(w, place, root)
+	where := "Tree: " + base.ShownName(product.Tree) + "; relative path: " + base.ShownName(product.Rel)
+	if unsure != "" {
+		where = "Not known: " + unsure
+	}
+	if unsure != "" && remedPipelineSession(w, clock, log, c, where) {
+		log.event("LEAD_PRODUCT_EDIT_UNCHECKED", "Tool: "+c.Tool+" on "+base.ShownName(c.File), where,
+			"Whether the file is in a worktree of this project was NOT checked. If it is product code there, the deny did not run.")
+	}
+	if ok && remedPipelineSession(w, clock, log, c, where) {
 		log.event("LEAD_PRODUCT_EDIT_DENIED", "Tool denied: "+c.Tool, "Target: "+base.ShownName(c.File),
-			"Tree: "+base.ShownName(product.Tree)+"; relative path: "+base.ShownName(product.Rel),
+			where,
 			"Session invoked /ai-dlc; the lead may not write product code (Rule 28)")
 		return Answer{Deny: remedProductDeny(c.Tool, c.File, product)}
 	}
@@ -124,14 +133,14 @@ func remedPendingFile(w base.World, place remedPlace) bool {
 
 // remedPipelineSession says whether this is a pipeline session's lead: the transcript's last marker says so, or it
 // has none and its attached skills name the pipeline and not the updater. What cannot be told refuses nothing;
-// that the time ran out before it could be asked is written down.
-func remedPipelineSession(w base.World, clock remedClock, log *remedLog, c remedCall, product remedProduct) bool {
+// that the time ran out before it could be asked is written down, with where: what is known of the file's place.
+func remedPipelineSession(w base.World, clock remedClock, log *remedLog, c remedCall, where string) bool {
 	if c.Transcript == "" || !remedRegular(w, c.Transcript) {
 		return false
 	}
 	if !clock.has(remedReadTime) {
 		log.event("LEAD_PRODUCT_EDIT_UNCHECKED", "Tool: "+c.Tool+" on "+base.ShownName(c.File),
-			"Tree: "+base.ShownName(product.Tree)+"; relative path: "+base.ShownName(product.Rel),
+			where,
 			"Whether this is a pipeline session was NOT checked: the time for this call ran out before the transcript could be read. The product-code deny did not run.")
 		return false
 	}

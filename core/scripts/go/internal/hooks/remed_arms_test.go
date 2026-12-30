@@ -134,7 +134,7 @@ func TestRemedWorktreesSeen(t *testing.T) {
 	}
 }
 
-// A worktree is a tree of its own, also one inside the project; with git failing the project still is one.
+// A worktree is a tree of its own, also one inside the project; with git failing its records on disk say so.
 func TestRemedProductWorktrees(t *testing.T) {
 	basetest.Beside(t)
 	b := remedNew(t)
@@ -172,7 +172,8 @@ func TestRemedProductWorktrees(t *testing.T) {
 	b.allow("documents outside the project after one", side+"/docs/x.py")
 	b.w.Run = func(c base.Cmd) base.Out { return base.Out{Exit: 128, Err: errors.New("no git")} }
 	b.deny("git failing", "src/a.py", []string{"in the tree at `" + b.w.Root + "`"})
-	b.allow("git failing, another tree", side+"/src/a.py")
+	b.deny("git failing, another tree", side+"/src/a.py", []string{"`src/a.py` in the tree at `" + real + "`"})
+	b.allow("git failing, the documents of a worktree under src", "src/w1/docs/a.py")
 	b.w.Run = run
 }
 

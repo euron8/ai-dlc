@@ -134,14 +134,16 @@ type remedProduct struct{ Tree, Rel string }
 
 // remedProductOf says whether the path is product code of the project or of one of its worktrees. A file in a tree is
 // judged by its own name, link or not; only a name outside every tree is judged by the file it leads to. Whatever
-// cannot be told is not product code; a git that fails leaves the project as the one tree there is. Some readers of
-// git's list stop at its first line that is not UTF-8 text and names no tree: a path is judged by the trees they see too.
-func remedProductOf(w base.World, place remedPlace, root string) (remedProduct, bool) {
+// cannot be told is not product code. Where git does not list the worktrees they are read from its records on disk;
+// unsure is why a tree may be missing there, and is "" for product code and for a path that is in a known tree, and not
+// under its .claude/worktrees/, in every way it was judged. Some readers of git's list stop at its first line that is not UTF-8 text and names no tree: a path is
+// judged by the trees they see too.
+func remedProductOf(w base.World, place remedPlace, root string) (product remedProduct, ok bool, unsure string) {
 	if root == "" {
-		return remedProduct{}, false
+		return remedProduct{}, false, ""
 	}
 	trees, sound := []string{root}, []string{root}
-	listed, inTree := false, false
+	listed, inTree, open := false, false, false // open: in one of its ways the path can be in a tree that is not known
 	for i, form := range append(slices.Clone(place.Named), place.Leads...) {
 		if i >= len(place.Named) && inTree {
 			break
@@ -153,20 +155,28 @@ func remedProductOf(w base.World, place remedPlace, root string) (remedProduct, 
 		}
 		if !listed {
 			listed = true
+			var dirs []string
+			seen := 0
 			if out := base.Git(w, root, "worktree", "list", "--porcelain"); out.Err == nil && out.Exit == 0 {
-				dirs, seen := remedWorktrees(string(out.Stdout))
-				for i, d := range dirs {
-					if t, ok := remedDirForm(w, d); ok {
-						trees = append(trees, t.Held)
-						if i < seen {
-							sound = append(sound, t.Held)
-						}
+				dirs, seen = remedWorktrees(string(out.Stdout))
+			} else {
+				if dirs, unsure = remedTreesOnDisk(w, root); unsure != "" {
+					unsure = "git did not list the worktrees" + base.GitSaid(out) + "; " + unsure
+				}
+				seen = len(dirs)
+			}
+			for i, d := range dirs {
+				if t, ok := remedDirForm(w, d); ok {
+					trees = append(trees, t.Held)
+					if i < seen {
+						sound = append(sound, t.Held)
 					}
 				}
 			}
 		}
 		tree := remedLongest(form.Held, trees)
 		if tree == "" {
+			open = true
 			continue
 		}
 		inTree = true
@@ -175,16 +185,20 @@ func remedProductOf(w base.World, place remedPlace, root string) (remedProduct, 
 				continue
 			}
 			rel, _ = form.within(tree)
+			open = open || strings.HasPrefix(rel, ".claude/worktrees/")
 			if !remedMayBeProduct(rel) || remedInConflict(w, form.Asked) {
 				continue
 			}
 			if roots, err := base.ArtifactScanRoots(w, w.Root, ""); err == nil && remedInRoots(rel, roots) {
 				continue
 			}
-			return remedProduct{Tree: tree, Rel: rel}, true
+			return remedProduct{Tree: tree, Rel: rel}, true, ""
 		}
 	}
-	return remedProduct{}, false
+	if !open {
+		unsure = ""
+	}
+	return remedProduct{}, false, unsure
 }
 
 func remedInConflict(w base.World, path string) bool {

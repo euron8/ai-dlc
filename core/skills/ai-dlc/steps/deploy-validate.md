@@ -37,7 +37,8 @@ story validation). If any story has not passed, do not deploy — go back
 to implementation.
 
 Then run `scripts/ai-dlc/go/ai-dlc sprint check --require-done` and
-read its exit. `0` — every story is `done`; proceed. `1` — one or more
+read its exit. `0` — every story is closed: `done`, or in a closing status that the project declares in
+`.claude/skills/ai-dlc/extensions/closing-statuses.json`, each of those printed on an `ACCEPTED` line; proceed. `1` — one or more
 findings, each printed; a `NOT DONE` finding on a `review` story is a story
 past gate 3 whose closing writer never ran, so do not deploy: dispatch its
 closing writer (`implementation.md` section 3, item 4; READ AND FOLLOW (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)
@@ -46,7 +47,7 @@ finding on any other status: do not deploy; follow that finding's own text.
 Exit `1` with the line "the two status files disagree on `sprint:`"
 or with `COMPARED NOTHING`: read it as Check 5 of `gate-validation.md` does; neither is a pass.
 Exit `2`: it could not run; do not deploy, and repair what it names. The flag keys on
-`status` only; a `done` story with no `deferred_acs` field is printed as a
+`status` only; a closed story with no `deferred_acs` field is printed as a
 REPORT, and writing that field remains the closing writer's duty.
 
 ### 2. Deploy
@@ -655,10 +656,10 @@ A bullet a later phase of the same Rule 14 plan delivers is marked
 Each cited story carries the requirement's LR id in its own
 LOCKED_REQUIREMENTS block, verbatim or in any form
 `steps/stories-test-strategy.md` §2a permits (`requires_context:`
-included), and its status in `sprint-status.yaml` is not `done`.
+included), and its status in `sprint-status.yaml` is not a closed one (section 1).
 A bullet split across phases cites every story that carries a part of it.
 A `phased` bullet owes no disposition until the plan's final checkpoint
-— the one after which no story of the plan remains not `done` in
+— the one after which every story of the plan is closed in
 `sprint-status.yaml` — where any bullet not delivered counts as deferred
 and owes its `HARD_BLOCK`.
 At a later checkpoint of a Rule 14 plan the block also carries every
@@ -666,7 +667,7 @@ bullet an earlier checkpoint of that plan marked `phased`, read from that
 earlier sprint's `locked-requirements.md`.
 It carries every `phased —` clause of a line an earlier checkpoint of that plan marked `partial` the same way.
 A `phased` line citing no story counts as deferred at any checkpoint.
-A `phased` line citing a story that is `done`, or one that does not carry
+A `phased` line citing a story that is closed, or one that does not carry
 the LR id, is not `phased` and counts as deferred.
 A bullet that slips its planned phase becomes deferred the moment it
 slips.

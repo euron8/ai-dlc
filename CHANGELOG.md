@@ -19,6 +19,24 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1530.0] - 2026-12-29
+
+### A project can declare its own closing story statuses for the check before a deploy (BL-1589)
+
+- `ai-dlc sprint check --require-done`, the check before a deploy, accepted only `done`. A project whose extension closes some stories in a status of its own could not pass it.
+- A project now declares such statuses in `.claude/skills/ai-dlc/extensions/closing-statuses.json`, each with the step or extension file that defines it. `extensions/README.md` shows the form. Without the file nothing changes.
+- A story accepted that way is printed on an `ACCEPTED` line at every run, and the refusal of another status names the declared ones and their files.
+- A malformed file stops the check with exit 2, and so does a status that core gives an open story, such as `review`.
+- The deploy, implementation and retro steps ask for a closed story where they asked for `done`, and the closing writer (`team-roles/code-reviewer.md` and `team-roles/appendix/code-reviewer-closing-writer.md`) leaves a declared status as it is.
+
+### The lead's edits of product code are refused in every worktree also when git fails (BL-1586)
+
+For a project:
+
+- The hook that keeps the lead of a pipeline session from writing product code (Rule 28) asks git for the project's worktrees. When git failed, it knew the project's own tree alone: it let the lead edit product code in a linked worktree, outside the project or under `.claude/worktrees/`, and wrote nothing about it. That was a choice, held by a test. It is reversed: the hook now reads the records on disk from which git makes its list, and refuses the edit.
+- A lead whose git is broken is stopped at product code of the project alone. Files outside the project's worktrees stay free.
+- When a record cannot be read either, an edit outside the worktrees that are known is allowed as before, and the flow log of a pipeline session now says `LEAD_PRODUCT_EDIT_UNCHECKED` with the reason.
+
 ## [0.1529.0] - 2026-12-29
 
 ### Two restacks of one release no longer spoil its worktree (BL-1585)
