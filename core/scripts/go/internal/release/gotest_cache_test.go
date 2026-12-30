@@ -2,6 +2,7 @@ package release
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -32,15 +33,15 @@ func TestGoCacheChoice(t *testing.T) {
 		"older than 24 h, and just not": {[]goCacheEntry{
 			entry("day", 1, 24*time.Hour), entry("over", 2, 24*time.Hour+1), entry("week", 3, 168*time.Hour), entry("under", 4, 24*time.Hour-1),
 		}, "week over", 10, 5},
-		"above the cap the oldest go until it is reached": {[]goCacheEntry{
+		"above the share the oldest go until it is reached": {[]goCacheEntry{
 			entry("5h", 30, 5*time.Hour), entry("23h", 30, 23*time.Hour), entry("4h", 30, 4*time.Hour), entry("10h", 30, 10*time.Hour),
 		}, "23h 10h", 120, 60},
-		"what may be in use stays above the cap too": {[]goCacheEntry{
+		"what may be in use stays above the share too": {[]goCacheEntry{
 			entry("ahead", 20, -time.Hour), entry("under 3h", 40, 3*time.Hour-1), entry("3h", 50, 3*time.Hour), entry("now", 40, 0),
 		}, "3h", 150, 100},
 	} {
 		given := slices.Clone(c.all)
-		gone, before, after := goCacheChoice(c.all, now)
+		gone, before, after := goCacheChoice(c.all, now, 60*gib)
 		var names []string
 		for _, e := range gone {
 			names = append(names, e.Path)
@@ -60,13 +61,21 @@ func TestGoCacheDue(t *testing.T) {
 	for age, want := range map[time.Duration]bool{
 		time.Hour: true, time.Hour - time.Second: false, 0: false, -time.Hour: false, -time.Hour - time.Second: true, 100 * time.Hour: true,
 	} {
-		if got, err := goCacheDue([]byte(goCacheStampText(now.Add(-age))), now); err != nil || got != want {
-			t.Errorf("a stamp %v old: due %v, %v; want %v", age, got, err, want)
+		if got, from, err := goCacheDue([]byte(goCacheStampText(now.Add(-age), 0xa7)), now); err != nil || got != want || from != 0xa7 {
+			t.Errorf("a stamp %v old: due %v from %x, %v; want %v from a7", age, got, from, err, want)
 		}
 	}
-	for _, bad := range []string{"", "\n", "yesterday\n", "1\n2\n", strings.Repeat("9", 10000)} {
-		if _, err := goCacheDue([]byte(bad), now); err == nil || !strings.HasPrefix(err.Error(), "it holds no time: ") || len(err.Error()) > 80 {
-			t.Errorf("%.80q was read as a time, or is told at length: %.200v", bad, err)
+	for text, want := range map[string]int{"1\n": 0, "1": 0, "1 00\n": 0, "1 09\n": 9, "1 1e\n": 0x1e, "1 ff\n": 255} {
+		if got, from, err := goCacheDue([]byte(text), now); err != nil || !got || from != want {
+			t.Errorf("%q: due %v from %x, %v; want it due from %x", text, got, from, err, want)
+		}
+	}
+	for _, bad := range []string{
+		"", "\n", "yesterday\n", "1\n2\n", strings.Repeat("9", 10000), " ab\n", "x ab\n",
+		"1 \n", "1 a\n", "1 AB\n", "1 aB\n", "1 0ab\n", "1 100\n", "1 +a\n", "1 zz\n", "1  ab\n", "1 ab \n", "1 ab 2\n", "1 ab\n\n", "1\tab\n", "1 ab\x00\n", "1 " + strings.Repeat("a", 10000),
+	} {
+		if _, _, err := goCacheDue([]byte(bad), now); err == nil || !strings.HasPrefix(err.Error(), "it holds no time and place: ") || len(err.Error()) > 90 {
+			t.Errorf("%.80q was read as a stamp, or is told at length: %.200v", bad, err)
 		}
 	}
 }
@@ -93,6 +102,7 @@ func TestGoTestFlags(t *testing.T) {
 type cacheLab struct {
 	*goTestLab
 	cache, stamp, main string
+	later              func(call, path string) error // set by a case for the calls after its own
 }
 
 func newCacheLab(t *testing.T) *cacheLab {
@@ -203,7 +213,7 @@ func TestGoTestTrimsTheCache(t *testing.T) {
 			l.file("ab/x-d", gib/2, 25*time.Hour)
 			l.file("ff/y-d", 0, old)
 			l.file("ff/used-d", 2*gib, 2*time.Hour)
-			stay := []string{"ff/used-d", "trim.txt", "README", "00-a", "ab/notes", "ab/x-a.tmp", "ab/-dx", "fuzz/q-a", "a/q-a", "abc/q-a", "zz/q-a", "EF/q-a", "dd"}
+			stay := []string{"ff/used-d", "trim.txt", "README", "00-a", "ab/notes", "ab/x-a.tmp", "ab/-dx", "fuzz/q-a", "a/q-a", "abc/q-a", "zz/q-a", "dd"}
 			for _, path := range stay[3:] {
 				l.file(path, 0, old)
 			}
@@ -231,7 +241,7 @@ func TestGoTestTrimsTheCache(t *testing.T) {
 			if got.Exit != exit || got.Values["outcome"] != map[int]string{0: "", 1: "T1"}[exit] || len(got.Values) != 2 {
 				t.Errorf("exit %d, values %v", got.Exit, got.Values)
 			}
-			if want := GoTestVerb + ": Go's build cache " + l.cache + ": 3.5 GiB before, 2.0 GiB after, 4 file(s) removed\n"; strings.Count(l.c.Stderr(), want) != 1 {
+			if want := GoTestVerb + ": Go's build cache " + l.cache + ": 256 of its 256 directories done, from 00 on: they held 3.5 GiB before, 2.0 GiB after, 4 file(s) removed\n"; strings.Count(l.c.Stderr(), want) != 1 {
 				t.Errorf("said %s, want %s", l.c.Stderr(), want)
 			}
 			if looks != 1 {
@@ -319,16 +329,22 @@ func TestGoCacheRefusals(t *testing.T) {
 		"no place for the stamp":       {func(l *cacheLab) { l.c.SetEnv(goTestCacheEnv, "keep") }, "is 'keep', no absolute path"},
 		"the stamp cannot be read":     {func(l *cacheLab) { l.must(os.MkdirAll(l.stamp, 0o755)) }, "cannot be read"},
 		"the stamp holds no time": {func(l *cacheLab) {
-			l.must(os.Mkdir(filepath.Dir(l.stamp), 0o755))
-			l.must(os.WriteFile(l.stamp, []byte("x"), 0o644))
+			l.setStamp("x")
 		}, "holds no time"},
 		"the stamp cannot be written": {func(l *cacheLab) { l.asked(failing("write", goCacheStamp)) }, "cannot be written: refused"},
-		"the cache cannot be listed":  {func(l *cacheLab) { l.asked(failing("list", "/go-build")) }, "cannot be listed: refused"},
 		"a gate is live":              {func(l *cacheLab) { l.gate(true); l.goEnv.Exit = 2 }, "a push gate runs (pid " + itoa(goTestGate) + ")"},
-		"a gate has ended":            {func(l *cacheLab) { l.gate(true); l.gate(false) }, ""},
-		"the gates cannot be read":    {func(l *cacheLab) { l.asked(failing("list", "/.git")) }, "whether a push gate runs cannot be read"},
-		"another run holds the lock":  {func(l *cacheLab) { l.locked(true) }, "another run is at it"},
-		"a run that ended held it":    {func(l *cacheLab) { l.locked(false) }, ""},
+		"a gate begins before the work": {func(l *cacheLab) {
+			l.asked(func(call, path string) error {
+				if call == "lstat" && strings.HasSuffix(path, "/trim.txt") {
+					l.gate(true)
+				}
+				return nil
+			})
+		}, "a push gate runs (pid " + itoa(goTestGate) + ")"},
+		"a gate has ended":           {func(l *cacheLab) { l.gate(true); l.gate(false) }, ""},
+		"the gates cannot be read":   {func(l *cacheLab) { l.asked(failing("list", "/.git")) }, "whether a push gate runs cannot be read"},
+		"another run holds the lock": {func(l *cacheLab) { l.locked(true) }, "another run is at it"},
+		"a run that ended held it":   {func(l *cacheLab) { l.locked(false) }, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -405,7 +421,7 @@ func TestGoCacheTrimsOnceAnHour(t *testing.T) {
 	lock, met := l.w.Lock, false
 	l.w.Lock = func(s base.LockSpec) (func(), error) {
 		met = true
-		l.must(os.WriteFile(l.stamp, []byte(goCacheStampText(l.w.Now())), 0o644))
+		l.setStamp(goCacheStampText(l.w.Now(), 0))
 		return lock(s)
 	}
 	if said := l.trim(); !met || said != "" || !l.there("00/old-a") {
@@ -413,34 +429,42 @@ func TestGoCacheTrimsOnceAnHour(t *testing.T) {
 	}
 }
 
-// What changes while a trim runs. Each case has the entries 00/old-a, 00/old-d and ab/old-d to remove, of 1 GiB each.
+// What changes while a trim runs. Each case has the entries 00/old-a, 00/old-d and ab/old-d to remove, of 1 GiB each. The stamp holds the
+// begin of the trim and 00 before anything is removed, and its begin and the next directory at the end.
 func TestGoCacheTrimsBesideOthers(t *testing.T) {
 	t.Parallel()
-	const all = "00/old-a 00/old-d ab/old-d"
+	const all, begun = "00/old-a 00/old-d ab/old-d", "1893553445 "
+	const whole, first, none = "256 of its 256 directories done, from 00 on: they held ", "1 of its 256 directories done, from 00 on: they held 2.0 GiB before, 0.0 GiB after, 2 file(s) removed; stopped before the end: ", "0 of its 256 directories done, from 00 on: they held 0.0 GiB before, 0.0 GiB after, 0 file(s) removed; stopped before the end: "
+	const limit, gate = "the trim has reached its limit of 60 s\n", "a push gate runs (pid "
+	push := func(l *cacheLab) error { l.gate(true); return nil }
 	for name, c := range map[string]struct {
 		call, path string // before this call, at its first time,
 		do         func(l *cacheLab) error
 		stay       string
 		said       string
-		stamped    bool
+		next       string
 	}{
-		"nothing happens":              {"write", goCacheStamp, func(*cacheLab) error { return nil }, "", "3.0 GiB before, 0.0 GiB after, 3 file(s) removed\n", true},
-		"a gate while it lists":        {"list", "/00", func(l *cacheLab) error { l.gate(true); return nil }, all, "did not trim Go's build cache: nothing was removed, for it stopped before the end of the listing: a push gate runs", false},
-		"the limit while it lists":     {"list", "/00", late(goCacheLimit), all, "did not trim Go's build cache: nothing was removed, for it stopped before the end of the listing: the trim has reached its limit of 60 s\n", false},
-		"just in time while it lists":  {"list", "/00", late(goCacheLimit - 1), "", "3.0 GiB before, 0.0 GiB after, 3 file(s) removed\n", true},
-		"the limit while it removes":   {"remove", "/00/old-a", late(goCacheLimit), "ab/old-d", "3.0 GiB before, 1.0 GiB after, 2 file(s) removed; stopped before the end: the trim has reached its limit of 60 s\n", true},
-		"just in time while removing":  {"remove", "/00/old-a", late(goCacheLimit - 1), "", "3.0 GiB before, 0.0 GiB after, 3 file(s) removed\n", true},
-		"a gate before it removes":     {"write", goCacheStamp, func(l *cacheLab) error { l.gate(true); return nil }, all, "3.0 GiB after, 0 file(s) removed; stopped before the end: a push gate runs", true},
-		"a gate while it removes":      {"remove", "/00/old-a", func(l *cacheLab) error { l.gate(true); return nil }, "ab/old-d", "1.0 GiB after, 2 file(s) removed; stopped before the end: a push gate runs", true},
-		"an entry is used":             {"write", goCacheStamp, func(l *cacheLab) error { l.file("00/old-d", gib, 0); return nil }, "00/old-d", "1.0 GiB after, 2 file(s) removed\n", true},
-		"an entry becomes a directory": {"write", goCacheStamp, swapped, "00/old-d", "1.0 GiB after, 2 file(s) removed\n", true},
-		"an entry goes":                {"write", goCacheStamp, func(l *cacheLab) error { return os.Remove(l.cache + "/00/old-d") }, "", "0.0 GiB after, 2 file(s) removed\n", true},
-		"an entry goes while listed":   {"lstat", "/00/old-d", func(l *cacheLab) error { return os.Remove(l.cache + "/00/old-d") }, "", "2.0 GiB before, 0.0 GiB after, 2 file(s) removed\n", true},
-		"a directory goes":             {"list", "/ab", func(l *cacheLab) error { return os.RemoveAll(l.cache + "/ab") }, "", "2.0 GiB before, 0.0 GiB after, 2 file(s) removed\n", true},
-		"a listing fails":              {"list", "/ab", refused, "ab/old-d", "2.0 GiB before, 0.0 GiB after, 2 file(s) removed; 1 could not be read or removed, the first: refused\n", true},
-		"a directory cannot be read":   {"lstat", "/ab", refused, "ab/old-d", "2 file(s) removed; 1 could not be read or removed, the first: refused\n", true},
-		"an entry cannot be read":      {"lstat", "/00/old-d", refused, "00/old-d", "2.0 GiB before, 0.0 GiB after, 2 file(s) removed; 1 could not be read or removed, the first: refused\n", true},
-		"an entry cannot be removed":   {"remove", "/00/old-d", refused, "00/old-d", "3.0 GiB before, 1.0 GiB after, 2 file(s) removed; 1 could not be read or removed, the first: refused\n", true},
+		"nothing happens":                {"write", goCacheStamp, func(*cacheLab) error { return nil }, "", whole + "3.0 GiB before, 0.0 GiB after, 3 file(s) removed\n", "00"},
+		"a gate while it lists":          {"list", "/00", push, "ab/old-d", first + gate, "01"},
+		"the limit while it lists":       {"list", "/00", late(goCacheLimit), "ab/old-d", first + limit, "01"},
+		"just in time while it lists":    {"list", "/00", late(goCacheLimit - 1), "", whole + "3.0 GiB before, 0.0 GiB after, 3 file(s) removed\n", "00"},
+		"the limit while it removes":     {"remove", "/00/old-a", late(goCacheLimit), "ab/old-d", first + limit, "01"},
+		"just in time while removing":    {"remove", "/00/old-a", late(goCacheLimit - 1), "", whole + "3.0 GiB before, 0.0 GiB after, 3 file(s) removed\n", "00"},
+		"a gate while it removes":        {"remove", "/00/old-a", push, "ab/old-d", first + gate, "01"},
+		"a gate in the middle":           {"list", "/ab", push, "", "172 of its 256 directories done, from 00 on: they held 3.0 GiB before, 0.0 GiB after, 3 file(s) removed; stopped before the end: " + gate, "ac"},
+		"a gate before the first one":    {"write", goCacheStamp, push, all, none + gate, "00"},
+		"the limit before the first one": {"lstat", "/trim.txt", late(goCacheLimit), all, none + limit, "00"},
+		"an entry is used":               {"remove", "/00/old-a", func(l *cacheLab) error { l.file("00/old-d", gib, 0); return nil }, "00/old-d", whole + "3.0 GiB before, 1.0 GiB after, 2 file(s) removed\n", "00"},
+		"an entry becomes a directory":   {"remove", "/00/old-a", swapped, "00/old-d", whole + "3.0 GiB before, 1.0 GiB after, 2 file(s) removed\n", "00"},
+		"an entry goes":                  {"remove", "/00/old-a", func(l *cacheLab) error { return os.Remove(l.cache + "/00/old-d") }, "", whole + "3.0 GiB before, 0.0 GiB after, 2 file(s) removed\n", "00"},
+		"an entry goes while listed":     {"lstat", "/00/old-d", func(l *cacheLab) error { return os.Remove(l.cache + "/00/old-d") }, "", whole + "2.0 GiB before, 0.0 GiB after, 2 file(s) removed\n", "00"},
+		"a directory goes":               {"list", "/ab", func(l *cacheLab) error { return os.RemoveAll(l.cache + "/ab") }, "", whole + "2.0 GiB before, 0.0 GiB after, 2 file(s) removed\n", "00"},
+		"a listing fails":                {"list", "/00", refused, "00/old-a 00/old-d", whole + "1.0 GiB before, 0.0 GiB after, 1 file(s) removed; 1 could not be read or removed, the first: refused\n", "00"},
+		"a directory cannot be read":     {"lstat", "/ab", refused, "ab/old-d", whole + "2.0 GiB before, 0.0 GiB after, 2 file(s) removed; 1 could not be read or removed, the first: refused\n", "00"},
+		"an entry cannot be read":        {"lstat", "/00/old-d", refused, "00/old-d", whole + "2.0 GiB before, 0.0 GiB after, 2 file(s) removed; 1 could not be read or removed, the first: refused\n", "00"},
+		"an entry cannot be removed":     {"remove", "/00/old-d", refused, "00/old-d", whole + "3.0 GiB before, 1.0 GiB after, 2 file(s) removed; 1 could not be read or removed, the first: refused\n", "00"},
+		"an entry cannot be read again":  {"remove", "/00/old-a", func(l *cacheLab) error { l.later = failing("lstat", "/00/old-d"); return nil }, "00/old-d", whole + "3.0 GiB before, 1.0 GiB after, 2 file(s) removed; 1 could not be read or removed, the first: refused\n", "00"},
+		"two different faults":           {"lstat", "/00/old-d", func(l *cacheLab) error { l.later = failing("list", "/ab"); return errors.New("refused before") }, "00/old-d ab/old-d", whole + "1.0 GiB before, 0.0 GiB after, 1 file(s) removed; 2 could not be read or removed, the first: refused before\n", "00"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -450,8 +474,11 @@ func TestGoCacheTrimsBesideOthers(t *testing.T) {
 			}
 			met := false
 			l.asked(func(call, path string) error {
-				if _, err := os.Stat(l.stamp); call == "remove" && err != nil {
-					t.Errorf("%s is removed before the stamp is written", path)
+				if got := l.stamped(); call == "remove" && got != begun+"00\n" {
+					t.Errorf("before %s is removed the stamp holds %q", path, got)
+				}
+				if l.later != nil {
+					return l.later(call, path)
 				}
 				if met || call != c.call || !strings.HasSuffix(path, c.path) {
 					return nil
@@ -466,14 +493,28 @@ func TestGoCacheTrimsBesideOthers(t *testing.T) {
 					stay = append(stay, path)
 				}
 			}
-			if got := strings.Join(stay, " "); !met || got != c.stay || !strings.Contains(said, c.said) || strings.Count(said, "\n") != 1 {
+			if got := strings.Join(stay, " "); !met || got != c.stay || !strings.Contains(said, ": "+c.said) || strings.Count(said, "\n") != 1 {
 				t.Errorf("met %v, stay %q, want %q; said %q, want %q", met, got, c.stay, said, c.said)
 			}
-			if _, err := os.Stat(l.stamp); (err == nil) != c.stamped || err != nil && !errors.Is(err, fs.ErrNotExist) {
-				t.Errorf("the stamp: %v, want it there: %v", err, c.stamped)
+			if got := l.stamped(); got != begun+c.next+"\n" {
+				t.Errorf("the stamp holds %q, want %q", got, begun+c.next+"\n")
 			}
 		})
 	}
+}
+
+// stamped is what the stamp holds, "" when there is none.
+func (l *cacheLab) stamped() string {
+	b, err := os.ReadFile(l.stamp)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		l.Error(err)
+	}
+	return string(b)
+}
+
+func (l *cacheLab) setStamp(text string) {
+	l.must(os.MkdirAll(filepath.Dir(l.stamp), 0o755))
+	l.must(os.WriteFile(l.stamp, []byte(text), 0o644))
 }
 
 func refused(*cacheLab) error { return errors.New("refused") }
@@ -488,11 +529,148 @@ func swapped(l *cacheLab) error {
 	return errors.Join(os.Remove(at), os.Mkdir(at, 0o755), os.Chtimes(at, time.Time{}, basetest.Start.Add(-30*time.Hour)))
 }
 
-func TestGoCacheAboveTheCap(t *testing.T) {
+// A cache that takes longer to look through than one trim may last: a second for each look at an entry, in 256 directories. Each trim
+// clears the directories it reaches, and those of the following hours come round to every one.
+func TestGoCacheTooLargeForOneTrim(t *testing.T) {
 	t.Parallel()
 	l := newCacheLab(t)
-	l.file("ab/used-d", 61*gib, time.Hour)
-	if said := l.trim(); !l.there("ab/used-d") || !strings.Contains(said, "61.0 GiB before, 61.0 GiB after, 1 file(s) removed; still above 60.0 GiB: what is left can have been used in the last 2 h\n") {
-		t.Errorf("said %q", said)
+	for n := range 256 {
+		l.file(fmt.Sprintf("%02x/old-a", n), 0, 30*time.Hour)
+	}
+	l.asked(func(call, path string) error {
+		if call == "lstat" && strings.HasSuffix(path, "-a") {
+			l.c.Advance(time.Second)
+		}
+		return nil
+	})
+	// Two looks at each entry, so 30 directories in 60 seconds. The ninth trim has 16 left, and passes over the empty ones to its begin.
+	for trim, place := range []string{"1e", "3c", "5a", "78", "96", "b4", "d2", "f0", "f0"} {
+		begun := l.w.Now().Unix()
+		said := l.trim()
+		for n := range 256 {
+			if there := l.there(fmt.Sprintf("%02x/old-a", n)); there != (n >= 30*(trim+1)) {
+				t.Fatalf("trim %d: the entry in %02x is there: %v; said %q", trim+1, n, there, said)
+			}
+		}
+		if got, want := l.stamped(), fmt.Sprintf("%d %s\n", begun, place); got != want {
+			t.Fatalf("trim %d: the stamp holds %q, want %q; said %q", trim+1, got, want, said)
+		}
+		if again := l.trim(); again != "" {
+			t.Fatalf("trim %d: the next run in the same hour trims again: %q", trim+1, again)
+		}
+		l.c.Advance(time.Hour)
+	}
+}
+
+// Where a trim begins and where it stops, with an old entry in fd, fe, ff, 00 and 01.
+func TestGoCacheGoesRound(t *testing.T) {
+	t.Parallel()
+	const all = "fd/old-a fe/old-a ff/old-a 00/old-a 01/old-a"
+	for name, c := range map[string]struct {
+		stamp  string // before the trim
+		last   string // the limit is reached while this directory is listed
+		write  int    // this write of the stamp fails
+		stay   string
+		said   string
+		stamps string // the place in the stamp after it
+	}{
+		"no stamp":                    {"", "", 0, "", "256 of its 256 directories done, from 00 on: they held 0.0 GiB before, 0.0 GiB after, 5 file(s) removed\n", "00"},
+		"a stamp of the old form":     {"1\n", "00", 0, "fd/old-a fe/old-a ff/old-a 01/old-a", "1 of its 256 directories done, from 00 on: ", "01"},
+		"a place in the middle":       {"1 fe\n", "", 0, "", "256 of its 256 directories done, from fe on: they held 0.0 GiB before, 0.0 GiB after, 5 file(s) removed\n", "fe"},
+		"past ff":                     {"1 fe\n", "00", 0, "fd/old-a 01/old-a", "3 of its 256 directories done, from fe on: ", "01"},
+		"up to ff":                    {"1 fe\n", "ff", 0, "fd/old-a 00/old-a 01/old-a", "2 of its 256 directories done, from fe on: ", "00"},
+		"all but the last":            {"1 fe\n", "fc", 0, "fd/old-a", "255 of its 256 directories done, from fe on: ", "fd"},
+		"the place cannot be written": {"1 fe\n", "00", 2, "fd/old-a 01/old-a", "the trim has reached its limit of 60 s; the next trim begins at fe again: ", "fe"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newCacheLab(t)
+			for _, path := range strings.Fields(all) {
+				l.file(path, 0, 30*time.Hour)
+			}
+			l.file("fc/used-a", 0, 0)
+			if c.stamp != "" {
+				l.setStamp(c.stamp)
+			}
+			writes := 0
+			l.asked(func(call, path string) error {
+				if call == "list" && path == l.cache+"/"+c.last {
+					l.c.Advance(goCacheLimit)
+				}
+				if call == "write" && path == l.stamp {
+					if writes++; writes == c.write {
+						return errors.New("refused")
+					}
+				}
+				return nil
+			})
+			said := l.trim()
+			var stay []string
+			for _, path := range strings.Fields(all) {
+				if l.there(path) {
+					stay = append(stay, path)
+				}
+			}
+			if got := strings.Join(stay, " "); got != c.stay || !strings.Contains(said, c.said) || strings.Count(said, "\n") != 1 || strings.Contains(said, "cannot be written: refused") != (c.write > 0) {
+				t.Errorf("stay %q, want %q; said %q, want %q", got, c.stay, said, c.said)
+			}
+			if got, want := l.stamped(), fmt.Sprintf("%d %s\n", basetest.Start.Unix(), c.stamps); got != want || writes != 2 {
+				t.Errorf("the stamp holds %q after %d writes, want %q after 2", got, writes, want)
+			}
+		})
+	}
+}
+
+// Each directory has its own share, 240 MiB, however little the others hold. What can be in use stays above it.
+func TestGoCacheShare(t *testing.T) {
+	t.Parallel()
+	const mib = gib / 1024
+	type file struct {
+		path string
+		size int64
+		age  time.Duration
+	}
+	for name, c := range map[string]struct {
+		files []file
+		gate  bool   // begins while ab is listed
+		keep  string // its removal is refused
+		gone  string
+		said  string
+	}{
+		"one full directory, one at its share": {[]file{
+			{"ab/10h-d", 200 * mib, 10 * time.Hour}, {"ab/5h-d", 200 * mib, 5 * time.Hour}, {"ab/4h-d", 200 * mib, 4 * time.Hour}, {"cd/10h-d", 240 * mib, 10 * time.Hour},
+		}, false, "", "ab/10h-d ab/5h-d", "they held 0.8 GiB before, 0.4 GiB after, 3 file(s) removed\n"},
+		"all recent":                 {[]file{{"ab/1h-d", gib, time.Hour}, {"ab/2h-d", gib, 2 * time.Hour}}, false, "", "", "they held 2.0 GiB before, 2.0 GiB after, 1 file(s) removed\n"},
+		"above the cap":              {[]file{{"ab/used-d", 61 * gib, time.Hour}, {"cd/20h-d", 200 * mib, 20 * time.Hour}}, false, "", "", "they held 61.2 GiB before, 61.2 GiB after, 1 file(s) removed; still above 60.0 GiB: what a directory holds above its share can have been used in the last 2 h\n"},
+		"above the cap before it":    {[]file{{"ab/10h-d", 61 * gib, 10 * time.Hour}}, false, "", "ab/10h-d", "they held 61.0 GiB before, 0.0 GiB after, 2 file(s) removed\n"},
+		"above the cap by a fault":   {[]file{{"ab/10h-d", 61 * gib, 10 * time.Hour}}, false, "ab/10h-d", "", "they held 61.0 GiB before, 61.0 GiB after, 1 file(s) removed; 1 could not be read or removed, the first: refused\n"},
+		"above the cap, but stopped": {[]file{{"ab/used-d", 61 * gib, time.Hour}}, true, "", "", "172 of its 256 directories done, from 00 on: they held 61.0 GiB before, 61.0 GiB after, 1 file(s) removed; stopped before the end: a push gate runs (pid " + itoa(goTestGate) + ")\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newCacheLab(t)
+			for _, f := range c.files {
+				l.file(f.path, f.size, f.age)
+			}
+			l.asked(func(call, path string) error {
+				if c.gate && call == "list" && strings.HasSuffix(path, "/ab") {
+					l.gate(true)
+				}
+				if c.keep != "" && call == "remove" && strings.HasSuffix(path, "/"+c.keep) {
+					return errors.New("refused")
+				}
+				return nil
+			})
+			said := l.trim()
+			var gone []string
+			for _, f := range c.files {
+				if !l.there(f.path) {
+					gone = append(gone, f.path)
+				}
+			}
+			if got := strings.Join(gone, " "); got != c.gone || !strings.HasSuffix(said, c.said) {
+				t.Errorf("gone %q, want %q; said %q, want %q", got, c.gone, said, c.said)
+			}
+		})
 	}
 }

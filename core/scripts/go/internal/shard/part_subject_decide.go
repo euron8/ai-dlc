@@ -42,6 +42,7 @@ type PartSubjectMapped struct {
 	sprint string
 	bytes  map[string][]byte      // each file as it was mapped, by stem
 	bases  map[string]partDocBase // each mapped file as the base holds it, by path
+	spots  map[string]partDocSpot // where each directory asked about stands, by its path
 }
 
 // Text is what the subject map verb prints.

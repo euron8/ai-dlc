@@ -1079,3 +1079,40 @@ func TestShcmdCommitSecondReading(t *testing.T) {
 		}
 	}
 }
+
+// A directory's tree is asked of git once in a command line, whatever its places are called there; every place still counts
+// against the bound, and a directory in no tree is asked about again each time.
+func TestShcmdCommitAsksOnceForADirectory(t *testing.T) {
+	basetest.Beside(t)
+	r := newShcmdCommitRig(t, shcmdCommitBusy)
+	asked, run := 0, r.w.Run
+	r.w.Run = func(c base.Cmd) base.Out {
+		if slices.Contains(c.Argv, "--show-toplevel") {
+			asked++
+		}
+		return run(c)
+	}
+	// Each commit names its directory in another way.
+	line := func(dir string, n int) string {
+		text := ""
+		for i := range n {
+			text += "git -C " + dir + strings.Repeat("/.", i) + " commit -m x; "
+		}
+		return text
+	}
+	for _, c := range []struct {
+		name, command string
+		hit           bool
+		asked         int
+	}{
+		{"one directory by ten names", line(r.tree, 10), false, 2}, // the lead's tree and that one
+		{"two directories", line(r.tree, 3) + line(r.tree+"/sub", 3), false, 3},
+		{"a directory in no tree, and the caller's", line(r.plain, 3), false, 5},
+		{"more places than the bound", line(r.tree, shcmdCommitAsks+2), true, 2},
+	} {
+		asked = 0
+		if hit := r.first(c.command, r.tree); hit != c.hit || asked != c.asked {
+			t.Errorf("%s: %v and git was asked %d times, want %v and %d", c.name, hit, asked, c.hit, c.asked)
+		}
+	}
+}

@@ -98,7 +98,8 @@ func mergeAdvDerivePred(w base.World, sprintDir, artifact string, m int64) (stri
 // mergeAdvDeriveEra asks one era of a series, by its first pass. A series with no pass on disk opens now and
 // has nothing to be bound by: legacy. named is the sprint directory as the caller names it: the era is found
 // for the series under that name, and a name with a step to a parent directory is errMergeAdvDeriveParent.
-func mergeAdvDeriveEra(w base.World, sprintDir, named, artifact, token string) (ConvEraState, error) {
+// repo hands on what git said of the rulebook's repository.
+func mergeAdvDeriveEra(w base.World, sprintDir, named, artifact, token string, repo *convEraRepo) (ConvEraState, error) {
 	series, err := mergeAdvDeriveSeriesOf(w, sprintDir, artifact)
 	if err != nil {
 		return "", err
@@ -114,7 +115,7 @@ func mergeAdvDeriveEra(w base.World, sprintDir, named, artifact, token string) (
 	if err != nil {
 		return "", err
 	}
-	era, err := convEraResolve(w, token, strings.TrimRight(named, "/")+"/"+first, mergeAdvDeriveInvokedAt(data))
+	era, err := convEraResolveIn(w, token, strings.TrimRight(named, "/")+"/"+first, mergeAdvDeriveInvokedAt(data), repo)
 	if err != nil {
 		return "", fmt.Errorf("the era of the series could not be read: %v", err)
 	}
@@ -123,14 +124,14 @@ func mergeAdvDeriveEra(w base.World, sprintDir, named, artifact, token string) (
 
 // mergeAdvDeriveBound says whether the derived set binds a series at all: the era of the cap, asked of its
 // first pass. A series with no pass on disk is not bound.
-func mergeAdvDeriveBound(w base.World, sprintDir, named, artifact string) (bool, error) {
-	state, err := mergeAdvDeriveEra(w, sprintDir, named, artifact, ConvEraToken)
+func mergeAdvDeriveBound(w base.World, sprintDir, named, artifact string, repo *convEraRepo) (bool, error) {
+	state, err := mergeAdvDeriveEra(w, sprintDir, named, artifact, ConvEraToken, repo)
 	return state == ConvEraBound, err
 }
 
 // mergeAdvDeriveSet derives the set a pass owes. Every reading it cannot make widens the set to the full map
 // or is an error; none narrows it.
-func mergeAdvDeriveSet(w base.World, in mergeAdvDeriveIn) (mergeAdvDeriveOut, error) {
+func mergeAdvDeriveSet(w base.World, in mergeAdvDeriveIn, repo *convEraRepo) (mergeAdvDeriveOut, error) {
 	pred, err := mergeAdvDerivePred(w, in.SprintDir, in.Artifact, in.Pass)
 	if err != nil || pred == "" {
 		return mergeAdvDeriveOut{}, err
@@ -142,7 +143,7 @@ func mergeAdvDeriveSet(w base.World, in mergeAdvDeriveIn) (mergeAdvDeriveOut, er
 		return out, err
 	}
 	if in.Mode != mergeAdvDeriveFiles {
-		state, err := mergeAdvDeriveEra(w, in.SprintDir, in.Named, in.Artifact, ConvNarrowEraToken)
+		state, err := mergeAdvDeriveEra(w, in.SprintDir, in.Named, in.Artifact, ConvNarrowEraToken, repo)
 		if err != nil {
 			return out, err
 		}
@@ -192,7 +193,7 @@ func MergeAdvDerivedSet(w base.World, passFile string) (MergeAdvDerived, base.Re
 	} else {
 		in.PartSha, in.PartRun = field("part_sha"), field("part_run")
 	}
-	got, err := mergeAdvDeriveSet(w, in)
+	got, err := mergeAdvDeriveSet(w, in, new(convEraRepo))
 	if errors.Is(err, errMergeAdvDeriveParent) {
 		return refuse(1, fmt.Sprintf("%s: %v", passFile, err))
 	}

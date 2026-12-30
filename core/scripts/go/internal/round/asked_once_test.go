@@ -119,7 +119,7 @@ func TestSubjectBaseIsAskedOnce(t *testing.T) {
 		t.Fatalf("the map read %d files of the base and asked for %d places", *read, *top)
 	}
 	d, err := shard.PartDigestRows(w, m)
-	if err != nil || len(d.Parts) != len(m.Rows) || len(d.Runs) != 1 || *read != 2 || *top != 2 { // the spec is mapped with no scope, so its place is asked for here first
+	if err != nil || len(d.Parts) != len(m.Rows) || len(d.Runs) != 1 || *read != 2 || *top != 1 { // the spec is mapped with no scope, so the base is asked about it here first; its directory is known
 		t.Errorf("%v: %d digests, %d cut tables, %d reads, %d places", err, len(d.Parts), len(d.Runs), *read, *top)
 	}
 	// The same answers as from a map that carries nothing.
@@ -137,12 +137,12 @@ func TestSubjectBaseIsAskedOnce(t *testing.T) {
 func TestSubjectBaseIsHeldForItsOwnFiles(t *testing.T) {
 	b := tBriefSubjectScene(t)
 	w := b.w
-	place := askedCount(&w, "rev-parse", "--show-prefix")
+	asked := askedCount(&w, "rev-parse", "--verify") // the base, for each file that is asked about
 	asks := func(name string, m shard.PartSubjectMapped, want int) {
 		t.Helper()
-		*place = 0
-		if _, err := shard.PartDigestRows(w, m); err != nil || *place != want {
-			t.Errorf("%s: %v, git was asked for %d places, want %d", name, err, *place, want)
+		*asked = 0
+		if _, err := shard.PartDigestRows(w, m); err != nil || *asked != want {
+			t.Errorf("%s: %v, git was asked about %d files, want %d", name, err, *asked, want)
 		}
 	}
 	mapped := func() shard.PartSubjectMapped {
@@ -172,19 +172,19 @@ func TestSubjectBaseIsHeldForItsOwnFiles(t *testing.T) {
 func TestSubjectBaseAskedByAnotherName(t *testing.T) {
 	b, _ := askedTableScene(t)
 	w := b.w
-	place := askedCount(&w, "rev-parse", "--show-prefix")
+	files := askedCount(&w, "rev-parse", "--verify") // the base, for each file that is asked about
 	m, err := shard.PartSubjectMap(w, shard.PartSubjectAsk{Sprint: tBriefSprint, Manifest: b.manifest})
 	if err != nil {
 		t.Fatal(err)
 	}
 	digests := func(m shard.PartSubjectMapped) (shard.PartDocDigests, int) {
 		t.Helper()
-		*place = 0
+		*files = 0
 		d, err := shard.PartDigestRows(w, m)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return d, *place
+		return d, *files
 	}
 	want, _ := digests(m)
 	if len(want.Runs) != 1 {
@@ -197,7 +197,7 @@ func TestSubjectBaseAskedByAnotherName(t *testing.T) {
 	asked := m
 	asked.Root = link
 	if got, n := digests(asked); got.Text() != want.Text() || n != 1 {
-		t.Errorf("through a link: %d places asked for\n%s\nwant\n%s", n, got.Text(), want.Text())
+		t.Errorf("through a link: %d files asked about\n%s\nwant\n%s", n, got.Text(), want.Text())
 	}
 	asked = m
 	asked.Rows = slices.Clone(m.Rows)
@@ -210,10 +210,10 @@ func TestSubjectBaseAskedByAnotherName(t *testing.T) {
 	other := m
 	other.Root = tBriefOtherName(t, above) + "/" + filepath.Base(m.Root)
 	if got, n := digests(other); got.Text() != want.Text() || n != 1 {
-		t.Errorf("%s: %d places asked for\n%s\nwant\n%s", other.Root, n, got.Text(), want.Text())
+		t.Errorf("%s: %d files asked about\n%s\nwant\n%s", other.Root, n, got.Text(), want.Text())
 	}
 	if got, n := digests(asked); !slices.Equal(got.Parts, want.Parts) || len(got.Runs) != 0 || n != 2 {
-		t.Errorf("the file's own name: %d places asked for\n%s\nwant\n%s", n, got.Text(), want.Text())
+		t.Errorf("the file's own name: %d files asked about\n%s\nwant\n%s", n, got.Text(), want.Text())
 	}
 }
 
@@ -253,5 +253,51 @@ func TestSprintDispatchedAsksOnce(t *testing.T) {
 	r := MergeSprintDispatched(f.w, "1")
 	if r.Exit != 0 || r.Values["dispatched"] != "yes" || *n != 1 {
 		t.Errorf("%+v, git was asked %d times", r, *n)
+	}
+}
+
+// The two eras a merge asks of one series stand on one answer about the rulebook's repository. An answer about another
+// directory, or one git did not give, is not used.
+func TestSeriesErasAskForTheRepositoryOnce(t *testing.T) {
+	basetest.Beside(t)
+	w, _ := basetest.World(t)
+	copied := w.Root + "/copy"
+	for _, root := range []string{w.Root, copied} {
+		tWaitPut(t, w, strings.TrimPrefix(root+"/"+convEraRulebook, w.Root+"/"), ConvEraToken+"\n"+ConvNarrowEraToken+"\n")
+	}
+	inside, shallow := askedCount(&w, "rev-parse", "--is-inside-work-tree"), askedCount(&w, "rev-parse", "--is-shallow-repository")
+	fail, run := false, w.Run
+	w.Run = func(c base.Cmd) base.Out {
+		if out := run(c); !fail || !slices.Contains(c.Argv, "--is-shallow-repository") {
+			return out
+		}
+		return base.Out{Exit: 128}
+	}
+	var repo convEraRepo
+	ask := func(name, root, token string, want int, good bool) {
+		t.Helper()
+		era, err := convEraResolveIn(w, token, root+"/x-adversarial-p1.md", "2030-01-01T00:00:00Z", &repo)
+		if era.State != ConvEraLegacy || (err == nil) != good || *inside != want || *shallow != want {
+			t.Errorf("%s: %+v %v, git was asked %d and %d times, want %d", name, era, err, *inside, *shallow, want)
+		}
+	}
+	ask("the first era", w.Root, ConvEraToken, 1, true)
+	ask("the second era", w.Root, ConvNarrowEraToken, 1, true)
+	ask("a rulebook elsewhere", copied, ConvEraToken, 2, true)
+	fail = true
+	ask("git does not answer", w.Root, ConvEraToken, 3, false)
+	fail = false
+	ask("after no answer", w.Root, ConvEraToken, 4, true)
+}
+
+// Both eras are asked where a merge derives the set a narrowed pass owes, and the merge hands the answer on.
+func TestMergeMapAsksForTheRulebooksRepositoryOnce(t *testing.T) {
+	basetest.Beside(t)
+	s := mergeAdvMainTestNarrow(t, mergeAdvDeriveDocument, mergeAdvMainTestLastPart)
+	s.save()
+	asked, eras := askedCount(&s.w, "rev-parse", "--is-shallow-repository"), askedCount(&s.w, "log", "--first-parent")
+	r := MergeMap(s.w, []string{"--derived", "--document", mergeAdvMainTestDoc, s.dir()})
+	if r.Exit != 0 || r.Values["full"] != "" || *eras != 2 || *asked != 1 {
+		t.Errorf("%+v: %d eras, git was asked %d times", r, *eras, *asked)
 	}
 }

@@ -27,17 +27,14 @@ type sessionRemedy struct {
 	kept        bool     // a marker stands that this run must not touch
 	rewound     bool     // HEAD went back to the marker's sha
 	touched     bool     // a restore began to change the tree
+	wrote       bool     // a git command wrote since prefix, marker and log were found: a hook of the project may have moved them
 	committed   bool     // this run committed the state directory's changes on top of head
 	failed      string   // the leg that failed
 }
 
 // sessionRemedies is the remedy of this work tree and, for each marker of another one, the remedy that marker names.
 func sessionRemedies(w base.World, a record.PrepushAnswer) (mine *sessionRemedy, others []*sessionRemedy, err error) {
-	prefix, err := sessionGit(w, "rev-parse", "--show-prefix")
-	if err != nil {
-		return nil, nil, err
-	}
-	own, err := sessionGit(w, "rev-parse", "--absolute-git-dir")
+	prefix, own, err := sessionPlace(w, "--absolute-git-dir")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -64,6 +61,34 @@ func sessionRemedies(w base.World, a record.PrepushAnswer) (mine *sessionRemedy,
 	return in(tree), others, nil
 }
 
+// sessionPlace is the project's place in its repository, "" at the top, and the directory of it that ask names: both in
+// one question. No prefix opens with a slash and the directory does.
+func sessionPlace(w base.World, ask string) (prefix, dir string, err error) {
+	said, err := sessionGit(w, "rev-parse", "--path-format=absolute", "--show-prefix", ask)
+	if err != nil {
+		return "", "", err
+	}
+	prefix, dir, ok := strings.Cut(said, "\n/")
+	if !ok {
+		return "", "", errors.New("git rev-parse " + ask + " named no directory")
+	}
+	return prefix, "/" + dir, nil
+}
+
+// place finds the project's place, the marker and the log again when git wrote since they were found.
+func (r *sessionRemedy) place() error {
+	if !r.wrote {
+		return nil
+	}
+	prefix, shared, err := sessionPlace(r.w, "--git-common-dir")
+	if err != nil {
+		return err
+	}
+	r.prefix, r.wrote = prefix, false
+	r.marker, r.log = shared+"/"+filepath.Base(r.marker), shared+"/"+filepath.Base(r.log)
+	return nil
+}
+
 // sessionRemedyFor is the remedy a run of this work tree recovers or makes: its own, or else one that stands for
 // what this tree stands on, whichever work tree it is of: the shell has one marker for all of them.
 func sessionRemedyFor(w base.World, a record.PrepushAnswer) (*sessionRemedy, error) {
@@ -85,8 +110,18 @@ func sessionRemedyFor(w base.World, a record.PrepushAnswer) (*sessionRemedy, err
 	return mine, nil
 }
 
+// write runs a git command that writes a ref, the index or the tree. A hook of the project can run in it, so the project's
+// place, the marker and the log are found again before one of them is next read, written or removed.
+func (r *sessionRemedy) write(args ...string) (string, error) {
+	r.wrote = true
+	return sessionGit(r.w, args...)
+}
+
 // status is every path that differs from HEAD, untracked files one by one, ignored ones left out.
 func (r *sessionRemedy) status() ([]string, error) {
+	if err := r.place(); err != nil {
+		return nil, err
+	}
 	out := base.Git(r.w, r.w.Root, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
 	if out.Err != nil || out.Exit != 0 {
 		return nil, errors.New("git status did not answer: " + base.TrimSpaceC(string(out.Stderr)))
@@ -100,6 +135,9 @@ func (r *sessionRemedy) status() ([]string, error) {
 
 // inHead is the blob HEAD holds at each path; a path it does not hold is not in the answer.
 func (r *sessionRemedy) inHead(paths []string) (map[string]string, error) {
+	if err := r.place(); err != nil {
+		return nil, err
+	}
 	var ask bytes.Buffer
 	for _, p := range paths {
 		ask.WriteString("HEAD:" + r.prefix + p + "\n")
@@ -122,10 +160,12 @@ func (r *sessionRemedy) inHead(paths []string) (map[string]string, error) {
 	return held, nil
 }
 
-// paths runs a git command that takes its paths, each by its exact name, on standard input.
+// paths runs a git command that takes its paths, each by its exact name, on standard input. Each such
+// command writes, and that ends what is known of the project's place.
 func (r *sessionRemedy) paths(paths []string, args ...string) error {
 	argv := append([]string{"git", "--literal-pathspecs"}, args...)
 	argv = append(argv, "--pathspec-from-file=-", "--pathspec-file-nul", "HEAD")
+	r.wrote = true
 	out := r.w.Run(base.Cmd{Dir: r.w.Root, Argv: argv, Stdin: []byte(strings.Join(paths, "\x00") + "\x00")})
 	if out.Err != nil || out.Exit != 0 {
 		return fmt.Errorf("git %s: exit %d: %s", args[0], out.Exit, base.TrimSpaceC(string(out.Stderr)))
@@ -366,7 +406,7 @@ func sessionRefusedBelow(w base.World, hook record.PrepushAnswer) (below record.
 		if mode != sessionMarkerCommit && mode != sessionMarkerLanded {
 			continue
 		}
-		if below = record.PrepushStateFor(w, w.Root, sha); below.Unreadable() {
+		if below = record.PrepushStateOf(w, hook.Record, sha); below.Unreadable() {
 			return below, "", errors.New("the pre-push refusal record has no answer for " + sha)
 		}
 		return below, sessionBelowText(sha, r.marker), nil
@@ -381,7 +421,7 @@ func sessionRefusedBelow(w base.World, hook record.PrepushAnswer) (below record.
 	if len(parents) == 0 || sessionMarkerJudge(parents[0], hook.Head, parents, subject) != sessionMarkerCommit {
 		return below, "", nil
 	}
-	a := record.PrepushStateFor(w, w.Root, parents[0])
+	a := record.PrepushStateOf(w, hook.Record, parents[0])
 	if a.Unreadable() {
 		return below, "", errors.New("the pre-push refusal record has no answer for " + parents[0])
 	}
@@ -450,7 +490,7 @@ func sessionBelowUnmendedText(sha string) string {
 // back moves HEAD to sha, the commit below the remedy's own, and nothing else: no file and nothing staged
 // changes. The refusal the push hook recorded for sha can then be seen again.
 func (r *sessionRemedy) back(sha string) error {
-	if _, err := sessionGit(r.w, "reset", "-q", "--soft", sha); err != nil {
+	if _, err := r.write("reset", "-q", "--soft", sha); err != nil {
 		return err
 	}
 	r.rewound = true
@@ -473,7 +513,7 @@ func (r *sessionRemedy) recover() error {
 		return nil
 	}
 	if mode == sessionMarkerPassed {
-		return r.w.FS.Remove(r.marker)
+		return r.dropMarker()
 	}
 	log, pairs, logErr := r.logged(sha)
 	// A marker that stays does not keep the remedy's own commit: the refusal is of the commit below it.
@@ -493,7 +533,7 @@ func (r *sessionRemedy) recover() error {
 		return nil
 	}
 	if len(dirty) == 0 && mode == sessionMarkerSame {
-		return r.w.FS.Remove(r.marker)
+		return r.dropMarker()
 	}
 	if logErr != nil {
 		return keep("%s, which lists its moves, cannot be read (%v)", r.log, logErr)
@@ -524,7 +564,7 @@ func (r *sessionRemedy) recover() error {
 	}
 	if mode == sessionMarkerCommit {
 		r.touched = true
-		if _, err := sessionGit(r.w, "reset", "-q", "--mixed", sha); err != nil {
+		if _, err := r.write("reset", "-q", "--mixed", sha); err != nil {
 			return err
 		}
 		r.rewound = true
@@ -532,7 +572,7 @@ func (r *sessionRemedy) recover() error {
 	}
 	if mode == sessionMarkerLanded {
 		r.kept = true // while HEAD stands on it, the refusal of the commit below stands
-	} else if err := r.w.FS.Remove(r.marker); err != nil {
+	} else if err := r.dropMarker(); err != nil {
 		return err
 	}
 	if r.restored = strings.Join(did, ", then "); r.restored != "" {
@@ -557,11 +597,29 @@ func (r *sessionRemedy) leg(name string, run func(w base.World) base.Result) (ba
 }
 
 func (r *sessionRemedy) writeLog() error {
+	if err := r.place(); err != nil {
+		return err
+	}
 	return r.w.FS.WriteFile(r.log, []byte(r.text.String()), 0o644)
 }
 
 func (r *sessionRemedy) writeMarker() error {
+	if err := r.place(); err != nil {
+		return err
+	}
 	return r.w.FS.WriteFile(r.marker, []byte(r.head+"\n"), 0o644)
+}
+
+// dropMarker removes the marker, where it was last when git does not say where it is now: one left behind would have a
+// later run undo a commit that is not the remedy's.
+func (r *sessionRemedy) dropMarker() error {
+	if err := r.place(); err != nil {
+		if r.w.FS.Remove(r.marker) == nil {
+			return nil
+		}
+		return err
+	}
+	return r.w.FS.Remove(r.marker)
 }
 
 // What a run of the remedy came to.
@@ -587,7 +645,9 @@ func (r *sessionRemedy) run() sessionRemedyEnd {
 		return sessionRemedyNone
 	}
 	if r.adopted != nil {
-		r.marker, r.log = r.adopted.marker, r.adopted.log
+		// By name alone: the recovery may have found the directory of both anew.
+		shared := filepath.Dir(r.marker)
+		r.marker, r.log = shared+"/"+filepath.Base(r.adopted.marker), shared+"/"+filepath.Base(r.adopted.log)
 	}
 	dirty, err := r.status()
 	if err != nil {
@@ -614,8 +674,10 @@ func (r *sessionRemedy) run() sessionRemedyEnd {
 			return r.skip("%v", err)
 		}
 		if err := r.commitRoot(); err != nil {
-			sessionGit(r.w, "reset", "-q", "--", record.OutputName)
-			r.w.FS.Remove(r.marker)
+			r.write("reset", "-q", "--", record.OutputName)
+			if err := r.dropMarker(); err != nil {
+				r.say("the remedy marker %s could not be removed: %v", r.marker, err)
+			}
 			return r.skip("the pipeline root's changes could not be committed: %v", err)
 		}
 		r.committed = true
@@ -627,14 +689,14 @@ func (r *sessionRemedy) run() sessionRemedyEnd {
 		return end
 	}
 	if r.committed {
-		if _, err := sessionGit(r.w, "reset", "-q", "--mixed", r.head); err != nil {
+		if _, err := r.write("reset", "-q", "--mixed", r.head); err != nil {
 			r.failed = "the return to that commit"
 			r.say("the remedy did not apply, and returning HEAD to %s, the sha the refusal record names, failed: %v", r.head, err)
 			return sessionRemedyStuck
 		}
 		r.say("the remedy did not apply, so HEAD is back at %s, the sha the refusal record names; the pipeline root's changes are back in the working tree, unstaged.", r.head)
 	}
-	if err := r.w.FS.Remove(r.marker); err != nil {
+	if err := r.dropMarker(); err != nil {
 		r.failed = "the removal of its marker"
 		r.say("the remedy marker %s could not be removed: %v", r.marker, err)
 		return sessionRemedyStuck
@@ -649,10 +711,10 @@ func (r *sessionRemedy) run() sessionRemedyEnd {
 }
 
 func (r *sessionRemedy) commitRoot() error {
-	if _, err := sessionGit(r.w, "add", "-A", "--", record.OutputName); err != nil {
+	if _, err := r.write("add", "-A", "--", record.OutputName); err != nil {
 		return err
 	}
-	if _, err := sessionGit(r.w, "commit", "-q", "-m", SessionHandoffSubject); err != nil {
+	if _, err := r.write("commit", "-q", "-m", SessionHandoffSubject); err != nil {
 		return err
 	}
 	r.say("committed the pipeline root's changes first: %s", SessionHandoffSubject)
@@ -681,6 +743,7 @@ func (r *sessionRemedy) apply(check base.Result) (end sessionRemedyEnd, why stri
 	}
 	r.failed = SyncArtifactPathsVerb + " --apply"
 	done, _ := r.leg(r.failed, func(w base.World) base.Result { return SyncArtifactPaths(w, []string{"--apply"}) })
+	r.wrote = true // the moves ended what was known of the project's place
 	if done.Exit == 0 && done.Values[sessionOutcome] == "applied" {
 		r.failed = "check artifact-paths after the apply"
 		if after, _ := r.leg(r.failed, sessionArtifactPaths); after.Exit == 0 && after.Status == "" {
@@ -713,7 +776,7 @@ func (r *sessionRemedy) finish() error {
 	}
 	// After a signal this never returns, so a run that is being ended leaves its marker for the next one.
 	r.w.Sleep(0)
-	if err := r.w.FS.Remove(r.marker); err != nil {
+	if err := r.dropMarker(); err != nil {
 		r.failed = "the removal of its marker"
 		return err
 	}

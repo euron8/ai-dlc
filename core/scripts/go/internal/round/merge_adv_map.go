@@ -243,7 +243,8 @@ func mergeAdvMapDerive(w base.World, m *mergeAdvMapped) *mergeAdvMainStop {
 			return stop
 		}
 	}
-	bound, err := mergeAdvDeriveBound(w, m.Phys, mergeAdvMapEraName(*m), m.Artifact)
+	var repo convEraRepo // nothing is written between the two eras asked of this series
+	bound, err := mergeAdvDeriveBound(w, m.Phys, mergeAdvMapEraName(*m), m.Artifact, &repo)
 	if errors.Is(err, errMergeAdvDeriveParent) {
 		return mergeAdvMainNo("shard directory %s: %v", m.Dir, err)
 	}
@@ -258,7 +259,7 @@ func mergeAdvMapDerive(w base.World, m *mergeAdvMapped) *mergeAdvMainStop {
 		got.Pred, err = mergeAdvDerivePred(w, m.Phys, m.Artifact, m.PassN)
 	} else {
 		got, err = mergeAdvDeriveSet(w, mergeAdvDeriveIn{Mode: m.Mode, SprintDir: m.Phys, Named: mergeAdvMapEraName(*m), Artifact: m.Artifact, Pass: m.PassN,
-			Map: m.Rows, PartSha: m.PartSha, PartRun: m.PartRun})
+			Map: m.Rows, PartSha: m.PartSha, PartRun: m.PartRun}, &repo)
 	}
 	if errors.Is(err, errMergeAdvDeriveCounts) {
 		return mergeAdvMainNo("the derived set did not run: %v", err)

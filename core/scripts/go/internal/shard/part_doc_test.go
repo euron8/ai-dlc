@@ -768,3 +768,37 @@ func TestPartMapReadAbsent(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Where a directory stands is kept for that directory alone: a file of another one keeps its own name in the repository.
+func TestPartDocSpotIsOfOneDirectory(t *testing.T) {
+	basetest.Beside(t)
+	w, _ := basetest.World(t)
+	files := []string{"top.md", "one/a.md", "two/b.md", "one/c.md"}
+	for _, f := range files {
+		if err := os.MkdirAll(filepath.Dir(w.Root+"/"+f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(w.Root+"/"+f, []byte("# "+f+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	partDocRepo(t, w, "add", "-A")
+	partDocRepo(t, w, "commit", "-q", "-m", "files")
+	places, run := 0, w.Run
+	w.Run = func(c base.Cmd) base.Out {
+		if strings.Contains(strings.Join(c.Argv, " "), "--show-prefix") {
+			places++
+		}
+		return run(c)
+	}
+	spots := map[string]partDocSpot{}
+	for _, f := range files {
+		old, bad := partDocBaseOf(w, f, w.Root+"/"+f, "HEAD", spots)
+		if bad != nil || old.name != f || !old.held || string(old.data) != "# "+f+"\n" {
+			t.Errorf("%s: %+v %v", f, old, bad)
+		}
+	}
+	if places != 3 {
+		t.Errorf("git was asked for %d places, want 3", places)
+	}
+}

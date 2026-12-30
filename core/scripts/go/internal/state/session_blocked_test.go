@@ -1287,3 +1287,171 @@ func TestSessionRemedySecondAnswer(t *testing.T) {
 		sessionTestSame(t, name+": the tree", before, sessionTestTree(t, w))
 	}
 }
+
+// A hook of the project may move its repository at any of the remedy's own writes. What was found before is found again:
+// the project's place, and the marker and the log beside the push record.
+func TestSessionRemedyPlaceAfterAWrite(t *testing.T) {
+	hook := func(w base.World, name, text string) {
+		t.Helper()
+		if err := os.WriteFile(w.Root+"/.git/hooks/"+name, []byte("#!/bin/sh\nset -e\nunset $(git rev-parse --local-env-vars)\n"+text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The git directory goes elsewhere when the remedy commits.
+	w, _, _ := sessionTestRemedyWorld(t)
+	sessionTestRecord(t, w, record.PrepushKindBlocked)
+	syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+	moved := t.TempDir() + "/moved"
+	if err := os.MkdirAll(w.Root+"/.git/hooks", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hook(w, "post-commit", "cd '"+w.Root+"'\nmv .git '"+moved+"'\necho 'gitdir: "+moved+"' > .git\n")
+	sessionTestWant(t, "the git directory moved", SessionHandoffBlocked(w, nil), 1, sessionRemedied)
+	if _, err := os.Lstat(moved + "/" + sessionRemedyLogName); err != nil {
+		t.Errorf("the log is not beside the record: %v", err)
+	}
+	if _, err := os.Lstat(moved + "/" + sessionRemedyMarkerName); !os.IsNotExist(err) {
+		t.Errorf("the marker stands: %v", err)
+	}
+
+	// The project becomes a repository of its own below the one it was in. Git makes that one here, not a prepared copy:
+	// a hook that makes it during the remedy's own commit is what the test is about.
+	w, _ = sessionTestWorld(t)
+	if err := os.MkdirAll(w.Root+"/.git/hooks", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app := w
+	app.Root, app.Cwd = w.Root+"/app", w.Root+"/app"
+	syncTestPut(t, w, "app/"+record.OutputName+"/log.md", "x\n")
+	hook(w, "post-commit", "cd '"+app.Root+"'\ngit init -q\ngit add -A\ngit commit -q -m own\necho y > new\n")
+	r, err := sessionRemedyFor(app, record.PrepushStateFor(app, app.Root, ""))
+	if err != nil || r.prefix != "app/" {
+		t.Fatalf("%v, prefix %q", err, r.prefix)
+	}
+	if err := r.commitRoot(); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := r.status(); err != nil || len(left) != 1 || left[0] != "new" {
+		t.Errorf("what is not committed: %q %v", left, err)
+	}
+	if want := app.Root + "/.git/" + sessionRemedyMarkerName; r.prefix != "" || r.marker != want {
+		t.Errorf("prefix %q, marker %s, want %s", r.prefix, r.marker, want)
+	}
+}
+
+// The commits below HEAD are looked up in the record the hook's answer was read from: git is not asked where it lies again.
+func TestSessionRefusedBelowReadsTheRecordItWasGiven(t *testing.T) {
+	w, _ := sessionTestWorld(t)
+	sessionTestRecord(t, w, record.PrepushKindBlocked)
+	refused := sessionTestGit(t, w, "rev-parse", "HEAD")
+	syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+	sessionTestGit(t, w, "add", "-A")
+	sessionTestGit(t, w, "commit", "-q", "-m", SessionHandoffSubject)
+	hook := record.PrepushStateFor(w, w.Root, "")
+	asked, run := 0, w.Run
+	w.Run = func(c base.Cmd) base.Out {
+		for _, a := range c.Argv {
+			if a == "--git-common-dir" {
+				asked++
+			}
+		}
+		return run(c)
+	}
+	below, why, err := sessionRefusedBelow(w, hook)
+	if err != nil || why == "" || below.Head != refused || !below.Refused() || below.Record != hook.Record || asked != 0 {
+		t.Errorf("%+v %q %v, git was asked %d times", below, why, err, asked)
+	}
+}
+
+// The repository is found again after each kind of write of the remedy: here its git directory goes elsewhere right after
+// the first command of that kind, as a hook of the project could move it.
+func TestSessionRemedyPlaceAfterEachWrite(t *testing.T) {
+	for _, c := range []struct {
+		name, after string
+		stopped     string // whose marker stands over moves already made: "" for none
+		dirty       bool   // the state directory has changes: they are committed first, or were by the run that stopped
+		fails       bool   // the rule still refuses after the moves
+		kind        record.PrepushKind
+		exit        int
+		outcome     string
+		done        bool // the files are moved at the end
+	}{
+		{"the moves", "update-index", "", false, false, record.PrepushKindBlocked, 1, sessionRemedied, true},
+		{"a recovery's reset", "reset", "its own", false, false, record.PrepushKindRefused, 1, sessionPushAgain, false},
+		{"a recovery's reset, by another tree's marker", "reset", "another tree's", false, false, record.PrepushKindBlocked, 1, sessionRemedied, true},
+		{"a recovery's return to the commit below", "--mixed", "its own", true, false, record.PrepushKindRefused, 1, sessionPushAgain, false},
+		{"the return after moves that were put back", "--mixed", "", true, true, record.PrepushKindBlocked, 0, sessionPausedOutcome, false},
+	} {
+		w, ctl, _ := sessionTestRemedyWorld(t)
+		if count := sessionArtifactPaths; c.fails {
+			sessionArtifactPaths = func(w base.World) base.Result {
+				if r := count(w); r.Exit != 0 {
+					return r
+				}
+				return base.Result{Exit: 1, Values: map[string]string{"blocking": "1"}}
+			}
+		}
+		sessionTestRecord(t, w, c.kind)
+		if c.dirty {
+			syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+		}
+		if c.stopped != "" {
+			sessionTestStop(t, w, c.dirty)
+		}
+		if c.stopped == "another tree's" {
+			marker, log := sessionRemedyNames("other")
+			for from, to := range map[string]string{sessionRemedyMarkerName: marker, sessionRemedyLogName: log} {
+				if err := os.Rename(w.Root+"/.git/"+from, w.Root+"/.git/"+to); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		moved, gone, run := t.TempDir()+"/moved", false, w.Run
+		w.Run = func(cmd base.Cmd) base.Out {
+			out := run(cmd)
+			for _, a := range cmd.Argv {
+				if a != c.after || gone {
+					continue
+				}
+				gone = true
+				if err := os.Rename(w.Root+"/.git", moved); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(w.Root+"/.git", []byte("gitdir: "+moved+"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return out
+		}
+		sessionTestWant(t, c.name, SessionHandoffBlocked(w, nil), c.exit, c.outcome)
+		if !gone {
+			t.Errorf("%s: the repository was never moved", c.name)
+		}
+		if syncTestExists(w, sessionTestOld1) == c.done || syncTestExists(w, sessionTestOld2) == c.done {
+			t.Errorf("%s: the files are not where they belong", c.name)
+		}
+		if said := ctl.Stdout() + ctl.Stderr(); strings.Contains(said, "is unknown") || strings.Contains(said, "could not") {
+			t.Errorf("%s: %s", c.name, said)
+		}
+		names, err := w.FS.ReadDir(moved)
+		if left := sessionRemedyMarkers(names); err != nil || len(left) != 0 {
+			t.Errorf("%s: the markers of the trees %q stand (%v)", c.name, left, err)
+		}
+	}
+}
+
+// The remedy's own commit fails and git answers nothing after it: the marker goes all the same. One left behind would name
+// the commit below the next handoff's own.
+func TestSessionRemedyMarkerGoesWithoutGit(t *testing.T) {
+	w, _, _ := sessionTestRemedyWorld(t)
+	sessionTestRecord(t, w, record.PrepushKindBlocked)
+	syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+	sessionTestHooks(t, w, "pre-commit", "echo '[' >> .git/config\nexit 1\n")
+	sessionTestWant(t, "the commit failed", SessionHandoffBlocked(w, nil), 0, sessionPausedOutcome)
+	if out := base.Git(w, w.Root, "rev-parse", "HEAD"); out.Exit == 0 {
+		t.Fatal("git still answers")
+	}
+	if _, err := os.Lstat(sessionTestMarker(w)); !os.IsNotExist(err) {
+		t.Errorf("the marker stands: %v", err)
+	}
+}

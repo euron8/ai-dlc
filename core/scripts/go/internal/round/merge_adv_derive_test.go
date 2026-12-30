@@ -218,10 +218,10 @@ func TestMergeAdvDerivedSet(t *testing.T) {
 			convTestGit(t, w, w.Root, "2028-01-01T00:00:00Z", "add", "-f", convEraRulebook)
 			convTestGit(t, w, w.Root, "2028-01-01T00:00:00Z", "commit", "-q", "-m", "rule")
 			check("narrowed", pass(3), 0, pass(1), "", "3")
-			if bound, err := mergeAdvDeriveBound(w, dir, dir, "doc"); !bound || err != nil {
+			if bound, err := mergeAdvDeriveBound(w, dir, dir, "doc", new(convEraRepo)); !bound || err != nil {
 				t.Errorf("the series is not bound: %v", err)
 			}
-			if bound, err := mergeAdvDeriveBound(w, dir, dir, "other"); bound || err != nil {
+			if bound, err := mergeAdvDeriveBound(w, dir, dir, "other", new(convEraRepo)); bound || err != nil {
 				t.Errorf("a series with no pass is bound: %v", err)
 			}
 
@@ -235,7 +235,7 @@ func TestMergeAdvDerivedSet(t *testing.T) {
 			if d, r := MergeAdvDerivedSet(w, away+"/in/s1/doc-adversarial-p3.md"); r.Exit != 0 || !strings.Contains(d.Full, "carries no") || r.Values["ordinals"] != all {
 				t.Errorf("named from outside: %+v %+v", d, r)
 			}
-			if bound, err := mergeAdvDeriveBound(w, dir, away+"/in/s1", "doc"); bound || err != nil {
+			if bound, err := mergeAdvDeriveBound(w, dir, away+"/in/s1", "doc", new(convEraRepo)); bound || err != nil {
 				t.Errorf("named from outside, the series is bound: %v", err)
 			}
 			for _, k := range []int{1, 3} {

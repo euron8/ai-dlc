@@ -464,7 +464,7 @@ func DecArm(w base.World, args []string) base.Result {
 			continue
 		}
 		one := &decRun{w: w, id: e.ID, closed: true, pend: r.pend, entries: all, raw: r.raw, also: r.also,
-			cflag: r.cflag, cval: r.cval, hists: r.hists, histsOK: r.histsOK}
+			cflag: r.cflag, cval: r.cval, common: r.common, hists: r.hists, histsOK: r.histsOK}
 		ans, ok := one.load()
 		if ok {
 			ans, ok = one.oneRecord()
@@ -474,7 +474,7 @@ func DecArm(w base.World, args []string) base.Result {
 				one.lits = []string{e.Ships}
 			}
 			ans = one.verifyCore()
-			r.hists, r.histsOK = one.hists, one.histsOK
+			r.hists, r.histsOK, r.common = one.hists, one.histsOK, one.common
 		}
 		if ans.Outcome != DecReleased {
 			fail(e, e.ID+" "+ans.Line)

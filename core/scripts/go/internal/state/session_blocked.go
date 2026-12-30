@@ -54,7 +54,7 @@ func SessionHandoffBlocked(w base.World, args []string) base.Result {
 	if r.restored != "" {
 		nothing = "Nothing was touched beyond the remedy marker's recovery above."
 	}
-	if r.rewound {
+	if r.touched || r.rewound { // the writes of the recovery ended what was known of HEAD and of the record's place
 		if hook = record.PrepushStateFor(w, w.Root, ""); hook.State == record.PrepushUnreadable {
 			return halfway("the pre-push refusal record or HEAD is unreadable after the recovery above; nothing more was touched")
 		}

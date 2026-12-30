@@ -47,7 +47,9 @@ func ArchPrenonce(w base.World, args []string) base.Result {
 	// The arm on the snapshot asks git. It says itself that the tree has no repository, unless the caller's GIT_DIR names
 	// one: that is another project's.
 	asked.Root = w.Root
-	if _, err := retroGit(w, "rev-parse", "--git-dir"); err == nil {
+	_, err := retroGit(w, "rev-parse", "--git-dir")
+	repo := err == nil // nothing below writes, so the arm on the snapshot does not ask again
+	if repo {
 		if _, no := retroOwn(asked, ArchPrenonceVerb); no != nil {
 			return *no
 		}
@@ -92,7 +94,7 @@ func ArchPrenonce(w base.World, args []string) base.Result {
 			refused = true
 		}
 	}
-	if lacks := archSnapshotLacks(w); lacks != "" {
+	if lacks := archSnapshotLacks(w, repo); lacks != "" {
 		say("E3", "PENDING", lacks)
 	} else if archArm(w, say, "E3", checks.Conserve, nil, func(r base.Result, _ []string) string {
 		text := "lines_removed " + r.Values["lines_removed"]
@@ -139,10 +141,13 @@ func archStatusLacks(w base.World) string {
 }
 
 // archSnapshotLacks says what the snapshot's rule has nothing to measure with, "" when it can be asked. An input
-// that is there and is no plain file is the rule's to refuse.
-func archSnapshotLacks(w base.World) string {
-	if _, err := retroGit(w, "rev-parse", "--git-dir"); err != nil {
-		return "there is no git repository: " + retroSaid(err)
+// that is there and is no plain file is the rule's to refuse. repo says that git has named w's
+// repository; without it git is asked.
+func archSnapshotLacks(w base.World, repo bool) string {
+	if !repo {
+		if _, err := retroGit(w, "rev-parse", "--git-dir"); err != nil {
+			return "there is no git repository: " + retroSaid(err)
+		}
 	}
 	unread := func(path string) (data []byte, there bool, why string) {
 		if st, err := w.FS.Stat(path); err != nil || !st.IsRegular {

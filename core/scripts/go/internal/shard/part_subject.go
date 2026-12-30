@@ -81,7 +81,7 @@ func partSubjMap(w base.World, ask PartSubjectAsk) (m PartSubjectMapped, bad *Pa
 		return m, partSubjCannot("the sprint must be a number (got '%s')", sprint)
 	}
 	m.sprint, m.bytes = sprint, map[string][]byte{}
-	m.bases = map[string]partDocBase{}
+	m.bases, m.spots = map[string]partDocBase{}, map[string]partDocSpot{}
 	first := false // this map writes the manifest
 	if ask.Manifest != "" {
 		bad = partSubjFromManifest(w, ask.Manifest, &m)
@@ -168,7 +168,7 @@ func partSubjFile(w base.World, m PartSubjectMapped, f record.PartSubjectFile) (
 	if err != nil {
 		return nil, partSubjCannot("cannot read the subject file %s", f.Path)
 	}
-	old, bad := partDocBaseOf(w, file, at, m.Base)
+	old, bad := partDocBaseOf(w, file, at, m.Base, m.spots)
 	var dm PartDocMap
 	if bad == nil {
 		dm, bad = partDocMapBase(w, file, at, data, old)
