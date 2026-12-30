@@ -651,7 +651,7 @@ on the entry, naming every `CO-` item the deferral parks, exactly as
    every item still marked `IN SPRINT` or `OPEN`, check whether any
    story in this sprint satisfies it. Match on story `Source:`,
    LOCKED_REQUIREMENTS references, or epic linkage. If satisfied and
-   the story is `done`: mark the item `CLOSED - delivered in sprint
+   the story is `done`, or in a closing status that `.claude/skills/ai-dlc/extensions/closing-statuses.json` declares: mark the item `CLOSED - delivered in sprint
    <N> via <story-id>` with `closed_at: <ISO date>`, then **move** the
    closed item out of the live backlog into
    `carry-over-backlog-archive.md` (cut-and-paste, verbatim — Rule
@@ -693,9 +693,8 @@ on the entry, naming every `CO-` item the deferral parks, exactly as
    union of live + archive preserves every entry.
 
 3. **`_bmad-output/implementation-artifacts/sprint-status.yaml`.**
-   Final consistency pass: every story with `Status: done` in its
-   file MUST have `status: done` in sprint-status.yaml, and vice
-   versa. Gate validation check #5 enforced this per-commit; this
+   Final consistency pass: every story's status in its
+   file MUST equal its status in sprint-status.yaml. Gate validation check #5 enforced this per-commit; this
    sweep is the last guard against drift. Any mismatch found here is
    a retro finding — record it and fix.
 
@@ -1423,8 +1422,8 @@ decided them. Read, do not summarize prematurely:
    `_bmad-output/planning-artifacts/` (epic files are created by
    `/bmad-create-epics-and-stories` in `stories-test-strategy.md`).
    Determine:
-   - Which stories in the epic are `done` vs remaining
-   - Whether the epic is complete (all stories done) or in-progress
+   - Which stories in the epic are closed (`done`, or in a closing status that `.claude/skills/ai-dlc/extensions/closing-statuses.json` declares) vs remaining
+   - Whether the epic is complete (all stories closed) or in-progress
    - Any epic-level acceptance criteria not yet satisfied
 2. **Carry-over candidates.** From `_bmad-output/implementation-artifacts/sprint-status.yaml`,
    list any stories with status `blocked`, `deferred`, or `skipped` that

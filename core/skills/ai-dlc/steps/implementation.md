@@ -19,7 +19,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 | `2` | 2. Create Agent Team | spawn only the teammates the snapshot's teammate rows does not list, then set `5` |
 | `5` | 5. Begin Implementation | message each teammate whose row shows no acknowledged instruction, then set `6` |
 | `6` | 6. Orchestrate | read `sprint-status.yaml` and the newest gate-log entry (`grep -n '^## Gate Log:' <gate-log path> | tail -1` gives its header line; Read from that `offset` in `offset`/`limit` chunks of at most 16 KB, never the whole file); join each pending deliverable, then dispatch the next unblocked story |
-| `7` | 7. All Gates Passed | re-check every story is `done` in both sprint-status views, then run this step's closing gate |
+| `7` | 7. All Gates Passed | re-check every story is closed (section 7) in both sprint-status views, then run this step's closing gate |
 
 ## EXECUTION SEQUENCE
 
@@ -180,9 +180,11 @@ boundaries (e.g., dev-frontend + dev-backend).
    upstream close-out section 5 requires, and the closing commit carrying
    them (`code-reviewer.md` "As the Closing Writer"). The lead
    does NOT make these writes. **The closing writer is also owed to a story
-   already past gate 3 without its closing writes** — still `review`, or `done`
-   with no `deferred_acs` field in both views, including every such story a
-   pull finds in flight: the lead dispatches it at the lead's next turn.
+   already past gate 3 without its closing writes** — still `review`, or closed
+   (section 7) with no `deferred_acs` field in both views, including every such story a
+   pull finds in flight: the lead dispatches it at the lead's next turn. On a story in a closing status
+   that the project declares, the brief says so, and the closing writer leaves the status as it is and
+   makes the other writes.
    The closing writer's brief carries `gate-plan: <plan path>` naming the story's g3
    plan, or, for a story already past gate 3 with no g3 plan,
    the `close` plan that `gate transition <story> close <flags>` writes after verifying
@@ -761,11 +763,12 @@ compaction and is valid for the spawn shape it used.
 ### 7. All Gates Passed
 
 When ALL sprint stories have passed all three gates AND the closing writer has
-landed every story's closing commit, leaving every story `done` with a
+landed every story's closing commit, leaving every story closed (`done`, or in a closing status that the project declares in
+`.claude/skills/ai-dlc/extensions/closing-statuses.json`) with a
 `deferred_acs` field in both sprint-status views, AND the entering gate that
 routed into this step has reached PASS — including any check whose repair was
 dispatched in parallel with that routing. The closing writer has not run for a
-story past gate 3 that is still `review`, or `done` with no `deferred_acs` field
+story past gate 3 that is still `review`, or closed with no `deferred_acs` field
 in a view: dispatch the closing writer now (section 3, item 4) and route only after
 the closing writer's closing commit lands. The lead does NOT make these writes
 itself.

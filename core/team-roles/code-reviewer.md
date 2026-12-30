@@ -53,6 +53,9 @@ source; do not infer either value from anywhere else.
   makes the upstream close-out, all in the closing commit. As a gate-1 reviewer
   you do NOT make these writes. The closing writer also writes the story file's
   `## Deferred ACs` section (the closing-writer appendix) in that commit.
+  Where the brief names a closing status that the project declares
+  (`.claude/skills/ai-dlc/extensions/closing-statuses.json`), the closing writer
+  leaves that status as it is and makes the other writes.
 
 ## Constraints
 

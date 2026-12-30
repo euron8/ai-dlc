@@ -62444,3 +62444,34 @@ Provenance: batch 286, cluster DISPATCHNULL, by ai-dlc-9e; id allocated by lead 
 **LANDED (v0.1528.0).** Batch 286. Items 1 to 3.
 
 verify: sh cd core/scripts/go || exit 9; grep -q "^func TestAgentDispatchSprintMended(" internal/hooks/agent_dispatch_test.go || exit 9; grep -q "^func TestSnapshotSprintIsWrittenAsItIsRead(" internal/record/snapshot_sprint_set_test.go || exit 9; n="$(go test -count=1 -v -run "^(TestAgentDispatchSprintMended|TestSnapshotSprintIsWrittenAsItIsRead|TestSnapshotSprintReplacesOneLine)$" ./internal/hooks ./internal/record | grep -cE "^--- PASS: (TestAgentDispatchSprintMended|TestSnapshotSprintIsWrittenAsItIsRead|TestSnapshotSprintReplacesOneLine) ")"; [ "$n" = 3 ] || exit 3
+## BL-1589 — `sprint check --require-done` takes only `done`, so a project's own closing status stops every deploy
+
+Done when a project can declare further closing statuses in its own layer, `sprint check --require-done` accepts those and no others, and its refusal names each declared status with the file that defines it.
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/scripts/go/internal/record/` (`closing_status*.go`, `sprint_check*.go`) and `core/skills/ai-dlc/extensions/README.md`.
+
+Reported as PC-S327-REQUIRE-DONE-EXTENSION-STATUS. The step before a deploy wants exit 0 from `sprint check --require-done`. A project whose extension closes some stories in a status of its own got `NOT DONE` for each of them, and nothing it could write in its own layer changed that.
+
+This takes back an earlier decision. PC-S316-REQUIRE-DONE-REFUSES-EXTENSION-DECLARED-STORY-STATUSES asked for the same; batch 195 left it with the consumer, and BL-448 mended only the remedy's words and kept the refusal on purpose. The operator's scope for batch 286 takes the ask in. This entry claims the discharge of the new id only.
+
+Work list:
+
+1. BUILT. `extensions/closing-statuses.json` declares each further closing status with the step or extension file that defines it. It is read only for `--require-done`, from the tree that is checked. No file: only `done` closes, as before. A malformed file, a defining file that is no step or extension file, is not there or does not hold the status, and a status that core gives an open story are each exit 2.
+2. BUILT. An accepted story is printed on an `ACCEPTED` line at every run. The comparison with the story file, the comparison of the two views and the reports about `deferred_acs` hold for it as for a `done` one.
+3. BUILT. The refusal names what is accepted: `done`, and each declared status with its file.
+4. BUILT. The steps that asked for `done` ask for a closed story: `deploy-validate.md` sections 1 and 5, `implementation.md` sections 3 and 7, `retro.md` where it closes carry-over items and reads the epic. The closing writer (`core/team-roles/code-reviewer.md` and its `appendix/code-reviewer-closing-writer.md`) leaves a declared status as it is and makes its other writes. A test holds these texts to the file that the check reads, and the closing writer's to the words that a declared status stays.
+
+Limits:
+
+- A project's own text that sets the status is not checked beyond holding the word.
+- The list of core's open statuses is held to core's text and programs by a test. The test does not see a word written without quotes or `status:`, or a Go constant under a name it does not list.
+- A link at the place of the declaration or of a defining file is followed, also out of the tree.
+- `push-refusals.tsv` keeps its row: it declined one block of text, which core still does not carry.
+
+Step: deploy-validate
+
+Provenance: batch 286, cluster DONESTATUS; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1530.0).** Batch 286. Items 1 to 4.
+
+verify: sh cd core/scripts/go || exit 9; grep -q "^func TestClosingStatusDeclared(" internal/record/closing_status_test.go || exit 9; n="$(go test -count=1 -v -run "^(TestClosingStatusDeclared|TestClosingStatusRefusalNamesTheDefiner|TestClosingStatusFiles|TestOpenStatusesAreTheTreesOwn)$" ./internal/record | grep -c -E "^--- PASS: ")"; [ "$n" = 4 ] || exit 3

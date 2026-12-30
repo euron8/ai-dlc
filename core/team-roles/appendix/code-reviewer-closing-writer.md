@@ -24,6 +24,8 @@ the story file and to `carry-over-backlog.md`.
   the closing commit. Dev owns the earlier `status: review` write (`dev.md`); QA verifies
   the two files match and rejects on mismatch. Three roles write this file by
   design — the transitions are what separate them.
+- **A story whose brief names a closing status that the project declares** (`.claude/skills/ai-dlc/extensions/closing-statuses.json`)
+  keeps that status: the closing writer does not write `done`, and makes every other write as at `done`.
 - **With `done` the closing writer writes the story's `deferred_acs`, in BOTH canonical views**
   (`_bmad-output/implementation-artifacts/sprint-status.yaml` and
   `_bmad-output/planning-artifacts/sprint-status.yaml`): the id of every AC for

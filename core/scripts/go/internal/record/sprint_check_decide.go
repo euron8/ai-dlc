@@ -40,6 +40,7 @@ type sprintStoryAsk struct {
 	Story       string   // the --story argument, "" for every entry
 	Selected    []string // the entry keys it selects
 	RequireDone bool
+	Closing     []sprintClosing // the closing statuses the tree declares; read only for RequireDone
 }
 
 // sprintVerdict is a story verb's answer before it is printed.
@@ -139,16 +140,18 @@ func sprintCheckDecide(s *SprintSchema, views []sprintStoryView, ask sprintStory
 		ids    []string
 	}
 	type report struct {
-		n    int
-		ids  []string
-		why  string
-		name string
+		n      int
+		ids    []string
+		why    string
+		name   string
+		status string
 	}
 	compared, entriesTotal, viewsThere := 0, 0, 0
 	perView := map[string]map[string]string{}
 	deferredView := map[string]map[string]string{}
 	deferredOwed := map[string]owed{}
 	forgot, unlisted, unread := map[string]report{}, map[string]report{}, map[string]report{}
+	accepted := map[string]bool{}      // a line for each story closed by a declared status
 	where := map[string]base.Finding{} // the first place each key was seen, for a finding about both views
 
 	for _, vw := range views {
@@ -255,27 +258,32 @@ func sprintCheckDecide(s *SprintSchema, views []sprintStoryView, ask sprintStory
 			if fstatus != ystatus {
 				find(vw.Path, e.Line, "[%s/%s] STATUS MISMATCH: %s says `%s` (%s), %s says `%s` (line %d).", vw.View, key, name, fstatus, how, path.Base(vw.Path), ystatus, e.Line)
 			}
-			if ask.RequireDone && ystatus != "done" {
-				if ystatus == "review" {
-					find(vw.Path, e.Line, "[%s/%s] NOT DONE: status `%s` (line %d) where --require-done wants `done`. A story past gate 3 has not had its closing writes: dispatch its closing writer (implementation.md section 3, item 4) and re-run.", vw.View, key, ystatus, e.Line)
+			closed := ystatus == "done"
+			if ask.RequireDone && !closed {
+				wants := sprintClosingWants(ask.Closing)
+				if by, ok := sprintClosingBy(ask.Closing, ystatus); ok {
+					closed = true
+					accepted[fmt.Sprintf("%s: ACCEPTED [%s] status `%s` counts as closed: %s declares it, and %s defines it", verb, key, ystatus, sprintClosingFile, by)] = true
+				} else if ystatus == "review" {
+					find(vw.Path, e.Line, "[%s/%s] NOT DONE: status `%s` (line %d) where --require-done wants %s. A story past gate 3 has not had its closing writes: dispatch its closing writer (implementation.md section 3, item 4) and re-run.", vw.View, key, ystatus, e.Line, wants)
 				} else {
-					find(vw.Path, e.Line, "[%s/%s] NOT DONE: status `%s` (line %d) where --require-done wants `done`. Only a `done` story deploys, and this check prescribes no remedy for `%s`: bring the story to `done` under the step or extension that defines `%s`, then re-run.", vw.View, key, ystatus, e.Line, ystatus, ystatus)
+					find(vw.Path, e.Line, "[%s/%s] NOT DONE: status `%s` (line %d) where --require-done wants %s. Only a closed story deploys, and this check prescribes no remedy for `%s`: close the story under the step or extension that defines `%s`, then re-run.", vw.View, key, ystatus, e.Line, wants, ystatus, ystatus)
 				}
 			}
-			if ystatus == "done" && dstate == sprintDeferAbsent {
+			if closed && dstate == sprintDeferAbsent {
 				n, ok, err := sprintLayeredOwed(text)
 				if err != nil {
 					v.unread(verb, name, err)
 					return v
 				}
 				if ok && n > 0 {
-					forgot[key] = report{n: n, name: name}
+					forgot[key] = report{n: n, name: name, status: ystatus}
 				}
 			}
-			if ystatus == "done" && dstate == sprintDeferOK {
+			if closed && dstate == sprintDeferOK {
 				ids, why := io.Defers(one)
 				if why != "" {
-					unread[key] = report{why: why, name: name}
+					unread[key] = report{why: why, name: name, status: ystatus}
 				}
 				var missing []string
 				for _, id := range ids {
@@ -284,7 +292,7 @@ func sprintCheckDecide(s *SprintSchema, views []sprintStoryView, ask sprintStory
 					}
 				}
 				if missing != nil {
-					unlisted[key] = report{ids: missing, name: name}
+					unlisted[key] = report{ids: missing, name: name, status: ystatus}
 				}
 			}
 		}
@@ -318,18 +326,21 @@ func sprintCheckDecide(s *SprintSchema, views []sprintStoryView, ask sprintStory
 		o := deferredOwed[key]
 		v.say("%s: DEFERRED [%s] status `%s`, %d AC(s) still owed to deploy-validate §4b: %s", verb, key, o.status, len(o.ids), strings.Join(o.ids, ", "))
 	}
+	for _, line := range sprintSortedKeysOf(accepted) {
+		v.say("%s", line)
+	}
 	// Reports, never findings: none moves the exit.
 	for _, key := range sprintSortedKeysOf(forgot) {
 		r := forgot[key]
-		v.say("%s: REPORT [%s] `done` with %d live_ops/manual_operator AC(s) in %s and no `deferred_acs` field: list the ids still owed to §4b, or write `deferred_acs: []`", verb, key, r.n, r.name)
+		v.say("%s: REPORT [%s] `%s` with %d live_ops/manual_operator AC(s) in %s and no `deferred_acs` field: list the ids still owed to §4b, or write `deferred_acs: []`", verb, key, r.status, r.n, r.name)
 	}
 	for _, key := range sprintSortedKeysOf(unlisted) {
 		r := unlisted[key]
-		v.say("%s: REPORT [%s] `done` with %d AC(s) carrying `defers_to` in %s that `deferred_acs` does not list: %s: list them if still owed to §4b", verb, key, len(r.ids), r.name, strings.Join(r.ids, ", "))
+		v.say("%s: REPORT [%s] `%s` with %d AC(s) carrying `defers_to` in %s that `deferred_acs` does not list: %s: list them if still owed to §4b", verb, key, r.status, len(r.ids), r.name, strings.Join(r.ids, ", "))
 	}
 	for _, key := range sprintSortedKeysOf(unread) {
 		r := unread[key]
-		v.say("%s: REPORT [%s] `done` and the `defers_to` listing of %s failed, so no id was compared: %s", verb, key, r.name, r.why)
+		v.say("%s: REPORT [%s] `%s` and the `defers_to` listing of %s failed, so no id was compared: %s", verb, key, r.status, r.name, r.why)
 	}
 	switch {
 	case len(v.Findings) > 0:

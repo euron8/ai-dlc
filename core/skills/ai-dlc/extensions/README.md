@@ -50,6 +50,19 @@ and the owning reader resolves the file by name.
   `scripts/ai-dlc/go/ai-dlc check adjudication read-roots <gate_type>` prints the list in force, or NONE. A present-but-malformed
   file refuses (exit 2), and `GM4` [LC-E22] reports it.
 
+- **`closing-statuses.json`** — story statuses beside `done` that close a story in this project, each with the step or
+  extension file that defines it, as a path from the project root:
+
+  ```json
+  { "closing_statuses": { "<status>": ".claude/skills/ai-dlc/extensions/steps-domain/<your entry>.md" } }
+  ```
+
+  `scripts/ai-dlc/go/ai-dlc sprint check --require-done` accepts such a status as it accepts `done`, prints an `ACCEPTED`
+  line for the story every time, and names the declared statuses and their files when it refuses another one. Without
+  this file only `done` closes a story. A status that core gives an open story (`review`, `ready-for-dev` and the like)
+  cannot be declared. The file you name is a `.md` file under `.claude/skills/ai-dlc/` that is there and holds the status. A present-but-malformed file refuses
+  (exit 2).
+
 - **`protected-paths.json`** — consumer paths that must load VERBATIM, i.e. that
   the `protect` check of `.claude/hooks/ai-dlc-hook.sh` must stop context-mode from consolidating. Core protects the rulebook
   (skill, roles, schemas, `CLAUDE.md`, coding conventions) and the pipeline artifacts it

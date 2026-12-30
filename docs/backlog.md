@@ -5726,7 +5726,7 @@ A program asks git a question, git fails, and the program goes on as if git had 
 
 Work list, each under `core/scripts/go/internal/`:
 
-1. OPEN. `hooks/remed_phys.go` (`remedProductOf`): a failed `git worktree list` is "there is no other worktree". A lead's edit of product code in a linked worktree outside the project is then no product code, and `hooks/remed_check.go` does not refuse it. By reading.
+1. BUILT. `hooks/remed_phys.go` (`remedProductOf`): a failed `git worktree list` was "there is no other worktree". A lead's edit of product code in a linked worktree, outside the project or under its `.claude/worktrees/`, was then no product code, and `hooks/remed_check.go` did not refuse it and wrote nothing about it. This was a choice, and `TestRemedProductWorktrees` pinned it: its row "git failing, another tree" held that the edit is allowed. The choice is reversed, and the row now holds that the edit is refused. When git fails, `hooks/remed_tree.go` reads the records from which git makes that list: the project's own `.git` entry, and the file `gitdir` that git keeps for each worktree in the shared directory. The project's trees are then those of git's list, and a file in no such tree is free as before, so a lead whose git is broken is stopped at product code in those trees alone. A record that cannot be read refuses nothing; the flow log of a pipeline session says LEAD_PRODUCT_EDIT_UNCHECKED, with the reason. While git answers, no record is read and no further process starts.
 2. OPEN. `checks/close_cycle.go`, two places: `cat-file -e` with any exit but 0 is "the commit is not there", and `closeCycleCount` with any exit but 0 is "the name leads to no commit".
 3. OPEN. `checks/carried_epoch.go` (`carriedLocate`): any failure of `rev-parse --show-toplevel` is "in no repository".
 4. OPEN. `release/backlog_push.go`: any failure for HEAD is "the tree has no commit", and any failure of `merge-base` is "no common commit".
@@ -5746,11 +5746,13 @@ What tells them apart, from runs by hand with git on this machine:
 - `git rev-parse --verify --quiet HEAD` exits 1 where there is no commit yet and 128 in a damaged repository. It also exits 1 when git cannot read the branch's file. `checks/adopt.go` tells the two apart: `git symbolic-ref`, then `git show-ref --exists` (git 2.43), where only exit 2 says that there is no such ref.
 - Git says "not a git repository" of a damaged repository too. `record.NoRepository` tells the two apart: it takes git's answer and looks for the repository's entry on disk.
 
-Limits: the places come from a search by reading, not from a check, so there can be more. In items 1, 8, 9 and 10 no case was run. What follows from the answer in items 3 and 8 was not checked by the second reader.
+Limits: the places come from a search by reading, not from a check, so there can be more. In items 8, 9 and 10 no case was run. What follows from the answer in items 3 and 8 was not checked by the second reader.
 
 Step: n/a
 
 Provenance: batch 286, cluster ANSWERSEARCH (ai-dlc-fd); id allocated by lead ai-dlc-manager.
+
+**PARTIAL (v0.1530.0).** Batch 286, cluster GITFAILS. Item 1 is built; items 2 to 11 are open and are the same session's next release.
 
 verify: manual
 

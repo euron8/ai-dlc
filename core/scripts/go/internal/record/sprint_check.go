@@ -204,6 +204,11 @@ func SprintCheck(w base.World, args []string) base.Result {
 	if st.None {
 		return sprintAnswer(w, sprintNoSprintVerdict(SprintCheckVerb, SprintCheckRule, st.Tree))
 	}
+	if st.Ask.RequireDone {
+		if st.Ask.Closing, err = sprintClosingLoad(w, st.Tree); err != nil {
+			return sprintResult(w, SprintCheckVerb, err)
+		}
+	}
 	v := sprintCheckDecide(st.S, st.Views, st.Ask, st.IO)
 	if *st.Fault != nil {
 		return sprintResult(w, SprintCheckVerb, *st.Fault)
