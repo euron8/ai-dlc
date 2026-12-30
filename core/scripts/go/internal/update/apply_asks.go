@@ -1,6 +1,7 @@
 package update
 
 import (
+	"iter"
 	"maps"
 	"slices"
 	"strconv"
@@ -213,36 +214,70 @@ func applyShips(files map[string]DistFile) map[string]bool {
 	return ships
 }
 
-// shippedAs says whether what stands at rel is one of ships under other letter case, on a volume that takes the two for one name.
-// Two files whose names differ so are each listed in their directory.
+// shippedAs says whether what stands at rel is one of ships under another spelling, on a volume that takes the two for one name.
 func (a *applyPull) shippedAs(ships map[string]bool, rel string) (bool, error) {
-	for at := range ships {
-		if at == rel || base.LowerText(at) != base.LowerText(rel) {
+	at, err := a.shippedName(ships, rel)
+	return at != "", err
+}
+
+// shippedName is that one of ships, "" for none. Two files whose names differ so are each listed in their directory.
+func (a *applyPull) shippedName(ships map[string]bool, rel string) (string, error) {
+	return applySpelled(a.w, maps.Keys(ships), rel)
+}
+
+// applyAlike gives, for a name, those of names that a volume may take for the same: it looks through them all only for a name outside ASCII.
+func applyAlike(names iter.Seq[string]) func(rel string) iter.Seq[string] {
+	lower, wide := map[string][]string{}, []string{}
+	for name := range names {
+		if !nextASCII(name) {
+			wide = append(wide, name)
+		}
+		lower[base.LowerText(name)] = append(lower[base.LowerText(name)], name)
+	}
+	return func(rel string) iter.Seq[string] {
+		if !nextASCII(rel) {
+			return func(yield func(string) bool) {
+				for _, group := range lower {
+					for _, name := range group {
+						if !yield(name) {
+							return
+						}
+					}
+				}
+			}
+		}
+		return slices.Values(append(slices.Clone(lower[base.LowerText(rel)]), wide...))
+	}
+}
+
+func applySpelled(w base.World, names iter.Seq[string], rel string) (string, error) {
+	for at := range names {
+		if !applyOtherSpelling(at, rel) {
 			continue
 		}
-		if same, err := a.w.FS.SameFile(a.w.Root+"/"+at, a.w.Root+"/"+rel); err != nil || !same { // most are elsewhere, or are not there
+		if same, err := w.FS.SameFile(w.Root+"/"+at, w.Root+"/"+rel); err != nil || !same { // most are elsewhere, or are not there
 			continue
 		}
 		both := true
 		for _, name := range []string{at, rel} {
-			listed, err := a.listed(name)
+			listed, err := applyListed(w, name)
 			if err != nil {
-				return false, err
+				return "", err
 			}
 			both = both && listed
 		}
 		if !both {
-			return true, nil
+			return at, nil
 		}
 	}
-	return false, nil
+	return "", nil
 }
 
-// listed says whether the directories on the way to rel list each of its names as rel spells it.
-func (a *applyPull) listed(rel string) (bool, error) {
-	dir := a.w.Root
+// applyListed says whether the directories on the way to rel list each of its names as rel spells it.
+func applyListed(w base.World, rel string) (bool, error) {
+	dir := w.Root
 	for _, name := range strings.Split(rel, "/") {
-		names, err := a.w.FS.ReadDir(dir)
+		names, err := w.FS.ReadDir(dir)
 		if err != nil {
 			return false, err
 		}

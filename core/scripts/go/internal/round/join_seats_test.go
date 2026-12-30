@@ -104,10 +104,13 @@ func TestJoinSeatRoundSkips(t *testing.T) {
 	s.commit(1000)
 	s.want("joined", nil, nil, "SEAT-ROUND: p 1 seat(s) joined to rows")
 
-	clone := s.w.Root + "/clone"
-	s.commit(3000)
-	s.git(3000, "clone", "-q", "--depth", "1", "file://"+s.w.Root, clone)
-	s.w.Root, s.seats = clone, clone+strings.TrimPrefix(s.seats, s.w.Root)
+	cut, _, _ := convShallowOlder.Copy(t)
+	clone := cut.Root + "/shallow"
+	s.w = cut
+	s.w.Root = clone
+	s.seats = record.OutputPath(s.w, joinSeatParty+"/s7")
+	s.seat("p-tea-1.md", "x")
+	s.row("tea", "1/1", "", 2000)
 	s.want("shallow clone", []string{joinSeatSkipInstall(clone, true)}, nil, "")
 }
 

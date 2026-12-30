@@ -15,7 +15,7 @@ import (
 const ReviewVerdictsVerb = "review verdicts"
 
 func init() {
-	base.Register(base.Verb{Name: ReviewVerdictsVerb, Usage: "[--gate 1|2|both] <review-file>...", Run: ReviewVerdicts})
+	base.Register(base.Verb{Name: ReviewVerdictsVerb, Usage: "[--gate 1|2] <review-file>...", Run: ReviewVerdicts})
 }
 
 // reviewVerdictsCarried asks whether a review pass carries every finding of the pass before it. Exit 0: it does, or
@@ -50,18 +50,15 @@ func ReviewVerdicts(w base.World, args []string) base.Result {
 		}
 		subjects = append(subjects, s)
 	}
-	var rules []reviewVerdictsRule
-	for _, g := range reviewVerdictsGates(gate) {
-		r, err := round.MergeVerdictRulesOf(w, g[1])
-		if err != nil {
-			return storyRefuse(w, "%s: the rules of gate %s cannot be read: %v", ReviewVerdictsVerb, g[0], err)
-		}
-		rules = append(rules, reviewVerdictsRule{g[0], r})
+	rules, err := round.MergeVerdictRulesOf(w, reviewVerdictsGateName(gate))
+	if err != nil {
+		return storyRefuse(w, "%s: the rules of gate %s cannot be read: %v", ReviewVerdictsVerb, gate, err)
 	}
+	rule := reviewVerdictsRule{gate, rules}
 	exit := 0
 	var lines []string
 	for _, s := range subjects {
-		value, reason := reviewVerdictsJudge(rules, s.data, s.read)
+		value, reason := reviewVerdictsJudge(rule, s.data, s.read)
 		for _, prev := range s.previous {
 			if reason != "" {
 				break

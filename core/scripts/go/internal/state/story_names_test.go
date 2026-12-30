@@ -98,7 +98,7 @@ func TestStoryNamesPrintedQuoted(t *testing.T) {
 		w.FS = seen
 	})
 	t.Run("integrate", func(t *testing.T) {
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.BetweenRuns)
 		f.branch("s1", "main", odd+"_test.go", "x\n")
 		f.branch("s2", "main", "shared.txt", "s2\n")
 		f.put(odd+".md", "x\n")
@@ -120,10 +120,9 @@ func TestStoryNamesPrintedQuoted(t *testing.T) {
 // A worktree whose own path cannot be printed as it is: its path opens lines of the brief and the record, and stands in
 // a command a failed sync prints. Both verbs refuse before anything is made or written.
 func TestStoryNamesWorktreePath(t *testing.T) {
-	f := newStoryDispatchFx(t)
-	for _, tail := range []string{"-a\nb", "-a\x1bb"} {
-		wt := f.w.Root + tail
-		f.git(f.w.Root, "worktree", "add", "-q", "--detach", wt)
+	f, places := storyDispatchOdd(t)
+	for _, tail := range storyDispatchOddNames {
+		wt := places[tail]
 		here := f.w.Cwd
 		f.w.Cwd = wt
 		f.untouched("dispatch", 2, base.ShownName(wt)+" holds a character that cannot be printed as it is; nothing created", "s3-1-1", "HEAD")
@@ -258,7 +257,7 @@ func TestStoryShown(t *testing.T) {
 // A lead checkout asked for by other letters than the disk holds is the same checkout: the dispatch works at the path
 // the record names, and every first value stays, once.
 func TestStoryDispatchOtherLetters(t *testing.T) {
-	f := newStoryDispatchFx(t)
+	f := storyDispatchToChange(t, storyDispatchTwo, basetest.BetweenRuns)
 	asked := storyNamesOther(t, f.w.Root)
 	if res, _, errOut := f.run(StoryDispatch, "s3-1-1", "HEAD"); res.Exit != 0 {
 		t.Fatalf("%+v %q", res, errOut)

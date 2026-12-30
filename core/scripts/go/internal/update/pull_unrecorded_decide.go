@@ -63,18 +63,31 @@ func pullSeriesEnd() string {
 	return "If it is left over from earlier, `git cherry-pick --quit` forgets it, for reverts too, and changes nothing else. If you want what is left of it, finish it."
 }
 
+// pullAnyStaged: a finish of the operation of git would commit a file. One that only its name is in the index for (`git add -N`) counts, and a
+// status shows it in the second column: as added, or as the new name of a file that was moved or copied.
+func pullAnyStaged(rows []pullStatusRow) bool {
+	return slices.ContainsFunc(rows, func(r pullStatusRow) bool {
+		return r.XY[0] != ' ' && r.XY[0] != '?' || strings.IndexByte("ARC", r.XY[1]) >= 0
+	})
+}
+
 // pullMidwayWords: an abort takes back every staged file, and a finish commits it. Out of the index, all of them stay. How the user ends
 // what the user began is said in words: no command of it is printed.
 func pullMidwayWords(pair pullPair, whole []string, what string, staged bool) string {
 	if what == pullSeries {
 		return fmt.Sprintf("a %s is not ended in the project. Nothing was written. %s Commits of it on this branch go out with the update. Then run %s.", what, pullSeriesEnd(), pullDeliverAgain(pair, whole))
 	}
-	way := "Nothing is staged, so as it stands a finish would record none of its changes. If what it had changed is still on the disk, stash that by name, and none of the update's files. " + pullAbort + " Then abort it, and begin it again after the delivery. After the abort"
-	if staged {
-		way = fmt.Sprintf("Files are staged: a finish commits them. If none of them is the update's or one that you want to keep, finish it or abort it. Otherwise abort it, in this order. Save each staged version that is not the file on the disk. Take every file out of the index, `git reset -q -- :/`, which leaves the disk as it is. Do not finish the %s from there: it would be recorded without its changes. Stash by name what it had changed, and none of the update's files; in a file that both changed, undo its part by hand. %s Then abort it, and begin it again after the delivery. After the abort",
-			what, pullAbort)
+	const stash = "stash that by name (a new file needs `-u`), and none of the update's files; a conflict that you have resolved is in that stash too"
+	way, nothing := "", "git has nothing of it to go on with"
+	if what == "merge" {
+		way, nothing = "If you resolved it wholly to the project's own side, that is right, and you can finish the merge. Otherwise do this. ", "it would be recorded without its changes"
 	}
-	return fmt.Sprintf("a %s is in progress in the project, and the commit of the update would end it or be made in the middle of it. Nothing was written. %s run %s.", what, way, pullDeliverAgain(pair, whole))
+	way = "Nothing is staged, so as it stands a finish would record none of its changes. " + way + "If what it had changed is still on the disk, " + stash + ". " + pullAbort + " Then abort it, and begin it again after the delivery. After the abort"
+	if staged {
+		way = fmt.Sprintf("Files are staged: a finish commits them. If none of them is the update's or one that you want to keep, finish it or abort it. Otherwise do this first, in this order, and abort it last. Save each staged version that is not the file on the disk. Take every file out of the index, `git reset -q -- :/`, which leaves the disk as it is. Do not finish the %s from there: %s. As for what it had changed, %s; in a file that both changed, undo its part by hand. %s Then abort it, and begin it again after the delivery. After the abort",
+			what, nothing, stash, pullAbort)
+	}
+	return fmt.Sprintf("a %s is in progress in the project, and the commit of the update would end it or be made in the middle of it. Nothing was written. What you finish on this branch goes out with the update. %s run %s.", what, way, pullDeliverAgain(pair, whole))
 }
 
 func pullLeftRows(left []pullNotIn) (out []string) {
@@ -92,7 +105,7 @@ func pullNotWholeWords(pair pullPair, n int, other pullOther, was string, staged
 		back = "`git checkout HEAD -- " + StampRel + "`"
 	case "":
 	default:
-		back = "`git show " + was + ":" + StampRel + " > " + StampRel + "`"
+		back = "`" + nextShowTo("git", was+":"+StampRel, StampRel) + "`"
 	}
 	return fmt.Sprintf("the stamp names this release, %s, and %d file(s) above are not as the update leaves them, so it is not whole here. Nothing was written.", pullNoRecord, n) +
 		other.said(pair) + " To make it whole here, do first what a line above says of its file. Then " + pullOnce(pair, staged, "put the stamp back ("+back+") and ")
@@ -150,4 +163,15 @@ func pullForeignWords(pair pullPair, whole, paths []string, other pullOther) str
 		"a file that you answered is to go, an old copy that the update took away, a label or a stamp in a file of yours. The records that tell are in the copy of the project that ran the update.%s "+
 		"To commit them whole with the update, which is the operator's to decide, run %s, with your own left out of it. To leave one of your own out, stash it before: `git --literal-pathspecs stash push -u -- <path>`.",
 		pullNoRecord, len(paths), other.said(pair), pullDeliverAgain(pair, whole, paths...))
+}
+
+func pullOwedRows(owed []pullNotIn) (out []string) {
+	for _, o := range owed {
+		out = append(out, "NOTE deliver-owed "+base.ShownName(o.Path)+" "+o.Why)
+	}
+	return out
+}
+
+func pullAsBeforeNote(path string) string {
+	return "NOTE deliver-as-before " + base.ShownName(path) + " the release changed it and so did the project, and it is now as it was before the update, so nothing of the release's change is in it. A merge that was settled wholly to the project's own side looks the same: if this one was, nothing is to be done"
 }

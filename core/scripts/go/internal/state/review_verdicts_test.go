@@ -52,9 +52,9 @@ func TestReviewVerdicts(t *testing.T) {
 		if got := c.Stdout()[before:]; got != "FAIL r/a.md Check 1 reads 'APPROVED' from r/a.md, which is not one of PASS NEEDS_REWORK (qa.md's ## Verdict set)\nPASS r/q.md PASS\n" {
 			t.Errorf("%s: %q", name, got)
 		}
-		before = len(c.Stdout())
-		if res := ReviewVerdicts(w, []string{"--gate", "both", "r/a.md", "r/q.md"}); res.Exit != 1 || strings.Contains(c.Stdout()[before:], "PASS r/") {
-			t.Errorf("%s: %+v %q", name, res, c.Stdout()[before:])
+		// r/q.md passes at gate 2 and not at gate 1; r/a.md the other way round: a file passes at one gate at most.
+		if res := ReviewVerdicts(w, []string{"--gate", "1", "r/q.md"}); res.Exit != 1 {
+			t.Errorf("%s: %+v", name, res)
 		}
 		if len(*asked) != 0 {
 			t.Errorf("%s: the carried findings were asked for: %q", name, *asked)
@@ -108,7 +108,7 @@ func TestReviewVerdictsCannotRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
-		nil, {"--gate", "1"}, {"--gate", "3", "a.md"}, {"--both", "a.md"},
+		nil, {"--gate", "1"}, {"--gate", "3", "a.md"}, {"--gate", "both", "a.md"}, {"--both", "a.md"},
 		{"a.md", "none.md"}, {"a.md", "d.md"}, {"a.md", "b c.md"}, {"a.md", ""}, {"a.md", "a.md/"}, {"a.md", "l.md"},
 		{"--", "-b.md"}, {"a.md", "-b.md"}, {"a.md", "w.md"},
 	} {
@@ -235,7 +235,7 @@ func TestReviewVerdictsPassUnseen(t *testing.T) {
 	}
 }
 
-// A rule that is not there ends the call before any line is printed; --gate both needs the rules of the two gates.
+// A rule that is not there ends the call before any line is printed; a call reads the rules of its own gate alone.
 func TestReviewVerdictsNoRules(t *testing.T) {
 	w, c := reviewVerdictsWorld(t)
 	reviewSeatsWrite(t, w, map[string]string{"a.md": "Verdict: APPROVED\n"})
@@ -243,7 +243,7 @@ func TestReviewVerdictsNoRules(t *testing.T) {
 	if err := w.FS.Remove(w.Root + "/" + role); err != nil {
 		t.Fatal(err)
 	}
-	if res := ReviewVerdicts(w, []string{"--gate", "both", "a.md"}); res.Exit != 2 || c.Stdout() != "" || !strings.Contains(c.Stderr(), "the rules of gate 2 cannot be read: qa.md is not readable") {
+	if res := ReviewVerdicts(w, []string{"--gate", "2", "a.md"}); res.Exit != 2 || c.Stdout() != "" || !strings.Contains(c.Stderr(), "the rules of gate 2 cannot be read: qa.md is not readable") {
 		t.Errorf("%+v %q %q", res, c.Stdout(), c.Stderr())
 	}
 	if res := ReviewVerdicts(w, []string{"a.md"}); res.Exit != 0 || c.Stdout() != "PASS a.md APPROVED\n" {

@@ -122,6 +122,9 @@ func (a *applyPull) facts(now map[string]DistFile) (applyFacts, error) {
 		}
 		f.Files = append(f.Files, x)
 	}
+	if f.Files, err = a.respelledFacts(f.Files, now); err != nil {
+		return none, err
+	}
 	if err := a.templateFacts(&f); err != nil {
 		return none, err
 	}

@@ -1,6 +1,6 @@
 package round
 
-import "strings"
+import "ai-dlc/internal/prov"
 
 // Which lines of a file stand in a code fence, as the two finding readers see them. Both functions follow fences
 // with mergeReviewFence, the rule of the review reader. MergeAdvFindings holds the same rule in a loop of its own;
@@ -20,17 +20,12 @@ import "strings"
 // closed runs to the end of the data. A caller that looks for headings leaves the block's lines out itself.
 func MergeAdvFenceLines(data []byte) (fenced []bool, open int) {
 	var (
-		fence   mergeReviewFence
-		inBlock bool
+		fence mergeReviewFence
+		scan  = prov.BlockScan()
 	)
 	for i, line := range mergeAdvLines(data) {
 		in := false
-		switch {
-		case strings.Contains(line, mergeAdvBlockOpen):
-			inBlock = true
-		case strings.Contains(line, mergeAdvBlockClose):
-			inBlock = false
-		case !inBlock:
+		if scan.Next(line) == prov.Outside {
 			in, open = mergeFenceNext(&fence, line, i+1, open)
 		}
 		fenced = append(fenced, in)

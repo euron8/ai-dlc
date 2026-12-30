@@ -65,7 +65,11 @@ func (a *applyPull) bring() (ApplyReport, error) {
 	if err := applyMarkerWrite(a.w, plan.Marker); err != nil {
 		return a.fail(err)
 	}
-	if err := a.write(plan.Steps); err != nil {
+	steps, err := a.respell(applyShips(files), plan.Steps)
+	if err != nil {
+		return a.fail(err)
+	}
+	if err := a.write(steps); err != nil {
 		return a.fail(err)
 	}
 	if done, err := a.goStep(applyGoSwap(a.w, a.refs.Dist, a.refs.Proj, stamp, a.refs.Theirs)); err != nil {
@@ -194,7 +198,7 @@ func applyModeStep(f applyFile) string {
 // restore is the command that writes theirs' copy of a file, to be run from the project's root.
 func (a *applyPull) restore(f applyFile) string {
 	at := nextQuote(f.Project)
-	cmd := "git -C " + nextQuote(a.refs.Dist.Dir()) + " show " + nextQuote(a.refs.Theirs+":"+f.Core) + " > " + at
+	cmd := nextShowTo("git -C "+nextQuote(a.refs.Dist.Dir()), nextQuote(a.refs.Theirs+":"+f.Core), at)
 	if cut := strings.LastIndex(f.Project, "/"); cut > 0 {
 		cmd = "mkdir -p -- " + nextQuote(f.Project[:cut]) + " && " + cmd
 	}

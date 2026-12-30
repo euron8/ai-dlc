@@ -1,6 +1,8 @@
 package round
 
 import (
+	"errors"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,18 +11,6 @@ import (
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
-
-// project makes a repository at root that installs versions: version, time, version, time.
-func (s *convScene) project(root string, pairs ...string) {
-	s.t.Helper()
-	s.put(root+"/x", "x\n")
-	convTestGit(s.t, s.w, root, "", "init", "-q")
-	for i := 0; i < len(pairs); i += 2 {
-		s.put(root+"/"+convKVersionFile, "version: "+pairs[i]+"\n")
-		convTestGit(s.t, s.w, root, pairs[i+1], "add", "-f", convKVersionFile)
-		convTestGit(s.t, s.w, root, pairs[i+1], "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-q", "-m", "x")
-	}
-}
 
 // convJoinedLinkArms is each arm a release dates, over a series it fails: those of convJoinedArms, and K, K3, J3
 // and J3-DEFERRAL.
@@ -51,26 +41,34 @@ func convJoinedLinkArms() []convJoinedArm {
 // the directory physically stands in, every other arm by the one its path is spelled through.
 func TestConvJoinedLinkBetweenProjects(t *testing.T) {
 	basetest.Beside(t)
-	const old, now, march, june, series = "0.600.0", "0.960.0", convKDay3, "2026-06-01T00:00:00Z", "2026-05-01T00:00:00Z"
+	const series = "2026-05-01T00:00:00Z"
 	type cell struct {
 		name         string
-		outer, inner []string
+		outer, inner string // of convJoinedProjects
 		physical     string // arm L's word, "" for a finding
 		spelled      string // the other arms'
 	}
-	bound, early, late := []string{now, march}, []string{old, convKDay1}, []string{old, convKDay1, now, june}
-	for _, c := range []cell{
-		{"the release in the inner one alone", early, bound, "", convWhyNoStamp},
-		{"the release in the outer one alone", bound, early, convWhyNoStamp, ""},
-		{"later in the inner one", bound, late, convWhyPreEra, ""},
-		{"no install in the inner one", bound, nil, convWhyNoHistory, ""},
-		{"no install in the outer one", nil, bound, "", convWhyNoStamp},
-		{"no install in either", nil, nil, convWhyNoHistory, convWhyNoStamp},
-	} {
-		s := convSceneNew(t, basetest.Installed())
-		outer, inner := s.w.Root+"/outer", s.w.Root+"/inner"
-		s.project(outer, c.outer...)
-		s.project(inner, c.inner...)
+	cells := []cell{
+		{"the release in the inner one alone", "early", "bound", "", convWhyNoStamp},
+		{"the release in the outer one alone", "bound", "early", convWhyNoStamp, ""},
+		{"later in the inner one", "bound", "late", convWhyPreEra, ""},
+		{"no install in the inner one", "bound", "none", convWhyNoHistory, ""},
+		{"no install in the outer one", "none", "bound", "", convWhyNoStamp},
+		{"no install in either", "none", "spare", convWhyNoHistory, convWhyNoStamp},
+	}
+	w, ctl, _ := convJoinedProjects.Copy(t)
+	s := convSceneOver(t, w, ctl)
+	schema, _ := base.InLayout(s.w.Layout, "core/schemas/sprint-status.json")
+	s.put(s.w.Root+"/"+schema, mergeReviewBindTestSchema(t)) // arm L writes it: it is there for every cell
+	run := s.w.Run
+	for _, i := range rand.Perm(len(cells)) {
+		c := cells[i]
+		outer, inner := s.w.Root+"/"+c.outer, s.w.Root+"/"+c.inner
+		for _, was := range cells { // what another cell left
+			if err := errors.Join(os.RemoveAll(s.w.Root+"/"+was.outer+"/"+record.OutputName), os.RemoveAll(s.w.Root+"/"+was.inner+"/"+record.OutputName)); err != nil {
+				t.Fatal(err)
+			}
+		}
 		link := outer + "/" + convKTestSprint
 		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
 			t.Fatal(err)
@@ -78,7 +76,7 @@ func TestConvJoinedLinkBetweenProjects(t *testing.T) {
 		if err := os.Symlink(inner+"/"+convKTestSprint, link); err != nil {
 			t.Fatal(err)
 		}
-		s.w.Run = convMemoRun(s.w.Run) // no arm's files are committed
+		s.w.Run = convMemoRun(run) // no arm's files are committed
 		for _, a := range convJoinedLinkArms() {
 			at := inner + "/" + convKTestSprint
 			if err := os.RemoveAll(at); err != nil {
@@ -93,7 +91,7 @@ func TestConvJoinedLinkBetweenProjects(t *testing.T) {
 			case "L":
 				want = c.physical
 			case "H", "J2": // their word for no project above is another one
-				if want != "" && c.outer == nil {
+				if want != "" && c.outer == "none" {
 					want = convWhyNoHistory
 				}
 			}
@@ -118,17 +116,23 @@ func TestConvJoinedLinkBetweenProjects(t *testing.T) {
 func TestConvJoinedLinkedStore(t *testing.T) {
 	basetest.Beside(t)
 	status := convElicTestStatus(record.SprintPlanning)[len("/"+record.OutputName):]
+	w, ctl, _ := convJoinedProjects.Copy(t)
+	s := convSceneOver(t, w, ctl)
+	proj, store := s.w.Root+"/bound", s.w.Root+"/store"
+	schema, _ := base.InLayout(s.w.Layout, "core/schemas/sprint-status.json")
+	s.put(s.w.Root+"/"+schema, mergeReviewBindTestSchema(t))
+	if err := os.Symlink("../store", proj+"/"+record.OutputName); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct{ name, status, snapshot, want string }{
 		{"a status", "sprint: 7\nvalidation_intensity: full\n", "", convWhyNoHistory},
 		{"a snapshot", "", "- sprint_id: 7\n- validation_intensity: full\n", convWhyNoHistory},
 		{"neither", "", "", convWhyNoRecord},
 		{"one that owes nothing", "sprint: 7\nvalidation_intensity: standard\n", "", ""},
 	} {
-		s := convSceneNew(t, basetest.Installed())
-		proj, store := s.w.Root+"/proj", s.w.Root+"/store"
-		s.project(proj, "0.960.0", convKDay3)
-		schema, _ := base.InLayout(s.w.Layout, "core/schemas/sprint-status.json")
-		s.put(s.w.Root+"/"+schema, mergeReviewBindTestSchema(t))
+		if err := os.RemoveAll(store); err != nil { // what another case left
+			t.Fatal(err)
+		}
 		s.put(store+"/planning-artifacts/s7/stories/a.md", "a\n")
 		s.put(store+"/planning-artifacts/s7/stories/b.md", "b\n")
 		s.put(store+"/planning-artifacts/s7/stories-adversarial-p1.md", convJoinedPass(convVerdictMet, "0", convKDay5))
@@ -137,9 +141,6 @@ func TestConvJoinedLinkedStore(t *testing.T) {
 		}
 		if c.snapshot != "" {
 			s.put(store+"/"+record.SnapshotName, c.snapshot)
-		}
-		if err := os.Symlink("../store", proj+"/"+record.OutputName); err != nil {
-			t.Fatal(err)
 		}
 		j := convJoined{s, proj + "/" + convKTestSprint + "/stories-adversarial-"}
 		if r, out := j.run(Converge, j.args()...); r.Exit != 0 || convJoinedWord(r, "L") != c.want || len(r.Findings) != 0 {

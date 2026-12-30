@@ -161,7 +161,7 @@ func TestConvKStories(t *testing.T) {
 
 func TestConvKHistoryStates(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t, basetest.Installed())
+	w, _ := basetest.WorldToChange(t, basetest.BetweenRuns, basetest.Installed())
 	s := &convKScene{t, w}
 	s.put(convKTestSprint+"/stories/a.md", "a\n")
 	s.put(convKTestSprint+"/stories/b.md", "b\n")
@@ -186,13 +186,12 @@ func TestConvKHistoryStates(t *testing.T) {
 		t.Errorf("stamp %q", stamp)
 	}
 
-	shallow := w.Root + "/shallow"
-	convTestGit(t, w, w.Root, "", "clone", "-q", "--depth", "1", "file://"+w.Root, shallow)
+	cut, _, _ := convKTestShallow(t, convShallowNewer)
 	for _, f := range []string{"a.md", "b.md"} {
-		s.put("shallow/st/"+f, "x\n")
+		cut.put("shallow/st/"+f, "x\n")
 	}
-	in := s.put("shallow/stories-adversarial-p1.md", convTestPass("artifact: st", "invoked_at: 2030-01-01T00:00:00Z"))
-	s.want("a shallow clone, opened after the install it shows", "k!", in)
+	in := cut.put("shallow/stories-adversarial-p1.md", convTestPass("artifact: st", "invoked_at: 2030-01-01T00:00:00Z"))
+	cut.want("a shallow clone, opened after the install it shows", "k!", in)
 
 	calls := 0
 	run := s.w.Run
@@ -648,20 +647,10 @@ func TestConvKCarryOverCleared(t *testing.T) {
 	s.want("sectioned", "", p1, p2, p3)
 }
 
-// convKTestShallow clones a scene's project with its newest commit alone and gives a scene in the clone.
-func convKTestShallow(s *convKScene) *convKScene {
-	s.t.Helper()
-	to := s.w.Root + "/shallow"
-	convTestGit(s.t, s.w, s.w.Root, "", "clone", "-q", "--depth", "1", "file://"+s.w.Root, to)
-	w := s.w
-	w.Root, w.Cwd = to, to
-	return &convKScene{s.t, w}
-}
-
 // The three arms date by the first install a shallow clone shows.
 func TestConvKShallow(t *testing.T) {
 	basetest.Beside(t)
-	c := convKTestShallow(convKTestScene(t, "0.960.0", convKDay1, "0.970.0", convKDay3))
+	_, c, _ := convKTestShallow(t, convShallowNewer)
 	a := strings.Repeat("a", 64)
 	c.put(convKTestSprint+"/stories/a.md", "a\n")
 	c.put(convKTestSprint+"/stories/b.md", "b\n")
@@ -682,7 +671,7 @@ func TestConvKShallow(t *testing.T) {
 		c.want(x.arm+" undated", x.arm+" undated", c.pass(x.name, "é", "artifact: "+x.artifact, x.more))
 	}
 
-	old := convKTestShallow(convKTestScene(t, "0.700.0", convKDay1, "0.600.0", convKDay3))
+	_, old, _ := convKTestShallow(t, convShallowOlder)
 	old.put(convKTestSprint+"/stories/a.md", "a\n")
 	old.put(convKTestSprint+"/stories/b.md", "b\n")
 	old.want("no such install in sight", "K no-stamp", old.pass("stories-adversarial-p1.md", convKDay4, "artifact: "+convKTestSprint+"/stories"))
@@ -690,11 +679,9 @@ func TestConvKShallow(t *testing.T) {
 
 func TestConvKStampAt(t *testing.T) {
 	basetest.Beside(t)
-	s := convKTestScene(t, "0.700.0", convKDay1, "0.800.0", convKDay3)
-	c := convKTestShallow(s)
+	s, c, places := convKTestShallow(t, convShallowNewer)
 	r := convTestOpen(t, s.w, convModeFull, s.pass("x-adversarial-p1.md", convKDay4))
-	none, bare := t.TempDir(), t.TempDir()
-	convTestGit(t, s.w, s.w.Root, "", "clone", "-q", "--bare", s.w.Root, bare)
+	none, bare := t.TempDir(), places["bare"]
 	logs := 0
 	run := r.w.Run
 	r.w.Run = func(cmd base.Cmd) base.Out {
@@ -706,14 +693,14 @@ func TestConvKStampAt(t *testing.T) {
 		return run(cmd)
 	}
 	for _, x := range []struct{ name, root, release, stamp, state string }{
-		{"whole", s.w.Root, "0.700.0", convKDay1, "ok"},
-		{"whole, later", s.w.Root, "0.700.1", convKDay3, "ok"},
-		{"whole, none", s.w.Root, "0.800.1", "", "no-stamp"},
-		{"shallow", c.w.Root, "0.700.0", convKDay3, "shallow"},
-		{"shallow, none", c.w.Root, "0.800.1", "", "shallow"},
-		{"no root", "", "0.700.0", "", "no-history"},
-		{"no repository", none, "0.700.0", "", "no-history"},
-		{"no work tree", bare, "0.700.0", "", "no-history"},
+		{"whole", s.w.Root, "0.960.0", convKDay1, "ok"},
+		{"whole, later", s.w.Root, "0.960.1", convKDay3, "ok"},
+		{"whole, none", s.w.Root, "0.970.1", "", "no-stamp"},
+		{"shallow", c.w.Root, "0.960.0", convKDay3, "shallow"},
+		{"shallow, none", c.w.Root, "0.970.1", "", "shallow"},
+		{"no root", "", "0.960.0", "", "no-history"},
+		{"no repository", none, "0.960.0", "", "no-history"},
+		{"no work tree", bare, "0.960.0", "", "no-history"},
 	} {
 		if stamp, state := r.convKStampAt(x.root, x.release); stamp != x.stamp || state != x.state {
 			t.Errorf("%s: %q %q", x.name, stamp, state)
@@ -734,7 +721,7 @@ func TestConvKStampAt(t *testing.T) {
 		}
 		return out
 	}
-	for release, want := range map[string]string{"0.700.0": " unread", "0.900.0": " unread"} {
+	for release, want := range map[string]string{"0.960.0": " unread", "0.980.0": " unread"} {
 		if stamp, state := r.convKStampAt(s.w.Root, release); stamp+" "+state != want {
 			t.Errorf("a broken log, %s: %q %q", release, stamp, state)
 		}
@@ -747,7 +734,7 @@ func TestConvKStampAt(t *testing.T) {
 		}
 		return run(cmd)
 	}
-	if stamp, state := r.convKStampAt(s.w.Root, "0.700.0"); stamp != convKDay1 || state != "ok" {
+	if stamp, state := r.convKStampAt(s.w.Root, "0.960.0"); stamp != convKDay1 || state != "ok" {
 		t.Errorf("an older git: %q %q", stamp, state)
 	}
 }

@@ -2,6 +2,7 @@ package round
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,6 +33,7 @@ type mergeReviewMainFx struct {
 	t              *testing.T
 	w              base.World
 	c              *basetest.Control
+	forget         func() // makes git's reads ask again
 	gate, tree     string
 	base, sha      string
 	dir, out       string
@@ -57,10 +59,26 @@ func mergeReviewMainInstall() map[string]string {
 // mergeReviewMainDir, as a changed file's text, puts a directory in the place of the file.
 const mergeReviewMainDir = "a directory\n"
 
+// mergeReviewMainOnlyReads says whether a command is a git that writes nothing, its index included.
+func mergeReviewMainOnlyReads(argv []string) bool {
+	if len(argv) == 0 || argv[0] != "git" {
+		return false
+	}
+	args := argv[1:]
+	for len(args) > 1 && strings.HasPrefix(args[0], "-") {
+		if args[0] == "-c" || args[0] == "-C" {
+			args = args[1:]
+		}
+		args = args[1:]
+	}
+	reads := []string{"rev-parse", "show", "ls-tree", "merge-base", "cat-file", "log", "rev-list"}
+	return len(args) > 0 && (slices.Contains(reads, args[0]) || args[0] == "diff" && strings.Contains(args[len(args)-1], ".."))
+}
+
 // mergeReviewMainReads answers git's reads of a repository nothing has changed from the first answer. Any other git
-// command makes every read ask again; a read that failed is never kept. A time limit on a git becomes an hour, so that a
-// busy machine does not decide a test.
-func mergeReviewMainReads(run func(base.Cmd) base.Out) func(base.Cmd) base.Out {
+// command makes every read ask again, and so does forget; a read that failed is never kept. A time limit on a git becomes an
+// hour, so that a busy machine does not decide a test.
+func mergeReviewMainReads(run func(base.Cmd) base.Out) (reads func(base.Cmd) base.Out, forget func()) {
 	kept := map[string]base.Out{}
 	return func(c base.Cmd) base.Out {
 		if len(c.Argv) == 0 || c.Argv[0] != "git" {
@@ -69,15 +87,7 @@ func mergeReviewMainReads(run func(base.Cmd) base.Out) func(base.Cmd) base.Out {
 		if c.Timeout > 0 {
 			c.Timeout = time.Hour
 		}
-		args := c.Argv[1:]
-		for len(args) > 1 && strings.HasPrefix(args[0], "-") {
-			if args[0] == "-c" || args[0] == "-C" {
-				args = args[1:]
-			}
-			args = args[1:]
-		}
-		reads := []string{"rev-parse", "show", "ls-tree", "merge-base", "cat-file", "log", "rev-list"}
-		if !slices.Contains(reads, args[0]) && !(args[0] == "diff" && strings.Contains(args[len(args)-1], "..")) {
+		if !mergeReviewMainOnlyReads(c.Argv) {
 			clear(kept)
 			return run(c)
 		}
@@ -90,46 +100,31 @@ func mergeReviewMainReads(run func(base.Cmd) base.Out) func(base.Cmd) base.Out {
 		}
 		out.Stdout, out.Stderr = slices.Clone(out.Stdout), slices.Clone(out.Stderr)
 		return out
-	}
+	}, func() { clear(kept) }
 }
 
 // newMergeReviewMainFx makes the fixture with as many parts as asked. change is what the story's commit writes beside
 // the reviewed files.
-func newMergeReviewMainFx(t *testing.T, gate string, parts int, install, change map[string]string) *mergeReviewMainFx {
+func newMergeReviewMainFx(t *testing.T, gate string, parts int, install, change map[string]string, why ...basetest.WhyChange) *mergeReviewMainFx {
 	t.Helper()
-	w, c := basetest.World(t, basetest.Installed())
-	w.Run = mergeReviewMainReads(w.Run)
-	r := mergeReviewTestTree{t, w}
-	for p, text := range install {
-		r.write(p, text)
+	files, dev := map[string]string{"a": "a\n"}, map[string]string{}
+	maps.Copy(files, install)
+	maps.Copy(dev, change)
+	for i := range parts {
+		for _, n := range []string{"1", "2"} {
+			dev["src/g"+strconv.Itoa(i)+"/f"+n+".txt"] = strings.Repeat("line\n", 20)
+		}
 	}
-	r.write("a", "a\n")
-	r.git("add", "-A")
-	r.git("commit", "-q", "-m", "one")
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	made := mergeMadeOf(files, dev, true)
+	w, c := made.copy(t, tmp+"/dev", why)
+	var forget func()
+	w.Run, forget = mergeReviewMainReads(w.Run)
 	c.SetEnv("TMPDIR", tmp)
-	f := &mergeReviewMainFx{t: t, w: w, c: c, gate: gate, tree: tmp + "/dev", base: r.git("rev-parse", "HEAD"), sealed: true, marked: true, rows: map[string]string{}}
-	r.git("worktree", "add", "-q", "--detach", f.tree)
-	for p, text := range change {
-		if text == mergeReviewMainDir {
-			if err := os.Remove(f.tree + "/" + p); err != nil {
-				t.Fatal(err)
-			}
-			p += "/x"
-		}
-		mergeRecordPut(t, f.tree+"/"+p, text)
-	}
-	for i := range parts {
-		for _, n := range []string{"1", "2"} {
-			mergeRecordPut(t, f.tree+"/src/g"+strconv.Itoa(i)+"/f"+n+".txt", strings.Repeat("line\n", 20))
-		}
-	}
-	mergeRecordGit(t, w, f.tree, "add", "-A")
-	mergeRecordGit(t, w, f.tree, "commit", "-q", "-m", "two")
-	f.sha = mergeRecordGit(t, w, f.tree, "rev-parse", "HEAD")
+	f := &mergeReviewMainFx{t: t, w: w, c: c, forget: forget, gate: gate, tree: tmp + "/dev", base: made.base, sha: made.sha, sealed: true, marked: true, rows: map[string]string{}}
 	if err := os.MkdirAll(filepath.Dir(record.ArtifactLedgerPath(w)), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -95,7 +95,7 @@ func TestArchIndexVerb(t *testing.T) {
 
 func TestArchClose(t *testing.T) {
 	basetest.Beside(t)
-	k := retroNew(t, basetest.In("sub"))
+	k := retroNewToChange(t, basetest.BetweenRuns, basetest.In("sub"))
 	slot, doc, out := retroStateRel(retroPlanning, "s7"), "docs/architecture"+".md", "docs/architecture-index"+".md"
 	log := slot + "/changelog-architecture" + ".md"
 	args := []string{"--sprint", "7"}

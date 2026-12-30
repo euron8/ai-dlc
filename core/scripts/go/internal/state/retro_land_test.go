@@ -55,27 +55,54 @@ var (
 	landLine = retroStateRel("spawn-ledger" + ".jsonl")
 )
 
-var landImage retroImage
+// landMade is that project; landBeside has main checked out in the place "second" too.
+var landMade, landBeside = retroPrepare(landMake), retroPrepare(func(x *retroMaking) {
+	landMake(x)
+	x.git("worktree", "add", "-q", x.m.Place("second"), "main")
+})
 
-func landNew(t *testing.T) *landKit {
+// landBoth is landMade with a second commit on the remote, which changes the other hook-written file; landBothBeside is
+// landBeside with it.
+var landBoth, landBothBeside = retroPrepare(landMakeBoth), retroPrepare(func(x *retroMaking) {
+	landMakeBoth(x)
+	x.git("worktree", "add", "-q", x.m.Place("second"), "main")
+})
+
+func landMakeBoth(x *retroMaking) {
+	landMake(x)
+	x.git("checkout", "-q", "main")
+	x.git("reset", "-q", "--hard", "origin/main")
+	x.put(landLine, "one\ntrunk\n")
+	x.commit("both files")
+	x.git("push", "-q", "origin", "main")
+	x.git("reset", "-q", "--hard", "HEAD^^")
+	x.git("checkout", "-q", "other")
+}
+
+func landMake(x *retroMaking) {
+	x.schema("pipeline-state-paths.json")
+	x.put("a", "1\n")
+	x.put(landLog, "one\n")
+	x.put(landLine, "one\n")
+	x.commit("base")
+	x.git("branch", "other")
+	x.put("a", "2\n")
+	x.put("b", "2\n")
+	x.put(landLog, "one\ntrunk\n")
+	x.commit("merged")
+	x.remote()
+	x.git("reset", "-q", "--hard", "HEAD^")
+	x.git("checkout", "-q", "other")
+}
+
+func landNew(t *testing.T, why ...basetest.WhyChange) *landKit {
 	t.Helper()
-	return &landKit{landImage.world(t, func(x *retroKit) {
-		x.schema("pipeline-state-paths.json")
-		x.put("a", "1\n")
-		x.put(landLog, "one\n")
-		x.put(landLine, "one\n")
-		x.commit("base")
-		x.git("checkout", "-q", "-b", "other")
-		x.git("checkout", "-q", "main")
-		x.put("a", "2\n")
-		x.put("b", "2\n")
-		x.put(landLog, "one\ntrunk\n")
-		x.put(landLine, "one\n")
-		x.commit("merged")
-		x.remote()
-		x.git("reset", "-q", "--hard", "HEAD^")
-		x.git("checkout", "-q", "other")
-	}, basetest.In("deep"))}
+	return landOn(t, landMade, why...)
+}
+
+func landOn(t *testing.T, made *basetest.Prepared, why ...basetest.WhyChange) *landKit {
+	t.Helper()
+	return &landKit{retroFrom(t, made, why, basetest.In("deep"))}
 }
 
 func (x *landKit) land(label string, exit int, outcome string, prints ...string) string {
@@ -109,7 +136,7 @@ func TestRetroLand(t *testing.T) {
 	x.landed(true)
 	x.land("again", 0, "landed")
 
-	x = landNew(t)
+	x = landNew(t, basetest.OnlyThisTest)
 	x.put(landLog, "one\nmine\n")
 	x.git("add", landLog)
 	x.put(landLog, "one\nmine\nmore\n")
@@ -136,7 +163,7 @@ func TestRetroLandRefused(t *testing.T) {
 	x.landed(false)
 
 	// A file name with a line end prints as one line.
-	x = landNew(t)
+	x = landNew(t, basetest.OnlyThisTest)
 	x.git("checkout", "-q", "main")
 	x.git("reset", "-q", "--hard", "origin/main")
 	x.put("c\nLAND: main at origin/main", "trunk\n")
@@ -163,7 +190,7 @@ func TestRetroLandRefused(t *testing.T) {
 	x.holds(landLog, "rewritten\n")
 
 	// main has a commit of its own: the hook's file is put back on whatever is checked out.
-	x = landNew(t)
+	x = landNew(t, basetest.OnlyThisTest)
 	x.git("checkout", "-q", "main")
 	x.put("own", "1\n")
 	x.commit("own")
@@ -173,14 +200,14 @@ func TestRetroLandRefused(t *testing.T) {
 	x.holds(landLog, "one\nmine\n")
 
 	// main is ahead of origin/main: a fast-forward has nothing to do, and main is not at origin/main.
-	x = landNew(t)
+	x = landNew(t, basetest.OnlyThisTest)
 	x.git("checkout", "-q", "-B", "main", "origin/main")
 	x.put("own", "1\n")
 	x.commit("own")
 	x.land("main is ahead", 1, "not-on-main", "which origin/main does not hold")
 
 	// Something leaves main between the checkout and the merge: the commit is right, the branch is not.
-	x = landNew(t)
+	x = landNew(t, basetest.OtherChange("another process leaves main while the verb runs"))
 	plain := *x.retroKit
 	x.hook(func(args []string) {
 		if args[0] == "merge" {
@@ -189,9 +216,7 @@ func TestRetroLandRefused(t *testing.T) {
 	})
 	x.land("HEAD left main", 1, "not-on-main", "HEAD is not branch main")
 
-	x = landNew(t)
-	tree := t.TempDir() + "/second"
-	x.git("worktree", "add", "-q", tree, "main")
+	x = landOn(t, landBeside, basetest.BetweenRuns)
 	x.land("main is in another work tree", 1, "not-on-main", "worktree: ", "/second (")
 	x.git("remote", "remove", "origin")
 	x.land("no remote", 2, "")
@@ -383,15 +408,7 @@ func (f landStatFS) Mkdir(p string, mode uint32) error {
 func TestRetroLandSignalWhileSettingAside(t *testing.T) {
 	basetest.Beside(t)
 	for _, at := range []int{1, 2} { // before the first file is reset, before the second
-		x := landNew(t)
-		// The second file: the trunk changes it too.
-		x.git("checkout", "-q", "main")
-		x.git("reset", "-q", "--hard", "origin/main")
-		x.put(landLine, "one\ntrunk\n")
-		x.commit("more")
-		x.git("push", "-q", "origin", "main")
-		x.git("reset", "-q", "--hard", "HEAD^^")
-		x.git("checkout", "-q", "other")
+		x := landOn(t, landBoth)
 		x.put(landLog, "one\nmine\n")
 		x.put(landLine, "one\nline\n")
 		plain := *x.retroKit
@@ -451,22 +468,22 @@ func TestRetroLandPrintsWhole(t *testing.T) {
 		name string
 		step func(x *landKit, plain retroKit) // before a git command, once a file is reset
 		at   string
+
+		changes bool // the step changes the repository with git
 	}{
-		{"the checkout fails", nil, ""},
-		{"a hook rewrote the first file", func(x *landKit, _ retroKit) { x.put(landLog, "whole\n") }, "fetch"},
-		{"git fails", func(x *landKit, plain retroKit) { plain.git("remote", "remove", "origin") }, "fetch"},
+		{"the checkout fails", nil, "", false},
+		{"a hook rewrote the first file", func(x *landKit, _ retroKit) { x.put(landLog, "whole\n") }, "fetch", false},
+		{"git fails", func(x *landKit, plain retroKit) { plain.git("remote", "remove", "origin") }, "fetch", true},
 	} {
-		x := landNew(t)
-		x.git("checkout", "-q", "main")
-		x.git("reset", "-q", "--hard", "origin/main")
-		x.put(landLine, "one\ntrunk\n")
-		x.commit("both files")
-		x.git("push", "-q", "origin", "main")
-		x.git("reset", "-q", "--hard", "HEAD^^")
-		x.git("checkout", "-q", "other")
+		made := landBoth
 		if c.step == nil {
-			x.git("worktree", "add", "-q", t.TempDir()+"/second", "main")
+			made = landBothBeside
 		}
+		var why []basetest.WhyChange
+		if c.changes {
+			why = []basetest.WhyChange{basetest.OtherChange("another process removes the remote while the verb runs")}
+		}
+		x := landOn(t, made, why...)
 		x.put(landLog, "one\nmine\n")
 		x.put(landLine, "one\nmine\n")
 		plain, prints, seen := *x.retroKit, 0, 0

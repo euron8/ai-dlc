@@ -130,6 +130,7 @@ func EmptyBareAt(t *testing.T, w base.World, path string) string {
 func EmptyAtToChange(t *testing.T, w base.World, path string, why WhyChange) string {
 	t.Helper()
 	owes(t, why.word, why.says)
+	sayOver(t, w)
 	return EmptyAt(t, w, path)
 }
 
@@ -138,6 +139,7 @@ func EmptyAtToChange(t *testing.T, w base.World, path string, why WhyChange) str
 func EmptyBareAtToChange(t *testing.T, w base.World, path string, why WhyChange) string {
 	t.Helper()
 	owes(t, why.word, why.says)
+	sayOver(t, w)
 	return EmptyBareAt(t, w, path)
 }
 

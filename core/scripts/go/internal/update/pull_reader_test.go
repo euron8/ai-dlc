@@ -58,7 +58,7 @@ func TestDeliverReadsTheReleaseOnce(t *testing.T) {
 		return run(c)
 	}
 	k.types("the delivery", []string{PullDeliverVerb, k.b, k.th}, 0)
-	if looks != 2 { // the step's own, and the one of the pull request's body, after the commit
+	if looks != 3 { // the step's own, and the two of the pull request's body, which is measured before the commit and made after it
 		t.Errorf("the delivery looks at the project %d times", looks)
 	}
 	if len(asked) < 5 {

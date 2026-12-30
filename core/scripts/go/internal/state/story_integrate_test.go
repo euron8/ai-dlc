@@ -2,12 +2,10 @@ package state
 
 import (
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -37,74 +35,64 @@ type storyIntegrateWorldT struct {
 
 func storyIntegrateWorld(t *testing.T, opts ...basetest.Option) *storyIntegrateWorldT {
 	t.Helper()
-	w, c := basetest.World(t, opts...)
-	w.Run = storyIntegrateNamed(w.Run)
-	f := &storyIntegrateWorldT{t: t, w: w, c: c}
-	storyIntegrateSeedOnce.Do(func() { storyIntegrateSeedMake(t) })
-	if len(storyIntegrateSeed) == 0 {
-		t.Fatal("the sprint tree every test starts from was not made")
-	}
-	for _, s := range storyIntegrateSeed {
-		if err := os.MkdirAll(filepath.Dir(f.path(s.name)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(f.path(s.name), s.text, s.mode); err != nil {
-			t.Fatal(err)
-		}
-	}
-	f.git("update-index", "-q", "--refresh") // the index has the times of the files it was made with
-	return f
+	return storyIntegrateCopy(t, storyIntegrateMade, opts...)
 }
 
-// storyIntegrateSeed is the files of the tree every test starts from, git's own among them. The first test to need it
-// makes it, and nothing writes it after that.
+func storyIntegrateCopy(t *testing.T, made *basetest.Prepared, opts ...basetest.Option) *storyIntegrateWorldT {
+	t.Helper()
+	w, c, _ := made.Copy(t, opts...)
+	w.Run = storyIntegrateNamed(w.Run)
+	return &storyIntegrateWorldT{t: t, w: w, c: c}
+}
+
+// storyIntegrateToChange is storyIntegrateCopy for a test that changes the repository with git, and says why.
+func storyIntegrateToChange(t *testing.T, made *basetest.Prepared, why basetest.WhyChange, opts ...basetest.Option) *storyIntegrateWorldT {
+	t.Helper()
+	w, c, _ := made.CopyToChange(t, why, opts...)
+	w.Run = storyIntegrateNamed(w.Run)
+	return &storyIntegrateWorldT{t: t, w: w, c: c}
+}
+
+// storyIntegrateMade is the sprint tree that every test starts from.
 var (
-	storyIntegrateSeed     []storyIntegrateSeedFile
-	storyIntegrateSeedOnce sync.Once
+	storyIntegrateMade          = basetest.Prepare(storyIntegrateFirst)
+	storyIntegrateMadeInstalled = basetest.Prepare(storyIntegrateFirst, basetest.Installed())
+
+	// storyIntegrateOneStory has the branch s1 too, one commit on main with a file that nobody else has.
+	storyIntegrateOneStory = basetest.Prepare(func(m *basetest.Making) error {
+		return errors.Join(storyIntegrateFirst(m), storyIntegrateBranch(m.World, "s1", "one.txt", "1\n"))
+	})
+	// storyIntegrateTwoStories has s2 beside it, with a file of its own too.
+	storyIntegrateTwoStories = basetest.Prepare(func(m *basetest.Making) error {
+		return errors.Join(storyIntegrateFirst(m), storyIntegrateBranch(m.World, "s1", "one.txt", "1\n"), storyIntegrateBranch(m.World, "s2", "two.txt", "2\n"))
+	})
+	// storyIntegrateSubmodule has main and sprint hold another repository at the first of its three commits, under sub.
+	// That repository is the place "src".
+	storyIntegrateSubmodule = basetest.Prepare(func(m *basetest.Making) error {
+		src := m.World
+		src.Root = m.Place("src")
+		err := errors.Join(storyIntegrateFirst(m), sessionTestGits(m.World, []string{"init", "-q", "-b", "main", src.Root}))
+		for _, text := range []string{"1\n", "2\n", "3\n"} {
+			err = errors.Join(err, sessionTestCommit(src, text, map[string]string{"t": text}))
+		}
+		return errors.Join(err, sessionTestGits(m.World, []string{"checkout", "-q", "main"},
+			[]string{"-c", "protocol.file.allow=always", "submodule", "add", "-q", "../src", "sub"}, []string{"-C", "sub", "checkout", "-q", "HEAD~2"},
+			[]string{"add", "-A"}, []string{"commit", "-q", "-m", "sub"}, []string{"checkout", "-q", "-B", "sprint"}))
+	})
 )
 
-type storyIntegrateSeedFile struct {
-	name string
-	text []byte
-	mode fs.FileMode
+// storyIntegrateBranch makes name off main with one commit, and goes back to sprint.
+func storyIntegrateBranch(w base.World, name, file, text string) error {
+	return errors.Join(sessionTestGits(w, []string{"checkout", "-q", "-b", name, "main"}),
+		sessionTestCommit(w, name, map[string]string{file: text}), sessionTestGits(w, []string{"checkout", "-q", "sprint"}))
 }
 
-func storyIntegrateSeedMake(t *testing.T) {
-	t.Helper()
-	w, c := basetest.World(t)
-	w.Run = storyIntegrateNamed(w.Run)
-	f := &storyIntegrateWorldT{t: t, w: w, c: c}
-	f.put("log.txt", "one\ntwo\n")
-	f.put("shared.txt", "base\n")
-	f.put("story.md", "# s\n"+storyIntegrateRecordHeading+"\n")
-	f.put("ci-local", "run a_test.go\n")
-	f.commit("base")
-	f.git("checkout", "-q", "-b", "sprint")
-	f.put("log.txt", "one\ntwo\nthree\n")
-	f.commit("sprint")
-	var seed []storyIntegrateSeedFile
-	err := fs.WalkDir(os.DirFS(w.Root), ".", func(name string, d fs.DirEntry, err error) error {
-		if err != nil || name == ".git/hooks" || name == ".git/config" { // every World has its own
-			if err == nil && d.IsDir() {
-				err = fs.SkipDir
-			}
-			return err
-		}
-		if d.IsDir() {
-			return nil
-		}
-		st, err := d.Info()
-		if err != nil {
-			return err
-		}
-		text, err := os.ReadFile(f.path(name))
-		seed = append(seed, storyIntegrateSeedFile{name, text, st.Mode().Perm()})
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	storyIntegrateSeed = seed
+func storyIntegrateFirst(m *basetest.Making) error {
+	return errors.Join(
+		sessionTestCommit(m.World, "base", map[string]string{"log.txt": "one\ntwo\n", "shared.txt": "base\n",
+			"story.md": "# s\n" + storyIntegrateRecordHeading + "\n", "ci-local": "run a_test.go\n"}),
+		sessionTestGits(m.World, []string{"checkout", "-q", "-b", "sprint"}),
+		sessionTestCommit(m.World, "sprint", map[string]string{"log.txt": "one\ntwo\nthree\n"}))
 }
 
 // storyIntegrateNamed gives git a name to commit under.
@@ -207,7 +195,7 @@ func (f *storyIntegrateWorldT) merging() bool {
 // A story file or a summary whose name starts with a hyphen is refused before any work; led by a directory it is taken.
 func TestStoryIntegrateHyphen(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
+	f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 	f.put("-s", "# s\n"+storyIntegrateRecordHeading+"\n")
 	f.commit("hyphen")
 	f.untouched("--story-file starts with a hyphen; give a file of that name as ./-s", "--story-file", "-s")
@@ -229,8 +217,7 @@ func TestStoryIntegrateHyphen(t *testing.T) {
 // Must-not 15, 16 and 34: every refusal comes before the first merge and leaves the tree alone.
 func TestStoryIntegrateRefusals(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
-	f.branch("s1", "main", "one.txt", "1\n")
+	f := storyIntegrateToChange(t, storyIntegrateOneStory, basetest.BetweenRuns)
 	f.git("branch", "twin", "sprint")
 	merge := []string{"--onto", "sprint", "s1"}
 	f.untouched(StoryIntegrateExaminedNone)
@@ -275,8 +262,7 @@ func TestStoryIntegrateRefusals(t *testing.T) {
 // Must-not 16 and 20: a merge, an ancestor, a conflict put back, and a name that is no commit.
 func TestStoryIntegrateMerges(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
-	f.branch("s1", "main", "one.txt", "1\n")
+	f := storyIntegrateToChange(t, storyIntegrateOneStory, basetest.BetweenRuns)
 	f.branch("s2", "main", "shared.txt", "two\n")
 	f.branch("s3", "main", "shared.txt", "three\n")
 	f.branch("s4", "main", "four.txt", "4\n")
@@ -305,8 +291,7 @@ func TestStoryIntegrateMerges(t *testing.T) {
 // Must-not 16: a merge git refuses with no file in conflict is a finding, with git's own words beside it.
 func TestStoryIntegrateMergeRefused(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
-	f.branch("s1", "main", "one.txt", "1\n")
+	f := storyIntegrateCopy(t, storyIntegrateOneStory)
 	f.put("one.txt", "mine\n")
 	head := f.git("rev-parse", "HEAD")
 	out, stderr := f.run(1, "--onto", "sprint", "s1")
@@ -321,11 +306,11 @@ func TestStoryIntegrateMergeRefused(t *testing.T) {
 // Must-not 16: git cannot follow a branch's history, so whether HEAD holds it is not known.
 func TestStoryIntegrateBrokenHistory(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
-	f.branch("s1", "main", "one.txt", "1\n")
-	f.branch("s2", "s1", "two.txt", "2\n")
-	sha := f.git("rev-parse", "s1")
-	f.git("branch", "-q", "-D", "s1")
+	f := storyIntegrateToChange(t, storyIntegrateOneStory, basetest.OnlyThisTest)
+	f.branch("gone", "s1", "gone.txt", "1\n") // written here, so that it is a file of its own and in no pack
+	f.branch("s2", "gone", "two.txt", "2\n")
+	sha := f.git("rev-parse", "gone")
+	f.git("branch", "-q", "-D", "gone")
 	if err := os.Remove(f.path(".git/objects/" + sha[:2] + "/" + sha[2:])); err != nil {
 		t.Fatal(err)
 	}
@@ -336,8 +321,7 @@ func TestStoryIntegrateBrokenHistory(t *testing.T) {
 // change that, and a merge git reports as done that is not in HEAD is no answer.
 func TestStoryIntegrateMergedIsCommitted(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
-	f.branch("s1", "main", "one.txt", "1\n")
+	f := storyIntegrateCopy(t, storyIntegrateOneStory)
 	f.put(".git/config", f.get(".git/config")+"[branch \"sprint\"]\n\tmergeOptions = --no-commit\n")
 	head := f.git("rev-parse", "HEAD")
 	if out, _ := f.run(0, "--onto", "sprint", "s1"); !strings.HasPrefix(out, "MERGED s1\nRESULT PASS ") {
@@ -346,7 +330,7 @@ func TestStoryIntegrateMergedIsCommitted(t *testing.T) {
 	if f.merging() || f.git("rev-parse", "HEAD^1") != head || f.git("rev-parse", "HEAD^2") != f.git("rev-parse", "s1") {
 		t.Error("the merge was not committed")
 	}
-	f = storyIntegrateWorld(t)
+	f = storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 	f.branch("s1", "main", "new/one.txt", "1\n")
 	f.put(".git/hooks/post-merge", "#!/bin/sh\ngit update-ref HEAD HEAD^1\n") // the commit is taken back
 	if err := os.Chmod(f.path(".git/hooks/post-merge"), 0o755); err != nil {
@@ -366,7 +350,7 @@ func TestStoryIntegrateMergedIsCommitted(t *testing.T) {
 func TestStoryIntegrateRegistryNotText(t *testing.T) {
 	storySideBySide(t)
 	for _, text := range []string{"\xff a_test.go\n", "\xe2\x80 a_test.go\n", "a_test.go test_é.py\n\x00"} {
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.BetweenRuns)
 		f.put("a_test.go", "x\n")
 		f.put("test_é.py", "x\n")
 		f.commit("tests")
@@ -385,8 +369,12 @@ func TestStoryIntegrateRegistryNotText(t *testing.T) {
 // Must-not 17, 20 and 33: the checks after the merges, in both layouts, the caller at the top and below it.
 func TestStoryIntegrateChecks(t *testing.T) {
 	storySideBySide(t)
-	for _, opts := range [][]basetest.Option{nil, {basetest.Installed()}, {basetest.In("deep/er")}, {basetest.Installed(), basetest.In("deep/er")}} {
-		f := storyIntegrateWorld(t, opts...)
+	for _, from := range []struct {
+		made *basetest.Prepared
+		opts []basetest.Option
+	}{{storyIntegrateMade, nil}, {storyIntegrateMadeInstalled, nil}, {storyIntegrateMade, []basetest.Option{basetest.In("deep/er")}},
+		{storyIntegrateMadeInstalled, []basetest.Option{basetest.In("deep/er")}}} {
+		f := storyIntegrateToChange(t, from.made, basetest.OnlyThisTest, from.opts...)
 		f.put("two.md", storyIntegrateRecordHeading+"\n"+storyIntegrateRecordHeading+"\n")
 		f.put("none.md", "x\n")
 		f.put("new.txt", "x\n")
@@ -419,7 +407,7 @@ func TestStoryIntegrateChecks(t *testing.T) {
 // Must-not 17: a test file that came as a rename, one whose name git prints in quotes, and a log that is gone.
 func TestStoryIntegrateNewNames(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
+	f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 	f.git("checkout", "-q", "main")
 	f.put("a_test.go", strings.Repeat("line\n", 50))
 	f.commit("old test")
@@ -438,7 +426,7 @@ func TestStoryIntegrateNewNames(t *testing.T) {
 // A log that cannot be read as one, and a base that the merges move: could not run.
 func TestStoryIntegrateCannotRun(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
+	f := storyIntegrateToChange(t, storyIntegrateMade, basetest.BetweenRuns)
 	f.put("dir/x", "x\n")
 	f.commit("dir")
 	f.untouched("dir in", "--base", "HEAD", "--append-only", "dir")
@@ -453,7 +441,7 @@ func TestStoryIntegrateCannotRun(t *testing.T) {
 func TestStoryIntegrateSuite(t *testing.T) {
 	storySideBySide(t)
 	const sum = "out/sum.txt"
-	f := storyIntegrateWorld(t, basetest.In("deep"))
+	f := storyIntegrateToChange(t, storyIntegrateMade, basetest.BetweenRuns, basetest.In("deep"))
 	run := f.w.Run
 	var suite base.Cmd
 	f.w.Run = func(k base.Cmd) base.Out {
@@ -597,7 +585,7 @@ func TestStoryIntegrateSuiteNotJudged(t *testing.T) {
 // Must-not 19: the suite still runs after a conflict, on the tree the conflict was taken out of.
 func TestStoryIntegrateSuiteAfterConflict(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
+	f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 	f.branch("s2", "main", "shared.txt", "two\n")
 	f.branch("s3", "main", "shared.txt", "three\n")
 	out, _ := f.run(1, "--onto", "sprint", "--suite", "grep -q two shared.txt && echo ok 1", "--suite-summary", "sum", "s2", "s3")
@@ -646,7 +634,7 @@ func TestStoryIntegrateSignalMidMerge(t *testing.T) {
 	storySideBySide(t)
 	const conflict, files, index = "a conflict", "files only", "files and index"
 	for _, c := range []string{conflict, files, index} {
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.branch("s1", "main", "shared.txt", "story\n")
 		f.git("checkout", "-q", "s1")
 		f.put("a_new", "story\n")
@@ -701,7 +689,7 @@ func TestStoryIntegrateSignalMidMerge(t *testing.T) {
 func TestStoryIntegrateSignalKeeps(t *testing.T) {
 	storySideBySide(t)
 	world := func() *storyIntegrateWorldT {
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.branch("s1", "main", "new/a_new", "story\n")
 		return f
 	}
@@ -744,7 +732,7 @@ func TestStoryIntegrateSignalOtherChange(t *testing.T) {
 	storySideBySide(t)
 	for _, name := range []string{"shared.txt", "[ls]*.txt", ":(top)x"} {
 		for _, index := range []bool{false, true} {
-			f := storyIntegrateWorld(t)
+			f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 			f.git("checkout", "-q", "main")
 			f.put(name, "base\n")
 			f.put("story.md", "more\n")
@@ -775,7 +763,7 @@ func TestStoryIntegrateSignalOtherChange(t *testing.T) {
 func TestStoryIntegrateOtherChange(t *testing.T) {
 	storySideBySide(t)
 	for _, conflict := range []bool{true, false} {
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.branch("s1", "main", "shared.txt", "story\n")
 		f.branch("s2", "main", "two.txt", "two\n")
 		if conflict {
@@ -841,7 +829,7 @@ func TestStoryIntegrateSummaryStands(t *testing.T) {
 func TestStoryIntegrateNamedHEAD(t *testing.T) {
 	storySideBySide(t)
 	for _, story := range []bool{false, true} {
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		if !story {
 			f.put("HEAD", "mine\n")
 		}
@@ -869,7 +857,7 @@ func TestStoryIntegrateNamedHEAD(t *testing.T) {
 func TestStoryIntegrateBetweenMerges(t *testing.T) {
 	storySideBySide(t)
 	for _, late := range []bool{false, true} {
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.branch("s0", "main", "zero.txt", "0\n")
 		f.branch("s1", "main", "shared.txt", "story\n")
 		w := f.w
@@ -906,7 +894,7 @@ func TestStoryIntegrateBetweenMerges(t *testing.T) {
 // again; anything else stays.
 func TestStoryIntegrateStoppedMerge(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
+	f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 	f.git("checkout", "-q", "-b", "s1")
 	for _, p := range []string{"shared.txt", "story.md", "new/a", "new/b", "c"} {
 		f.put(p, "story\n")
@@ -947,7 +935,7 @@ func TestStoryIntegrateStoppedMerge(t *testing.T) {
 // unreadable, and the attributes, by which a file nobody touched differs and one the merge wrote does not.
 func TestStoryIntegrateGitsOwnFiles(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
+	f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 	list := func(name string) {
 		f.module(name)
 		f.put(".gitmodules", "[submodule \""+name+"\"]\n\tpath = "+name+"\n\turl = ./"+name+"\n")
@@ -969,7 +957,7 @@ func TestStoryIntegrateGitsOwnFiles(t *testing.T) {
 		t.Errorf("status %q, the tree is\n%swas\n%s", f.git("status", "--porcelain"), f.tree(), before)
 	}
 
-	f = storyIntegrateWorld(t)
+	f = storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 	f.git("checkout", "-q", "main")
 	f.put(".gitattributes", "log.txt text eol=lf\n")
 	f.commit("attributes")
@@ -991,7 +979,7 @@ func TestStoryIntegrateGitsOwnFiles(t *testing.T) {
 // Must-not 20: by the story's attributes the text it gave a file reads as HEAD's; it is put back all the same.
 func TestStoryIntegrateAttributesHide(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
+	f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 	f.git("checkout", "-q", "-b", "s1")
 	f.put("log.txt", "one\r\ntwo\r\nthree\r\n")
 	f.put("shared.txt", "story\n")
@@ -1022,32 +1010,11 @@ func TestStoryIntegrateAttributesHide(t *testing.T) {
 	}
 }
 
-// submodule has main and sprint hold another repository at its first commit, under sub, and gives its three commits.
-func (f *storyIntegrateWorldT) submodule() (commits []string) {
-	f.t.Helper()
-	src := f.t.TempDir()
-	in := func(args ...string) string {
-		out := base.Git(f.w, src, args...)
-		if out.Err != nil || out.Exit != 0 {
-			f.t.Fatalf("git %q: %v %s", args, out.Err, out.Stderr)
-		}
-		return strings.TrimSuffix(string(out.Stdout), "\n")
-	}
-	in("init", "-q", "-b", "main", ".")
-	for _, text := range []string{"1\n", "2\n", "3\n"} {
-		if err := os.WriteFile(src+"/t", []byte(text), 0o644); err != nil {
-			f.t.Fatal(err)
-		}
-		in("add", "t")
-		in("commit", "-q", "-m", text)
-		commits = append(commits, in("rev-parse", "HEAD"))
-	}
-	f.git("checkout", "-q", "main")
-	f.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", src, "sub")
-	f.git("-C", "sub", "checkout", "-q", commits[0])
-	f.commit("sub")
-	f.git("checkout", "-q", "-B", "sprint")
-	return commits
+// storyIntegrateWithSubmodule is a copy of storyIntegrateSubmodule, and the three commits of the repository it holds.
+func storyIntegrateWithSubmodule(t *testing.T) (f *storyIntegrateWorldT, commits []string) {
+	t.Helper()
+	f = storyIntegrateToChange(t, storyIntegrateSubmodule, basetest.OnlyThisTest)
+	return f, strings.Fields(f.git("-C", "sub", "rev-list", "--reverse", "origin/main"))
 }
 
 // Must-not 20 and 21: git leaves a submodule's checkout where it was when a merge records another commit of it. That
@@ -1055,8 +1022,7 @@ func (f *storyIntegrateWorldT) submodule() (commits []string) {
 func TestStoryIntegrateSubmoduleMoved(t *testing.T) {
 	storySideBySide(t)
 	for _, dirty := range []bool{false, true} {
-		f := storyIntegrateWorld(t)
-		at := f.submodule()
+		f, at := storyIntegrateWithSubmodule(t)
 		f.git("checkout", "-q", "-b", "s0")
 		f.git("-C", "sub", "checkout", "-q", at[1])
 		f.commit("s0")
@@ -1086,8 +1052,7 @@ func TestStoryIntegrateSubmoduleMoved(t *testing.T) {
 	}
 
 	// A signal after the commit: the merge stands, and there is nothing to say of the submodule.
-	f := storyIntegrateWorld(t)
-	at := f.submodule()
+	f, at := storyIntegrateWithSubmodule(t)
 	f.git("checkout", "-q", "-b", "s1")
 	f.git("-C", "sub", "checkout", "-q", at[1])
 	f.commit("s1")
@@ -1110,8 +1075,7 @@ func TestStoryIntegrateSubmoduleUnreadable(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("the superuser reads it all the same")
 	}
-	f := storyIntegrateWorld(t)
-	at := f.submodule()
+	f, at := storyIntegrateWithSubmodule(t)
 	f.git("checkout", "-q", "-b", "s1")
 	f.git("-C", "sub", "checkout", "-q", at[1])
 	f.put("shared.txt", "story\n")
@@ -1135,8 +1099,7 @@ func TestStoryIntegrateSubmoduleUnreadable(t *testing.T) {
 // to be passed over included.
 func TestStoryIntegrateIndexTells(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
-	f.submodule()
+	f, _ := storyIntegrateWithSubmodule(t)
 	f.put("old.txt", strings.Repeat("a line of text\n", 20))
 	f.commit("old")
 	f.git("checkout", "-q", "-b", "s1")
@@ -1274,7 +1237,7 @@ func TestStoryIntegrateSignalNames(t *testing.T) {
 				f.put("d", "story\n")
 			}},
 	} {
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.git("checkout", "-q", "main")
 		f.put("a.txt", long)
 		f.put("old/a", long)
@@ -1354,7 +1317,7 @@ func TestStoryIntegrateInTheWay(t *testing.T) {
 		{"a file in HEAD's directory for a file", "old", "old/mine", func(f *storyIntegrateWorldT) { f.put("old/mine", "mine\n") }},
 	} {
 		for _, ignored := range []bool{true, false} {
-			f := storyIntegrateWorld(t)
+			f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 			f.put("old/a", "a\n")
 			f.commit("old")
 			f.git("checkout", "-q", "-b", "s1")
@@ -1399,7 +1362,7 @@ func TestStoryIntegrateInTheWay(t *testing.T) {
 func TestStoryIntegrateNotInTheWay(t *testing.T) {
 	storySideBySide(t)
 	for _, c := range [][2]string{{"readme.txt", "README.txt"}, {"readme.txt", "readme.txt/in"}, {"old/a", "old"}, {"old/a", "Old/a"}} {
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.put(c[0], "a\n")
 		f.commit("a")
 		f.git("checkout", "-q", "-b", "s1")
@@ -1418,7 +1381,7 @@ func TestStoryIntegrateNotInTheWay(t *testing.T) {
 func TestStoryIntegrateSignalLink(t *testing.T) {
 	storySideBySide(t)
 	for _, late := range []bool{false, true} { // whether the file outside was there before the merge
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		out := t.TempDir()
 		put := func() {
 			if err := os.WriteFile(out+"/f", []byte("outside\n"), 0o644); err != nil {
@@ -1454,8 +1417,7 @@ func TestStoryIntegrateSignalLink(t *testing.T) {
 func TestStoryIntegrateCannotLook(t *testing.T) {
 	storySideBySide(t)
 	for _, set := range []string{"[branch \"sprint\"]\n\tmergeOptions = -X subtree=sub\n", "[pull]\n\ttwohead = resolve\n"} {
-		f := storyIntegrateWorld(t)
-		f.branch("s1", "main", "one.txt", "1\n")
+		f := storyIntegrateToChange(t, storyIntegrateOneStory, basetest.BetweenRuns)
 		f.put(".git/config", f.get(".git/config")+set)
 		f.untouched("sets a merge strategy", "--onto", "sprint", "s1")
 		f.run(0, "--story-file", "story.md") // nothing to merge
@@ -1480,8 +1442,7 @@ func TestStoryIntegrateCannotLook(t *testing.T) {
 		if answer.Err != nil {
 			words = "git did not run"
 		}
-		f := storyIntegrateWorld(t)
-		f.branch("s1", "main", "one.txt", "1\n")
+		f := storyIntegrateCopy(t, storyIntegrateOneStory)
 		run := f.w.Run
 		f.w.Run = func(k base.Cmd) base.Out {
 			if len(k.Argv) > 1 && k.Argv[1] == "merge-tree" {
@@ -1546,7 +1507,7 @@ func TestStoryIntegrateBlind(t *testing.T) {
 		{"a new file", "/one.txt", true, 1, merge},
 		{"a file of a merge that stopped", "/shared.txt", true, 2, merge},
 	} {
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.git("checkout", "-q", "-b", "s1")
 		f.git("rm", "-q", "ci-local")
 		f.put("one.txt", "1\n")
@@ -1580,8 +1541,7 @@ func TestStoryIntegrateBlind(t *testing.T) {
 	f.run(2, "--story-file", "story.md", "--suite", "true", "--suite-summary", "story.md/sum")
 
 	// At the end of a run that did not come to its suite, the earlier summary that cannot be looked at is named.
-	f = storyIntegrateWorld(t)
-	f.branch("s1", "main", "one.txt", "1\n")
+	f = storyIntegrateCopy(t, storyIntegrateOneStory)
 	f.put("sum", "an earlier answer\n")
 	on := false
 	w := f.w
@@ -1608,8 +1568,7 @@ func TestStoryIntegrateBlind(t *testing.T) {
 func TestStoryIntegrateGitFails(t *testing.T) {
 	storySideBySide(t)
 	for _, word := range []string{"s1^{commit}", "--symbolic-full-name", "--short", "MERGE_HEAD"} {
-		f := storyIntegrateWorld(t)
-		f.branch("s1", "main", "one.txt", "1\n")
+		f := storyIntegrateCopy(t, storyIntegrateOneStory)
 		run := f.w.Run
 		f.w.Run = func(k base.Cmd) base.Out {
 			if slices.Contains(k.Argv, word) {
@@ -1631,8 +1590,7 @@ func TestStoryIntegrateCannotLookOn(t *testing.T) {
 		{"diff-tree", "list of what the merge of s1 would write cannot be read", base.Out{Stdout: []byte("one.txt\x00")}},
 		{"config", "cannot read the repository's settings (exit 3)", base.Out{Exit: 3}},
 	} {
-		f := storyIntegrateWorld(t)
-		f.branch("s1", "main", "one.txt", "1\n")
+		f := storyIntegrateCopy(t, storyIntegrateOneStory)
 		run := f.w.Run
 		f.w.Run = func(k base.Cmd) base.Out {
 			if len(k.Argv) > 1 && k.Argv[1] == c.command {
@@ -1642,7 +1600,7 @@ func TestStoryIntegrateCannotLookOn(t *testing.T) {
 		}
 		f.untouched(c.words, "--onto", "sprint", "s1")
 	}
-	f := storyIntegrateWorld(t)
+	f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 	f.git("checkout", "-q", "--orphan", "s1")
 	f.git("rm", "-r", "-q", "-f", ".")
 	f.put("one.txt", "1\n")
@@ -1653,7 +1611,7 @@ func TestStoryIntegrateCannotLookOn(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("every directory can be read")
 	}
-	f = storyIntegrateWorld(t)
+	f = storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 	f.branch("s1", "main", "shut/one.txt", "1\n")
 	if err := os.Mkdir(f.path("shut"), 0); err != nil {
 		t.Fatal(err)
@@ -1667,7 +1625,7 @@ func TestStoryIntegrateCannotLookOn(t *testing.T) {
 func TestStoryIntegrateDirectoryTurned(t *testing.T) {
 	storySideBySide(t)
 	for _, link := range []bool{false, true} {
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.git("checkout", "-q", "main")
 		f.put("old/a", strings.Repeat("line\n", 30))
 		f.commit("old")
@@ -1711,7 +1669,7 @@ func TestStoryIntegrateSignalUntold(t *testing.T) {
 		{"a driver", "[merge \"dr\"]\n\tdriver = \"if env | grep -q ^GITHEAD_; then echo by-merge >%A; fi\"\n", "f merge=dr\n", "base\n", "sprint\n", "story\n", "MERGED s1\n", 0},
 	} {
 		for _, stop := range []string{noIndex, index, inUndo} {
-			f := storyIntegrateWorld(t)
+			f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 			f.git("checkout", "-q", "main")
 			f.put("f", c.base)
 			f.commit("f")
@@ -1775,7 +1733,7 @@ func TestStoryIntegrateLeftOutUntold(t *testing.T) {
 	lines := func(s string) string { return strings.Join(strings.Split(s, ""), "\n") + "\n" }
 	for _, c := range []struct{ stands, cut bool }{{false, false}, {true, false}, {true, true}} {
 		stands := c.stands
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.git("checkout", "-q", "main")
 		f.put("f", lines("ddadadd"))
 		f.commit("f")
@@ -1810,7 +1768,7 @@ func TestStoryIntegrateLeftOutUntold(t *testing.T) {
 // Must-not 20: the story breaks a program git needs to write a file. The program is put back, and then the file.
 func TestStoryIntegrateBrokenProgram(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
+	f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 	f.config("[filter \"up\"]\n\tclean = cat\n\tsmudge = sh z.sh\n\trequired = true\n")
 	f.put(".gitattributes", "x.txt filter=up\n")
 	f.put("z.sh", "cat\n")
@@ -1847,7 +1805,7 @@ func TestStoryIntegrateSignalSpelling(t *testing.T) {
 	}
 	for _, c := range [][2]string{{"a.txt", "A.txt"}, {"old", "Old"}} {
 		for _, index := range []bool{false, true} {
-			f := storyIntegrateWorld(t)
+			f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 			f.git("checkout", "-q", "main")
 			f.put("a.txt", "a\n")
 			f.put("old/a", "a\n")
@@ -1872,7 +1830,7 @@ func TestStoryIntegrateSignalSpelling(t *testing.T) {
 // Must-not 16: a name of the caller's for the very file the story renames is a file of the caller's.
 func TestStoryIntegrateSecondName(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
+	f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 	f.git("checkout", "-q", "-b", "s1")
 	f.git("mv", "shared.txt", "b.txt")
 	f.commit("s1")
@@ -1902,7 +1860,7 @@ func TestStoryIntegrateModuleReplaced(t *testing.T) {
 	storySideBySide(t)
 	for _, link := range []bool{false, true} {
 		world := func() *storyIntegrateWorldT {
-			f := storyIntegrateWorld(t)
+			f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 			f.module("sub")
 			f.git("checkout", "-q", "-b", "s1")
 			f.git("rm", "-q", "--cached", "sub")
@@ -1943,7 +1901,7 @@ func TestStoryIntegrateModuleReplaced(t *testing.T) {
 // Must-not 21: the story takes another repository away, and the signal comes when git has removed its directory.
 func TestStoryIntegrateSignalModuleGone(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
+	f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 	f.module("sub")
 	f.git("checkout", "-q", "-b", "s1")
 	f.git("rm", "-q", "--cached", "sub")
@@ -1963,7 +1921,7 @@ func TestStoryIntegrateSignalModuleGone(t *testing.T) {
 // The nearest miss: git merges another repository's commit into a directory that holds something, and leaves that.
 func TestStoryIntegrateModuleAdded(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
+	f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 	f.git("checkout", "-q", "-b", "s1")
 	f.module("sub")
 	f.git("checkout", "-q", "sprint")
@@ -1978,7 +1936,7 @@ func TestStoryIntegrateModuleAdded(t *testing.T) {
 func TestStoryIntegrateSignalMode(t *testing.T) {
 	storySideBySide(t)
 	for _, index := range []bool{false, true} {
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.git("checkout", "-q", "-b", "s1")
 		f.git("update-index", "--chmod=+x", "shared.txt")
 		f.git("commit", "-q", "-m", "s1")
@@ -2025,7 +1983,7 @@ func TestStoryIntegrateSummaryBeforeSuite(t *testing.T) {
 		{"none, the story's", false, true, "", ""},
 	} {
 		world := func() *storyIntegrateWorldT {
-			f := storyIntegrateWorld(t)
+			f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 			if c.tracked {
 				f.put("sum", c.old)
 				f.commit("sum")
@@ -2080,8 +2038,7 @@ func TestStoryIntegrateSummaryBeforeSuite(t *testing.T) {
 		}
 	}
 	// A refusal before the merges is no run: the earlier answer stands.
-	f := storyIntegrateWorld(t)
-	f.branch("s1", "main", "one.txt", "1\n")
+	f := storyIntegrateCopy(t, storyIntegrateOneStory)
 	f.put("sum", pass)
 	if exit := base.RunProgram(f.w, "ai-dlc", append([]string{"story", "integrate"}, append(suite, "--onto", "main", "s1")...)); exit != 2 || f.get("sum") != pass {
 		t.Errorf("exit %d, summary %q", exit, f.get("sum"))
@@ -2102,12 +2059,7 @@ func TestStoryIntegrateRegistered(t *testing.T) {
 // is a finding, and the next branch is merged.
 func TestStoryIntegrateMergeDies(t *testing.T) {
 	storySideBySide(t)
-	world := func() *storyIntegrateWorldT {
-		f := storyIntegrateWorld(t)
-		f.branch("s1", "main", "one.txt", "1\n")
-		f.branch("s2", "main", "two.txt", "2\n")
-		return f
-	}
+	world := func() *storyIntegrateWorldT { return storyIntegrateCopy(t, storyIntegrateTwoStories) }
 	f := world()
 	f.put(".git/config", f.get(".git/config")+"[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = /usr/bin/false\n")
 	f.untouched("git merge s1 ended with exit 128 and was undone: ", "--onto", "sprint", "s1", "s2")
@@ -2157,7 +2109,7 @@ func TestStoryIntegrateHidden(t *testing.T) {
 	}
 	for i := range 2 * len(rows) { // each with the file as git leaves it, and older
 		c := rows[i/2]
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.put("clean.sh", "cat\n")
 		f.put("z.sh", "cat\n")
 		if c.config == filter || c.config == folds {
@@ -2195,7 +2147,7 @@ func TestStoryIntegrateHidden(t *testing.T) {
 func TestStoryIntegrateHookHides(t *testing.T) {
 	storySideBySide(t)
 	for _, attributes := range []string{"x.txt filter=up\n", "# other\n"} {
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.config("[filter \"up\"]\n\tclean = tr A-Z a-z\n\tsmudge = cat\n")
 		f.put(".gitattributes", "# none\n")
 		f.put("x.txt", "abc\n")
@@ -2219,7 +2171,7 @@ func TestStoryIntegrateHookHides(t *testing.T) {
 func TestStoryIntegrateStoppedDirectory(t *testing.T) {
 	storySideBySide(t)
 	for _, holds := range []string{"story\n", "someone's only copy\n"} {
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.put("d/x", "x\n")
 		f.commit("d")
 		f.git("checkout", "-q", "-b", "s1")
@@ -2255,7 +2207,7 @@ func TestStoryIntegrateStoppedDirectory(t *testing.T) {
 func TestStoryIntegrateHookDirectory(t *testing.T) {
 	storySideBySide(t)
 	for _, adds := range []string{"", "echo mine > shared.txt/theirs\n"} {
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.git("checkout", "-q", "-b", "s1")
 		f.git("rm", "-q", "shared.txt")
 		f.put("shared.txt/new", "story\n")
@@ -2282,7 +2234,7 @@ func TestStoryIntegrateHookDirectory(t *testing.T) {
 func TestStoryIntegrateStoppedLinks(t *testing.T) {
 	storySideBySide(t)
 	for _, target := range []string{"story", "someone's"} {
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.put("z/f", "z\n")
 		f.commit("z")
 		f.branch("s2", "main", "two.txt", "2\n")
@@ -2332,7 +2284,7 @@ func TestStoryIntegrateLeftOutFiles(t *testing.T) {
 	storySideBySide(t)
 	for i, holds := range []string{"<absent>", "base\n", "mine\n", "<absent>", "base\n", "mine\n"} {
 		removes := i > 2 // the story takes the file away
-		f := storyIntegrateWorld(t)
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 		f.put("in/cfg", "base\n")
 		f.commit("cfg")
 		f.git("checkout", "-q", "-b", "s1")
@@ -2371,7 +2323,7 @@ func TestStoryIntegrateLeftOutFiles(t *testing.T) {
 // Must-not 17 and 33: git answers no both for what is not there and for what it cannot read. Only the first is an answer.
 func TestStoryIntegrateUnreadable(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
+	f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
 	f.put("sub/log", "a\nb\n")
 	f.commit("sub")
 	was := f.git("rev-parse", "HEAD")
@@ -2394,7 +2346,7 @@ func TestStoryIntegrateUnreadable(t *testing.T) {
 	lose(f.git("rev-parse", was+":sub"))
 	f.untouched("git cannot look up sub/log in "+was, "--base", was, "--append-only", "sub/log")
 
-	f = storyIntegrateWorld(t)
+	f = storyIntegrateToChange(t, storyIntegrateMade, basetest.BetweenRuns)
 	for _, name := range []string{"none", "none/x", "sprint/x", "none~2", "none@{1}", "main:log.txt", ":/no such words"} {
 		if out, _ := f.run(1, "--onto", "sprint", name); !strings.HasPrefix(out, "NO-REF "+name+"\n") {
 			t.Errorf("%s: %q", name, out)
@@ -2422,8 +2374,7 @@ func TestStoryIntegrateUnreadable(t *testing.T) {
 func TestStoryIntegrateMergeExits(t *testing.T) {
 	storySideBySide(t)
 	for ended, exit := range map[int]int{1: 1, 2: 1, 3: 2, 128: 2, 143: 2} {
-		f := storyIntegrateWorld(t)
-		f.branch("s1", "main", "one.txt", "1\n")
+		f := storyIntegrateCopy(t, storyIntegrateOneStory)
 		run := f.w.Run
 		f.w.Run = func(k base.Cmd) base.Out {
 			if len(k.Argv) > 1 && k.Argv[1] == "merge" {

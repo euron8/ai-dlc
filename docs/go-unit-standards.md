@@ -182,7 +182,8 @@ or a reviewer names both files and tells the hand to Read them whole first.
       repository of degree 2.
     - The reason stands in the call of the helper. No helper called is degree 1; the helper's name states degrees 2 and 3; at degrees 4
       and 5 the call takes one typed word from a closed list of the needs above, and a sentence only beside the word `other`. A helper
-      that many tests call states it once, for all of them. The word is owed from when basetest has the helper that takes it.
+      that many tests call states it once, for all of them. The word is owed from when basetest has the helper that takes it. In a package that
+      `wordsHeldIn` of basetest names, a git write of a test over a World for which no word was said fails.
     - This binds every test of the module.
     - The reason is reviewed by the reader of the tip (7.1), never by its author. The reader tries the next higher degree in thought for
       each new or changed reason, and lists each with `agreed` or the higher degree in the verdict. READY carries that list.

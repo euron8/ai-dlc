@@ -2,18 +2,13 @@ package round
 
 import (
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/prov"
 
 	"strings"
 )
 
 // A serial opening pass of the chain-of-evidence review has no review shard: one reviewer wrote the pass file,
 // and every finding of it that is CRITICAL or MAJOR is owed a repaired or escalated entry naming it as source.
-
-// The block a skill writes about its own invocation; its lines are no findings.
-const (
-	joinCoeProvenance    = "SKILL_INVOCATION_" + "PROVENANCE v1"
-	joinCoeProvenanceEnd = "SKILL_INVOCATION_" + "PROVENANCE_END"
-)
 
 // joinCoePassName is the serial pass's file name.
 func joinCoePassName(pass string) string { return "coe-adversarial-p" + pass + ".md" }
@@ -23,18 +18,12 @@ func joinCoePassName(pass string) string { return "coe-adversarial-p" + pass + "
 // has an id. Each id once, in order.
 func joinCoeKeys(pass []byte) (keys []string) {
 	var fence mergeReviewFence
-	skip, findings := false, false
+	scan := prov.BlockScan()
+	scan.CloseWins = true // a block that opens and closes on one line hides no finding
+	findings := false
 	seen := map[string]bool{}
 	for _, l := range joinFieldLines(pass) {
-		if joinIndex(l, joinCoeProvenanceEnd) >= 0 {
-			skip = false
-			continue
-		}
-		if joinIndex(l, joinCoeProvenance) >= 0 {
-			skip = true
-			continue
-		}
-		if skip || fence.Skip(l) {
+		if scan.Next(l) != prov.Outside || fence.Skip(l) {
 			continue
 		}
 		if joinHasPrefix(l, "## ") {

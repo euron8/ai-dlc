@@ -216,7 +216,7 @@ func applyAfterHooks(res base.Result, p applyAfterPull) (rows []ApplyRow) {
 		at := applyHooksDir + base.FrameHookFile
 		how := "theirs does not hold it either, so this release cannot put it back: tell the operator."
 		if p.Hooks[base.FrameHookFile] {
-			how = "put it back: `mkdir -p .claude/hooks && git -C " + nextQuote(p.Dist) + " show " + p.Theirs + ":core/hooks/" + base.FrameHookFile + " > " + at + " && chmod 755 " + at + "`." + p.record()
+			how = "put it back: `mkdir -p .claude/hooks && " + nextShowTo("git -C "+nextQuote(p.Dist), p.Theirs+":core/hooks/"+base.FrameHookFile, at) + " && chmod 755 " + at + "`." + p.record()
 		}
 		work("hook-entry", at, "events are registered on the hook program's entry file, and it is missing or cannot be run, so no hook of ours runs. The settings merge does not write it; "+how, found)
 	}

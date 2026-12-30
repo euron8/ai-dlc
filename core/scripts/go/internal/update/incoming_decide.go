@@ -22,6 +22,12 @@ type incomingFile struct{ kind, blob string }
 // incomingExtra is what is wrong with a file that the release does not have.
 const incomingExtra = "is no file of that release"
 
+// incomingNoX and incomingIsX are what is wrong with a file whose mode alone is not that release's.
+const (
+	incomingNoX = "has another mode: it is a program, and cannot be started"
+	incomingIsX = "has another mode: it can be started, and is no program"
+)
+
 // incomingKind is the kind of a file of a release.
 func incomingKind(mode string) string {
 	switch mode {
@@ -58,7 +64,9 @@ func incomingDiff(have, want map[string]incomingFile) (names []string, why map[s
 		case h.blob != w.blob:
 			why[name] = "was edited"
 		case h.kind != w.kind:
-			why[name] = "has another mode"
+			if why[name] = incomingIsX; w.kind == "program" {
+				why[name] = incomingNoX
+			}
 		}
 	}
 	for name := range want {

@@ -51,7 +51,7 @@ func (f *answerEndFS) ReadFile(p string) ([]byte, error) {
 // top of a commit no gate has seen.
 func TestMergeGate3PersistHeadMoved(t *testing.T) {
 	basetest.Beside(t)
-	f := newMergeFreezeFx(t, "dev")
+	f := newMergeFreezeFx(t, "dev", basetest.OtherChange("the commit comes in the middle of the run"))
 	f.passed()
 	mergeRecordPut(t, record.CheckpointDir(f.w)+"/OPEN", "other\n") // read after the freeze and before the commit
 	moved := ""

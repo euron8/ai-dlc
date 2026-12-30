@@ -50,7 +50,12 @@ type routeKit struct {
 
 func routeNew(t *testing.T) *routeKit {
 	t.Helper()
-	x := &routeKit{retroKit: retroNew(t), answer: routeMatch, binds: "ROUTE retro S7"}
+	return routeOn(t, retroNew(t))
+}
+
+func routeOn(t *testing.T, k *retroKit) *routeKit {
+	t.Helper()
+	x := &routeKit{retroKit: k, answer: routeMatch, binds: "ROUTE retro S7"}
 	rel := func(p string) string { return strings.TrimPrefix(p, x.w.Root+"/") }
 	paths := record.DecPendingPaths(x.w)
 	x.live, x.archive = rel(paths[0]), rel(paths[1])
@@ -327,7 +332,7 @@ func TestDeployRouteByReply(t *testing.T) {
 
 // A decision whose filing time cannot be compared is not dated by an older file.
 func TestDeployRouteFiled(t *testing.T) {
-	x := routeNew(t)
+	x := routeOn(t, retroNewToChange(t, basetest.OnlyThisTest))
 	x.history(record.DecHistEntry{Heading: routeReply, Body: "go"})
 	x.commit("the checkpoint, long before")
 	args := []string{"retro", "7", "--operator-reply", routeReply}
@@ -375,7 +380,7 @@ func TestDeployRoutePartial(t *testing.T) {
 // With no routing entry a checkpoint is dated by the commit that added it, and with no commit by its file.
 func TestDeployAsked(t *testing.T) {
 	basetest.Beside(t)
-	k := retroNew(t)
+	k := retroNewToChange(t, basetest.OnlyThisTest)
 	cp := deployCheckpointRel("7")
 	at := func(want string) {
 		t.Helper()

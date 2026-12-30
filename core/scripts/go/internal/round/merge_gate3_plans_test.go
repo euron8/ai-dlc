@@ -14,7 +14,7 @@ import (
 // With a transcript directory every plan of the sprint is read first: one that is there and cannot be read, or whose
 // worktree holds a zero byte, refuses with nothing written, committed or started. Must-not 37 to 40
 func TestMergeGate3PlansFirst(t *testing.T) {
-	p := newMergeReviewPersistFx(t)
+	p := newMergeReviewPersistFx(t, basetest.BetweenRuns)
 	started := 0
 	basetest.Stub(t, MergeGateTransitionVerb, func(base.World, []string) base.Result { started++; return base.Result{} })
 	dir := record.MergePlanDir(p.w, "1") + "/"
@@ -192,10 +192,9 @@ func TestMergeGate3StartLockLinked(t *testing.T) {
 // Must-not 35, 36
 func TestMergeFreezeOddPlaces(t *testing.T) {
 	basetest.Beside(t)
-	f := newMergeFreezeFx(t, "dev")
+	f := mergeFreezeFxOf(t, mergeFreezeTwoTrees, "dev")
 	f.review(mergeGate3TestQA, "reviewed-sha: "+f.pin+"\n")
 	up := filepath.Dir(f.tree)
-	mergeRecordGit(t, f.w, "", "worktree", "add", "-q", "--detach", up+"/else/dev", f.pin)
 	if err := os.MkdirAll(up+"/else/in", 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -225,9 +224,8 @@ func TestMergeFreezeOddPlaces(t *testing.T) {
 // A plan with a zero byte, or named for two gates, is refused wherever the freeze would have passed over it.
 func TestMergeFreezePlanOdd(t *testing.T) {
 	basetest.Beside(t)
-	f := newMergeFreezeFx(t, "dev")
-	f.review(mergeGate3TestQA, "reviewed-sha: "+f.pin+"\n## Verdict\nPASS\n")
-	f.commit() // records only: every plan that names the worktree is asked
+	f := mergeFreezeFxOf(t, mergeFreezeJudged, "dev")
+	// Records alone are past the pin: every plan that names the worktree is asked.
 	f.plan("1-1-g2-p1", f.pin, "2")
 	for _, plan := range []string{"1-1-g1-p2", "1.1-g2-p1", "9-9-g2-p1", "1-1-g2-p1-g3-p2", "1-1-g1-p2-g1-p3"} {
 		for name, sha := range map[string]string{"plain": f.pin, "a zero byte after": f.pin + "\x00", "a zero byte inside": f.pin[:7] + "\x00" + f.pin[7:]} {

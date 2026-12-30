@@ -84,35 +84,37 @@ type openKit struct {
 	head, squash, main string
 }
 
-var openImages [2]retroImage // without and with a commit ahead
+// openMade has the trunk where the branch left it; openMadeAhead has a commit of its own on the trunk before the squash,
+// so that no two trees are the same.
+var openMade, openMadeAhead = retroPrepare(func(x *retroMaking) { openMake(x, false) }), retroPrepare(func(x *retroMaking) { openMake(x, true) })
 
-// openNew builds it. ahead puts a commit of its own on the trunk before the squash, so that no two trees are
-// the same.
-func openNew(t *testing.T, ahead bool) *openKit {
-	t.Helper()
-	m := &openImages[0]
+func openMake(x *retroMaking, ahead bool) {
+	x.put("a", "1\n")
+	x.put(retroStateRel("log"), "one\n")
+	x.put(retroStateRel("staged"), "one\n")
+	x.commit("base")
+	x.git("checkout", "-q", "-b", "sprint")
+	x.put("work", "1\n")
+	x.commit("work")
+	x.git("checkout", "-q", "main")
 	if ahead {
-		m = &openImages[1]
+		x.put("ahead", "1\n")
+		x.commit("ahead")
 	}
-	k := m.world(t, func(x *retroKit) {
-		x.put("a", "1\n")
-		x.put(retroStateRel("log"), "one\n")
-		x.put(retroStateRel("staged"), "one\n")
-		x.commit("base")
-		x.git("checkout", "-q", "-b", "sprint")
-		x.put("work", "1\n")
-		x.commit("work")
-		x.git("checkout", "-q", "main")
-		if ahead {
-			x.put("ahead", "1\n")
-			x.commit("ahead")
-		}
-		x.git("merge", "-q", "--squash", "sprint")
-		x.commitStaged("squash")
-		x.remote()
-		x.git("reset", "-q", "--hard", "HEAD^") // local main lags behind
-		x.git("checkout", "-q", "sprint")
-	}, basetest.In("deep"))
+	x.git("merge", "-q", "--squash", "sprint")
+	x.git("commit", "-q", "-m", "squash")
+	x.remote()
+	x.git("reset", "-q", "--hard", "HEAD^") // local main lags behind
+	x.git("checkout", "-q", "sprint")
+}
+
+func openNew(t *testing.T, ahead bool, why ...basetest.WhyChange) *openKit {
+	t.Helper()
+	made := openMade
+	if ahead {
+		made = openMadeAhead
+	}
+	k := retroFrom(t, made, why, basetest.In("deep"))
 	at := strings.Fields(k.git("rev-parse", "sprint", "origin/main", "main"))
 	return &openKit{retroKit: k, head: at[0], squash: at[1], main: at[2]}
 }
@@ -152,7 +154,7 @@ func (x *openKit) carried() string {
 
 func TestRetroOpenByTree(t *testing.T) {
 	basetest.Beside(t)
-	x := openNew(t, false)
+	x := openNew(t, false, basetest.BetweenRuns)
 	x.open("nothing after the merge", 0, "none", "CARRY: none — no sprint commit follows PR head "+x.head)
 	if got := x.carried(); got != "" {
 		t.Errorf("carried %q", got)
@@ -172,7 +174,7 @@ func TestRetroOpenByTree(t *testing.T) {
 
 func TestRetroOpenByRecord(t *testing.T) {
 	basetest.Beside(t)
-	x := openNew(t, true)
+	x := openNew(t, true, basetest.BetweenRuns)
 	run := x.w.Run
 	gh := base.Out{Exit: 1}
 	x.w.Run = func(c base.Cmd) base.Out {
@@ -200,7 +202,7 @@ func TestRetroOpenByRecord(t *testing.T) {
 
 func TestRetroOpenRecordRefused(t *testing.T) {
 	basetest.Beside(t)
-	x := openNew(t, true)
+	x := openNew(t, true, basetest.BetweenRuns)
 	x.record("prose\n")
 	x.open("a record with a line below", 1, "underivable", "the record has 2 lines", "`ai-dlc deploy record-merge 7 12 "+x.head+" "+x.squash+"`")
 	x.retry()
@@ -216,12 +218,12 @@ func TestRetroOpenRecordRefused(t *testing.T) {
 	x.commit("a head of another line")
 	x.open("a head that is not on the branch", 1, "underivable", "is not an ancestor of the sprint tip")
 
-	x = openNew(t, true)
+	x = openNew(t, true, basetest.OnlyThisTest)
 	x.put(deployMergeRel("7")+"/x", "12\n")
 	x.commit("a directory")
 	x.open("a record that is a directory", 1, "underivable", "it is no file but a tree")
 
-	x = openNew(t, true)
+	x = openNew(t, true, basetest.OnlyThisTest)
 	x.git("update-index", "--add", "--cacheinfo", "160000,"+openA+","+deployMergeRel("7"))
 	x.git("commit", "-q", "-m", "a submodule")
 	x.open("a record that is a submodule", 1, "underivable", "it is no file but a commit")
@@ -230,7 +232,7 @@ func TestRetroOpenRecordRefused(t *testing.T) {
 // The pull request GitHub names is taken when its head has the content of its merge commit.
 func TestRetroOpenByGitHub(t *testing.T) {
 	basetest.Beside(t)
-	x := openNew(t, false)
+	x := openNew(t, false, basetest.BetweenRuns)
 	// The trunk's merge commit is the sprint's own fork point: the branch went on from it.
 	x.git("reset", "-q", "--hard", x.squash)
 	x.put("late", "1\n")
@@ -250,7 +252,7 @@ func TestRetroOpenByGitHub(t *testing.T) {
 	rows += "13 " + x.head + " " + openC + "\n"
 	x.open("one that cannot be compared", 1, "underivable", "merged PR(s) #13 from sprint descend from #12")
 
-	y := openNew(t, true)
+	y := openNew(t, true, basetest.OnlyThisTest)
 	y.git("reset", "-q", "--hard", y.squash)
 	y.put("late", "1\n")
 	y.commit("late")
@@ -267,7 +269,7 @@ func TestRetroOpenByGitHub(t *testing.T) {
 
 func TestRetroOpenHeld(t *testing.T) {
 	basetest.Beside(t)
-	x := openNew(t, false)
+	x := openNew(t, false, basetest.BetweenRuns)
 	other := x.git("rev-parse", "origin/main")
 	// The trunk gets a new file and a change to one the sprint branch holds, and to one of the state directory.
 	x.git("checkout", "-q", "--detach", "origin/main")
@@ -315,7 +317,7 @@ func TestRetroOpenHeld(t *testing.T) {
 
 func TestRetroOpenBookkeeping(t *testing.T) {
 	basetest.Beside(t)
-	x := openNew(t, false)
+	x := openNew(t, false, basetest.OnlyThisTest)
 	log, staged := retroStateRel("log"), retroStateRel("staged")
 	x.put(staged, "one\nstaged\n")
 	x.git("add", staged)
@@ -336,18 +338,18 @@ func TestRetroOpenBookkeeping(t *testing.T) {
 	}
 
 	// A sprint that landed whole before that commit: exactly the commit is carried.
-	y := openNew(t, false)
+	y := openNew(t, false, basetest.OnlyThisTest)
 	y.git("checkout", "-q", "-B", "sprint", "origin/main")
 	y.put(log, "one\nmine\n")
 	y.open("landed, then changed", 0, "carried", "CARRY: 1 commit(s) past PR head "+y.squash+" (the sprint tip before the bookkeeping commit")
-	z := openNew(t, false)
+	z := openNew(t, false, basetest.OnlyThisTest)
 	z.git("checkout", "-q", "-B", "sprint", "origin/main")
 	z.open("landed", 0, "none", "CARRY: none — the sprint tip is already on origin/main")
 }
 
 func TestRetroOpenConflict(t *testing.T) {
 	basetest.Beside(t)
-	x := openNew(t, false)
+	x := openNew(t, false, basetest.OnlyThisTest)
 	x.put("work", "late\n")
 	x.commit("late")
 	x.put("fine", "1\n")
@@ -365,7 +367,7 @@ func TestRetroOpenConflict(t *testing.T) {
 
 func TestRetroOpenRefusals(t *testing.T) {
 	basetest.Beside(t)
-	x := openNew(t, false)
+	x := openNew(t, false, basetest.BetweenRuns)
 	x.want("no such branch", 1, "unresolved", RetroOpen, []string{"sprint-x", "7"}, "CARRY: HARD_BLOCK unresolved — ")
 	x.retry()
 	for name, args := range map[string][]string{"no sprint": {"sprint"}, "a word": {"sprint", "s7"}, "an option": {"--all", "7"}, "nothing": {"", "7"}} {
@@ -376,8 +378,7 @@ func TestRetroOpenRefusals(t *testing.T) {
 	if x.git("branch", "--list", "ai-dlc/*") != "" {
 		t.Error("a branch was cut")
 	}
-	k := retroNew(t)
-	k.commit("one")
+	k := retroFrom(t, retroOne, nil)
 	k.w.Root += "/core"
 	k.want("a root that is not git's top", 2, "", RetroOpen, []string{"sprint", "7"}, "is not the top of its git work tree")
 }

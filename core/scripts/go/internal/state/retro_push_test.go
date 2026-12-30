@@ -35,8 +35,8 @@ func TestRetroPushDecide(t *testing.T) {
 
 func TestRetroBlocked(t *testing.T) {
 	basetest.Beside(t)
-	k := retroNew(t)
-	head := k.commit("one")
+	k := retroFrom(t, retroOne, nil)
+	head := k.git("rev-parse", "HEAD")
 	path := record.PrepushStateFor(k.w, k.w.Root, "").Record
 	flag := record.HandoffPauseFlagPath(k.w)
 	records := func(text string) {

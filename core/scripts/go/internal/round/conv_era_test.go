@@ -36,7 +36,7 @@ func convTestGit(t *testing.T, w base.World, dir, at string, args ...string) {
 func TestConvEraResolve(t *testing.T) {
 	basetest.Beside(t)
 	const token = ConvEraToken
-	w, _ := basetest.World(t, basetest.Installed())
+	w, _ := basetest.WorldToChange(t, basetest.BetweenRuns, basetest.Installed())
 	pass := w.Root + "/st/s1/x-adversarial-p1.md"
 	convTestWrite(t, w, pass, "x\n")
 	book := w.Root + "/" + convEraRulebook
@@ -97,8 +97,8 @@ func TestConvEraResolve(t *testing.T) {
 	want("a doubled slash", ConvEraResolve(w, token, w.Root+"/st//s1/x-adversarial-p1.md", "2026-04-02T00:00:00Z"), ConvEraBound, stamp)
 
 	// A shallow clone's oldest commit reads as the one that brought the sentence.
+	w, _, _ = convShallowOlder.Copy(t)
 	shallow := w.Root + "/shallow"
-	convTestGit(t, w, w.Root, "", "clone", "-q", "--depth", "1", "file://"+w.Root, shallow)
 	convTestWrite(t, w, shallow+"/st/x-adversarial-p1.md", "x\n")
 	if got := ConvEraResolve(w, token, shallow+"/st/x-adversarial-p1.md", "2030-01-01T00:00:00Z"); got.State != ConvEraLegacy {
 		t.Errorf("a shallow history: %+v", got)

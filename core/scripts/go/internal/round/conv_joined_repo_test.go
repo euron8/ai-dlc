@@ -85,8 +85,9 @@ func TestConvJoinedInstallHistory(t *testing.T) {
 		ask("opened as it was installed", s.w.Root, convKDay3, "")
 		ask("opened a second before", s.w.Root, convJoinedBefore, a.Early)
 
+		w, c, _ := convShallowNewer.Copy(t) // what the clone shows is newer than the release of any of the arms
+		s = convSceneOver(t, w, c)
 		clone := s.w.Root + "/shallow"
-		convTestGit(t, s.w, s.w.Root, "", "clone", "-q", "--depth", "1", "file://"+s.w.Root, clone)
 		after := convWhyNoHistory
 		if a.Shallow {
 			after = ""

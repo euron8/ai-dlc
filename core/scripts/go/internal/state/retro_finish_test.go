@@ -1,6 +1,7 @@
 package state
 
 import (
+	"maps"
 	"os"
 	"strconv"
 	"strings"
@@ -59,7 +60,7 @@ func TestRetroGateJudge(t *testing.T) {
 
 func TestRetroGate(t *testing.T) {
 	basetest.Beside(t)
-	k := retroNew(t, basetest.In("deep"))
+	k := retroNewToChange(t, basetest.BetweenRuns, basetest.In("deep"))
 	for _, s := range []string{"provenance-block.json", "audit-anchors.json", "sprint-status.json", "pipeline-state-paths.json"} {
 		k.schema(s)
 	}
@@ -129,7 +130,7 @@ func TestRetroGateTotal(t *testing.T) {
 // The size arm fails for the snapshot and for the pool, and only warns of another record.
 func TestRetroGateSize(t *testing.T) {
 	basetest.Beside(t)
-	k := retroNew(t)
+	k := retroNewToChange(t, basetest.BetweenRuns)
 	k.schema("provenance-block.json")
 	k.schema("audit-anchors.json")
 	k.schema("pipeline-state-paths.json")
@@ -148,7 +149,7 @@ func TestRetroGateSize(t *testing.T) {
 // A teammate whose dispatch time nothing tells passes and is counted; a damaged record of the dispatches fails.
 func TestRetroGateFlight(t *testing.T) {
 	basetest.Beside(t)
-	k := retroNew(t)
+	k := retroNewToChange(t, basetest.OnlyThisTest)
 	for _, s := range []string{"provenance-block.json", "audit-anchors.json", "pipeline-state-paths.json"} {
 		k.schema(s)
 	}
@@ -228,7 +229,7 @@ func TestRetroFalseBody(t *testing.T) {
 
 func TestRetroCommit(t *testing.T) {
 	basetest.Beside(t)
-	k := retroNew(t)
+	k := retroNewToChange(t, basetest.OnlyThisTest)
 	k.schema("pipeline-state-paths.json")
 	k.shipped("core/skills/ai-dlc/core-manifest" + ".md")
 	k.put("core/skills/a/SKILL"+".md", "# A skill\n")
@@ -304,36 +305,39 @@ func TestRetroRotatePlan(t *testing.T) {
 	}
 }
 
-var finishImage retroImage
+var finishAt = map[string]string{"gate": retroStateRel(retroImpl, "gate-log"+".md"), "gateOld": retroStateRel(retroImpl, "s3", "gate-log-archive"+".md"),
+	"log": retroStateRel("compaction-log" + ".md"), "logOld": retroStateRel(retroImpl, "s3", "compaction-log-archive"+".md"),
+	"anchors": retroStateRel("audit-anchors" + ".md"), "words": "words.txt"}
 
-func finishNew(t *testing.T) (*retroKit, map[string]string) {
+// finishMade is a project whose sprint 3 is merged and anchored, with a remote that has it.
+var finishMade = retroPrepare(func(x *retroMaking) {
+	x.schema("pipeline-state-paths.json")
+	x.schema("audit-anchors.json")
+	x.put(retroStateRel("keep"), "")
+	x.verb("", record.SnapshotUpdate, "--init", "retro"+".md", "3")
+	x.put(finishAt["gate"], "# Gate Log\n## Gate Log: Sprint 2\nx\n")
+	x.put(finishAt["log"], "c\n")
+	x.verb("done", RetroAnchor, "3")
+	x.put(retroDocRel("3"), "# Retro\n<!-- retro-commentary-amendment s30 -->\n")
+	x.commit("merged")
+	x.remote()
+})
+
+func finishNew(t *testing.T, why ...basetest.WhyChange) (*retroKit, map[string]string) {
 	t.Helper()
-	at := map[string]string{"gate": retroStateRel(retroImpl, "gate-log"+".md"), "gateOld": retroStateRel(retroImpl, "s3", "gate-log-archive"+".md"),
-		"log": retroStateRel("compaction-log" + ".md"), "logOld": retroStateRel(retroImpl, "s3", "compaction-log-archive"+".md"),
-		"anchors": retroStateRel("audit-anchors" + ".md"), "words": "words.txt"}
-	k := finishImage.world(t, func(k *retroKit) {
-		k.schema("pipeline-state-paths.json")
-		k.schema("audit-anchors.json")
-		retroSnapshot(k, "retro"+".md", "3")
-		k.put(at["gate"], "# Gate Log\n## Gate Log: Sprint 2\nx\n")
-		k.put(at["log"], "c\n")
-		k.want("anchor", 0, "done", RetroAnchor, []string{"3"})
-		k.put(retroDocRel("3"), "# Retro\n<!-- retro-commentary-amendment s30 -->\n")
-		k.commit("merged")
-		k.remote()
-	})
+	k := retroFrom(t, finishMade, why)
 	k.put(retroScratchRel()+"/s3/deep/x", "x")
 	k.put("kept/y", "y")
 	if err := os.Symlink(k.w.Root+"/kept", k.w.Root+"/"+retroScratchRel()+"/link"); err != nil {
 		t.Fatal(err)
 	}
 	k.put("words.txt", "Good work.\n")
-	return k, at
+	return k, maps.Clone(finishAt)
 }
 
 func TestRetroFinish(t *testing.T) {
 	basetest.Beside(t)
-	k, at := finishNew(t)
+	k, at := finishNew(t, basetest.BetweenRuns)
 	merged := k.git("rev-parse", "HEAD")
 	if !strings.Contains(k.get(retroStateRel(record.SnapshotName)), "\n- scope_confirmed_cite: ") {
 		t.Fatal("the snapshot has no routing key to take out")
@@ -390,7 +394,7 @@ func TestRetroFinish(t *testing.T) {
 // leaves nothing behind in the state directory.
 func TestRetroFinishCommitsStepChange(t *testing.T) {
 	basetest.Beside(t)
-	k, _ := finishNew(t)
+	k, _ := finishNew(t, basetest.OnlyThisTest)
 	rel, snap := retroStateRel(record.StepChangesName), retroStateRel(record.SnapshotName)
 	k.put(snap, strings.Replace(k.get(snap), "current_step_file: retro.md", "current_step_file: sprint-review.md", 1))
 	k.git("rm", "-q", "--cached", "--", rel)
@@ -454,7 +458,7 @@ func TestRetroFinishRoutingKey(t *testing.T) {
 
 func TestRetroFinishRefused(t *testing.T) {
 	basetest.Beside(t)
-	k, at := finishNew(t)
+	k, at := finishNew(t, basetest.BetweenRuns)
 	head := k.git("rev-parse", "HEAD")
 	k.want("no commentary file", 1, "no-commentary", RetroFinish, []string{"3", "7", "--commentary-file", "no\u2028ne"}, "HARD_BLOCK commentary file", `no\u2028ne`)
 	k.want("arguments", 2, "", RetroFinish, []string{"3", "7", "words.txt"})

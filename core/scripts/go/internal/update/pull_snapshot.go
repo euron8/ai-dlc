@@ -253,7 +253,10 @@ func pullFinishThat(p Proj, theirs string) string {
 	}
 	rec, found, err := ReportRecordRead(p.w)
 	if err != nil || !found || rec.TheirsCommit != theirs || !pullIsID(rec.BaseCommit) {
-		return to + strings.Join(verbs, " and then ") + ", with its base and its theirs; this project holds no record of its base" + pullBaseShown(p, theirs)
+		for i, verb := range verbs {
+			verbs[i] = applyRun(verb)
+		}
+		return to + strings.Join(verbs, " and then ") + ", with its base and its theirs after it; this project holds no record of its base" + pullBaseShown(p, theirs)
 	}
 	for i, verb := range verbs {
 		if verbs[i] = applyRun(verb, rec.BaseCommit, theirs); verb == PullFinishVerb {

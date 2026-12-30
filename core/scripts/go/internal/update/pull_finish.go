@@ -23,6 +23,9 @@ func pullFinish(w base.World, args []string, artifacts pullArtifacts) base.Resul
 	if word != "" {
 		return pullRefuse(w, "finish "+word, 2, err)
 	}
+	if err := pullMidway(w, pair, "finish", "a finish would take what it has left in your files for the update's", carried); err != nil {
+		return pullStop(w, "finish", err)
+	}
 	r, err := pullBegin(w, pair, true)
 	if err != nil {
 		return pullStop(w, "finish begin", err)

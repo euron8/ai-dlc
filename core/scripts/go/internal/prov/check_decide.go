@@ -193,8 +193,8 @@ func decideCheck(in checkInput) checkAnswer {
 		Note: fmt.Sprintf("PASS (%s, %d block(s), %d party-mode)", base.ShownName(in.Path), len(blocks), party)}
 }
 
-// valueTrouble holds one non-empty value to its field's enum, pattern and forbidden values, and one of a
-// required field to being filled in. "" is no trouble; a field the schema does not know has none.
+// valueTrouble holds one non-empty value to its field's enum, pattern and forbidden values, and to being
+// filled in. "" is no trouble; a field the schema does not know has none.
 func valueTrouble(s Schema, name, value string) string {
 	spec, known := s.Field(name)
 	if !known {
@@ -218,7 +218,7 @@ func valueTrouble(s Schema, name, value string) string {
 		}
 		return msg
 	}
-	if spec.Required && Unfilled(value) {
+	if Unfilled(value) {
 		return fmt.Sprintf("%s '%s' is the taught placeholder, not filled in; write the value the evaluation ran with", name, value)
 	}
 	return ""

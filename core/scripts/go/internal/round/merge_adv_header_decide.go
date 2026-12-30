@@ -190,6 +190,20 @@ func mergeAdvHdrRole(p MergeAdvParsed, file, key, axis string) (value, refusal s
 	return value, ""
 }
 
+// mergeAdvHdrUnfilled refuses the two fields a merge copies into the pass and nothing else holds to a form, when one
+// still holds its taught placeholder.
+func mergeAdvHdrUnfilled(p MergeAdvParsed, file string) string {
+	for _, f := range []struct{ key, fix string }{
+		{"artifact", "write the path of what the shard reviewed"},
+		{"resolves_divergence", "write the path of the resolution record, or delete the line when the pass verifies none"},
+	} {
+		if value, _ := p.Field(f.key); prov.Unfilled(value) {
+			return fmt.Sprintf("%s declares %s '%s', an unfilled template placeholder; %s", file, f.key, value, f.fix)
+		}
+	}
+	return ""
+}
+
 // mergeAdvHdrRoleKeys are the fields every shard of a pass declares alike.
 var mergeAdvHdrRoleKeys = []string{"skill", "mode", "lead_role"}
 
@@ -233,6 +247,9 @@ func mergeAdvHdrCheck(p MergeAdvParsed, data []byte, file, axis string) string {
 		if _, refusal := mergeAdvHdrRole(p, file, key, axis); refusal != "" {
 			return refusal
 		}
+	}
+	if refusal := mergeAdvHdrUnfilled(p, file); refusal != "" {
+		return refusal
 	}
 	if refusal := mergeAdvHdrCounts(p, file, v); refusal != "" {
 		return refusal

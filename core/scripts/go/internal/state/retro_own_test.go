@@ -32,7 +32,7 @@ func TestRetroOwnRepository(t *testing.T) {
 	silent := map[string]bool{RetroArchiveBacklogVerb: true, RetroArchiveEscalationsVerb: true, RetroBlockedVerb: true,
 		RetroLabelSourcesVerb: true, ArchIndexVerb: true, DeployEnterVerb: true, DeployFreshnessVerb: true, DeploySmokeVerb: true,
 		DeployQuietVerb: true, DeployPreRollVerb: true, DeployDischargeVerb: true, DeployDischargeCheckpointVerb: true}
-	k, other := retroNew(t), retroNew(t)
+	k, other := retroNewToChange(t, basetest.OnlyThisTest), retroNewToChange(t, basetest.OnlyThisTest)
 	for _, x := range []*retroKit{k, other} {
 		x.put("a", "here\n")
 		x.put(retroStateRel(retroPlanning, "s7", "keep"), "")
@@ -85,7 +85,7 @@ func TestRetroOwnRepository(t *testing.T) {
 func TestRetroOwnRepositoryPause(t *testing.T) {
 	basetest.Beside(t)
 	for name, own := range map[string]bool{"no repository": false, "the project's own": true} {
-		k := retroNew(t)
+		k := retroNewToChange(t, basetest.OnlyThisTest)
 		k.put(retroStateRel("keep"), "")
 		head := k.commit("one")
 		k.put(".git/ai-dlc-prepush-refusals", "1 REFUSED "+head+"\n")
@@ -106,21 +106,28 @@ func TestRetroOwnRepositoryPause(t *testing.T) {
 	}
 }
 
+// retroOwnTrees is a project with an architecture to close, and the place "second", a worktree of it on the branch side.
+var retroOwnTrees, retroOwnTreesInstalled = retroPrepare(retroOwnMake), retroPrepare(retroOwnMake, basetest.Installed())
+
+func retroOwnMake(x *retroMaking) {
+	x.put(retroStateRel(retroPlanning, "s7")+"/ARCHITECTURE-SPINE-adversarial-p1"+".md", "verdict: PASS\nartifact_sha: abc\n")
+	x.put("docs/architecture"+".md", "## A\nx\n")
+	x.put("sub/keep", "")
+	x.commit("base")
+	x.git("worktree", "add", "-q", "-b", "side", x.m.Place("second"))
+}
+
 // Run in a second worktree, from a directory below its top, a verb reads and commits there and leaves the first one
 // alone, in either layout. The second worktree's own git directory passes, as a hook exports it; the first one's does
 // not.
 func TestRetroSecondWorktree(t *testing.T) {
 	basetest.Beside(t)
-	for name, opts := range map[string][]basetest.Option{"distribution": nil, "installed": {basetest.Installed()}} {
-		k := retroNew(t, opts...)
-		slot, args := retroStateRel(retroPlanning, "s7"), []string{"--sprint", "7"}
-		k.put(slot+"/ARCHITECTURE-SPINE-adversarial-p1"+".md", "verdict: PASS\nartifact_sha: abc\n")
-		k.put("docs/architecture"+".md", "## A\nx\n")
-		k.put("sub/keep", "")
-		first := k.commit("base")
+	args := []string{"--sprint", "7"}
+	for name, made := range map[string]*basetest.Prepared{"distribution": retroOwnTrees, "installed": retroOwnTreesInstalled} {
+		k := retroFrom(t, made, nil)
+		first := k.git("rev-parse", "HEAD")
 		second := *k
-		second.w.Root = t.TempDir() + "/second"
-		k.git("worktree", "add", "-q", "-b", "side", second.w.Root)
+		second.w.Root = k.places["second"]
 		second.w.Cwd = second.w.Root + "/sub"
 		plain := second.w
 		retroHandsOn(&second, "GIT_DIR="+k.w.Root+"/.git")

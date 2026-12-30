@@ -204,7 +204,7 @@ func TestPullApplyStep(t *testing.T) {
 		if delivered {
 			put(t, k.gitDir, "ai-dlc-pull/pull-writes.delivered", th+"\n")
 		}
-		if _, _, errOut := apply(b, th); strings.Contains(errOut, "the update is committed. If its pull request is neither open nor merged, run ") != delivered || !strings.Contains(errOut, "run "+PullDeliverVerb+" with this theirs and this pull's base (the `commit` line of `git show ") {
+		if _, _, errOut := apply(b, th); strings.Contains(errOut, "the update is committed. If its pull request is neither open nor merged, run ") != delivered || !strings.Contains(errOut, "run "+applyRun(PullDeliverVerb)+" with this pull's base and this theirs after it (the `commit` line of `git show ") {
 			t.Errorf("delivered %v: %q", delivered, errOut)
 		}
 	}

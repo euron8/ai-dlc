@@ -1661,7 +1661,8 @@ func TestFinishStampedAndMarkedIsFollowed(t *testing.T) {
 			switch c.name {
 			case "committed":
 				k.commit()
-				back = "git show " + git(t, k.w, k.w.Root, "rev-parse", "HEAD") + "^:" + StampRel + " > " + StampRel
+				was := git(t, k.w, k.w.Root, "rev-parse", "HEAD") + "^:" + StampRel
+				back = "git cat-file -e " + was + " && git show " + was + " > " + StampRel
 			case "stopped before its end":
 				mark += applyMarkerOpens + applyOpenApply + "\n"
 			case "another stamp in the commit":
@@ -1692,7 +1693,7 @@ func TestFinishStampedAndMarkedIsFollowed(t *testing.T) {
 			if back != "" {
 				k.line("held", row, back, StampRel, "index:"+StampRel)
 			} else {
-				if !strings.Contains(row, "put "+k.b+" back into the `commit:` line of "+StampRel+", then `") {
+				if !strings.Contains(row, "` (first put "+k.b+" back into the `commit:` line of "+StampRel+")") {
 					t.Fatal(row)
 				}
 				lines := strings.Split(k.read(filepath.Join(k.w.Root, StampRel)), "\n")
@@ -1746,9 +1747,21 @@ func TestLaterApplyKeepsAStoppedFinish(t *testing.T) {
 		k.printed("the next apply", told, finish)
 	}
 	over := k.rows(k.types("the next finish", []string{PullFinishVerb, k.th, outside}, 1))
-	k.printed("the next finish", rowOf(t, over, "finish-base-unverified"), []string{PullFinishVerb, k.b, outside})
+	past := k.printed("the next finish", rowOf(t, over, "finish-base-unverified"), []string{PullFinishVerb, k.b, outside})[0]
 	k.types("a file is not the release's", finish, 1)
 	put(t, k.w.Root, plain, "plain 2\n")
+	// The report is the first release's, so the later one's finish asks for its apply, and that one names the finish that ends the first.
+	gone := rowOf(t, k.rows(k.types("the finish to the later release", past, 1)), "finish-report-gone")
+	stamp := k.read(filepath.Join(k.w.Root, StampRel))
+	k.line("the finish to the later release", gone, "git checkout HEAD -- "+StampRel, StampRel, "index:"+StampRel)
+	text := k.types("the apply to the later release", k.printed("the finish to the later release", gone, []string{PullApplyVerb, k.b, outside}, past)[0], 1)
+	if !strings.Contains(text, "REFUSED apply-pull-unfinished rc=1") {
+		t.Error(text)
+	}
+	_, told, _ := strings.Cut(text, "End it (")
+	told, _, _ = strings.Cut(told, "), or ")
+	k.printed("the apply to the later release", told, finish, append([]string{PullDeliverVerb}, finish[1:]...))
+	put(t, k.w.Root, StampRel, stamp)
 	k.types("the finish as it was named", finish, 0)
 	k.delivers("the delivery", finish[1:])
 	git(t, k.w, k.w.Root, "checkout", "-q", "-b", "work") // the refusal's other way: the branch the work goes to, with the update in it

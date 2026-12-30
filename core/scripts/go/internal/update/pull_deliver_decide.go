@@ -67,26 +67,31 @@ func pullSkillBranch(name string) bool { return pullSkillBranchRE.MatchString(na
 // pullPR is an open pull request of the branch.
 type pullPR struct{ Number, URL string }
 
-// pullPRList reads the lines of `gh pr list`: a number, a tab and an address.
-func pullPRList(text []byte) ([]pullPR, error) {
+// pullPRList reads the lines of `gh pr list`: a number, a tab and an address, and of a merged one a tab and the last commit that it took.
+func pullPRList(text []byte) (open []pullPR, merged map[string]string, err error) {
 	if len(text) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
-	var out []pullPR
+	merged = map[string]string{}
 	for _, l := range strings.Split(strings.TrimSuffix(string(text), "\n"), "\n") {
 		if l = strings.TrimSuffix(l, "\r"); l == "" {
 			continue
 		}
 		number, url, ok := strings.Cut(l, "\t")
+		url, head, done := strings.Cut(url, "\t")
 		for i := 0; i < len(number); i++ {
 			ok = ok && base.IsDigitC(number[i])
 		}
-		if !ok || number == "" || !pullPlainWord(url) {
-			return nil, fmt.Errorf("gh printed a line that is no pull request: %q", l)
+		if !ok || number == "" || !pullPlainWord(url) || done && !pullIsID(head) {
+			return nil, nil, fmt.Errorf("gh printed a line that is no pull request: %q", l)
 		}
-		out = append(out, pullPR{number, url})
+		if done {
+			merged[head] = url
+		} else {
+			open = append(open, pullPR{number, url})
+		}
 	}
-	return out, nil
+	return open, merged, nil
 }
 
 func pullPlainWord(s string) bool {

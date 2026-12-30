@@ -87,8 +87,7 @@ func TestStoryIntegrateSuiteSilent(t *testing.T) {
 // A bad setting is refused before a branch is merged; without a suite nobody reads it.
 func TestStoryIntegrateSilenceRefused(t *testing.T) {
 	storySideBySide(t)
-	f := storyIntegrateWorld(t)
-	f.branch("s1", "main", "a.txt", "a\n")
+	f := storyIntegrateCopy(t, storyIntegrateOneStory)
 	f.c.SetEnv(StoryIntegrateSilenceEnv, "30m")
 	f.untouched("AI_DLC_SUITE_SILENCE is 30m, not a whole number of seconds from 1 to 99999; nothing was merged",
 		"--onto", "sprint", "--suite", "echo ok 1", "--suite-summary", "sum", "s1")

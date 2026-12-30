@@ -1,6 +1,8 @@
 package state
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,44 +18,51 @@ import (
 // real rules: nothing stands in for them.
 func newStoryChecksFx(t *testing.T) *storyDispatchFx {
 	t.Helper()
-	w, c := basetest.World(t)
+	w, c, _ := storyChecksMade.Copy(t)
+	return storyChecksOver(t, w, c)
+}
+
+func storyChecksOver(t *testing.T, w base.World, c *basetest.Control) *storyDispatchFx {
+	t.Helper()
 	c.SetEnv("HOME", t.TempDir())
+	w.Run = storyChecksNamed(w.Run)
 	f := &storyDispatchFx{storyTransitionFx: &storyTransitionFx{t: t, c: c, w: w}}
-	run := w.Run
-	f.w.Run = func(cmd base.Cmd) base.Out {
+	f.two = f.git(w.Root, "rev-parse", "HEAD")
+	f.wt = w.Root + "-s3-story-1-1"
+	f.rec = filepath.Join(w.Root, ".git", "ai-dlc", "stories", "s3-1-1")
+	return f
+}
+
+func storyChecksNamed(run func(base.Cmd) base.Out) func(base.Cmd) base.Out {
+	return func(cmd base.Cmd) base.Out {
 		if cmd.Argv[0] == "gh" {
 			return base.Out{}
 		}
 		cmd.Env = append(cmd.Env, "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid")
 		return run(cmd)
 	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	has := func(p string) (bool, bool) {
-		st, err := os.Stat(p)
-		return err == nil, err == nil && st.IsDir()
-	}
-	root := base.ResolveRoot(base.RootInputs{Cwd: cwd, Has: has})
-	const schema = "core/schemas/sprint-status.json"
-	from, _ := base.InLayout(base.LayoutOf(root, has), schema)
-	to, _ := base.InLayout(w.Layout, schema)
-	f.put(filepath.Join(w.Root, to), f.get(filepath.Join(root, from)))
-	story := record.OutputName + "/planning-artifacts/s3/stories/story-1-1-x.md"
-	f.put(filepath.Join(w.Root, story), "---\nstatus: ready-for-dev\n---\n\n# Story\n")
-	f.put(filepath.Join(record.OutputDir(w), "implementation-artifacts/sprint-status.yaml"),
-		"sprint: 3\nstatus: in_progress\nstories:\n  one:\n    status: ready-for-dev\n    file: "+story+"\n")
-	if res, out, errOut := f.run(record.SnapshotUpdate, "--init", "implementation"+".md", "3"); res.Exit != 0 {
-		t.Fatalf("no snapshot: %+v\n%s%s", res, out, errOut)
-	}
-	f.git(w.Root, "add", "-A")
-	f.git(w.Root, "commit", "-q", "-m", "one")
-	f.two = f.git(w.Root, "rev-parse", "HEAD")
-	f.wt = w.Root + "-s3-story-1-1"
-	f.rec = filepath.Join(w.Root, ".git", "ai-dlc", "stories", "s3-1-1")
-	return f
 }
+
+var storyChecksMade = basetest.Prepare(func(m *basetest.Making) error {
+	w := m.World
+	w.Run = storyChecksNamed(w.Run)
+	schema, text, err := retroShipped(w.Layout, "core/schemas/sprint-status.json")
+	if err != nil {
+		return err
+	}
+	story := record.OutputName + "/planning-artifacts/s3/stories/story-1-1-x.md"
+	for rel, text := range map[string]string{schema: text, story: "---\nstatus: ready-for-dev\n---\n\n# Story\n",
+		record.OutputName + "/implementation-artifacts/sprint-status.yaml": "sprint: 3\nstatus: in_progress\nstories:\n  one:\n    status: ready-for-dev\n    file: " + story + "\n"} {
+		at := filepath.Join(w.Root, rel)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(at), 0o755), os.WriteFile(at, []byte(text), 0o644)); err != nil {
+			return err
+		}
+	}
+	if res := record.SnapshotUpdate(w, []string{"--init", "implementation" + ".md", "3"}); res.Exit != 0 {
+		return fmt.Errorf("no snapshot: exit %d\n%s", res.Exit, m.Control.Stderr())
+	}
+	return sessionTestCommit(w, "one", nil)
+})
 
 // The held-stories rule prints the command that dispatches a story; the command it prints is the verb here.
 func TestStoryDispatchIsTheVerbTheHeldRulePrints(t *testing.T) {
@@ -64,7 +73,8 @@ func TestStoryDispatchIsTheVerbTheHeldRulePrints(t *testing.T) {
 
 // Each of the three rules is seen to answer: one refusal of each that only it gives, and one write they all pass.
 func TestStoryTransitionThroughTheChecks(t *testing.T) {
-	f := newStoryChecksFx(t)
+	w, c, _ := storyChecksMade.CopyToChange(t, basetest.BetweenRuns)
+	f := storyChecksOver(t, w, c)
 	section := record.SnapshotSectionOpenItems
 	kept, gone := "- an item that is kept in the history", "- an item that is kept nowhere at all"
 	step := func(exit int, ops []string, texts ...string) {

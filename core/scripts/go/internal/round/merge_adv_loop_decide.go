@@ -9,6 +9,7 @@ import (
 	"time"
 
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/prov"
 	"ai-dlc/internal/shard"
 )
 
@@ -94,7 +95,7 @@ func mergeAdvLoopHeader(sum *mergeAdvLoopSum, s mergeAdvLoopShard, axis, writes 
 		}
 		sum.Role[key] = value
 	}
-	return v, ""
+	return v, mergeAdvHdrUnfilled(s.Parsed, s.Path)
 }
 
 var mergeAdvLoopID = regexp.MustCompile(ConvDispatchIDPattern)
@@ -282,14 +283,9 @@ func mergeAdvLoopAdd(sum *mergeAdvLoopSum, m mergeAdvMapped, s mergeAdvLoopShard
 	sum.Underived += v.Underived.N
 	sum.Minor += v.Minor.N
 	fmt.Fprintf(&sum.Body, "\n## Shard: %s\n\n", mergeAdvLoopHeading(m.Noun(), s.Key, groups))
-	in := false
+	scan := prov.BlockScan()
 	for _, line := range mergeAdvLines(s.Data) {
-		switch {
-		case strings.Contains(line, mergeAdvBlockOpen):
-			in = true
-		case strings.Contains(line, mergeAdvBlockClose):
-			in = false
-		case !in && !strings.HasPrefix(line, mergeAdvHdrMarker):
+		if scan.Next(line) == prov.Outside && !strings.HasPrefix(line, mergeAdvHdrMarker) {
 			sum.Body.WriteString(line + "\n")
 		}
 	}

@@ -3,6 +3,7 @@ package round
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -624,24 +625,11 @@ func TestWaitBeatReadsTheLedgerUnderItsLease(t *testing.T) {
 	}
 }
 
-// waitGapSecond is the World of a second worktree of w's project, and its root.
-func waitGapSecond(t *testing.T, w base.World) base.World {
+// waitGapSecond is the World of the worktree at second, which is one of w's project.
+func waitGapSecond(t *testing.T, w base.World, second string) base.World {
 	t.Helper()
-	git := func(args ...string) {
-		t.Helper()
-		if out := base.Git(w, "", args...); out.Err != nil || out.Exit != 0 {
-			t.Fatalf("git %v: %v %s", args, out.Err, out.Stderr)
-		}
-	}
-	git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "one")
-	parent, err := base.PhysicalPath(w.FS, w.Cwd, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	second := parent + "/second"
-	git("worktree", "add", "-q", "--detach", second)
 	in := w
-	in.Cwd = second + "/a"
+	in.Cwd = second + "/in"
 	if err := os.MkdirAll(in.Cwd, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -661,14 +649,15 @@ func TestWaitLooksByPlaceAndLedger(t *testing.T) {
 	basetest.Beside(t)
 	for _, installed := range []bool{false, true} {
 		for _, second := range []bool{false, true} {
-			var opts []basetest.Option
-			if installed {
-				opts = append(opts, basetest.Installed())
+			parent, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
 			}
-			b := waitBeatNew(t, opts...)
+			w, c := mergeMadeOf(map[string]string{"a": "a\n"}, nil, installed).copy(t, parent+"/second", nil)
+			b := waitBeatIn(t, w, c)
 			main := b.w
 			if second {
-				b.w = waitGapSecond(t, main)
+				b.w = waitGapSecond(t, main, parent+"/second")
 			}
 			where := "installed " + strconv.FormatBool(installed) + ", second " + strconv.FormatBool(second) + ": "
 			ledger := record.SpawnLedgerPath(b.w)

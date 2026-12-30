@@ -45,6 +45,7 @@ type Control struct {
 	stdin  *bytes.Buffer
 	stdout *lockedBuffer
 	stderr *lockedBuffer
+	word   *word  // shared with the guard of the World's Run (write_check.go)
 	out    func() // takes the World off the list of those whose commands end with this process (ending.go)
 }
 
@@ -136,7 +137,9 @@ func World(t *testing.T, opts ...Option) (base.World, *Control) {
 func WorldToChange(t *testing.T, why WhyChange, opts ...Option) (base.World, *Control) {
 	t.Helper()
 	owes(t, why.word, why.says)
-	return World(t, opts...)
+	w, c := World(t, opts...)
+	sayOver(t, w)
+	return w, c
 }
 
 func configOf(opts []Option) (cfg config) {
@@ -164,8 +167,9 @@ func worldOf(t *testing.T, root string, cfg config, above ...string) (base.World
 	t.Helper()
 	home := t.TempDir() // beside the root, never in it; it goes after what a verb left for its exit has run
 	exits := base.NewExits()
-	out := func() {}
+	out, g := func() {}, guardOf(t)
 	t.Cleanup(func() {
+		g.listUnused()
 		for _, p := range exits.Run() {
 			t.Errorf("panic at exit: %s", p)
 		}
@@ -174,11 +178,11 @@ func worldOf(t *testing.T, root string, cfg config, above ...string) (base.World
 	if own, err := filepath.EvalSymlinks(filepath.Dir(home)); err == nil {
 		above = append(above, own)
 	}
-	w, c, err := worldOver(root, home, cfg, exits, guardOf(t).run, above...)
+	w, c, err := worldOver(root, home, cfg, exits, g.run, above...)
 	if err != nil {
 		t.Fatalf("basetest: %v", err)
 	}
-	out = c.out
+	out, c.word = c.out, g.word
 	return w, c
 }
 
@@ -210,6 +214,7 @@ func worldOver(root, home string, cfg config, exits *base.Exits, judge func(func
 		stdin:  &bytes.Buffer{},
 		stdout: &lockedBuffer{},
 		stderr: &lockedBuffer{},
+		word:   &word{},
 	}
 	alive := func(p int) (time.Time, bool) {
 		c.mu.Lock()

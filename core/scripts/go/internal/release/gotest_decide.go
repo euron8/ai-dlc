@@ -1,6 +1,10 @@
 package release
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
 
 // goTestAsk divides the words of `release go-test`: the flags, handed to every `go test`, the packages, and -all, which is the verb's own.
 // No package named is every package of the module.
@@ -33,3 +37,21 @@ func goTestAsk(args []string) (flags, packages []string, all bool, err error) {
 // With -count=1 no result comes from go's own cache, which does not know what a program read that a test started. What need not run again is
 // goPasses' to say.
 var goTestWords = []string{"test", "-count=1", "-p", "1", "-timeout=0", "-json"}
+
+// goTestWork is the kind of the directory for temporary files that a package's go gets. A go that TERM or KILL ends leaves its go-build* there,
+// and the verb removes the whole.
+const goTestWork = "work"
+
+// goTestOwnWork says whether a path is a goTestWork directory of the run whose files begin with aside.
+func goTestOwnWork(aside, at string) bool {
+	name, own := strings.CutPrefix(at, aside)
+	return own && aside != "" && !strings.Contains(name, "/") && strings.HasSuffix(name, "."+goTestWork)
+}
+
+// goTestKeepsWork says whether the caller asks go to keep its directory, and to name it. Then go makes it where it does without this verb.
+func goTestKeepsWork(flags []string) bool {
+	return slices.ContainsFunc(flags, func(f string) bool {
+		name, value, _ := strings.Cut(strings.TrimLeft(f, "-"), "=")
+		return name == "work" && !slices.Contains([]string{"0", "f", "F", "false", "FALSE", "False"}, value)
+	})
+}

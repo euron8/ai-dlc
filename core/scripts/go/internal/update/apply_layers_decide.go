@@ -40,6 +40,9 @@ func (r applyForms) next(form string, more ...string) string {
 	if r.Back != "" && form == applyNextApply {
 		back := r.Back
 		r.Back = ""
+		if back[0] != '`' { // no command, so it does not follow a "run"
+			return r.next(form, more...) + " (first " + back + ")"
+		}
 		return back + ", then " + r.next(form, more...)
 	}
 	args := append([]string{r.Base, r.Theirs}, more...)

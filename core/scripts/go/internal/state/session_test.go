@@ -2,6 +2,7 @@ package state
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,26 +34,83 @@ func sessionTestHome(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 }
 
-// sessionTestWorld is a World whose commands commit under a made-up name, with one commit in it.
-func sessionTestWorld(t *testing.T, opts ...basetest.Option) (base.World, *basetest.Control) {
-	t.Helper()
-	sessionTestHome(t)
-	w, c := basetest.World(t, opts...)
-	return sessionTestFirst(t, w), c
+// The states the session tests begin from: a project with one commit, in each layout, and the one of the remedy (session_blocked_test.go).
+var (
+	sessionTestOne          = basetest.Prepare(sessionTestFirst)
+	sessionTestOneInstalled = basetest.Prepare(sessionTestFirst, basetest.Installed())
+	sessionTestOneRemote    = basetest.Prepare(func(m *basetest.Making) error { return errors.Join(sessionTestFirst(m), sessionTestRemote(m)) })
+
+	// sessionTestStory has a linked worktree on the branch story.
+	sessionTestStory = basetest.Prepare(func(m *basetest.Making) error {
+		return errors.Join(sessionTestFirst(m), sessionTestGits(m.World, []string{"worktree", "add", "-q", "-b", "story", m.Place("story")}))
+	})
+)
+
+// sessionTestRemote names a remote that is nowhere.
+func sessionTestRemote(m *basetest.Making) error {
+	return sessionTestGits(m.World, []string{"remote", "add", "o", "/nowhere"})
 }
 
-// sessionTestFirst gives a World its made-up name and its first commit.
-func sessionTestFirst(t *testing.T, w base.World) base.World {
+func sessionTestFirst(m *basetest.Making) error {
+	return sessionTestCommit(m.World, "first", map[string]string{"work.txt": "one\n"})
+}
+
+// sessionTestCommit writes files into the project of w and commits all that is there, ignored or not.
+func sessionTestCommit(w base.World, message string, files map[string]string) error {
+	if err := sessionTestFiles(w, files); err != nil {
+		return err
+	}
+	return sessionTestGits(w, []string{"add", "-A", "-f"}, []string{"commit", "-q", "-m", message})
+}
+
+func sessionTestFiles(w base.World, files map[string]string) error {
+	for rel, text := range files {
+		at := filepath.Join(w.Root, rel)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(at), 0o755), os.WriteFile(at, []byte(text), 0o644)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sessionTestGits runs git in the project of w, one command after another, for a preparation, which has no test to fail.
+func sessionTestGits(w base.World, commands ...[]string) error {
+	for _, args := range commands {
+		if out := base.Git(w, w.Root, append(strings.Fields(sessionTestID), args...)...); out.Err != nil || out.Exit != 0 {
+			return fmt.Errorf("git %q: %v exit %d: %s", args, out.Err, out.Exit, out.Stderr)
+		}
+	}
+	return nil
+}
+
+// sessionTestWorld is a World over a copy of sessionTestOne, whose commands commit under a made-up name.
+func sessionTestWorld(t *testing.T, opts ...basetest.Option) (base.World, *basetest.Control) {
 	t.Helper()
+	return sessionTestCopy(t, sessionTestOne, opts...)
+}
+
+// sessionTestWorldToChange is the same for a test that changes the repository with git, and says why.
+func sessionTestWorldToChange(t *testing.T, made *basetest.Prepared, why basetest.WhyChange, opts ...basetest.Option) (base.World, *basetest.Control) {
+	t.Helper()
+	sessionTestHome(t)
+	w, c, _ := made.CopyToChange(t, why, opts...)
+	return sessionTestNamed(w), c
+}
+
+func sessionTestCopy(t *testing.T, made *basetest.Prepared, opts ...basetest.Option) (base.World, *basetest.Control) {
+	t.Helper()
+	sessionTestHome(t)
+	w, c, _ := made.Copy(t, opts...)
+	return sessionTestNamed(w), c
+}
+
+func sessionTestNamed(w base.World) base.World {
 	run := w.Run
 	w.Run = func(c base.Cmd) base.Out {
 		c.Env = append([]string{"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid",
 			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid"}, c.Env...)
 		return run(c)
 	}
-	syncTestPut(t, w, "work.txt", "one\n")
-	sessionTestGit(t, w, "add", "-A")
-	sessionTestGit(t, w, "commit", "-q", "-m", "first")
 	return w
 }
 
@@ -192,7 +250,7 @@ func sessionTestHooks(t *testing.T, w base.World, name, body string) {
 }
 
 func TestSessionHandoffCommit(t *testing.T) {
-	w, c := sessionTestWorld(t)
+	w, c := sessionTestWorldToChange(t, sessionTestOne, basetest.BetweenRuns)
 	head := func() string { return sessionTestGit(t, w, "rev-parse", "HEAD") }
 	first := head()
 	sessionTestWant(t, "a clean tree", SessionHandoffCommit(w, nil), 0, sessionNothingToCommit)
@@ -287,10 +345,10 @@ func TestSessionHandoffCommitBelowTheTop(t *testing.T) {
 
 // From a second worktree of the repository the commit is that worktree's own.
 func TestSessionHandoffCommitWorktree(t *testing.T) {
-	w, _ := sessionTestWorld(t)
-	first := sessionTestGit(t, w, "rev-parse", "HEAD")
-	tree := filepath.Join(t.TempDir(), "story")
-	sessionTestGit(t, w, "worktree", "add", "-q", "-b", "story", tree)
+	sessionTestHome(t)
+	w, _, places := sessionTestStory.Copy(t)
+	w = sessionTestNamed(w)
+	first, tree := sessionTestGit(t, w, "rev-parse", "HEAD"), places["story"]
 	seat := w
 	seat.Root, seat.Cwd, seat.FS = tree, tree, base.OSFS(tree)
 	syncTestPut(t, seat, "story.txt", "x\n")
@@ -316,7 +374,7 @@ func sessionTestHides(run func(base.Cmd) base.Out) func(base.Cmd) base.Out {
 
 // What git's configuration hides is work all the same, and remotes git does not list do not hold a handoff.
 func TestSessionHandoffGitAnswers(t *testing.T) {
-	w, c := sessionTestWorld(t)
+	w, c := sessionTestWorldToChange(t, sessionTestOne, basetest.BetweenRuns)
 	w.Run = sessionTestHides(w.Run)
 	syncTestPut(t, w, "new.txt", "x\n")
 	if dirty, ok := SessionCommitArm(w); !ok || len(dirty) != 1 || dirty[0] != "?? new.txt" {
@@ -365,9 +423,8 @@ func sessionTestState(t *testing.T, w base.World) string {
 }
 
 func TestSessionHandoffFinish(t *testing.T) {
-	w, c := sessionTestWorld(t)
-	remote := t.TempDir()
-	sessionTestGit(t, w, "init", "-q", "--bare", remote)
+	w, c := sessionTestWorldToChange(t, sessionTestOne, basetest.BetweenRuns)
+	remote := basetest.EmptyBareAtToChange(t, w, filepath.Join(t.TempDir(), "remote"), basetest.BetweenRuns)
 	if err := record.HandoffEnter(w); err != nil {
 		t.Fatal(err)
 	}

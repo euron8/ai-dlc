@@ -3,6 +3,7 @@ package release
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strconv"
 	"strings"
@@ -268,6 +269,9 @@ func (t *goTester) listMakers() {
 // plan makes the queue: the packages without a pass that still holds. It says which do not run and why the others do.
 func (t *goTester) plan(packages []string) {
 	t.queue = packages
+	if t.W.AtExit != nil { // a run that a signal stops leaves nothing: this runs when the groups of its commands are gone
+		t.W.AtExit(func(base.World) { t.clear(packages) })
+	}
 	if t.bare != "" {
 		t.tell("%s: every package runs, and no pass is kept", t.bare)
 		return
@@ -277,9 +281,6 @@ func (t *goTester) plan(packages []string) {
 		t.tell("the commit is not known: %v", err)
 	}
 	t.commit = commit
-	if t.W.AtExit != nil { // a run that a signal stops leaves nothing
-		t.W.AtExit(func(base.World) { t.clear(packages) })
-	}
 	if t.passes, err = newGoPasses(t.W, t.Common, t.env, packages, t.commit); err != nil {
 		t.tell("every package runs, and no pass is kept: %v", err)
 		return
@@ -311,12 +312,19 @@ func (t *goTester) plan(packages []string) {
 
 // goTest is one package's go test. It has no limit on its time: it is stopped when it has written nothing for goTestSilence, and is then a
 // package that failed, with Exit -1, which names the tests that had not ended. What its tests start and read is written down beside the
-// build cache; where that cannot be, they run all the same and leave no pass.
+// build cache; where that cannot be, they run all the same and leave no pass. There too lies the
+// directory for temporary files that go gets; where that cannot be made, go has the caller's. It is not GOTMPDIR, which package testing obeys
+// too: a test's directory would not lie where basetest puts the others of its process.
 func (t *goTester) goTest(pkg string) base.Out {
 	argv := append(append([]string{"go"}, goTestWords...), goTestHanded(t.flags)...)
-	argv, env := append(argv, pkg), t.env
+	argv, env := append(argv, pkg), slices.Clone(t.env)
+	// What another run left at that name goes first, so that go does not write through a link. A place that is not there is not made.
+	place, err := t.W.FS.Stat(t.aside[:strings.LastIndex(t.aside, "/")])
+	if work := t.file(pkg, goTestWork); err == nil && place.IsDir && !goTestKeepsWork(t.flags) && t.dropWork(work) == nil && t.W.FS.Mkdir(work, 0o700) == nil {
+		env = append(slices.DeleteFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "TMPDIR=") }), "TMPDIR="+work)
+	}
 	if starts := t.file(pkg, "starts"); t.bare == "" && t.W.FS.WriteFile(starts, base.StartsHead(t.W.Root), 0o644) == nil {
-		env = append(slices.Clone(env), base.StartsFileEnv+"="+starts)
+		env = append(env, base.StartsFileEnv+"="+starts)
 		argv = append(argv, "-args", "-test.testlogfile="+t.file(pkg, goTestLogs[0]))
 	}
 	var silent time.Time // since when it is being stopped
@@ -368,7 +376,44 @@ func (t *goTester) clear(packages []string) {
 		for _, kind := range append([]string{"starts"}, goTestLogs...) {
 			t.W.FS.Remove(t.file(pkg, kind))
 		}
+		if err := t.dropWork(t.file(pkg, goTestWork)); err != nil {
+			t.tell("the temporary directory of %s stays: %v", pkg, err)
+		}
 	}
+}
+
+// dropWork removes a goTestWork directory of this run with all that is in it, and no other path.
+func (t *goTester) dropWork(at string) error {
+	if !goTestOwnWork(t.aside, at) {
+		return fmt.Errorf("%s is not a temporary directory of this run", at)
+	}
+	return goTestRemove(t.W.FS, at)
+}
+
+// goTestRemove removes what is at a path, a directory with all that is in it and a link as a link. Nothing there is no error.
+// What cannot be removed does not keep the rest.
+func goTestRemove(files base.FS, at string) error {
+	is, err := files.Lstat(at)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if is.IsDir && !is.IsLink {
+		names, err := files.ReadDir(at)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		var stay []error
+		for _, name := range names {
+			stay = append(stay, goTestRemove(files, at+"/"+name))
+		}
+		if err := errors.Join(stay...); err != nil {
+			return err
+		}
+	}
+	return files.Remove(at)
 }
 
 func (t *goTester) sayEnd() {

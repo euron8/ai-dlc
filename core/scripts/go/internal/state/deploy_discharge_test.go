@@ -171,7 +171,7 @@ func TestDeployDischargeReleased(t *testing.T) {
 
 func TestDeployPvc(t *testing.T) {
 	basetest.Beside(t)
-	k := retroNew(t)
+	k := retroNewToChange(t, basetest.BetweenRuns)
 	k.put("a", "1")
 	squash := k.commit("sprint")
 	k.remote()

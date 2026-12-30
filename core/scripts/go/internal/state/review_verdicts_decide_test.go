@@ -20,12 +20,11 @@ func TestReviewVerdictsArgs(t *testing.T) {
 	}{
 		{[]string{"a"}, "1", []string{"a"}},
 		{[]string{"--gate", "2", "a", "b"}, "2", []string{"a", "b"}},
-		{[]string{"--gate", "both", "a"}, "both", []string{"a"}},
 		{[]string{"--gate", "1", "--gate", "2", "a"}, "2", []string{"a"}},
 		{[]string{"--", "./-a", "b-c", "d/-e"}, "1", []string{"./-a", "b-c", "d/-e"}},
 		{[]string{"--", "-a"}, "", nil}, {[]string{"a", "-b"}, "", nil}, {[]string{"a", "--gate"}, "", nil},
 		{nil, "", nil}, {[]string{"--gate", "1"}, "", nil}, {[]string{"--gate"}, "", nil}, {[]string{"--"}, "", nil},
-		{[]string{"--gate", "3", "a"}, "", nil}, {[]string{"--gate", "", "a"}, "", nil}, {[]string{"--gate=1", "a"}, "", nil},
+		{[]string{"--gate", "3", "a"}, "", nil}, {[]string{"--gate", "both", "a"}, "", nil}, {[]string{"--gate", "", "a"}, "", nil}, {[]string{"--gate=1", "a"}, "", nil},
 		{[]string{"-x", "a"}, "", nil}, {[]string{"-"}, "", nil},
 	} {
 		gate, files, problem := reviewVerdictsArgs(c.args)
@@ -39,11 +38,18 @@ func TestReviewVerdictsArgs(t *testing.T) {
 func reviewVerdictsWorld(t *testing.T, opts ...basetest.Option) (base.World, *basetest.Control) {
 	t.Helper()
 	w, c := basetest.World(t, opts...)
-	k := &retroKit{t: t, w: w}
-	for _, name := range []string{"skills/ai-dlc/steps/gate-validation", "team-roles/code-reviewer", "team-roles/qa"} {
-		k.shipped("core/" + name + ".md")
-	}
+	reviewVerdictsShip(t, w)
 	return w, c
+}
+
+var reviewVerdictsShipped = []string{"core/skills/ai-dlc/steps/gate-validation" + ".md", "core/team-roles/code-reviewer" + ".md", "core/team-roles/qa" + ".md"}
+
+func reviewVerdictsShip(t *testing.T, w base.World) {
+	t.Helper()
+	k := &retroKit{t: t, w: w}
+	for _, name := range reviewVerdictsShipped {
+		k.shipped(name)
+	}
 }
 
 // Must-not 24, 27: which line is a verdict line, which value is read from it and what is refused; and the gate
@@ -51,15 +57,13 @@ func reviewVerdictsWorld(t *testing.T, opts ...basetest.Option) (base.World, *ba
 func TestReviewVerdictsJudge(t *testing.T) {
 	w, _ := reviewVerdictsWorld(t)
 	w.Stdout = io.Discard
-	rules := map[string][]reviewVerdictsRule{}
-	for _, gate := range []string{"1", "2", "both"} {
-		for _, g := range reviewVerdictsGates(gate) {
-			r, err := round.MergeVerdictRulesOf(w, g[1])
-			if err != nil {
-				t.Fatal(err)
-			}
-			rules[gate] = append(rules[gate], reviewVerdictsRule{g[0], r})
+	rules := map[string]reviewVerdictsRule{}
+	for _, gate := range []string{"1", "2"} {
+		r, err := round.MergeVerdictRulesOf(w, reviewVerdictsGateName(gate))
+		if err != nil {
+			t.Fatal(err)
 		}
+		rules[gate] = reviewVerdictsRule{gate, r}
 	}
 	const (
 		set  = "which is not one of"
@@ -80,7 +84,7 @@ func TestReviewVerdictsJudge(t *testing.T) {
 		{"Verdict: NEEDS_REWORK\n", "2", "", "value 'NEEDS_REWORK' does not pass gate 2"},
 		{"Verdict: BLOCKED\n", "1", "", "value 'BLOCKED' does not pass gate 1"},
 		{"Verdict: APPROVED\n", "2", "", set}, {"Verdict: PASS\n", "1", "", set}, {"Verdict: PASS-pending-PVC x\n", "2", "", "'PASS-pending-PVC'"},
-		{"Verdict: APPROVED\n", "both", "", set}, {"Verdict: PASS\n", "both", "", set}, {"Verdict: NEEDS_REWORK\n", "both", "", "does not pass gate 1"},
+		{"Verdict: NEEDS_REWORK\n", "1", "", "value 'NEEDS_REWORK' does not pass gate 1"},
 		{"Verdict: PASS;\n", "2", "", set}, {"Verdict: PASSed\n", "2", "", set}, {"Verdict: PASS\u00e9\n", "2", "", set}, {"Verdict: PASS\u00a0x\n", "2", "", set},
 		{"Verdict: (PASS)\n", "2", "", set}, {"Verdict: pass\n", "2", "", set}, {"Verdict:: PASS\n", "2", "", set}, {"## Verdict\n\u00a0\nPASS\n", "2", "", set},
 		{"## Verdict\r\n\r\nPASS\r\n", "2", "", set}, {"Verdict: PASS\r\n", "2", "", set},
@@ -102,12 +106,9 @@ func TestReviewVerdictsJudge(t *testing.T) {
 		if value != c.value || (reason == "") != (c.reason == "") || !strings.Contains(reason, c.reason) {
 			t.Errorf("%q at %s: %q %q", c.text, c.gate, value, reason)
 		}
-		if c.gate == "both" {
-			continue
-		}
 		reviewSeatsWrite(t, w, map[string]string{"f.md": c.text})
-		read := round.MergeReadVerdict(w, "f.md", reviewVerdictsGates(c.gate)[0][1])
-		if passes := read.Exit == 0 && rules[c.gate][0].Passes(read.Values["verdict"]); passes != (reason == "") {
+		read := round.MergeReadVerdict(w, "f.md", reviewVerdictsGateName(c.gate))
+		if passes := read.Exit == 0 && rules[c.gate].Passes(read.Values["verdict"]); passes != (reason == "") {
 			t.Errorf("%q at %s: the gate transition's reader says %+v, this verb %q", c.text, c.gate, read, reason)
 		}
 	}

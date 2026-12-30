@@ -95,12 +95,10 @@ func TestJoinCovLinkedRootDocument(t *testing.T) {
 // Must-not 48: a join run in a second worktree of a repository reads and writes that worktree alone.
 func TestJoinCovSecondWorktree(t *testing.T) {
 	basetest.Beside(t)
-	s := joinTestNew(t)
-	git := &joinSeatScene{t: t, w: s.w}
-	git.git(1000, "commit", "-q", "--allow-empty", "-m", "x")
-	main := s.w
 	wt := t.TempDir() + "/wt"
-	git.git(1000, "worktree", "add", "-q", "--detach", wt)
+	main, c := mergeMadeOf(map[string]string{"a": "a\n"}, nil, false).copy(t, wt, []basetest.WhyChange{basetest.BetweenRuns})
+	s := joinTestOver(t, main, c)
+	git := &joinSeatScene{t: t, w: main}
 	real, err := base.PhysicalPath(main.FS, main.Cwd, wt)
 	if err != nil {
 		t.Fatal(err)

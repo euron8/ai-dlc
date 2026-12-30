@@ -2,6 +2,7 @@ package state
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,8 +31,17 @@ type storyTransitionFx struct {
 
 func newStoryTransitionFx(t *testing.T, opts ...basetest.Option) *storyTransitionFx {
 	t.Helper()
-	w, c := basetest.World(t, opts...)
-	f := &storyTransitionFx{t: t, c: c}
+	f := storyTransitionAlone(t)
+	f.over(basetest.World(t, opts...))
+	if err := storyTransitionSnapshot(f.w); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// over puts the project under the test: every command it starts is written down, and gh is answered here.
+func (f *storyTransitionFx) over(w base.World, c *basetest.Control) {
+	f.c = c
 	run := w.Run
 	w.Run = func(cmd base.Cmd) base.Out {
 		f.runs = append(f.runs, strings.Join(cmd.Argv, " "))
@@ -49,6 +59,12 @@ func newStoryTransitionFx(t *testing.T, opts ...basetest.Option) *storyTransitio
 		return run(cmd)
 	}
 	f.w = w
+}
+
+// storyTransitionAlone registers the stand-ins. The preparations below need them too: they are built while a test holds them.
+func storyTransitionAlone(t *testing.T) *storyTransitionFx {
+	t.Helper()
+	f := &storyTransitionFx{t: t}
 	basetest.Stub(t, "check snapshot-conservation", func(base.World, []string) base.Result { return base.Result{} })
 	basetest.Stub(t, "check held-stories", func(w base.World, _ []string) base.Result {
 		w.Stdout.Write([]byte(f.held))
@@ -60,13 +76,17 @@ func newStoryTransitionFx(t *testing.T, opts ...basetest.Option) *storyTransitio
 		}
 		return base.Result{Values: map[string]string{"tokens": "1", "budget": "100000", "ceiling": "200000", "bytes_per_token": "4"}}
 	})
+	return f
+}
+
+func storyTransitionSnapshot(w base.World) error {
 	if err := os.MkdirAll(record.OutputDir(w), 0o755); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	if res := record.SnapshotUpdate(w, []string{"--init", "step-01.md", "3"}); res.Exit != 0 {
-		t.Fatalf("no snapshot: %s", c.Stderr())
+		return fmt.Errorf("no snapshot: exit %d %v", res.Exit, res.Findings)
 	}
-	return f
+	return nil
 }
 
 func (f *storyTransitionFx) put(path, text string) {
@@ -106,15 +126,16 @@ func (f *storyTransitionFx) run(verb func(base.World, []string) base.Result, arg
 	return res, f.c.Stdout()[o:], f.c.Stderr()[e:]
 }
 
+// storyTransitionElsewhere is another repository, with one commit and a branch of its own checked out.
+var storyTransitionElsewhere = basetest.Prepare(func(m *basetest.Making) error {
+	return errors.Join(sessionTestCommit(m.World, "other", map[string]string{"b": "other\n"}), sessionTestGits(m.World, []string{"checkout", "-q", "-b", "elsewhere"}))
+})
+
 // under calls a verb with the variables a git hook of another repository exports, and checks that repository after,
 // and that every git the verb started drops each variable that names a repository or a part of one.
 func (f *storyTransitionFx) under(verb func(base.World, []string) base.Result, args ...string) (res base.Result, stdout, stderr string) {
 	f.t.Helper()
-	o, _ := basetest.World(f.t)
-	f.put(o.Root+"/b", "other\n")
-	f.git(o.Root, "add", "b")
-	f.git(o.Root, "commit", "-q", "-m", "other")
-	f.git(o.Root, "checkout", "-q", "-b", "elsewhere")
+	o, _, _ := storyTransitionElsewhere.Copy(f.t)
 	look := func() string {
 		return f.git(o.Root, "for-each-ref") + f.git(o.Root, "rev-parse", "HEAD") + f.git(o.Root, "worktree", "list") + f.git(o.Root, "status", "--porcelain", "--ignored")
 	}
@@ -288,16 +309,80 @@ type storyTransitionTree struct {
 	head                  string
 }
 
+// The states of a story to move: its project's own checkout is the story's worktree, or a linked one is.
+var (
+	storyTransitionOne               = basetest.Prepare(storyTransitionFirst)
+	storyTransitionTwoTrees          = basetest.Prepare(storyTransitionBeside)
+	storyTransitionTwoTreesInstalled = basetest.Prepare(storyTransitionBeside, basetest.Installed())
+)
+
+func storyTransitionBeside(m *basetest.Making) error {
+	return errors.Join(storyTransitionFirst(m), sessionTestGits(m.World, []string{"worktree", "add", "-q", "--detach", m.Place("wt")}))
+}
+
+func storyTransitionFirst(m *basetest.Making) error {
+	w := m.World
+	if err := storyTransitionSnapshot(w); err != nil {
+		return err
+	}
+	text, err := os.ReadFile("../../../../schemas/sprint-status.json")
+	if err != nil {
+		return err
+	}
+	at, _ := record.OursPath(w, "core/schemas/sprint-status.json") // the next question reads it
+	if err := errors.Join(os.MkdirAll(filepath.Dir(at), 0o755), os.WriteFile(at, text, 0o644)); err != nil {
+		return err
+	}
+	dir, err := record.SprintStoriesDir(w, 3)
+	if err != nil {
+		return err
+	}
+	head := "---\n" + storyTransitionStatus + "review\n---\n\n# Story\n"
+	files := map[string]string{"other": "x\n", dir + "/story-1-1-a.md": head, dir + "/story-1-10-b.md": head}
+	for _, v := range record.SprintViews {
+		files[strings.TrimPrefix(record.SprintViewPath(w.Root, v), w.Root+"/")] = "sprint: 3\n" + storyTransitionStatus + "in_progress\nstories:\n" +
+			"  one:\n    " + storyTransitionStatus + "in-progress\n    file: story-1-1-a.md\n" +
+			"  ten:\n    " + storyTransitionStatus + "in-progress\n    file: story-1-10-b.md\n"
+	}
+	return sessionTestCommit(w, "one", files)
+}
+
 // newStoryTransitionTree is a project whose story has a linked worktree of its own.
 func newStoryTransitionTree(t *testing.T, opts ...basetest.Option) *storyTransitionTree {
 	t.Helper()
-	f := newStoryTransitionOneTree(t, opts...)
-	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	return storyTransitionCopy(t, storyTransitionTwoTrees, opts...)
+}
+
+func storyTransitionCopy(t *testing.T, made *basetest.Prepared, opts ...basetest.Option) *storyTransitionTree {
+	t.Helper()
+	f := storyTransitionAlone(t)
+	w, c, places := made.Copy(t, opts...)
+	f.over(w, c)
+	return f.tree(places)
+}
+
+// storyTransitionToChange is storyTransitionCopy for a test that changes the repository with git, and says why.
+func storyTransitionToChange(t *testing.T, made *basetest.Prepared, why basetest.WhyChange, opts ...basetest.Option) *storyTransitionTree {
+	t.Helper()
+	f := storyTransitionAlone(t)
+	w, c, places := made.CopyToChange(t, why, opts...)
+	f.over(w, c)
+	return f.tree(places)
+}
+
+func (f *storyTransitionFx) tree(places basetest.Places) *storyTransitionTree {
+	f.t.Helper()
+	dir, err := record.SprintStoriesDir(f.w, 3)
 	if err != nil {
-		t.Fatal(err)
+		f.t.Fatal(err)
 	}
-	f.git("", "worktree", "add", "-q", "--detach", tmp+"/wt")
-	return f.in(tmp + "/wt")
+	wt := f.w.Root
+	if linked, there := places["wt"]; there {
+		wt = linked
+	}
+	return &storyTransitionTree{storyTransitionFx: f, wt: wt,
+		impl: record.SprintViewPath(wt, record.SprintImplementation), plan: record.SprintViewPath(wt, record.SprintPlanning),
+		story: wt + "/" + dir + "/story-1-1-a.md", head: f.git(wt, "rev-parse", "HEAD")}
 }
 
 // in is the project with dir as the story's worktree.
@@ -306,47 +391,14 @@ func (f *storyTransitionTree) in(dir string) *storyTransitionTree {
 	return &storyTransitionTree{storyTransitionFx: f.storyTransitionFx, wt: dir, impl: at(f.impl), plan: at(f.plan), story: at(f.story), head: f.head}
 }
 
-// newStoryTransitionOneTree is that project with its own checkout as the story's worktree.
-func newStoryTransitionOneTree(t *testing.T, opts ...basetest.Option) *storyTransitionTree {
-	t.Helper()
-	f := newStoryTransitionFx(t, opts...)
-	const schema = "core/schemas/sprint-status.json"
-	text, err := os.ReadFile("../../../../schemas/sprint-status.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, _ := record.OursPath(f.w, schema)
-	f.put(p, string(text))
-	dir, err := record.SprintStoriesDir(f.w, 3)
-	if err != nil {
-		t.Fatal(err)
-	}
-	view := "sprint: 3\n" + storyTransitionStatus + "in_progress\nstories:\n" +
-		"  one:\n    " + storyTransitionStatus + "in-progress\n    file: story-1-1-a.md\n" +
-		"  ten:\n    " + storyTransitionStatus + "in-progress\n    file: story-1-10-b.md\n"
-	for _, v := range record.SprintViews {
-		f.put(record.SprintViewPath(f.w.Root, v), view)
-	}
-	head := func(status string) string { return "---\n" + storyTransitionStatus + status + "\n---\n\n# Story\n" }
-	f.put(f.w.Root+"/"+dir+"/story-1-1-a.md", head("review"))
-	f.put(f.w.Root+"/"+dir+"/story-1-10-b.md", head("review"))
-	f.put(f.w.Root+"/other", "x\n")
-	f.git("", "add", "-A")
-	f.git("", "commit", "-q", "-m", "one")
-	wt := f.w.Root
-	return &storyTransitionTree{storyTransitionFx: f, wt: wt,
-		impl: record.SprintViewPath(wt, record.SprintImplementation), plan: record.SprintViewPath(wt, record.SprintPlanning),
-		story: wt + "/" + dir + "/story-1-1-a.md", head: f.git(wt, "rev-parse", "HEAD")}
-}
-
 func (f *storyTransitionTree) sync(id string) (base.Result, string, string) {
 	return f.run(StoryTransition, id, "in-progress", "review", "dev", "--worktree", f.wt)
 }
 
 // Must-not 11, 14
 func TestStoryTransitionWorktree(t *testing.T) {
-	for _, opts := range [][]basetest.Option{nil, {basetest.Installed()}} {
-		f := newStoryTransitionTree(t, opts...)
+	for _, made := range []*basetest.Prepared{storyTransitionTwoTrees, storyTransitionTwoTreesInstalled} {
+		f := storyTransitionToChange(t, made, basetest.OnlyThisTest)
 		f.settings(storyTransitionFires)
 		f.put(f.wt+"/other", "staged\n")
 		f.git(f.wt, "add", "other")
@@ -377,7 +429,7 @@ func TestStoryTransitionWorktree(t *testing.T) {
 // A caller whose GIT_DIR names another repository, or none, is refused with nothing written: no view, commit or
 // snapshot row. The git directory of the worktree named, as a hook run in it exports it, changes nothing. Must-not 11
 func TestStoryTransitionWorktreeInheritedGit(t *testing.T) {
-	f := newStoryTransitionTree(t)
+	f := storyTransitionToChange(t, storyTransitionTwoTrees, basetest.BetweenRuns)
 	snap := f.snap()
 	untouched := func(name, want string, res base.Result, errOut string) {
 		t.Helper()
@@ -424,7 +476,7 @@ func TestStoryTransitionWorktreeRelative(t *testing.T) {
 
 // A story file whose name git could read as a pattern is refused, with a neighbour the pattern matches and without.
 func TestStoryTransitionWorktreeStoryNameIsAPattern(t *testing.T) {
-	f := newStoryTransitionTree(t)
+	f := storyTransitionToChange(t, storyTransitionTwoTrees, basetest.OnlyThisTest)
 	name := strings.TrimSuffix(f.story, "-a.md") + "-[x].md"
 	f.git(f.wt, "mv", f.story, name)
 	for _, p := range []string{f.impl, f.plan} {
@@ -474,19 +526,19 @@ func TestStoryTransitionWorktreeLinks(t *testing.T) {
 	}
 	dir := func(p string) string { return p[:strings.LastIndex(p, "/")] }
 
-	f := newStoryTransitionTree(t)
+	f := storyTransitionToChange(t, storyTransitionTwoTrees, basetest.OnlyThisTest)
 	link(f, f.story, dir(f.story)+"/real.md")
 	refused("the story file", f, f.story)
 	f.put(dir(f.story)+"/real.md", f.get(f.story)+"an edit\n")
 	refused("the story file, its target edited", f, f.story)
 
-	f = newStoryTransitionTree(t)
+	f = storyTransitionToChange(t, storyTransitionTwoTrees, basetest.OnlyThisTest)
 	link(f, dir(f.story), f.wt+"/real")
 	f.put(f.story, f.get(f.story)+"an edit\n")
 	refused("the story file's directory", f, dir(f.story))
 
 	for _, view := range record.SprintViews {
-		f = newStoryTransitionTree(t)
+		f = storyTransitionToChange(t, storyTransitionTwoTrees, basetest.OnlyThisTest)
 		p := record.SprintViewPath(f.wt, view)
 		link(f, p, f.wt+"/real")
 		refused("the "+view+" view", f, p)
@@ -527,7 +579,7 @@ func TestStoryTransitionWorktreeNoRegularFile(t *testing.T) {
 		}
 	}
 	// A directory where the planning view goes, committed, so git reports no change in it.
-	f := newStoryTransitionTree(t)
+	f := storyTransitionToChange(t, storyTransitionTwoTrees, basetest.OnlyThisTest)
 	if err := os.Remove(f.plan); err != nil {
 		t.Fatal(err)
 	}
@@ -546,7 +598,7 @@ func TestStoryTransitionWorktreeNoRegularFile(t *testing.T) {
 // Must-not 11: a view that cannot be looked at is refused and named, with an edit in it or not; one that is not
 // there, or that a plain file on the way rules out, is no view to sync.
 func TestStoryTransitionWorktreeViewUnseen(t *testing.T) {
-	f := newStoryTransitionTree(t)
+	f := storyTransitionToChange(t, storyTransitionTwoTrees, basetest.BetweenRuns)
 	f.put(f.plan, f.get(f.plan)+"# hand\n")
 	snap, impl, had := f.snap(), f.get(f.impl), f.w.FS
 	f.w.FS = storyTransitionBrokenFS{FS: had, look: f.plan}
@@ -580,7 +632,7 @@ func TestStoryTransitionWorktreeViewUnseen(t *testing.T) {
 
 // Must-not 9, 11, 12
 func TestStoryTransitionWorktreeRefusals(t *testing.T) {
-	f := newStoryTransitionTree(t)
+	f := storyTransitionToChange(t, storyTransitionTwoTrees, basetest.BetweenRuns)
 	snap, impl, plan, story := f.snap(), f.get(f.impl), f.get(f.plan), f.get(f.story)
 	refused := func(name, id, dir, want string) {
 		t.Helper()
@@ -654,7 +706,7 @@ func TestStoryTransitionWorktreeFailures(t *testing.T) {
 			t.Errorf("%s: a row or a commit was made, or the views are not named: %q", name, errOut)
 		}
 	}
-	f := newStoryTransitionTree(t)
+	f := storyTransitionToChange(t, storyTransitionTwoTrees, basetest.OnlyThisTest)
 	f.put(f.story, "# no status\n")
 	f.git(f.wt, "commit", "-q", "-am", "no status")
 	f.head = f.git(f.wt, "rev-parse", "HEAD")
@@ -765,7 +817,7 @@ func TestStoryTransitionWorktreeWrittenBeside(t *testing.T) {
 		{"another file", "", func(f *storyTransitionTree) string { return f.wt + "/other" },
 			func(f *storyTransitionTree) { afterStatus(f, add(f, f.wt+"/other")) }},
 	} {
-		f := newStoryTransitionOneTree(t)
+		f := storyTransitionCopy(t, storyTransitionOne)
 		c.set(f)
 		snap := f.snap()
 		res, _, errOut := f.sync("1.1")

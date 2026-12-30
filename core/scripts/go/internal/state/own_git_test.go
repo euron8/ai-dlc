@@ -39,10 +39,9 @@ func TestStateRefusesAnothersGitDir(t *testing.T) {
 			return w, c
 		}, SyncIgnore, nil},
 		{"integrate", func(t *testing.T) (base.World, *basetest.Control) {
-			f := storyIntegrateWorld(t)
-			f.branch("story-1", "main", "new.txt", "new\n")
+			f := storyIntegrateCopy(t, storyIntegrateOneStory)
 			return f.w, f.c
-		}, StoryIntegrate, []string{"--onto", "sprint", "story-1"}},
+		}, StoryIntegrate, []string{"--onto", "sprint", "s1"}},
 	} {
 		t.Run(r.name, func(t *testing.T) {
 			w, c := r.world(t)
@@ -100,10 +99,9 @@ func TestSessionHandoffCommitDropsGitVars(t *testing.T) {
 
 // The project's own suite is not git: it sees what the caller set.
 func TestStoryIntegrateSuiteKeepsGitVars(t *testing.T) {
-	f := storyIntegrateWorld(t)
-	f.branch("story-1", "main", "new.txt", "new\n")
+	f := storyIntegrateCopy(t, storyIntegrateOneStory)
 	f.w = basetest.Inherit(f.w, "GIT_PREFIX", "mine/")
-	StoryIntegrate(f.w, []string{"--onto", "sprint", "--suite", `printf '%s' "$GIT_PREFIX" > .git/seen`, "--suite-summary", ".git/summary", "story-1"})
+	StoryIntegrate(f.w, []string{"--onto", "sprint", "--suite", `printf '%s' "$GIT_PREFIX" > .git/seen`, "--suite-summary", ".git/summary", "s1"})
 	if seen, err := os.ReadFile(f.path(".git/seen")); err != nil || string(seen) != "mine/" {
 		t.Errorf("the suite saw %q, %v: %s", seen, err, f.c.Stderr())
 	}
@@ -111,7 +109,7 @@ func TestStoryIntegrateSuiteKeepsGitVars(t *testing.T) {
 
 // The two questions other callers may ask are answered for the project, whatever the caller's GIT_DIR names.
 func TestSessionArmsAskTheProject(t *testing.T) {
-	w, _ := sessionTestWorld(t)
+	w, _ := sessionTestWorldToChange(t, sessionTestOne, basetest.OnlyThisTest)
 	twin := basetest.Twin(t, w)
 	sessionTestGit(t, w, "remote", "add", "origin", "/nowhere/origin.git")
 	in := basetest.Inherit(w, "GIT_DIR", twin)
@@ -128,7 +126,8 @@ func TestSessionArmsAskTheProject(t *testing.T) {
 
 // Check 5 reads the project's branch. The other repository stands on the branch the snapshot names, so it passed.
 func TestSessionPreflightAsksTheProject(t *testing.T) {
-	w, c := sessionTestPreflight(t)
+	sessionTestNoBudget(t)
+	w, c := sessionTestWorldToChange(t, sessionTestSeven, basetest.OnlyThisTest)
 	syncTestPut(t, w, "_bmad-output/pipeline-snapshot.md", sessionTestSnapshot(sessionTestStepLine+"- branch: work/seven\n"+sessionTestGateLine, ""))
 	twin := basetest.Twin(t, w)
 	sessionTestGit(t, w, "checkout", "-q", "-B", "work/other")
@@ -146,7 +145,8 @@ func TestSessionPreflightAsksTheProject(t *testing.T) {
 
 // A capture names the commit its suite ran on. The suite itself keeps the caller's variables.
 func TestSessionCaptureNamesTheProjectsCommit(t *testing.T) {
-	w, c, _, _ := sessionTestAdmit(t)
+	w, c := sessionTestWorldToChange(t, sessionTestOne, basetest.OnlyThisTest)
+	sessionTestAdmission(t, c)
 	twin := basetest.Twin(t, w)
 	sessionTestGit(t, w, "commit", "-q", "--allow-empty", "-m", "ahead")
 	head := sessionTestGit(t, w, "rev-parse", "HEAD")
@@ -175,7 +175,7 @@ func TestStateUndoesInTheProjectsIndex(t *testing.T) {
 	basetest.Beside(t)
 	for _, name := range []string{"GIT_UNREAD", "GIT_INDEX_FILE"} {
 		t.Run("sync artifact-paths, "+name, func(t *testing.T) {
-			x := syncPathsNew(t, syncPathsThree)
+			x := syncPathsCopy(t, syncPathsThreeMade)
 			twin := basetest.Twin(t, x.w)
 			theirs := basetest.Held(t, twin)
 			e, after := base.NewExits(), false
@@ -201,8 +201,7 @@ func TestStateUndoesInTheProjectsIndex(t *testing.T) {
 			}
 		})
 		t.Run("story integrate, "+name, func(t *testing.T) {
-			f := storyIntegrateWorld(t)
-			f.branch("s1", "main", "one.txt", "1\n")
+			f := storyIntegrateCopy(t, storyIntegrateOneStory)
 			twin := basetest.Twin(t, f.w)
 			theirs := basetest.Held(t, twin)
 			before := f.git("status", "--porcelain")
@@ -255,7 +254,8 @@ func TestSessionHandoffCommitEmptyGitDir(t *testing.T) {
 func TestSnapshotUpdateKeepsItemsUnderAnothersGitDir(t *testing.T) {
 	for _, name := range []string{"unset", "own", "another", "nothing", "empty"} {
 		t.Run(name, func(t *testing.T) {
-			s := sceneNew(t, basetest.Installed())
+			w, c := basetest.WorldToChange(t, basetest.OnlyThisTest, basetest.Installed())
+			s := &scene{t, w, c}
 			var items, args []string
 			for i := range 70 {
 				items = append(items, fmt.Sprintf("- question %02d is one that nobody has answered so far, and it is long", i))
@@ -264,7 +264,6 @@ func TestSnapshotUpdateKeepsItemsUnderAnothersGitDir(t *testing.T) {
 				}
 			}
 			s.put(sceneSnapshot, snapshotWith(items...))
-			s.git("init", "-q")
 			s.put(sceneImpl+"/gate-metrics.jsonl", fmt.Sprintf("{\"gate\":\"g\",\"sha\":%q}\n", s.commit()))
 			before := basetest.Held(t, filepath.Dir(s.abs(sceneSnapshot)))
 			twin := basetest.Twin(t, s.w)

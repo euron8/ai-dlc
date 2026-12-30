@@ -390,7 +390,7 @@ func oldNamesKind(path, text string) string {
 		return ""
 	case strings.HasPrefix(path, "_bmad-output/"):
 		return oldNamesRecords
-	case strings.HasPrefix(path, ".claude/agents/") && strings.Contains(text, "\n"+state.SyncAgentsPrefix):
+	case strings.HasPrefix(path, ".claude/agents/") && state.SyncAgentsGenerated([]byte(text)):
 		return oldNamesRendered
 	}
 	return ""

@@ -5,6 +5,7 @@ import (
 
 	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/prov"
 )
 
 // ConvDispatchIDPattern is a real dispatch id, whole: the harness's two spellings, and a local model's call id.
@@ -42,16 +43,9 @@ func ConvOrderKey(path string) string {
 // ConvBlockField is the value of the first line of a key inside a provenance block, without the blanks after
 // the colon and otherwise as it stands; "" when there is none.
 func ConvBlockField(data []byte, key string) string {
-	in := false
+	scan := prov.BlockScan()
 	for _, l := range mergeAdvLines(data) {
-		if strings.Contains(l, mergeAdvBlockOpen) {
-			in = true
-			continue
-		}
-		if strings.Contains(l, mergeAdvBlockClose) {
-			in = false
-		}
-		if in && strings.HasPrefix(l, key+":") {
+		if scan.Next(l) == prov.Inside && strings.HasPrefix(l, key+":") {
 			return strings.TrimLeft(l[len(key)+1:], " \t")
 		}
 	}

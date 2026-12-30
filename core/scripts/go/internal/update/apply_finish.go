@@ -202,7 +202,7 @@ func (a *applyPull) stampBack(from string) string {
 	case at == "HEAD":
 		return "`git checkout HEAD -- " + StampRel + "`"
 	}
-	return "`git show " + at + ":" + StampRel + " > " + StampRel + "`"
+	return "`" + nextShowTo("git", at+":"+StampRel, StampRel) + "`"
 }
 
 // finishRows makes every check of the tree. A WORKLIST row holds the stamp.
@@ -237,11 +237,13 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 		}
 	}
 
-	tree, _, err := a.goTreeOwed()
+	tree, why, err := a.goTreeOwed()
 	if err != nil {
 		return err
 	}
-	if tree != "" {
+	if tree != "" && at == a.refs.Theirs && !flying { // an apply is refused beside such a stamp
+		say(applyRowOf(ApplyWorklist, "finish-go-tree", applyGoTreeRel, "it is not, whole, the release's: %s. %s", a.goTreeWay(tree, why), again))
+	} else if tree != "" {
 		say(applyRowOf(ApplyWorklist, "finish-go-tree", applyGoTreeRel, "it is not, whole, the release's: %s. Run %s again, which puts it in place. %s", tree, refs.next(applyNextApply), again))
 	}
 
@@ -355,7 +357,7 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 		}
 	}
 	if from == given {
-		if err := a.finishRefile(changed); err != nil {
+		if err := a.finishRefile(); err != nil {
 			return err
 		}
 	}
@@ -502,46 +504,53 @@ func (a *applyPull) finishFiles(now map[string]DistFile) (files []applyFile, err
 }
 
 // finishRefile holds the stamp while skills the project added to core's own list are not in the project's list.
-func (a *applyPull) finishRefile(changed []applyFile) error {
+func (a *applyPull) finishRefile() error {
+	owed, err := a.refileOwed()
+	if err != nil || len(owed) == 0 {
+		return err
+	}
+	rel, _ := base.MapToInstalled(applySkillSchema)
+	refs := a.shown()
+	a.rep.Rows = append(a.rep.Rows, applyRowOf(ApplyWorklist, "finish-refile-owed", rel,
+		"skills the project added here are not in %s: %s. Add each to that file, a JSON list of names such as [\"one\", \"two\"], and then put the release's file back, which drops every other edit of yours in it: `%s`. Then run %s",
+		applySkillsRel, strings.Join(owed, " "), nextShowTo("git -C "+nextQuote(a.refs.Dist.Dir()), nextQuote(a.refs.Theirs+":"+applySkillSchema), nextQuote(rel)), refs.next(applyNextFinish)))
+	return nil
+}
+
+// refileOwed is those skills.
+func (a *applyPull) refileOwed() ([]string, error) {
 	rel, _ := base.MapToInstalled(applySkillSchema)
 	ours, there, err := a.refs.Proj.Read(rel)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	theirs, shipped, err := a.refs.Dist.Show(a.refs.Theirs, applySkillSchema)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !there || !shipped || string(ours) == string(theirs) {
-		return nil
+		return nil, nil
 	}
 	drift := ClassifyCoreDrift(a.w, a.refs, nil)
 	if err := drift.Err(); err != nil {
-		return fmt.Errorf("whether %s was changed in place was not told: %w", rel, err)
+		return nil, fmt.Errorf("whether %s was changed in place was not told: %w", rel, err)
 	}
 	if !slices.ContainsFunc(drift.Rows, func(d ClassifyDrift) bool { return d.Status == applyDrifted && d.Core == applySkillSchema }) {
-		return nil
+		return nil, nil
 	}
 	was, _, err := a.refs.Dist.Show(a.refs.Base, applySkillSchema)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	list, there, err := a.refs.Proj.Read(applySkillsRel)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	owed, err := applySkillsOwed(applyRefileIn{Base: was, Theirs: theirs, Project: ours, Extension: list, HasExtension: there})
 	if err != nil {
-		return fmt.Errorf("which skills the project added to %s was not told: %w", rel, err)
+		return nil, fmt.Errorf("which skills the project added to %s was not told: %w", rel, err)
 	}
-	if len(owed) == 0 {
-		return nil
-	}
-	refs := a.shown()
-	a.rep.Rows = append(a.rep.Rows, applyRowOf(ApplyWorklist, "finish-refile-owed", rel,
-		"skills the project added here are not in %s: %s. Add each to that file, a JSON list of names such as [\"one\", \"two\"], and then put the release's file back, which drops every other edit of yours in it: `git -C %s show %s > %s`. Then run %s",
-		applySkillsRel, strings.Join(owed, " "), nextQuote(a.refs.Dist.Dir()), nextQuote(a.refs.Theirs+":"+applySkillSchema), nextQuote(rel), refs.next(applyNextFinish)))
-	return nil
+	return owed, nil
 }
 
 // stampNow moves the stamp and then takes the marker away.

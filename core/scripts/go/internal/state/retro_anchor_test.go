@@ -162,12 +162,12 @@ func TestRetroBackfill(t *testing.T) {
 	if k.get(at["anchors"]) != whole {
 		t.Error("another sprint's entry was filled")
 	}
-	k, at = finishNew(t)
+	k, at = finishNew(t, basetest.OnlyThisTest)
 	k.put(at["anchors"], strings.Replace(whole, "\n  sha: PENDING", "\n  sha: <PENDING-S3>", 1))
 	k.commitStaged("no change")
 	k.git("commit", "-q", "-m", "a placeholder of another form", "--", at["anchors"])
 	k.want("a sha of another form", 0, "closed", RetroFinish, three, `holds sha "<PENDING-S3>", which is neither PENDING nor a commit name: left as it is`, "audit-anchor closing time written")
-	k, at = finishNew(t)
+	k, at = finishNew(t, basetest.OnlyThisTest)
 	k.git("rm", "-q", "--cached", "--", at["anchors"])
 	k.commitStaged("the anchors out of git")
 	k.want("a file git does not hold", 2, "", RetroFinish, three, "is not in HEAD, so its backfill cannot be a commit of its own")
@@ -176,7 +176,7 @@ func TestRetroBackfill(t *testing.T) {
 	if !strings.Contains(k.get(at["anchors"]), "\n  sha: "+merged+"\n") {
 		t.Errorf("the ignored file was not filled: %s", k.get(at["anchors"]))
 	}
-	k, at = finishNew(t)
+	k, at = finishNew(t, basetest.BetweenRuns)
 	text = strings.Replace(whole, "\n  sha: PENDING", "\n  note: a\r  sha: PENDING", 1)
 	k.put(at["anchors"], text)
 	k.git("commit", "-q", "-m", "a line end the fill does not cut at", "--", at["anchors"])

@@ -22,12 +22,12 @@ type mergeReviewPersistFx struct {
 	manifest                 []byte
 }
 
-func newMergeReviewPersistFx(t *testing.T) *mergeReviewPersistFx {
+func newMergeReviewPersistFx(t *testing.T, why ...basetest.WhyChange) *mergeReviewPersistFx {
 	t.Helper()
 	install := mergeReviewMainInstall()
 	p := &mergeReviewPersistFx{story: "st/story-1-1-one.md"}
 	install[p.story] = "status: dev\n## Acceptance Criteria\n1. one\n"
-	p.mergeReviewMainFx = newMergeReviewMainFx(t, "code-review", 2, install, nil)
+	p.mergeReviewMainFx = newMergeReviewMainFx(t, "code-review", 2, install, nil, why...)
 	p.records = p.tree + "/" + mergePathReviews + "s1"
 	p.code, p.qa = p.records+"/1-1-code-review.md", p.records+"/1-1-qa-validation.md"
 
@@ -114,7 +114,7 @@ func mergeReviewPersistVerbs() []mergeReviewPersistVerb {
 // Must-not 35, 37 to 40: after either verb the records are committed and gate 3 is started, and whatever becomes of
 // that, the verb's own answer stands.
 func TestMergeReviewPersist(t *testing.T) {
-	p := newMergeReviewPersistFx(t)
+	p := newMergeReviewPersistFx(t, basetest.BetweenRuns)
 	startLock := record.MergeGate3Lock(record.CheckpointDir(p.w)).Dir
 	var args []string
 	answer := base.Result{}

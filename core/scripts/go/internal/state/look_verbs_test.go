@@ -1,6 +1,7 @@
 package state
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -75,17 +76,21 @@ func TestReplacedT3(t *testing.T) {
 }
 
 // lookSprint is a project with sprint 3 at a commit: story 3-1 and story 3-10.
-func lookSprint(t *testing.T, opts ...basetest.Option) (s *scene, story string) {
+var lookStory = scenePlanning + "/s3/stories/story-3-1-alpha.md"
+
+var lookSprintMade = basetest.Prepare(func(m *basetest.Making) error {
+	schema, text, err := retroShipped(m.World.Layout, "core/schemas/sprint-status.json")
+	return errors.Join(err, sessionTestCommit(m.World, "a commit", map[string]string{schema: text,
+		sceneImpl + "/sprint-status.yaml": "sprint: 3\nstatus: in_progress\nstories:\n" +
+			"  story-3-1:\n    status: review\n    file: story-3-1-alpha.md\n  story-3-10:\n    status: ready\n    file: story-3-10-beta.md\n",
+		lookStory: "---\n" + "status" + ": review\n---\n\n# Story\n",
+		scenePlanning + "/s3/stories/story-3-10-beta.md": "---\n" + "status" + ": ready\n---\n"}))
+})
+
+func lookSprint(t *testing.T) (s *scene, story string) {
 	t.Helper()
-	s = sceneNew(t, opts...)
-	schema, _ := base.InLayout(s.w.Layout, "core/schemas/sprint-status.json")
-	s.put(schema, sceneSchema(t))
-	s.put(sceneImpl+"/sprint-status.yaml", "sprint: 3\nstatus: in_progress\nstories:\n"+
-		"  story-3-1:\n    status: review\n    file: story-3-1-alpha.md\n  story-3-10:\n    status: ready\n    file: story-3-10-beta.md\n")
-	story = scenePlanning + "/s3/stories/story-3-1-alpha.md"
-	s.put(story, "---\n"+"status"+": review\n---\n\n# Story\n")
-	s.put(scenePlanning+"/s3/stories/story-3-10-beta.md", "---\n"+"status"+": ready\n---\n")
-	s.commit()
+	w, c, _ := lookSprintMade.Copy(t)
+	s, story = &scene{t, w, c}, lookStory
 	return s, story
 }
 

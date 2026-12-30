@@ -15,8 +15,8 @@ import (
 // a generated definition from one a person wrote.
 const SyncAgentsMarker = "AI/DLC GENERATED:"
 
-// SyncAgentsPrefix is what the marker line of every generated agent definition starts with, whichever release
-// rendered it. The text after it is each release's own.
+// SyncAgentsPrefix is what the marker line of a generated agent definition starts with in every release so far. The
+// text after it is each release's own.
 const SyncAgentsPrefix = "<!-- " + SyncAgentsMarker + " rendered by scripts/ai-dlc/"
 
 // SyncRoleContractEnd is the line that closes a role contract embedded in an agent definition.
@@ -377,12 +377,17 @@ func syncAgentsRender(r syncAgentsRole, f syncAgentsFiles) []byte {
 // SyncAgentsGenerated reports whether a file is a generated definition: one of its lines starts with the
 // marker prefix. A file that only quotes the prefix inside a line is somebody's own.
 func SyncAgentsGenerated(data []byte) bool {
-	for _, l := range syncAgentsLines(data) {
-		if strings.HasPrefix(l, SyncAgentsPrefix) {
-			return true
-		}
-	}
-	return false
+	return syncAgentsLineStarts(data, SyncAgentsPrefix)
+}
+
+// SyncAgentsMarked reports whether some release rendered a file, also a later one that words its marker line in another way: one of its
+// lines starts with the marker. An update asks this, for a definition that the release it brings has rendered can meet the program before it.
+func SyncAgentsMarked(data []byte) bool {
+	return syncAgentsLineStarts(data, "<!-- "+SyncAgentsMarker)
+}
+
+func syncAgentsLineStarts(data []byte, start string) bool {
+	return slices.ContainsFunc(syncAgentsLines(data), func(l string) bool { return strings.HasPrefix(l, start) })
 }
 
 // syncAgentsRegion is the lines of a definition between a role's own contract BEGIN line and the END line

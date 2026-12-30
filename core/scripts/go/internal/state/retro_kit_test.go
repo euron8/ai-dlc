@@ -1,11 +1,12 @@
 package state
 
 import (
-	"io/fs"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"ai-dlc/internal/base"
@@ -19,6 +20,8 @@ type retroKit struct {
 	w    base.World
 	c    *basetest.Control
 	bare string // the remote, once there is one
+
+	places basetest.Places // of the copy it is
 }
 
 var retroKitWho = []string{"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid",
@@ -27,13 +30,29 @@ var retroKitWho = []string{"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.inva
 func retroNew(t *testing.T, opts ...basetest.Option) *retroKit {
 	t.Helper()
 	w, c := basetest.World(t, opts...)
+	return retroOver(t, w, c)
+}
+
+// retroNewToChange is retroNew for a test that changes the repository with git, and says why.
+func retroNewToChange(t *testing.T, why basetest.WhyChange, opts ...basetest.Option) *retroKit {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, why, opts...)
+	return retroOver(t, w, c)
+}
+
+func retroOver(t *testing.T, w base.World, c *basetest.Control) *retroKit {
+	t.Helper()
 	home := t.TempDir() // no program a test starts sees the home or the temporary directory of whoever runs it
-	run := w.Run
-	w.Run = func(cmd base.Cmd) base.Out {
-		cmd.Env = append(append([]string{"HOME=" + home, "TMPDIR=" + home}, retroKitWho...), cmd.Env...)
+	w.Run = retroNamed(w.Run, "HOME="+home, "TMPDIR="+home)
+	return &retroKit{t: t, w: w, c: c}
+}
+
+// retroNamed gives each command the variables given and the made-up identity, below its own.
+func retroNamed(run func(base.Cmd) base.Out, more ...string) func(base.Cmd) base.Out {
+	return func(cmd base.Cmd) base.Out {
+		cmd.Env = append(append(slices.Clone(more), retroKitWho...), cmd.Env...)
 		return run(cmd)
 	}
-	return &retroKit{t: t, w: w, c: c}
 }
 
 // schema puts a shipped schema where the World's layout has it, and shipped any file of the core.
@@ -44,9 +63,18 @@ func (k *retroKit) rules() { k.t.Helper(); k.shipped("core/skills/ai-dlc/escalat
 
 func (k *retroKit) shipped(dist string) {
 	k.t.Helper()
-	cwd, err := os.Getwd()
+	to, text, err := retroShipped(k.w.Layout, dist)
 	if err != nil {
 		k.t.Fatal(err)
+	}
+	k.put(to, text)
+}
+
+// retroShipped is the text of a file of the core, and the path a project of that layout has it at.
+func retroShipped(layout base.Layout, dist string) (to, text string, err error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", "", err
 	}
 	has := func(p string) (bool, bool) {
 		st, err := os.Stat(p)
@@ -55,11 +83,8 @@ func (k *retroKit) shipped(dist string) {
 	root := base.ResolveRoot(base.RootInputs{Cwd: cwd, Has: has})
 	from, _ := base.InLayout(base.LayoutOf(root, has), dist)
 	data, err := os.ReadFile(filepath.Join(root, from))
-	if err != nil {
-		k.t.Fatal(err)
-	}
-	to, _ := base.InLayout(k.w.Layout, dist)
-	k.put(to, string(data))
+	to, _ = base.InLayout(layout, dist)
+	return to, string(data), err
 }
 
 func (k *retroKit) put(rel, text string)      { k.t.Helper(); syncTestPut(k.t, k.w, rel, text) }
@@ -90,7 +115,7 @@ func (k *retroKit) gitIn(dir string, args ...string) string {
 func (k *retroKit) remote() string {
 	k.t.Helper()
 	bare := filepath.Join(k.t.TempDir(), "origin.git")
-	k.gitIn(k.w.Root, "init", "-q", "--bare", "-b", "main", bare)
+	basetest.EmptyBareAtToChange(k.t, k.w, bare, basetest.OnlyThisTest)
 	k.git("remote", "add", "origin", bare)
 	k.git("push", "-q", "origin", "main")
 	k.git("fetch", "-q", "origin")
@@ -98,85 +123,79 @@ func (k *retroKit) remote() string {
 	return bare
 }
 
-// retroImage is a project with its remote as one test made it. Every later test that asks for the same one gets
-// a copy of the files, which starts git once and not once for each step of making it.
-type retroImage struct {
-	once        sync.Once
-	root, bare  string // where it was made
-	files, more map[string]retroImageFile
+// retroMaking builds a project that several tests begin from. After the first error it does nothing.
+type retroMaking struct {
+	m   *basetest.Making
+	w   base.World
+	err error
 }
 
-type retroImageFile struct {
-	mode fs.FileMode
-	text string
+// retroPrepare is a project that build makes; x.remote gives it a remote, the place "origin.git".
+func retroPrepare(build func(x *retroMaking), opts ...basetest.Option) *basetest.Prepared {
+	return basetest.Prepare(func(m *basetest.Making) error {
+		x := &retroMaking{m: m, w: m.World}
+		x.w.Run = retroNamed(x.w.Run)
+		build(x)
+		return x.err
+	}, opts...)
 }
 
-func (m *retroImage) world(t *testing.T, build func(*retroKit), opts ...basetest.Option) *retroKit {
-	t.Helper()
-	m.once.Do(func() {
-		k := retroNew(t, opts...)
-		build(k)
-		m.root, m.bare, m.files, m.more = k.w.Root, k.bare, retroImageRead(t, k.w.Root), retroImageRead(t, k.bare)
-	})
-	if len(m.files) == 0 || len(m.more) == 0 {
-		t.Fatal("the project all these tests copy was not made")
+func (x *retroMaking) put(rel, text string) {
+	if at := filepath.Join(x.w.Root, rel); x.err == nil {
+		x.err = errors.Join(os.MkdirAll(filepath.Dir(at), 0o755), os.WriteFile(at, []byte(text), 0o644))
 	}
-	k := retroNew(t, opts...)
-	k.bare = filepath.Join(t.TempDir(), "origin.git")
-	moved := strings.NewReplacer(m.bare, k.bare, m.root, k.w.Root)
-	for to, files := range map[string]map[string]retroImageFile{k.w.Root: m.files, k.bare: m.more} {
-		for rel, f := range files {
-			p, text := filepath.Join(to, rel), f.text
-			if b := filepath.Base(rel); b == "config" || b == "FETCH_HEAD" {
-				text = moved.Replace(text)
-			}
-			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if f.mode.IsDir() {
-				err := os.MkdirAll(p, 0o755)
-				if err != nil {
-					t.Fatal(err)
-				}
-			} else if err := os.WriteFile(p, []byte(text), f.mode.Perm()); err != nil {
-				t.Fatal(err)
-			}
+}
+
+func (x *retroMaking) schema(name string) {
+	if x.err == nil {
+		var to, text string
+		to, text, x.err = retroShipped(x.w.Layout, "core/schemas/"+name)
+		x.put(to, text)
+	}
+}
+
+func (x *retroMaking) git(args ...string) {
+	if x.err == nil {
+		x.err = sessionTestGits(x.w, args)
+	}
+}
+
+func (x *retroMaking) commit(msg string) {
+	x.git("add", "-A")
+	x.git("commit", "-q", "--allow-empty", "-m", msg)
+}
+
+func (x *retroMaking) remote() {
+	bare := x.m.Place("origin.git")
+	x.git("init", "-q", "--bare", "-b", "main", bare)
+	x.git("remote", "add", "origin", bare)
+	x.git("push", "-q", "origin", "main")
+	x.git("fetch", "-q", "origin")
+}
+
+// verb runs a verb of the program, which must pass, and with that outcome where one is given.
+func (x *retroMaking) verb(outcome string, run func(base.World, []string) base.Result, args ...string) {
+	if x.err == nil {
+		if r := run(x.w, args); r.Exit != 0 || outcome != "" && r.Values["outcome"] != outcome {
+			x.err = fmt.Errorf("%q: exit %d %s\n%s", args, r.Exit, r.Values["outcome"], x.m.Control.Stderr())
 		}
 	}
-	k.git("update-index", "-q", "--refresh") // the index names the files it was made beside
+}
+
+// retroOne has one commit, with nothing in it.
+var retroOne = retroPrepare(func(x *retroMaking) { x.commit("one") })
+
+// retroFrom is a copy of a project of retroPrepare. A test that changes the repository with git says why.
+func retroFrom(t *testing.T, made *basetest.Prepared, why []basetest.WhyChange, opts ...basetest.Option) *retroKit {
+	t.Helper()
+	copied := func() (base.World, *basetest.Control, basetest.Places) { return made.Copy(t, opts...) }
+	if len(why) > 0 {
+		copied = func() (base.World, *basetest.Control, basetest.Places) { return made.CopyToChange(t, why[0], opts...) }
+	}
+	w, c, places := copied()
+	k := retroOver(t, w, c)
+	k.bare, k.places = places["origin.git"], places
 	return k
-}
-
-func retroImageRead(t *testing.T, root string) map[string]retroImageFile {
-	t.Helper()
-	files := map[string]retroImageFile{}
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return err
-		}
-		st, err := d.Info()
-		if err != nil {
-			return err
-		}
-		f := retroImageFile{mode: st.Mode()}
-		if !d.IsDir() {
-			data, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			f.text = string(data)
-		}
-		files[rel] = f
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return files
 }
 
 // run calls a verb and gives its result and what it printed.

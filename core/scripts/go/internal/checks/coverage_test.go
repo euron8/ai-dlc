@@ -55,10 +55,14 @@ func TestCoverageIdentifiers(t *testing.T) {
 		{"a range is its series", "LR-S299-0..11 and CAP-1..10", []string{"LR-S299-0..11=LR-S299-", "CAP-1..10=CAP-"}, nil},
 		{"named twice, listed once", "CAP-2, again CAP-2", []string{"CAP-2=CAP-2"}, nil},
 		{"two dots and no number", "CAP-2.. and LR-S1-2..x", []string{"LR-S1-2=LR-S1-2", "CAP-2=CAP-2"}, nil},
-		{"a word character before", "xCAP-2 _CO-S1-A 9LR-S1-1 aEpic-AB", nil, nil},
+		{"a word character before", "xCAP-2 x_CO-S1-A 9LR-S1-1 aEpic-AB", nil, nil},
+		{"one underscore around", "do _CAP-1_, _LR-S9-0..3_ and\n_CO-S1-A_", []string{"CO-S1-A=CO-S1-A", "LR-S9-0..3=LR-S9-", "CAP-1=CAP-1"}, nil},
+		{"two underscores around", "do __CAP-1__", []string{"CAP-1=CAP-1"}, nil},
+		{"an epic in underscores", "do _Epic-QR_", []string{"Epic-QR=Epic-QR"}, nil},
+		{"the line of a doubt behind an emphasis", "_a_\n__CAP-2__\nCAP-2\u0663", []string{"CAP-2=CAP-2"}, []int{3}},
 		{"a mark before", "(CAP-2) `CO-S1-A` /LR-S1-1 \u2014Epic-AB", []string{"CO-S1-A=CO-S1-A", "LR-S1-1=LR-S1-1", "CAP-2=CAP-2", "Epic-AB=Epic-AB"}, nil},
 		{"the descriptor", "CO-S12-a CO-S12- CO-S12-9A-B-. CO-S-X", []string{"CO-S12-9A-B-=CO-S12-9A-B-"}, nil},
-		{"an epic needs two capitals and an end", "Epic-A Epic-ABc Epic-AB_ Epic-AB9 Epic-ABC.", []string{"Epic-ABC=Epic-ABC"}, nil},
+		{"an epic needs two capitals and an end", "Epic-A Epic-ABc Epic-AB_c Epic-AB9 Epic-ABC.", []string{"Epic-ABC=Epic-ABC"}, nil},
 		{"no number", "CAP- LR-S1- LR-S-1 LR-S1x-2 LR-S1x2", nil, nil},
 		{"a letter before a number outside ASCII", "xCAP-\u0663", nil, nil},
 		{"a letter outside ASCII before", "ok\n\u00e9CAP-2", nil, []int{2}},
@@ -68,6 +72,9 @@ func TestCoverageIdentifiers(t *testing.T) {
 		{"a letter outside ASCII closing an epic", "Epic-AB\u00c9", nil, []int{1}},
 		{"a wide blank closes an epic", "Epic-AB\u3000x", []string{"Epic-AB=Epic-AB"}, nil},
 		{"a range closed by a digit outside ASCII", "LR-S1-2..3\u0663", nil, []int{1}},
+		{"a capability keeps one lowercase letter", "CAP-1a, CAP-1 and _CAP-2b_", []string{"CAP-1a=CAP-1a", "CAP-1=CAP-1", "CAP-2b=CAP-2b"}, nil},
+		{"a plural, two letters and a capital are no suffix", "CAP-1s CAP-2ab CAP-3A", []string{"CAP-1=CAP-1", "CAP-2=CAP-2", "CAP-3=CAP-3"}, nil},
+		{"a letter or a dotted suffix is not part of the id", "LR-S9-9a and LR-S9-8.1", []string{"LR-S9-9=LR-S9-9", "LR-S9-8=LR-S9-8"}, nil},
 	} {
 		got, doubt := CoverageIdentifiers(r.ask)
 		if !reflect.DeepEqual(raw(got), r.want) || !reflect.DeepEqual(doubt, r.doubt) {
@@ -259,7 +266,9 @@ func TestCoverageVerb(t *testing.T) {
 	res := c.run()
 	if res.Exit != 1 || !strings.Contains(c.ctl.Stdout(), "identifiers_scanned: 2\nidentifiers_covered: 0\n") ||
 		!strings.Contains(c.ctl.Stdout(), "FAIL: 2 identifier(s)") || !strings.Contains(c.ctl.Stdout(), "        CO-S6-OTHER\n        CAP-5\n") ||
-		!strings.Contains(c.ctl.Stdout(), "<!-- NOT-IN-SCOPE: CO-S6-OTHER — <reason> -->") {
+		!strings.Contains(c.ctl.Stdout(), "<!-- NOT-IN-SCOPE: CO-S6-OTHER — <reason> -->") ||
+		!strings.Contains(c.ctl.Stdout(), "a longer identifier that opens with it does not name it") || !strings.Contains(c.ctl.Stdout(), "any one identifier of its series is enough") ||
+		!strings.Contains(c.ctl.Stdout(), "the head of an LR-S7- bullet of the LOCKED block must\n      name CO-S6-OTHER, before its first `:**`") {
 		t.Errorf("dropped: %+v %q %q", res, c.ctl.Stdout(), c.ctl.Stderr())
 	}
 
@@ -484,4 +493,81 @@ func coveragePutBad(t *testing.T, c *coverageWorld, good record.DecHistEntry) {
 		t.Fatalf("no byte count in %q", bad)
 	}
 	mutatePut(t, c.requests, record.DecHistFormat(good)+short, 0o644)
+}
+
+// An identifier is covered by the same identifier in the scope, never by a longer one that opens with it.
+func TestCoverageJudgeWholeIdentifiers(t *testing.T) {
+	for _, r := range []struct {
+		name, ask, scope string
+		covered          bool
+	}{
+		{"the id itself", "LR-S9-1", "- **LR-S9-1 (x):**", true},
+		{"a longer number", "LR-S9-1", "- **LR-S9-12 (x):**", false},
+		{"a longer capability", "CAP-1", "- **LR-S9-0 (CAP-12):**", false},
+		{"a longer descriptor", "CO-S6-ALPHA", "- **LR-S9-0 (CO-S6-ALPHABET):**", false},
+		{"a descriptor with one more part", "CO-S6-ALPHA", "- **LR-S9-0 (CO-S6-ALPHA-BETA):**", false},
+		{"a descriptor joined to a word in lowercase", "CO-S6-ALPHA", "- **LR-S9-0 (CO-S6-ALPHA-related):**", true},
+		{"a descriptor before two dashes", "CO-S6-ALPHA", "- **LR-S9-0 CO-S6-ALPHA--x:**", true},
+		{"one joined to a word, in underscores", "CO-S6-ALPHA", "- LR-S9-0 _CO-S6-ALPHA-related_", true},
+		{"a descriptor before a dash and a space", "CO-S6-ALPHA", "- **LR-S9-0 CO-S6-ALPHA- x:**", false},
+		{"a longer descriptor behind a dash and a space", "CO-S6-ALPHA", "- **LR-S9-0 (CO-S6-ALPHA- BETA):**", false},
+		{"a longer descriptor cut at a space and a line's end", "CO-S6-ALPHA", "- **LR-S9-0 (CO-S6-ALPHA- \n  BETA):**", false},
+		{"a longer descriptor half in underscores", "CO-S6-ALPHA", "- LR-S9-0 CO-S6-ALPHA-_BETA_", false},
+		{"one cut at a line's end, a word that holds one joined", "CO-S6-ALPHA", "- **LR-S9-0 (xCO-S6-ALPHA-related, CO-S6-ALPHA-\n  BETA):**", false},
+		{"a longer descriptor cut at a line's end", "CO-S6-ALPHA", "- **LR-S9-0 (CO-S6-ALPHA-\n  BETA):**", false},
+		{"longer descriptors in braces", "CO-S6-ALPHA", "- **LR-S9-0 (CO-S6-ALPHA-{BETA,GAMMA}):**", false},
+		{"longer descriptors behind a star", "CO-S6-ALPHA", "- **LR-S9-0 (CO-S6-ALPHA-*):**", false},
+		{"one cut at a line's end, one joined to a word", "CO-S6-ALPHA", "- **LR-S9-0 (CO-S6-ALPHA-\n  BETA, CO-S6-ALPHA-related):**", true},
+		{"a capability with a letter", "CAP-1", "- **LR-S9-0 (CAP-1a):**", false},
+		{"the letter asked for, the bare number in scope", "CAP-1a", "- **LR-S9-0 (CAP-1):**", false},
+		{"the letter asked for, another in scope", "CAP-1a", "- **LR-S9-0 (CAP-1b):**", false},
+		{"the letter asked for, itself in scope", "CAP-1a", "- **LR-S9-0 (CAP-1a):**", true},
+		{"a plural names its number", "CAP-1", "- **LR-S9-0 (the CAP-1s):**", true},
+		{"a longer epic", "Epic-QR", "- **LR-S9-0 (Epic-QRS):**", false},
+		{"the epic itself", "Epic-QR", "- **LR-S9-0 (Epic-QR):**", true},
+		{"the longer one first, then the id", "CAP-1", "- **LR-S9-0 (CAP-12, CAP-1):**", true},
+		{"the longer one asked for, the shorter in scope", "CAP-12", "- **LR-S9-0 (CAP-1):**", false},
+		{"a dash outside ASCII after the id", "LR-S9-1", "- LR-S9-1\u2014x", true},
+		{"a letter suffix folds into its parent", "LR-S9-9", "- LR-S9-9a x", true},
+		{"a range covers the id it opens with", "LR-S9-1", "- LR-S9-1..4 x", true},
+		{"a range does not cover a shorter id", "LR-S9-1", "- LR-S9-12..14 x", false},
+		{"a digit outside ASCII after the number", "CAP-1", "- LR-S9-0 (CAP-1\u0663)", false},
+		{"a word that ends in the id", "CAP-1", "- LR-S9-0 xCAP-1", false},
+		{"a word joined by an underscore", "CAP-1", "- LR-S9-0 x_CAP-1", false},
+		{"a letter outside ASCII before the emphasis", "CAP-1", "- LR-S9-0 \u00e9_CAP-1_", false},
+		{"emphasis, one star", "CAP-1", "- LR-S9-0 *CAP-1*", true},
+		{"emphasis, two stars", "CAP-1", "- LR-S9-0 **CAP-1**", true},
+		{"emphasis, one underscore", "CAP-1", "- LR-S9-0 _CAP-1_", true},
+		{"emphasis, two underscores", "CAP-1", "- LR-S9-0 __CAP-1__", true},
+		{"code", "CAP-1", "- LR-S9-0 `CAP-1`", true},
+		{"stars around underscores", "LR-S9-1", "- LR-S9-0 **_LR-S9-1_**", true},
+		{"an epic in underscores", "Epic-QR", "- LR-S9-0 _Epic-QR_", true},
+		{"a descriptor in underscores", "CO-S6-ALPHA", "- LR-S9-0 __CO-S6-ALPHA__", true},
+		{"emphasis over several words", "CAP-1", "- LR-S9-0 _see CAP-2, CAP-1_", true},
+		{"a longer number in underscores", "CAP-1", "- LR-S9-0 _CAP-12_", false},
+		{"a range asked for takes its series", "CAP-1..10", "- LR-S9-0 (CAP-4)", true},
+		{"a range asked for, another kind in scope", "CAP-1..10", "- LR-S9-0 x", false},
+	} {
+		wanted, doubt := CoverageIdentifiers(r.ask)
+		if len(wanted) != 1 || doubt != nil {
+			t.Fatalf("%s: the request reads as %v, doubt %v", r.name, wanted, doubt)
+		}
+		covered, uncovered := CoverageJudge(wanted, []string{r.scope}, nil)
+		if got := len(covered) == 1; got != r.covered || len(covered)+len(uncovered) != 1 {
+			t.Errorf("%s: covered %q, uncovered %q", r.name, covered, uncovered)
+		}
+	}
+	// The longer id's own disposition does not name the shorter one, and the shorter one's does.
+	for _, r := range []struct {
+		ask, named string
+		want       int
+	}{
+		{"CAP-1", "CAP-12", 0}, {"CAP-1", "CAP-1", 1}, {"CAP-1", "CAP-1a", 0},
+		{"CAP-1a", "CAP-1a", 1}, {"CAP-1a", "CAP-1", 0}, {"CAP-1a", "CAP-1b", 0},
+	} {
+		wanted, _ := CoverageIdentifiers(r.ask)
+		if covered, _ := CoverageJudge(wanted, []string{"- LR-S9-0 x"}, []string{"<!-- NOT-IN-SCOPE: " + r.named + " — x -->"}); len(covered) != r.want {
+			t.Errorf("%s asked for, %s out of scope: covered %q", r.ask, r.named, covered)
+		}
+	}
 }

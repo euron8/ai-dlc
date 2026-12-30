@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/prov"
 )
 
 // The reading of an adversarial findings file: one pass, line by line, over the bytes. The adversarial merge,
@@ -71,8 +72,8 @@ var (
 )
 
 const (
-	mergeAdvBlockOpen  = "SKILL_INVOCATION_" + "PROVENANCE v1"
-	mergeAdvBlockClose = "SKILL_INVOCATION_" + "PROVENANCE_END"
+	mergeAdvBlockOpen  = prov.Marker
+	mergeAdvBlockClose = prov.MarkerEnd
 )
 
 // mergeAdvLines splits the bytes into lines the way a line reader does: on the newline, a last line with no
@@ -154,26 +155,24 @@ func MergeAdvFindings(data []byte, cite, other string) MergeAdvParsed {
 	var p MergeAdvParsed
 	seen := map[string]bool{}
 	var (
-		inBlock, fence, inFindings bool
-		fenceChar                  byte
-		fenceLen, fenceAt          int
-		open                       = -1 // index in p.Findings of the finding being read
-		headingLine                int  // line of the finding heading just opened; 0 when none is open
+		fence, inFindings bool
+		fenceChar         byte
+		fenceLen, fenceAt int
+		scan              = prov.BlockScan()
+		open              = -1 // index in p.Findings of the finding being read
+		headingLine       int  // line of the finding heading just opened; 0 when none is open
 	)
 	closeFinding := func() { open, headingLine = -1, 0 }
 	for i, line := range mergeAdvLines(data) {
 		nr := i + 1
-		if strings.Contains(line, mergeAdvBlockOpen) {
+		switch scan.Next(line) {
+		case prov.Opening:
 			p.Starts++
-			inBlock = true
 			continue
-		}
-		if strings.Contains(line, mergeAdvBlockClose) {
+		case prov.Closing:
 			p.Ends++
-			inBlock = false
 			continue
-		}
-		if inBlock {
+		case prov.Inside:
 			if k := mergeAdvKeyRE.FindString(line); k != "" {
 				key := k[:len(k)-1]
 				v := line[len(k):]

@@ -147,7 +147,7 @@ func TestTheWorldRefusesARepository(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var ran []base.Cmd
 			said := 0
-			g := guard{list: c.list, makers: []string{aMaker}, test: "TestX", errorf: func(string, ...any) { said++ }}
+			g := guard{list: c.list, makers: []string{aMaker}, test: "TestX", word: &word{}, errorf: func(string, ...any) { said++ }}
 			if c.lists {
 				g.listTo = filepath.Join(t.TempDir(), "list")
 			}
@@ -211,7 +211,7 @@ func TestAWorldsRunIsJudged(t *testing.T) {
 		t.Error(err)
 	}
 	said := 0
-	g := guard{test: "TestX", errorf: func(string, ...any) { said++ }}
+	g := guard{test: "TestX", word: &word{}, errorf: func(string, ...any) { said++ }}
 	root := filepath.Dir(at)
 	home := t.TempDir()
 	exits := base.NewExits()

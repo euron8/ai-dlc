@@ -23,7 +23,7 @@ func pullStampGate(w base.World, p Proj, gitDir string, d *Dist, pair pullPair, 
 		if err != nil {
 			return err
 		}
-		deliver := "run " + PullDeliverVerb + " with this theirs and this pull's base" + pullBaseShown(p, pair.theirs)
+		deliver := "run " + applyRun(PullDeliverVerb) + " with this pull's base and this theirs after it" + pullBaseShown(p, pair.theirs)
 		if rec, found, err := ReportRecordRead(w); err == nil && found && rec.TheirsCommit == pair.theirs && pullIsID(rec.BaseCommit) {
 			deliver = "run " + applyRun(PullDeliverVerb, rec.BaseCommit, pair.theirs)
 		}

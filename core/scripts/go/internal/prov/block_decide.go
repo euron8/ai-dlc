@@ -42,22 +42,22 @@ func closeWord(s Schema) string { return base.FieldsAwk(s.Close)[0] }
 // marker before it is asked for the closing word, as the stray scan asks.
 func LooseBlocks(s Schema, text string) []Block {
 	var out []Block
-	end := closeWord(s)
+	scan := Scan{Open: s.Marker, Close: closeWord(s)}
 	open := -1
 	var body []string
 	for i, line := range lines(text) {
-		switch {
-		case strings.Contains(line, s.Marker):
+		switch scan.Next(line) {
+		case Opening:
 			if open >= 0 {
 				out = append(out, Block{Body: strings.Join(body, "\n"), Line: open + 1})
 			}
 			open, body = i, nil
-		case strings.Contains(line, end):
+		case Closing:
 			if open >= 0 {
 				out = append(out, Block{Body: strings.Join(body, "\n"), Line: open + 1, Closed: true})
 			}
 			open, body = -1, nil
-		case open >= 0:
+		case Inside:
 			body = append(body, line)
 		}
 	}
@@ -87,31 +87,64 @@ var keyLine = regexp.MustCompile(`^([a-z_]+):`)
 // does too. A key given twice keeps its last value. bad is the first line that is none of these, and with
 // it ok is false.
 func Fields(s Schema, body string) (f FieldSet, bad string, ok bool) {
+	all, bad, ok := fieldLines(s, body)
+	if !ok {
+		return FieldSet{}, bad, false
+	}
 	f.Values = map[string]string{}
-	last := ""
+	for _, l := range all {
+		if !f.Has(l.key) {
+			f.Keys = append(f.Keys, l.key)
+		}
+		f.Values[l.key] = l.value
+	}
+	return f, "", true
+}
+
+// FieldAll is the value of every line of a block that gives a key, in order, each read as Fields reads it, but that
+// a comment on an indented line is left out too. A line that is no field is passed over.
+func FieldAll(s Schema, body, key string) []string {
+	var out []string
+	all, _, _ := fieldLines(s, body)
+	for _, l := range all {
+		if l.key == key {
+			out = append(out, l.bare)
+		}
+	}
+	return out
+}
+
+// fieldLine is one field: value as Fields gives it, bare without the comments of its indented lines.
+type fieldLine struct{ key, value, bare string }
+
+// fieldLines reads a body by the rules of Fields and gives each field where it stands. bad is the first line that
+// is no field; the lines after it are read all the same.
+func fieldLines(s Schema, body string) (out []fieldLine, bad string, ok bool) {
+	ok = true
+	going := false // whether an indented line goes on with the last field
 	for _, raw := range lines(body) {
 		stripped := trim(raw)
 		if stripped == "" || strings.HasPrefix(stripped, "#") {
 			continue
 		}
-		if startsWithSpace(raw) && last != "" {
-			f.Values[last] = trim(f.Values[last] + " " + stripped)
+		if startsWithSpace(raw) && going {
+			last := &out[len(out)-1]
+			last.value = trim(last.value + " " + stripped)
+			last.bare = trim(last.bare + " " + cutComment(stripped, true))
 			continue
 		}
 		m := keyLine.FindStringSubmatch(raw)
-		if m == nil {
-			return FieldSet{}, stripped, false
+		if going = m != nil; !going {
+			if ok {
+				bad, ok = stripped, false
+			}
+			continue
 		}
-		key := m[1]
-		spec, _ := s.Field(key)
-		val := trim(cutComment(trim(raw[len(m[0]):]), spec.Required))
-		if !f.Has(key) {
-			f.Keys = append(f.Keys, key)
-		}
-		f.Values[key] = val
-		last = key
+		spec, _ := s.Field(m[1])
+		value := trim(cutComment(trim(raw[len(m[0]):]), spec.Required))
+		out = append(out, fieldLine{m[1], value, value})
 	}
-	return f, "", true
+	return out, bad, ok
 }
 
 // stripBlocks removes every whole envelope from a text: from each opening text to the first closing text

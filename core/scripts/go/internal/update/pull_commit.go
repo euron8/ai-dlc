@@ -281,3 +281,53 @@ func pullDifferGone(p Proj, a, b string) (paths, gone []string, err error) {
 	}
 	return paths, gone, nil
 }
+
+// pullStageModes gives the files of s the release's mode where the disk has it and the commit would not: git does not look at the disk's
+// where core.fileMode is false. The file's text is the release's on both sides, and the operator has staged nothing of it. It gives the paths.
+func pullStageModes(p Proj, s *pullStaged, ships map[string]applySide) (set []string, err error) {
+	tree, err := pullTree(p, s.Tree)
+	if err != nil {
+		return nil, err
+	}
+	_, other, _ := pullAgainstRelease(ships, s.old, tree)
+	var real pullIndexed
+	var entries []pullEntry
+	taken := pullSet(s.paths)
+	for _, path := range other {
+		is := tree[path]
+		if !is.plain() || is.Blob != ships[path].Blob || s.apart[path] {
+			continue
+		}
+		if same, err := pullAsShipped(p, ships, path); err != nil {
+			return nil, err
+		} else if !same {
+			continue
+		}
+		if real.at == nil {
+			if real, err = pullIndex(p); err != nil {
+				return nil, err
+			}
+		}
+		if !taken[path] && real.at[path] != s.old[path] {
+			continue
+		}
+		is.Mode = "100" + ships[path].Mode
+		is.Path = path
+		entries, set = append(entries, is), append(set, path)
+		if !taken[path] {
+			s.paths = append(s.paths, path)
+		}
+	}
+	if len(set) == 0 {
+		return nil, nil
+	}
+	if out := s.git(p, pullIndexInfo(entries), "update-index", "-z", "--index-info"); out.Err != nil || out.Exit != 0 {
+		return nil, fmt.Errorf("git could not stage the release's modes%s", distSaid(out))
+	}
+	if s.Tree, err = ovrID(s.git(p, nil, "write-tree"), "write the commit's files"); err != nil {
+		return nil, err
+	}
+	changed, gone, err := pullDifferGone(p, s.Head, s.Tree)
+	s.Changed, s.Gone = pullSet(changed), gone
+	return set, err
+}

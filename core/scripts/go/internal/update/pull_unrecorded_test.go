@@ -302,7 +302,7 @@ func TestDeliverWithoutRecords(t *testing.T) {
 		g(k, "add", "-A")
 		g(k, "commit", "-q", "-m", "by hand")
 		text := refused(k, "deliver-not-whole")
-		k.line("refused", text, lineOf(t, text, "git show "), StampRel)
+		k.line("refused", text, lineOf(t, text, "git cat-file -e "), StampRel)
 		again(k, text)
 		delivered(k, append([]string{PullDeliverVerb}, k.pair...))
 	})
@@ -496,7 +496,7 @@ func TestDeliverManyNotes(t *testing.T) {
 		many = append(many, fmt.Sprintf("NOTE deliver-gone some/long/directory/of/the/project/file-%d.md is gone: the update commits its removal", i))
 	}
 	few, more := pullFewNotes(append(many, "NOTE deliver-unmerged a"), "list")
-	if len(few) != pullNotesOfAKind+2 || !more || !strings.Contains(few[pullNotesOfAKind], "+1280 more of these; list ") || few[len(few)-1] != "NOTE deliver-unmerged a" {
+	if len(few) != pullNotesOfAKind+2 || !more || !strings.Contains(few[pullNotesOfAKind], "+1280 more of these, in list in ") || few[len(few)-1] != "NOTE deliver-unmerged a" {
 		t.Errorf("%d: %q", len(few), few[pullNotesOfAKind:])
 	}
 	if _, err := pullBodyRender(pullBodyIn{DeliverNotes: few}); err != nil {
@@ -538,34 +538,71 @@ func TestDeliverPassesWhatIsTheProjects(t *testing.T) {
 	}
 }
 
-// A release that renames a core file by letter case alone is delivered, and the commit holds the new name only.
+// A release that spells the name of a core file another way, by letter case or by the Unicode form, is delivered: no file is lost, no command
+// deletes one, and the commit holds one name, with the release's text.
 func TestDeliverACaseRename(t *testing.T) {
-	for _, name := range []string{"records", "no records"} {
-		t.Run(name, func(t *testing.T) {
+	const composed, decomposed = "caf\u00e9.sh", "cafe\u0301.sh"
+	for _, c := range []struct{ name, old, new, was, now string }{
+		{"records", "Up.sh", "up.sh", "up\n", "up\n"},
+		{"no records", "Up.sh", "up.sh", "up\n", "up\n"},
+		{"another text", "Up.sh", "up.sh", "up\n", "up two\n"},
+		{"another text, no records", "Up.sh", "up.sh", "up\n", "up two\n"},
+		{"the decomposed form", composed, decomposed, "up\n", "up two\n"},
+		{"a directory", "Dir/up.sh", "dir/up.sh", "up\n", "up two\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
 			basetest.Beside(t)
 			k := newNewerKit(t)
-			files, dist := k.typedRelease(classifyFiles{"core/scripts/Up.sh": "up\n"}, classifyFiles{"core/scripts/one.md": "one\n"}), k.r.Dist.dir
-			git(t, k.w, dist, "mv", "core/scripts/Up.sh", "core/scripts/up.sh")
+			files, dist := k.typedRelease(classifyFiles{"core/scripts/" + c.old: c.was}, classifyFiles{"core/scripts/one.md": "one\n"}), k.r.Dist.dir
+			blob := strings.TrimSpace(string(k.w.Run(base.Cmd{Dir: dist, Argv: []string{"git", "hash-object", "-w", "--stdin"}, Stdin: []byte(c.now)}).Stdout))
+			index := "0 " + strings.Repeat("0", 40) + "\tcore/scripts/" + c.old + "\x00100644 " + blob + "\tcore/scripts/" + c.new + "\x00"
+			if out := k.w.Run(base.Cmd{Dir: dist, Argv: []string{"git", "update-index", "-z", "--index-info"}, Stdin: []byte(index)}); out.Exit != 0 {
+				t.Fatalf("%s", out.Stderr)
+			}
 			git(t, k.w, dist, "commit", "-qm", "rename")
 			k.th = git(t, k.w, dist, "rev-parse", "HEAD")
 			_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: dist})
 			must(t, err)
 			k.at(files, k.b)
+			_, err = os.Lstat(filepath.Join(k.w.Root, pullScripts+c.new))
+			one := err == nil // the volume takes the two for one name
 			k.github()
 			pair := []string{k.b, k.th}
 			k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
-			finish := append([]string{PullFinishVerb}, pair...)
-			if _, err := os.Lstat(filepath.Join(k.w.Root, pullScripts+"up.sh")); err != nil { // where the volume takes the two for one name, the apply takes the file away: the finish gives the way back
-				text := k.rows(k.types("taken away", finish, 1))
-				k.line("taken away", text, lineOf(t, text, "mkdir -p "), pullScripts+"up.sh")
+			if again := k.rows(k.types("the apply again", append([]string{PullApplyVerb}, pair...), 0)); strings.Contains(again, "\tcore/scripts/"+c.old+"\t") && strings.Contains(again, "it stays") {
+				t.Error("the release's own file is said to stay:", again)
 			}
-			k.types("the finish", finish, 0)
-			if name == "no records" {
+			if got := k.read(filepath.Join(k.w.Root, pullScripts+c.new)); got != c.now {
+				t.Errorf("after the second apply the file holds %q", got)
+			}
+			k.types("the finish", append([]string{PullFinishVerb}, pair...), 0)
+			if strings.HasSuffix(c.name, "no records") {
 				must(t, os.RemoveAll(filepath.Join(k.gitDir, "ai-dlc-pull")))
 			}
 			said := k.types("the delivery", append([]string{PullDeliverVerb}, pair...), 0)
-			if got := git(t, k.w, k.w.Root, "ls-tree", "--name-only", "HEAD", "--", pullScripts); !strings.Contains(got, "/up.sh") || strings.Contains(got, "/Up.sh") {
-				t.Errorf("the commit holds %q\n%s", got, said)
+			if strings.Contains(said, "`rm ") || strings.Contains(said, "NOTE deliver-not-in-commit ") || strings.Contains(said, "NOTE deliver-kept ") {
+				t.Error(said)
+			}
+			if got := k.read(filepath.Join(k.w.Root, pullScripts+c.new)); got != c.now {
+				t.Errorf("the file holds %q", got)
+			}
+			held := c.new
+			if one && c.old == composed { // git itself reads the names of this disk in the composed form
+				held = composed
+			}
+			if one && c.name == "a directory" { // its other files keep the old spelling, and a note tells it
+				held = c.old
+			}
+			if note := pullScripts + c.new + " (held as " + pullScripts + c.old + ")"; strings.Contains(said, note) != (held == c.old && c.old != composed) {
+				t.Errorf("held as %s: %s", held, said)
+			}
+			names := strings.Split(git(t, k.w, k.w.Root, "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", pullScripts), "\x00")
+			other := map[string]string{c.old: c.new, c.new: c.old}[held]
+			if !slices.Contains(names, pullScripts+held) || slices.Contains(names, pullScripts+other) {
+				t.Errorf("the commit holds %q\n%s", names, said)
+			}
+			if got := git(t, k.w, k.w.Root, "show", "HEAD:"+pullScripts+held); got+"\n" != c.now {
+				t.Errorf("the commit holds the text %q", got)
 			}
 			if got := git(t, k.w, k.w.Root, "status", "--porcelain", "--", pullScripts); got != "" {
 				t.Errorf("left: %q", got)
@@ -617,6 +654,11 @@ func TestCaseRenameOfAnEditedFile(t *testing.T) {
 	k.answer(k.digestOf(pullScripts+"Up.sh"), "Delete it")
 	if text := k.rows(k.types("the finish", append([]string{PullFinishVerb}, pair...), 1)); strings.Contains(text, "`rm ") || !strings.Contains(text, pullScripts+"up.sh") {
 		t.Error(text)
+	}
+	put(t, k.w.Root, pullScripts+"up.sh", "up\nmine\n")
+	k.types("the finish of the merged file", append([]string{PullFinishVerb}, pair...), 0)
+	if said := k.types("no origin", append([]string{PullDeliverVerb}, pair...), 1); !strings.Contains(said, "NOTE deliver-old-spelling the update's commit holds 1 file(s) ") || !strings.Contains(said, pullScripts+"up.sh (held as "+pullScripts+"Up.sh)") {
+		t.Error("the commit keeps the old name, and nothing tells it:", said)
 	}
 }
 
