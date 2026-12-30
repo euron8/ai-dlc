@@ -76,7 +76,7 @@ func Main(w base.World, args []string) (exit int) {
 	kind := outcome(red, ends)
 	switch kind {
 	case record.PrepushKindGreen:
-		fmt.Fprint(w.Stdout, "\npre-push: all gates green.\n\n")
+		fmt.Fprint(w.Stdout, "\npre-push: every check of ai-dlc-push passed.\n\n")
 	case record.PrepushKindRefused:
 		fmt.Fprint(w.Stdout, "\npre-push: REFUSED. A test made no progress and was stopped; no verdict exists for it. Re-run the push once; a second REFUSED is handled as BLOCKED (steps/handoff.md step 3).\n\n")
 	default:

@@ -62506,3 +62506,41 @@ Provenance: batch 286, cluster HELDTEXT, by ai-dlc-ce; id allocated by lead ai-d
 **LANDED (v0.1532.0).** Batch 286. Items 1 to 4.
 
 verify: sh cd core/scripts/go || exit 9; grep -qF '{"the same hold twice", ' internal/checks/held_verb_test.go || exit 1; n="$(go test -count=1 -v -run "^(TestHeldCloseCommandWorks|TestHeldDecide)$" ./internal/checks | grep -cE "^--- PASS: (TestHeldCloseCommandWorks|TestHeldDecide) ")"; [ "$n" = 2 ] || exit 3
+## BL-1594 — a push stops at its first red, runs the long part first and keeps no record of a red attempt
+
+Filed 2026-12-29 (batch 286). DEFECT.
+
+With the move of the push gate to Go (0.1475.0) five things were lost that the old hook gave. The operator asked on 2026-12-29 for their outcomes back, not for the old code: "I don't want them copied verbatim. I want their outcomes from this framework/suite."
+
+What was lost, read at main eadbdf52f:
+
+- `.githooks/pre-push` stopped at the first stage that failed, and a red `go vet` hid every red of the tests. What else was wrong showed on the next push.
+- The Go tests ran first, `ai-dlc-push` and `ai-dlc-release check` after them.
+- No stage said how long it took.
+- A push stopped by a signal while Go ran left the directory `go-tests.*` behind.
+- The push line wrote `push.log` anew each time, and `release restack` and `release stamp` delete that file. The words of a red push were then gone.
+
+Evidence against urgency: 56 kept push logs hold the Go tests. Two of those pushes were red, both in the Go tests; none was red in a later stage.
+
+Work list:
+
+1. BUILT. Every stage runs, whatever the ones before it answered, and the refusal at the end names each red one. `go vet` and `go test` are two stages.
+2. BUILT. The order is `ai-dlc-push`, `ai-dlc-release check`, `go vet`, `go test`. `ai-dlc-release check pushed-tree` runs once more at the end: before this change it ran after the tests, and so saw a file that changed while they ran.
+3. BUILT. Each stage says at its end whether it passed and how many seconds it took.
+4. BUILT. The directory of the Go stages goes with the marker when the hook ends, also by TERM or INT. An INT ends the hook: go answers one with an exit of its own, and the next stage would start.
+5. BUILT. The push line gives each attempt's log a second name, `push.log.<UTC time>.<pid>`, which nothing deletes.
+6. BUILT. `ai-dlc-push` no longer says `all gates green` when it passes, since the Go tests now follow it. It says that its own checks passed, in an installed project too.
+
+Done when each of the first five is held by a test of package release that fails on the hook or the push line of eadbdf52f.
+
+What it costs: a push that is red in a short stage still runs the Go tests to their end. The operator chose that on 2026-12-29; the old hook did so on purpose (BL-1048).
+
+Limits: that `ai-dlc-push` and `ai-dlc-release check` are short is not measured in Go; the first push with this hook prints it. A hook ended by KILL leaves the directory. A hook that was started with INT ignored, as by `&` in a script, cannot be ended by one. TERM or HUP sent to the hook alone, not to its group, ends it and removes the marker and the directory while the go that it started runs on; the marker went that way before this change too. The kept logs are not counted and none is removed.
+
+Step: n/a
+
+Provenance: batch 286, cluster PUSHSTAGES (ai-dlc-64), from the census of ai-dlc-0a; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1535.0).** Batch 286, cluster PUSHSTAGES. Items 1 to 6.
+
+verify: manual

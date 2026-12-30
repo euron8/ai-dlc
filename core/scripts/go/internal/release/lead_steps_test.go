@@ -64,7 +64,7 @@ func TestLeadPulls(t *testing.T) {
 
 func TestLeadPushLine(t *testing.T) {
 	got := leadPushLine("/a b/it's", "s", "r", "/l $x", "/r")
-	want := `rm -f '/r'; git -C '/a b/it'\''s' push origin 's:refs/heads/r' > '/l $x' 2>&1; printf '%s\n' "$?" > '/r'`
+	want := `rm -f '/r' '/l $x'; : > '/l $x'; ln '/l $x' '/l $x'."$(date -u +%Y%m%dT%H%M%SZ).$$"; git -C '/a b/it'\''s' push origin 's:refs/heads/r' >> '/l $x' 2>&1; printf '%s\n' "$?" > '/r'`
 	if got != want {
 		t.Errorf("%s", got)
 	}
