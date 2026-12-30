@@ -489,6 +489,23 @@ func TestGoGateWidth(t *testing.T) {
 	}
 }
 
+// The push hook adds a line of its own to the record. It is no reading and no fault, with go-gate's name in it and without; one that holds
+// no stage is a fault.
+func TestGoGateReadingsPassOverTheHook(t *testing.T) {
+	t.Parallel()
+	pkg := `{"gate":"1","commit":"c","width":4,"package":"./a","exit":0,"wall":5,"user":1,"system":1}` + "\n"
+	stages := `"stages":[{"stage":"go vet","exit":0,"wall":3,"user":1.250,"system":null}]}` + "\n"
+	for line, want := range map[string]int{
+		`{"hook":"2 7","gate":"2 9","commit":"c","width":4,` + stages:             0,
+		`{"hook":"2 7","gate":null,"commit":"c","width":null,` + stages:           0,
+		`{"hook":"2 7","gate":null,"commit":"c","width":null,"stages":[]}` + "\n": 1,
+	} {
+		if all, bad := goGateReadings([]byte(pkg + line + pkg)); len(all) != 2 || bad != want {
+			t.Errorf("%d readings and %d bad line(s), want 2 and %d: %s", len(all), bad, want, line)
+		}
+	}
+}
+
 // A record that ends inside a line, as a full disk leaves it, loses that line and none after it.
 func TestGoGateAfterACutLine(t *testing.T) {
 	t.Parallel()

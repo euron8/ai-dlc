@@ -19,6 +19,13 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1542.0] - 2026-12-30
+
+### A push shows the processor time of each of its stages (BL-1591)
+
+- The push hook of this repository prints, for each of its five stages, the user and system seconds beside the wall time, and at the end the sum of all stages with the user share, also when the push is refused. So far only the tests' packages had such figures.
+- A push that delivers something keeps these figures as one line of `ai-dlc-gate-readings.jsonl` in the common git directory, with the commit and the name and width of the line that the test gate had just written of that commit, so that the two can be joined. `release go-gate` passes over that line when it reads the record. When a figure cannot be taken or written down, the hook says so and the push is judged as before.
+
 ## [0.1541.0] - 2026-12-30
 
 ### The installer's test commits, clones and checks out half as many files of the Go module (BL-1595)

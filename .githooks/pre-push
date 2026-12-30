@@ -5,8 +5,9 @@
 # A push that only deletes refs delivers no tree and runs nothing. Any other push runs these stages, the short ones
 # first: ai-dlc-push, ai-dlc-release check, go vet, go test (through ai-dlc-release release go-gate), and
 # ai-dlc-release check pushed-tree once more, for a file that changed while the tests ran. The first two and the last
-# are given those lines. Each stage runs whatever the ones before it answered and says how long it took; the push is
-# refused at the end when any did not exit 0.
+# are given those lines. Each stage runs whatever the ones before it answered and says how long it took and how much
+# processor time; the push is refused at the end when any did not exit 0. What the stages of a push took is kept as one
+# line of ai-dlc-gate-readings.jsonl in the common git directory. A figure that cannot be taken or kept changes no answer.
 # A stage that is missing or cannot start is a red one. A run by hand, with no arguments, runs the same stages on
 # no line.
 set -uo pipefail
@@ -24,8 +25,9 @@ trap '' PIPE # as git leaves it: a writer whose reader left is told so, and does
 refuse() { printf 'pre-push: REFUSED: %s\n' "$1" >&2; exit 1; }
 
 held="" # the marker of this gate
+took="" # the file that `time` writes to, until it has no name
 cache="" # the directory for the programs the tests build
-trap '[ -z "$held" ] || rm -f -- "$held"; [ -z "$cache" ] || rm -rf -- "$cache"' EXIT
+trap '[ -z "$held" ] || rm -f -- "$held"; [ -z "$took" ] || rm -f -- "$took"; [ -z "$cache" ] || rm -rf -- "$cache"' EXIT
 trap 'exit 130' INT # go answers an INT with an exit of its own: without this the next stage would start
 
 only_deletes() { # every line's local sha is all zeros, and there is a line
@@ -96,19 +98,69 @@ LINES
   fi
 }
 
+# What `time` reads of a stage goes through a file that has no name any more, on descriptors that no stage gets. It is the
+# processor time of the stage's programs and of theirs, of each one that was waited for.
+took="$(mktemp "${TMPDIR:-/tmp}/hook-times.XXXXXX")" || took=""
+{ exec 8> "$took" 9< "$took"; } 2> /dev/null || exec 8> /dev/null 9< /dev/null
+[ -z "$took" ] || rm -f -- "$took"; took=""
+if [ -n "$lines" ]; then
+  begun="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  commit="$(git rev-parse HEAD)"
+  record="$common/ai-dlc-gate-readings.jsonl"
+fi
+
+seconds() { printf '%d.%03d' "$((10#$1 / 1000))" "$((10#$1 % 1000))"; } # <milliseconds>
+
 red=""
+kept="" # each stage as the record holds it
+all_user=0 all_system=0 unread=0 # milliseconds, and how many stages have no figures
 stage() { # <name> <command>...
-  local name="$1" end="passed" from="$SECONDS"
+  local name="$1" end="passed" code=0 from="$SECONDS" wall user="" system="" u s TIMEFORMAT='%3U %3S'
   shift
   echo "pre-push: $name"
-  "$@" || { end="did not pass"; red="${red:+$red, }$name"; }
-  echo "pre-push: $name: $end, $((SECONDS - from)) s"
+  { time "$@" 2>&3 3>&- 8>&- 9<&-; } 3>&2 2>&8 || code=$?
+  wall=$((SECONDS - from))
+  [ "$code" -eq 0 ] || { end="did not pass"; red="${red:+$red, }$name"; }
+  while read -r u s <&9; do user="$u" system="$s"; done # the last line is the stage's
+  user="${user//[!0-9]/}" system="${system//[!0-9]/}" # three digits follow the point: the digits are milliseconds
+  if [ -n "$user" ] && [ -n "$system" ]; then
+    all_user=$((all_user + 10#$user)) all_system=$((all_system + 10#$system))
+    user="$(seconds "$user")" system="$(seconds "$system")"
+    echo "pre-push: $name: $end, $wall s, $user s user, $system s system"
+  else
+    unread=$((unread + 1)) user=null system=null
+    echo "pre-push: $name: $end, $wall s, its processor time is not known"
+  fi
+  kept="${kept:+$kept,}{\"stage\":\"$name\",\"exit\":$code,\"wall\":$wall,\"user\":$user,\"system\":$system}"
+}
+
+gate="" width=null
+joined() { # the name and the width of the line that go-gate has just written of this commit, if it did
+  local l
+  [ -n "$lines" ] && [ -n "$begun" ] || return 0
+  l="$(grep "^{\"gate\":\"[^\"]*\",\"commit\":\"$commit\",\"width\":[0-9]*,\"packages\":" "$record" 2> /dev/null | tail -n 1)"
+  l="${l#\{\"gate\":\"}"
+  [ -n "$l" ] && [[ ! "${l%%\"*}" < "$begun" ]] || return 0
+  gate="${l%%\"*}" width="${l#*\"width\":}"
+  width="${width%%,*}"
+}
+
+took_all() { # the closing line, and the record's line of a push
+  local all=$((all_user + all_system)) cut=""
+  [ "$all" -eq 0 ] || echo "pre-push: all stages: $(seconds "$all_user") s user ($(((200 * all_user + all) / (2 * all)))%), $(seconds "$all_system") s system"
+  [ "$unread" -eq 0 ] || echo "pre-push: the processor time of $unread stage(s) is not known, and in no sum"
+  [ -n "$lines" ] || return 0
+  [ -z "$(tail -c 1 "$record" 2> /dev/null)" ] || cut=$'\n' # it ends inside a line, as a full disk leaves it
+  { printf '%s{"hook":"%s %s","gate":%s,"commit":"%s","width":%s,"stages":[%s]}\n' "$cut" "$begun" "$$" "${gate:+\"}${gate:-null}${gate:+\"}" "$commit" "$width" "$kept" >> "$record"; } 2> /dev/null ||
+    echo "pre-push: what the stages took is not written down: $record cannot be written"
 }
 
 stage "ai-dlc-push" program ai-dlc-push "$@"
 stage "ai-dlc-release check" program ai-dlc-release check
 stage "go vet" go_stage go -C core/scripts/go vet ./...
 stage "go test" go_stage core/scripts/go/ai-dlc-release release go-gate
+joined
 stage "ai-dlc-release check pushed-tree" program ai-dlc-release check pushed-tree
+took_all
 [ -z "$red" ] || refuse "did not pass: $red"
 echo "pre-push: passed"
