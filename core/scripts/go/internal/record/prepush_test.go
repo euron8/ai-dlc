@@ -104,10 +104,9 @@ func TestPrepushStateAgainstTheShell(t *testing.T) {
 }
 
 func TestPrepushLinkedWorktree(t *testing.T) {
-	w, c := basetest.World(t)
-	head := prepushCommit(t, w)
+	w, c, _ := insideMade.Copy(t)
+	head := prepushGit(t, w, "rev-parse", "HEAD")
 	linked := filepath.Join(w.Root, "wt")
-	prepushGit(t, w, "worktree", "add", "-q", "--detach", linked)
 	c.SetNow(time.Unix(1900000000, 0))
 	if err := record.PrepushAppend(w, linked, record.PrepushKindBlocked, ""); err != nil {
 		t.Fatal(err)

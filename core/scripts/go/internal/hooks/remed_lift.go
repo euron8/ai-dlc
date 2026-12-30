@@ -184,7 +184,13 @@ func remedAuths(w base.World, clock remedClock, transcript string, owed []remedO
 			}
 		default:
 			stated := steer.AuthRowTime(claim.Words)
-			a := steer.Cite(w, steer.CiteQuery{Corpus: corpus, Quote: steer.AuthRowQuote(claim.Words), AuthorizedAt: stated})
+			// The record may stand in another project, whose histories also mark the quoted lines of a message. One that
+			// cannot be looked for lifts nothing.
+			quoting, err := record.DecQuotingProjects(w, []string{file})
+			if err != nil {
+				break
+			}
+			a := steer.Cite(w, steer.CiteQuery{Corpus: corpus, Quote: steer.AuthRowQuote(claim.Words), AuthorizedAt: stated, Quoting: quoting})
 			if remedMatched(a) {
 				if at = stated; at == "" {
 					l.Unbounded, at = true, "no stated time"

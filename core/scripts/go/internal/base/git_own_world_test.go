@@ -2,7 +2,6 @@ package base_test
 
 import (
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -45,20 +44,21 @@ func TestGitWorldDropsForGitAlone(t *testing.T) {
 	w.Run(base.Cmd{})
 }
 
+func init() { base.RunTests = basetest.RunShared }
+
+// ownGitPlaces holds, beside the project, an empty repository and a directory in none. TestOwnGitWorld writes none of it.
+var ownGitPlaces = basetest.Share(func(m *basetest.Making) error {
+	if err := os.Mkdir(m.Place("no-repository"), 0o755); err != nil {
+		return err
+	}
+	return auditMake(m, "init", "-q", m.Place("other"))
+}, basetest.Installed())
+
 // A root in no repository passes too, while GIT_DIR names none either.
 func TestOwnGitWorld(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t, basetest.Installed())
-	at := filepath.Dir(w.Root)
-	other, bare := at+"/other", at+"/no-repository"
-	for _, d := range []string{other, bare} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if out := base.Git(w, other, "init", "-q"); out.Err != nil || out.Exit != 0 {
-		t.Fatal(string(out.Stderr))
-	}
+	w, _, places := ownGitPlaces.ReadOnly(t)
+	other, bare := places["other"], places["no-repository"]
 	for _, r := range []struct {
 		name, root, gitDir string
 		pass               bool

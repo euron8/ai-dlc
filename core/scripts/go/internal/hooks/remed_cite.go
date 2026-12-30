@@ -126,9 +126,14 @@ func remedVerify(w base.World, clock remedClock, transcript string, claims []rem
 		}
 	}
 	if len(pairs) > 0 {
-		if got, err := steer.CiteBatch(w, corpus, "", pairs); err == nil && len(got) == len(pairs) {
-			for n, a := range got {
-				ok[at[n]] = remedMatched(a)
+		// The escalation file or its archive may stand in another project, whose histories also mark the quoted lines
+		// of a message. One that cannot be looked for verifies no claim by its words.
+		quoting, err := record.DecQuotingProjects(w, record.DecPendingPaths(w))
+		if err == nil {
+			if got, err := steer.CiteBatch(w, corpus, "", pairs, quoting...); err == nil && len(got) == len(pairs) {
+				for n, a := range got {
+					ok[at[n]] = remedMatched(a)
+				}
 			}
 		}
 	}

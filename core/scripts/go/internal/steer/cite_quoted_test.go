@@ -50,10 +50,12 @@ func TestCiteQuotedHistory(t *testing.T) {
 	count := fmt.Sprintf("- Bytes: %d\n", len(quote))
 	uncounted := strings.Replace(typedEntry(60, quote), count, "", 1)
 	miscounted := strings.Replace(typedEntry(70, quote), count, fmt.Sprintf("- Bytes: %d\n", len(quote)+1), 1)
+	// A wrong count that no hash can place: the hash is changed too.
+	unplaced := wrongHash(t, strings.Replace(typedEntry(75, quote), count, fmt.Sprintf("- Bytes: %d\n", len(quote)+1), 1))
 	reminded := pickedEntry(80, pasteOwner, "noted "+reminderOpen+"x"+reminderClose+" "+quote)
 	marked := pickedEntry(90, pasteOwner, quote+` is "the one"`)
 	w, _ := world(t)
-	put(t, record.HistoryRequestsPath(w), []byte(typed+hollow+bad+uncounted+miscounted))
+	put(t, record.HistoryRequestsPath(w), []byte(typed+hollow+bad+uncounted+miscounted+unplaced))
 	history(t, w, picked, pruned, reminded, marked)
 	msg := func(text string) []any { return []any{userText(pasteAt, text)} }
 	said := CiteMatch + " " + at(pasteAt)
@@ -87,6 +89,8 @@ func TestCiteQuotedHistory(t *testing.T) {
 
 		// The words stand whole in the paste, so the text holds them; the own lines would hold them only when joined.
 		{"own lines on two sides of the paste", quote, at(pasteAt), msg("ship the blue\n" + typed + "widget now"), CiteNoMatch},
+		// The hash shows where this entry's body ends, so it is on record and its paste is a quote.
+		{"a paste of an entry with a wrong byte count", quote, at(pasteAt), msg(miscounted), CiteNoMatch},
 
 		// The stated limits: each of these is read as the operator's own text.
 		{"a paste with a sign before each line", quote, at(pasteAt), msg("> " + strings.ReplaceAll(typed, "\n", "\n> ")), said},
@@ -95,7 +99,7 @@ func TestCiteQuotedHistory(t *testing.T) {
 		{"a paste of an entry whose words are not UTF-8", quote, at(pasteAt), msg(strings.ReplaceAll(bad, "\xe9", "\uFFFD")), said},
 		{"a paste that opens a second text block", quote, at(pasteAt), []any{userBlocks(pasteAt, textBlock("see this"), textBlock(typed))}, said},
 		{"a paste of an entry with no byte count", quote, at(pasteAt), msg(uncounted), said},
-		{"a paste of an entry with a wrong byte count", quote, at(pasteAt), msg(miscounted), said},
+		{"a paste of an entry whose byte count and hash are both wrong", quote, at(pasteAt), msg(unplaced), said},
 		{"a paste of an entry whose words hold a reminder block", quote, at(pasteAt), msg(reminded), said},
 		{"a paste of an entry whose words hold a double quote mark", quote, at(pasteAt), msg(marked), CiteNoMatch},
 		{"the same paste in a picked answer", quote, at(pasteAt), []any{question(pasteAt-1, "q1"), answered(pasteAt, "q1", `"Which one?"="`+marked+`"`)}, said},

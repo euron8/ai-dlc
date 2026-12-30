@@ -3,10 +3,13 @@ package derive
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -79,7 +82,7 @@ func kestrel(t *testing.T) (x *tw, top string) {
 	x.w.Root = top + "/Kestrel"
 	x.put("data.txt", "alpha\nbeta\nalpha gamma\n")
 	x.put("Marlow.Dir/Finch.Txt", "x\n")
-	x.git(top, "init", "-q", x.w.Root)
+	basetest.EmptyAt(t, x.w, x.w.Root)
 	return x, top
 }
 
@@ -365,10 +368,16 @@ func TestUnresolvedOwedRoot(t *testing.T) {
 
 // A root under a file is not there, and is left as given like any other that is not.
 func TestRootUnderAFile(t *testing.T) {
-	x, _ := kestrel(t)
-	os.WriteFile(x.w.Root+"/Finch.Txt", []byte("x"), 0o644)
-	for _, p := range []string{x.w.Root + "/Gone/in", x.w.Root + "/Finch.Txt/in"} {
-		if got, err := rootPath(x.w, p); err != nil || got != p {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir+"/Finch.Txt", []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w := base.World{Root: dir, Cwd: dir, FS: base.OSFS(dir)}
+	for _, p := range []string{w.Root + "/Gone/in", w.Root + "/Finch.Txt/in"} {
+		if got, err := rootPath(w, p); err != nil || got != p {
 			t.Errorf("%s: %q, %v", p, got, err)
 		}
 	}

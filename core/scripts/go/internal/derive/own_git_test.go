@@ -9,17 +9,23 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
+// twoCommitsAndAClone is a project whose data.txt is committed twice, and a clone of it beside it.
+var twoCommitsAndAClone = basetest.Prepare(func(m *basetest.Making) error {
+	for _, data := range []string{"alpha\nbeta\nalpha gamma\n", "omega\n"} {
+		if err := prepCommit(m, map[string]string{"data.txt": data}); err != nil {
+			return err
+		}
+	}
+	return prepGit(m, m.World.Root, "clone", "-q", m.World.Root, m.Place("third"))
+})
+
 // A derivation is judged on the root's own repository. A GIT_DIR of another gives no verdict, exit 2; the names
 // beside it reach no git, bash's own included.
 func TestDerivationAsksTheRootsRepository(t *testing.T) {
-	x := newWorld(t)
-	x.commit()
-	first := x.git(x.w.Root, "rev-parse", "HEAD")
-	x.put("data.txt", "omega\n")
-	x.commit()
+	x, places := copyWorld(t, twoCommitsAndAClone)
+	first := x.git(x.w.Root, "rev-parse", "HEAD~1")
 	twin := basetest.Twin(t, x.w)
-	third := filepath.Join(t.TempDir(), "third")
-	x.git(x.w.Root, "clone", "-q", x.w.Root, third)
+	third := places["third"]
 	own := x.put("own.md", doc("git show HEAD:data.txt", "omega"))
 	foreign := x.put("foreign.md", doc("git -C "+third+" show HEAD:data.txt", "omega"))
 	plain := x.w

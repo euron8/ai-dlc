@@ -23,7 +23,7 @@ func TestMain(m *testing.M) {
 	if spec := os.Getenv(snapshotChildEnv); spec != "" {
 		os.Exit(snapshotChild(strings.Split(spec, "\x1f")))
 	}
-	os.Exit(m.Run())
+	os.Exit(basetest.RunShared(m))
 }
 
 // snapshotChild runs one verb on the real World, the rules of the higher package answered as passing.

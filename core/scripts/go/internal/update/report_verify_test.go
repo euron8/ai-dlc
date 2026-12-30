@@ -11,22 +11,29 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
-// reportWorld is a project whose repository is also the release's, with two commits.
-func reportWorld(t *testing.T) (w base.World, r ReportRefs, dir string) {
-	t.Helper()
-	w, _ = basetest.World(t, basetest.Installed())
-	id := func(msg string) string {
-		git(t, w, w.Root, "commit", "-q", "--allow-empty", "-m", msg)
-		return strings.TrimSpace(git(t, w, w.Root, "rev-parse", "HEAD"))
+// reportMade is an installed project with two commits and a linked worktree at the second (tree).
+var reportMade = basetest.Prepare(func(m *basetest.Making) error {
+	w := m.World
+	for _, msg := range []string{"one", "two"} {
+		gitMade(w, w.Root, "commit", "-q", "--allow-empty", "-m", msg)
 	}
-	r = ReportRefs{Dist: w.Root, Base: id("one"), Theirs: id("two")}
-	return w, r, filepath.Join(w.Root, ".git")
+	gitMade(w, w.Root, "worktree", "add", "-q", "--detach", m.Place("tree"))
+	return nil
+}, basetest.Installed())
+
+// reportWorld is a project whose repository is also the release's, with two commits; tree is its linked worktree.
+func reportWorld(t *testing.T) (w base.World, r ReportRefs, dir, tree string) {
+	t.Helper()
+	w, _, places := reportMade.Copy(t)
+	id := func(rev string) string { return git(t, w, w.Root, "rev-parse", rev) }
+	r = ReportRefs{Dist: w.Root, Base: id("HEAD~1"), Theirs: id("HEAD")}
+	return w, r, filepath.Join(w.Root, ".git"), places["tree"]
 }
 
 // The life of a record, one state after the other in one project.
 func TestReportVerifyRecord(t *testing.T) {
 	basetest.Beside(t)
-	w, r, dir := reportWorld(t)
+	w, r, dir, _ := reportWorld(t)
 	report := filepath.Join(w.Root, "report.md")
 	at, mark := filepath.Join(dir, reportRecordName), filepath.Join(dir, reportMarkName)
 	one, two, blocked := reportTestRegion("A  a"), reportTestRegion("B  b"), reportTestRegion("HARD-A  a")
@@ -115,7 +122,7 @@ func TestReportVerifyRecord(t *testing.T) {
 
 func TestReportRecordOnlyAtTheTop(t *testing.T) {
 	basetest.Beside(t)
-	w, r, dir := reportWorld(t)
+	w, r, dir, tree := reportWorld(t)
 	sub := filepath.Join(w.Root, "sub")
 	must(t, os.Mkdir(sub, 0o755))
 	report := filepath.Join(w.Root, "report.md")
@@ -133,8 +140,6 @@ func TestReportRecordOnlyAtTheTop(t *testing.T) {
 		t.Error("a project below the top wrote into the repository above it")
 	}
 	// A linked worktree has a record of its own.
-	tree := filepath.Join(t.TempDir(), "tree")
-	git(t, w, w.Root, "worktree", "add", "-q", "--detach", tree)
 	if v, err := ask(tree); err != nil || v.Record != ReportRecordWritten {
 		t.Errorf("a linked worktree: %+v %v", v, err)
 	}
@@ -156,7 +161,7 @@ func TestReportRecordOnlyAtTheTop(t *testing.T) {
 
 func TestReportVerifyRefuses(t *testing.T) {
 	basetest.Beside(t)
-	w, r, _ := reportWorld(t)
+	w, r, _, _ := reportWorld(t)
 	report := filepath.Join(w.Root, "report.md")
 	one := reportTestRegion("A  a")
 	must(t, os.WriteFile(report, []byte(one), 0o644))

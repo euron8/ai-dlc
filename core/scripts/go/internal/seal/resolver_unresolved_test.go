@@ -852,8 +852,8 @@ func TestOtherNameReview(t *testing.T) {
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			w, _ := basetest.World(t)
-			x := world{w: w, wt: tWorktree(t, w)}
+			w, wt := tWorktree(t)
+			x := world{w: w, wt: wt}
 			x.f = tPut(t, tReviewShard(x.wt, "f.md"), rEdited)
 			if err := os.MkdirAll(filepath.Join(tState(w), tPlan), 0o755); err != nil {
 				t.Fatal(err)
@@ -1005,6 +1005,18 @@ func rBareAdmit(t *testing.T, w base.World, role string, plan bool) string {
 	return rAdmit(w, w.Root+"/Lane/shards/arch-p1/a.md")
 }
 
+// mainInKestrel is a second repository in the project, at Kestrel/main, with one commit and a detached linked worktree outside the project.
+var mainInKestrel = basetest.Prepare(func(m *basetest.Making) error {
+	at := filepath.Join(m.World.Root, "Kestrel", "main")
+	if err := os.MkdirAll(at, 0o755); err != nil {
+		return err
+	}
+	if err := prepGit(m, at, "init", "-q"); err != nil {
+		return err
+	}
+	return prepWorktree(m, at)
+})
+
 // A directory that may be entered and not listed: the stored name of what it holds cannot be resolved.
 // These rows ask for no other name.
 func TestUnresolvedName(t *testing.T) {
@@ -1064,11 +1076,9 @@ func TestUnresolvedName(t *testing.T) {
 			tPut(t, f, rEdited)
 			return rCheck(w, f)
 		}},
-		{"tool write of a review shard whose main checkout is in such a directory", "recorded -> fault environment", func(t *testing.T, w base.World) string {
-			m := rAt(w, inner(w)+"/main")
-			os.MkdirAll(m.Root, 0o755)
-			tGit(t, w, m.Root, "init", "-q")
-			f := tPut(t, tReviewShard(tWorktree(t, m), "f.md"), rSealed)
+		{"tool write of a review shard whose main checkout is in such a directory", "recorded -> fault environment", func(t *testing.T, _ base.World) string {
+			w, _, places := mainInKestrel.Copy(t) // its own state, in place of the row's World
+			f := tPut(t, tReviewShard(places["wt"], "f.md"), rSealed)
 			rClose(t, inner(w))
 			return rTool(w, tState(w), f)
 		}},

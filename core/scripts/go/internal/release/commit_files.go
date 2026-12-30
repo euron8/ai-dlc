@@ -3,6 +3,9 @@ package release
 import (
 	"fmt"
 	"slices"
+	"strings"
+
+	"ai-dlc/internal/record"
 )
 
 // commitFiles reads files of commits for one command, or for one claim. What a commit holds at a path does not change, so
@@ -59,15 +62,17 @@ func (f *commitFiles) all(rev string, paths ...string) ([]commitFile, error) {
 	if ls.Err != nil || ls.Exit != 0 {
 		return nil, fmt.Errorf("the files of commit %s cannot be listed: %s", rev, leadWhy(ls))
 	}
-	blobs, err := commitFilesListed(string(ls.Stdout), rev, ask)
+	ids, err := commitFilesListed(string(ls.Stdout), rev, ask)
+	if err != nil {
+		return nil, err
+	}
+	blobs, err := f.blobs(rev, ask, ids)
 	if err != nil {
 		return nil, err
 	}
 	for i, p := range paths {
-		if id, there := blobs[p]; there {
-			if out[i], err = f.blob(id); err != nil {
-				return nil, fmt.Errorf("%s cannot be read from commit %s: %v", p, rev, err)
-			}
+		if id, there := ids[p]; there {
+			out[i] = blobs[id]
 		}
 		if !claimObjectNameRe.MatchString(rev) {
 			continue
@@ -83,15 +88,56 @@ func (f *commitFiles) all(rev string, paths ...string) ([]commitFile, error) {
 	return out, nil
 }
 
-// blob is the bytes of a blob: those of a held file that has the same, else git's.
-func (f *commitFiles) blob(id string) (commitFile, error) {
+// blobs is the bytes of the blobs that a listing names, by their names: those of a held file that has the same, else git's,
+// which one start reads for all of them.
+func (f *commitFiles) blobs(rev string, ask []string, ids map[string]string) (map[string]commitFile, error) {
+	read := map[string]commitFile{}
+	var want []string
+	for _, p := range ask {
+		id, there := ids[p]
+		if _, done := read[id]; !there || done {
+			continue
+		}
+		h, held := f.blob(id)
+		if read[id] = h; !held {
+			want = append(want, id)
+		}
+	}
+	if len(want) == 0 {
+		return read, nil
+	}
+	unread := want
+	var data [][]byte
+	out, err := f.wantIn([]byte(strings.Join(want, "\n")+"\n"), "cat-file", "--batch")
+	if err == nil {
+		if data, err = record.GitBatchBlobs(out, want); err != nil {
+			at := min(len(data), len(want)-1) // the one that failed; the last when git wrote more than was asked
+			unread = want[at : at+1]
+		}
+	}
+	if err != nil {
+		var paths []string
+		for _, p := range ask {
+			if slices.Contains(unread, ids[p]) {
+				paths = append(paths, p)
+			}
+		}
+		return nil, fmt.Errorf("%s cannot be read from commit %s: %v", strings.Join(paths, ", "), rev, err)
+	}
+	for i, id := range want {
+		read[id] = commitFile{slices.Clip(data[i]), true, id}
+	}
+	return read, nil
+}
+
+// blob is a held file that has these bytes.
+func (f *commitFiles) blob(id string) (commitFile, bool) {
 	for _, files := range f.held {
 		for _, h := range files {
 			if h.blob == id {
-				return h, nil
+				return h, true
 			}
 		}
 	}
-	data, err := f.want("cat-file", "blob", id)
-	return commitFile{slices.Clip(data), true, id}, err
+	return commitFile{}, false
 }

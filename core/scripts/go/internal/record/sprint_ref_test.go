@@ -11,6 +11,9 @@ import (
 	"ai-dlc/internal/base"
 )
 
+// refShas is the commits of that history, by the names above.
+type refShas struct{ empty, two, born, second, third string }
+
 // refRepo is a repository with a short history of the implementation view:
 //
 //	empty  nothing but the schema
@@ -22,36 +25,44 @@ import (
 // and a working tree that differs from every commit.
 type refRepo struct {
 	*tw
-	empty, two, born, second, third string
-	alpha, beta                     string
+	refShas
+	alpha, beta string
 }
 
 func newRefRepo(t *testing.T) *refRepo {
 	x := &refRepo{tw: newWorld(t)}
 	x.alpha, x.beta = x.storyRel(3, "story-3-1-alpha.md"), x.storyRel(3, "story-3-2-beta.md")
-	x.empty = x.commit("empty")
+	x.refShas = refHistory(x.s, x.put, x.commit)
+	return x
+}
+
+// refHistory writes that history into a project that holds the schema, through put and commit.
+func refHistory(s *SprintSchema, put func(rel, content string), commit func(msg string) string) (x refShas) {
+	storyRel := (&tw{s: s}).storyRel
+	alpha, beta := storyRel(3, "story-3-1-alpha.md"), storyRel(3, "story-3-2-beta.md")
+	x.empty = commit("empty")
 	// Sprint 2 holds one story of its own and one entry whose file is outside any stories directory.
-	x.put(implView, viewText(2, "done", entry("story-2-1", "done", "story-2-1-old.md"), entry("loose", "done", "docs/loose.md")))
-	x.put(x.storyRel(2, "story-2-1-old.md"), storyText("done"))
-	x.put("docs/loose.md", storyText("done"))
-	x.two = x.commit("sprint 2")
-	x.put(implView, viewText(3, "in_progress", entry("story-3-1", "review", "story-3-1-alpha.md")))
-	x.put(x.alpha, storyText("review"))
-	x.born = x.commit("roll to 3")
+	put(implView, viewText(2, "done", entry("story-2-1", "done", "story-2-1-old.md"), entry("loose", "done", "docs/loose.md")))
+	put(storyRel(2, "story-2-1-old.md"), storyText("done"))
+	put("docs/loose.md", storyText("done"))
+	x.two = commit("sprint 2")
+	put(implView, viewText(3, "in_progress", entry("story-3-1", "review", "story-3-1-alpha.md")))
+	put(alpha, storyText("review"))
+	x.born = commit("roll to 3")
 	// A CRLF view with a byte that is not UTF-8 in a comment.
-	x.put(implView, strings.ReplaceAll(viewText(3, "in_progress",
+	put(implView, strings.ReplaceAll(viewText(3, "in_progress",
 		entry("story-3-1", "review", "story-3-1-alpha.md"),
 		entry("story-3-2", "ready", "story-3-2-beta.md"))+"# caf\xe9\n", "\n", "\r\n"))
-	x.put(x.beta, storyText("ready"))
-	x.second = x.commit("beta")
-	x.put(implView, viewText(3, "in_progress",
+	put(beta, storyText("ready"))
+	x.second = commit("beta")
+	put(implView, viewText(3, "in_progress",
 		entry("story-3-1", "review", "story-3-1-alpha.md"),
 		entry("story-3-2b", "ready", "story-3-2-beta.md")))
-	x.third = x.commit("rename the key")
+	x.third = commit("rename the key")
 	// The working tree moves on, uncommitted.
-	x.put(implView, viewText(3, "in_progress", entry("story-3-1", "done", "story-3-1-alpha.md"), entry("story-3-9", "draft", "story-3-9-new.md")))
-	x.put(x.alpha, storyText("done"))
-	x.put(x.storyRel(3, "story-3-9-new.md"), storyText("draft"))
+	put(implView, viewText(3, "in_progress", entry("story-3-1", "done", "story-3-1-alpha.md"), entry("story-3-9", "draft", "story-3-9-new.md")))
+	put(alpha, storyText("done"))
+	put(storyRel(3, "story-3-9-new.md"), storyText("draft"))
 	return x
 }
 
@@ -102,7 +113,14 @@ func TestSprintReadsAtARef(t *testing.T) {
 }
 
 func TestSprintViewHistory(t *testing.T) {
-	x := newRefRepo(t)
+	w, _, places := refShared.ReadOnly(t)
+	x := struct {
+		w base.World
+		refShas
+		alpha, beta string
+	}{w: w, refShas: refSharedShas}
+	storyRel := (&tw{s: schemaOf(t)}).storyRel
+	x.alpha, x.beta = storyRel(3, "story-3-1-alpha.md"), storyRel(3, "story-3-2-beta.md")
 	root := x.w.Root
 	h, err := SprintViewHistory(x.w, root, x.third, "", 3, x.alpha, false)
 	if err != nil {
@@ -138,17 +156,12 @@ func TestSprintViewHistory(t *testing.T) {
 	}
 
 	// A shallow clone's boundary reads as a root: unknown history, never an answer.
-	shallow := filepath.Join(t.TempDir(), "shallow")
-	out := x.w.Run(base.Cmd{Dir: root, Argv: []string{"git", "clone", "-q", "--depth", "1", "file://" + root, shallow}})
-	if out.Exit != 0 || out.Err != nil {
-		t.Fatalf("clone: %s", out.Stderr)
-	}
+	shallow := places[refShallow]
 	if _, err := SprintViewHistory(x.w, shallow, "HEAD", "", 3, x.alpha, false); err == nil || !strings.Contains(err.Error(), "shallow repository") {
 		t.Fatalf("a shallow repository: %v", err)
 	}
 	// The control: a full clone answers.
-	full := filepath.Join(t.TempDir(), "full")
-	x.w.Run(base.Cmd{Dir: root, Argv: []string{"git", "clone", "-q", "file://" + root, full}})
+	full := places[refFull]
 	if h, err := SprintViewHistory(x.w, full, "HEAD", "", 3, x.alpha, false); err != nil || h.Since != x.born {
 		t.Fatalf("a full clone: %v %+v", err, h)
 	}

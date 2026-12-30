@@ -759,7 +759,7 @@ func TestStateListHasTheTemporaryNames(t *testing.T) {
 	}
 
 	w, _ := basetest.World(t)
-	dir := t.TempDir()
+	dir := w.Root // its empty repository holds no file
 	git := func(args ...string) string {
 		out := base.Git(w, dir, args...)
 		if out.Err != nil || out.Exit != 0 {
@@ -767,7 +767,6 @@ func TestStateListHasTheTemporaryNames(t *testing.T) {
 		}
 		return string(out.Stdout)
 	}
-	git("init", "-q")
 	names, temp := []string{}, 0
 	for _, at := range []string{"", "docs/", record.OutputName + "/", record.OutputName + "/planning-artifacts/"} {
 		for _, n := range []string{".a.md.ai-dlc-tmp42", "x.lock.ai-dlc-tmp-dead.7/pid", ".ai-dlc-tmpl.md", ".notes.tmp2.md", ".plan.tmp1",
@@ -794,15 +793,18 @@ func TestStateListHasTheTemporaryNames(t *testing.T) {
 	if temp != 8 {
 		t.Fatalf("%d of the names are temporary ones, want 8", temp)
 	}
+	if err := os.MkdirAll(filepath.Join(dir, ".git", "info"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, ".git", "info", "exclude"), []byte(base.TempIgnore+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	git("add", "-A")
-	got := strings.Split(strings.TrimSuffix(git("ls-files", "-z"), "\x00"), "\x00")
+	// What git lists as untracked and not ignored is what git add -A would take.
+	got := strings.Split(strings.TrimSuffix(git("ls-files", "-z", "--others", "--exclude-standard"), "\x00"), "\x00")
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Errorf("git add -A took %q, want %q", got, want)
+		t.Errorf("git lists as untracked %q, want %q", got, want)
 	}
 }
 

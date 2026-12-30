@@ -19,6 +19,22 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1564.0] - 2026-12-30
+
+### A damaged operator history no longer releases, or hides an answer, where the damage can be seen (BL-1378)
+
+- An entry whose byte count is wrong is now caught by its hash: where the hash shows that the message ends somewhere else, the entry counts as damaged and is not taken as your reply, and an entry it had swallowed is read again. A wrong count that the hash cannot place is read as before. A paste of an entry whose hash shows the count to be wrong is read as a quote, also where it was read as your own words before, so `steering cite` no longer takes its words as said at the time of the paste.
+- Where a cut-off entry took the next one into its text, the decision that the next one names is now held. The words of that reply are not shown and release nothing; send the reply again. An answer picked on a question menu that is recovered this way has no words either, so at the convergence gate it does not end a timed release.
+- The remediation guard now reads the histories of another project when a link leads the escalation file or an authorization record into it, so an entry of that project only pasted into a message no longer lifts a block.
+
+### Fewer tests of ai-dlc have git make a repository, and a release stamp reads a commit's files in one start of git (BL-1585)
+
+For work on ai-dlc itself; nothing changes in a project that uses it.
+
+- All 35 tests that the lists still named as having git make a repository now begin from a repository that is made once, or from an empty one, or need none. They are in the packages for seal, derive, base, the join tests, push, record and update. All seven lists are gone.
+- The check that a test says why it changes a repository now holds in the packages for base, derive, the join tests, push and seal, beside state.
+- When a release command reads several files of a commit, one start of git reads them all. The release command and the update now share one reader of that output; what the update answers is the same.
+
 ## [0.1563.0] - 2026-12-30
 
 ### Stories are held, named and integrated as the steps write them (BL-1611, BL-1614)

@@ -33,6 +33,11 @@ func decHistsOf(requests, answers []byte) decHists {
 		h.Answers = DecHistParse(answers, requests, true).Entries
 		h.AnswersByBytes = decHistByBytes(answers, requests, true)
 	}
+	// What a cut entry took into its body or its field lines is read back, from each file into that file's list, so that it can hold.
+	rq := DecHistRecover(slices.Concat(h.Requests, h.RequestsByBytes), h.Answers, h.AnswersByBytes)
+	an := DecHistRecover(slices.Concat(h.Answers, h.AnswersByBytes), h.Requests, h.RequestsByBytes)
+	h.RequestsByBytes = append(h.RequestsByBytes, rq...)
+	h.AnswersByBytes = append(h.AnswersByBytes, an...)
 	return h
 }
 

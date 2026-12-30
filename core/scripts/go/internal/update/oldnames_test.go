@@ -47,7 +47,7 @@ func TestOldNamesOurs(t *testing.T) {
 
 func TestOldNames(t *testing.T) {
 	basetest.Beside(t)
-	dw, _ := basetest.World(t)
+	dw, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	dist, old, check := dw.Root, "core/hooks/ai-dlc-zz-old"+".sh", "check-version"+".sh"
 	put(t, dist, "README.md", "ours\n")
 	put(t, dist, old, "runs "+check+"\n")
@@ -61,7 +61,7 @@ func TestOldNames(t *testing.T) {
 	git(t, dw, dist, "add", "-A")
 	git(t, dw, dist, "commit", "-qm", "the next release")
 
-	w, c := basetest.World(t, basetest.Installed())
+	w, c := basetest.WorldToChange(t, basetest.BetweenRuns, basetest.Installed())
 	call := func(args ...string) (base.Result, string, string) {
 		out, told := len(c.Stdout()), len(c.Stderr())
 		r := OldNames(w, args)
@@ -120,7 +120,7 @@ func TestOldNames(t *testing.T) {
 	must(t, os.Symlink("README.md", filepath.Join(w.Root, "link")))
 	put(t, w.Root, "tests/fixtures/"+test+"/run", check)
 	put(t, w.Root, "tests/fixtures/mine/run", "bin/"+check) // the project's own, tracked and deleted: as gone as ours
-	git(t, w, w.Root, "init", "-q", "inner")
+	basetest.EmptyAtToChange(t, w, filepath.Join(w.Root, "inner"), basetest.BetweenRuns)
 	put(t, w.Root, "inner/f", check)
 	git(t, w, filepath.Join(w.Root, "inner"), "add", "f")
 	git(t, w, filepath.Join(w.Root, "inner"), "commit", "-qm", "f")
@@ -229,35 +229,46 @@ func TestOldNamesKind(t *testing.T) {
 	}
 }
 
-// A directory under an old test's name is one to delete only when all that lies in it is what we once shipped there.
-func TestOldNamesLeft(t *testing.T) {
-	basetest.Beside(t)
-	dw, _ := basetest.World(t)
-	dist, names := dw.Root, base.ShippedTestNames()
-	older, edited, extra, foreign, linked, whole := names[0], names[1], names[2], names[3], names[4], names[5]
-	hollow, empty, moved, side, loose := names[6], names[7], names[8], names[9], names[10]
+// oldNamesLeftReleases is the release history of TestOldNamesLeft and, at the place "shallow", a clone of it that holds one commit. One test takes
+// it, for the clone: a shallow clone is a shape.
+var oldNamesLeftReleases = basetest.Prepare(func(m *basetest.Making) error {
+	t, dw, dist, names := preparing{}, m.World, m.World.Root, base.ShippedTestNames()
+	older, edited, extra, linked, whole := names[0], names[1], names[2], names[4], names[5]
+	hollow, moved, side, loose := names[6], names[8], names[9], names[10]
 	first := "runs check-version" + ".sh\n"
 	for _, text := range []string{first, "second\n"} {
 		for _, name := range []string{older, edited, extra, linked, whole, hollow, moved, side, loose} {
 			put(t, dist, "core/fixtures/"+name+"/run", text)
 			put(t, dist, "core/fixtures/"+name+"/in/two words", text)
 		}
-		git(t, dw, dist, "add", "-A")
-		git(t, dw, dist, "commit", "-qm", text)
+		gitMade(dw, dist, "add", "-A")
+		gitMade(dw, dist, "commit", "-qm", text)
 	}
-	main := git(t, dw, dist, "rev-parse", "--abbrev-ref", "HEAD")
+	main := gitMade(dw, dist, "rev-parse", "--abbrev-ref", "HEAD")
 	for _, b := range []struct{ branch, name string }{{"merged", side}, {"never-merged", loose}} {
-		git(t, dw, dist, "checkout", "-q", "-b", b.branch, main)
+		gitMade(dw, dist, "checkout", "-q", "-b", b.branch, main)
 		put(t, dist, "core/fixtures/"+b.name+"/run", b.branch+"\n")
-		git(t, dw, dist, "commit", "-qam", b.branch)
+		gitMade(dw, dist, "commit", "-qam", b.branch)
 	}
-	git(t, dw, dist, "checkout", "-q", main)
-	git(t, dw, dist, "merge", "-q", "--no-ff", "-m", "merge", "merged")
+	gitMade(dw, dist, "checkout", "-q", main)
+	gitMade(dw, dist, "merge", "-q", "--no-ff", "-m", "merge", "merged")
 	must(t, os.RemoveAll(filepath.Join(dist, "core/fixtures")))
 	put(t, dist, "README.md", "ours\n")
 	put(t, dist, "core/fixtures/"+older+"-more/run", "still shipped, under a longer name\n")
-	git(t, dw, dist, "add", "-A")
-	git(t, dw, dist, "commit", "-qm", "the release without them")
+	gitMade(dw, dist, "add", "-A")
+	gitMade(dw, dist, "commit", "-qm", "the release without them")
+	gitMade(dw, dist, "clone", "-q", "--depth", "1", "file://"+dist, m.Place("shallow"))
+	return nil
+})
+
+// A directory under an old test's name is one to delete only when all that lies in it is what we once shipped there.
+func TestOldNamesLeft(t *testing.T) {
+	basetest.Beside(t)
+	dw, _, places := oldNamesLeftReleases.CopyToChange(t, basetest.OtherChange("a tree is removed from the release, and a prepared copy holds its objects packed, so the pack is unpacked first"))
+	dist, names := dw.Root, base.ShippedTestNames()
+	older, edited, extra, foreign, linked, whole := names[0], names[1], names[2], names[3], names[4], names[5]
+	hollow, empty, moved, side, loose := names[6], names[7], names[8], names[9], names[10]
+	first := "runs check-version" + ".sh\n"
 
 	w, c := basetest.World(t, basetest.Installed())
 	put(t, w.Root, StampRel, "version: 1.0.0\ncommit: "+git(t, dw, dist, "rev-parse", "HEAD")+"\n")
@@ -328,12 +339,27 @@ func TestOldNamesLeft(t *testing.T) {
 	}
 	refused("a listing that fails", "the files of the old tests could not be listed", dist)
 	w.Run = run
-	shallow := filepath.Join(t.TempDir(), "shallow")
-	git(t, dw, dist, "clone", "-q", "--depth", "1", "file://"+dist, shallow)
-	refused("a shallow clone", "only a part of the history", shallow)
+	refused("a shallow clone", "only a part of the history", places["shallow"])
 	tree := git(t, dw, dist, "rev-parse", "HEAD~1:core/fixtures/"+older)
-	object := filepath.Join(dist, ".git/objects", tree[:2], tree[2:])
-	must(t, os.Remove(object))
+	// The objects of the copy are in one pack. It goes first: unpack-objects writes no object that the repository has.
+	packs, err := filepath.Glob(filepath.Join(dist, ".git/objects/pack/*"))
+	must(t, err)
+	var pack []byte
+	for _, file := range packs {
+		if strings.HasSuffix(file, ".pack") {
+			if pack != nil {
+				t.Fatalf("more than one pack: %q", packs)
+			}
+			pack, err = os.ReadFile(file)
+			must(t, err)
+		}
+		must(t, os.Remove(file))
+	}
+	if out := dw.Run(base.Cmd{Dir: dist, Argv: []string{"git", "unpack-objects", "-q"}, Stdin: pack}); out.Err != nil || out.Exit != 0 {
+		t.Fatalf("unpack-objects: exit %d %v\n%s", out.Exit, out.Err, out.Stderr)
+	}
+	gone := object(dist, tree)
+	must(t, os.Remove(gone))
 	refused("a tree that is missing", "could not be listed", dist)
 }
 

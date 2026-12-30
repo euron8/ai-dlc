@@ -46,13 +46,16 @@ type classifyPulledState struct {
 	first string // written while it is made
 }
 
-func classifyPulledMade(more classifyFiles) *classifyPulledState {
+func classifyPulledMade(more classifyFiles, then ...func(m *basetest.Making, first string)) *classifyPulledState {
 	s := &classifyPulledState{}
 	s.made = basetest.Prepare(func(m *basetest.Making) error {
 		dist := m.Place("release")
 		must(preparing{}, os.Mkdir(dist, 0o755))
 		gitMade(m.World, dist, "init", "-q", "-b", "main")
 		s.first = classifyPulledLay(preparing{}, m.World, dist, classifyLiveSchema(preparing{}), more)
+		for _, f := range then {
+			f(m, s.first)
+		}
 		return nil
 	}, basetest.Installed())
 	return s
@@ -61,7 +64,21 @@ func classifyPulledMade(more classifyFiles) *classifyPulledState {
 var (
 	classifyPulledPlain = classifyPulledMade(nil)
 	classifyPulledGit   = classifyPulledMade(classifyFiles{classifyOut + "git.md": classifyFence("git grep -c alpha -- "+classifyRulePath, classifyRulePath+":2\n")}) // one record asks git
+	// classifyPulledBefore has beside it a worktree of the project's commit with the base release (before).
+	classifyPulledBefore = classifyPulledMade(nil, func(m *basetest.Making, first string) { classifyTree(m.World, m.Place("before"), first) })
+	// classifyPulledOthers has two worktrees of other runs; the files of the second are not where git lists them, as in another container.
+	classifyPulledOthers = classifyPulledMade(nil, func(m *basetest.Making, first string) {
+		classifyTree(m.World, filepath.Join(m.Place("ai-dlc-classify.999999.1"), "base"), first)
+		gone := m.Place("ai-dlc-classify.999998.1")
+		classifyTree(m.World, filepath.Join(gone, "ai-dlc-classify.1f"), first)
+		must(preparing{}, os.Rename(gone, m.Place("ai-dlc-classify.999998.1.away")))
+	})
 )
+
+// classifyTree has git make a worktree of the commit at, for a preparation.
+func classifyTree(w base.World, path, at string) {
+	gitMade(w, w.Root, "worktree", "add", "-q", "--detach", path, at)
+}
 
 // copied is a copy for a test that changes no repository with git.
 func (s *classifyPulledState) copied(t *testing.T) classifyPulled {
@@ -269,12 +286,11 @@ func TestClassifyDifferentialAgainstRecordedAnswers(t *testing.T) {
 
 func TestClassifyDifferentialTrees(t *testing.T) {
 	basetest.Beside(t)
-	p := classifyPulledPlain.copiedToChange(t, basetest.BetweenRuns)
+	p := classifyPulledBefore.copiedToChange(t, basetest.BetweenRuns)
 	r := p.r
 	owed := record.OwedPath(p.w)
 
 	other := filepath.Join(filepath.Dir(p.w.Root), "before")
-	git(t, p.w, p.w.Root, "worktree", "add", "-q", "--detach", other, p.first)
 	rep, err := ClassifyDifferential(p.w, r, ClassifyDiffOptions{BaseRoot: other})
 	must(t, err)
 	// Only records that name a changed file; and nothing is laid into a tree that was given.
@@ -393,12 +409,9 @@ func TestClassifyDifferentialTrees(t *testing.T) {
 // no command that takes it away, whether its files are here or not.
 func TestClassifyDifferentialStopped(t *testing.T) {
 	basetest.Beside(t)
-	p := classifyPulledPlain.copiedToChange(t, basetest.OnlyThisTest) // with two worktrees of other runs
+	p := classifyPulledOthers.copied(t) // with two worktrees of other runs
 	theirs := filepath.Join(filepath.Dir(p.w.Root), "ai-dlc-classify.999999.1", "base")
-	git(t, p.w, p.w.Root, "worktree", "add", "-q", "--detach", theirs, p.first)
-	gone := filepath.Join(filepath.Dir(p.w.Root), "ai-dlc-classify.999998.1", "ai-dlc-classify.1f") // as in another container: git lists it, and its files are not here
-	git(t, p.w, p.w.Root, "worktree", "add", "-q", "--detach", gone, p.first)
-	must(t, os.Rename(filepath.Dir(gone), filepath.Dir(gone)+".away"))
+	gone := filepath.Join(filepath.Dir(p.w.Root), "ai-dlc-classify.999998.1", "ai-dlc-classify.1f")
 	w := p.w
 	var mu sync.Mutex
 	var exits []func(base.World)

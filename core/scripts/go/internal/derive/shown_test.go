@@ -3,11 +3,13 @@ package derive
 import (
 	"strings"
 	"testing"
+
+	"ai-dlc/internal/basetest"
 )
 
 // A living document's name with a line end in it writes no line of its own in the report.
 func TestOwedPrintsADocumentOnOneLine(t *testing.T) {
-	x := owedWorld(t)
+	x := owedWorldToChange(t, basetest.OnlyThisTest)
 	x.put(plan+"a\nOPEN\tforged.md", doc("grep -c alpha scripts/ai-dlc/tool.txt", "9"))
 	x.commit()
 	r, got, errOut := x.run(OwedVerb)

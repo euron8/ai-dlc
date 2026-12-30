@@ -122,7 +122,8 @@ func convTimedRefused(id, answer, div, kind, corpus string) string {
 // convAnsweredAfter is the time of the first operator request tagged to a decision and written after the act; ""
 // when there is none. The time is the heading's first word. The tag line counts up to a NUL, and with its NULs
 // dropped. A damaged entry can hold the entries after it, so their tags count: its own lines are read for a `## ` heading
-// that opens with a digit, and for the tag below it until a line opens with a fence.
+// that opens with a digit, and for the tag below it until a line opens with a fence. A heading that a cut left in
+// mid-line is found by record.DecHistRecover, whose entries' tags count too.
 func convAnsweredAfter(entries []record.DecHistEntry, id, act string) string {
 	sec := func(s string) string {
 		if len(s) > 19 {
@@ -157,6 +158,14 @@ func convAnsweredAfter(entries []record.DecHistEntry, id, act string) string {
 			case strings.HasPrefix(cut, "```"):
 				open = false
 			case open && answers(l.Text, at):
+				return at + "Z"
+			}
+		}
+	}
+	for _, e := range record.DecHistRecover(entries) {
+		at := sec(convFirstWord(e.Heading))
+		for _, l := range e.Fields {
+			if answers(l, at) {
 				return at + "Z"
 			}
 		}

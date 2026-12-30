@@ -47,16 +47,22 @@ func TestOwnGitAsksOnceWithoutTheVariable(t *testing.T) {
 	}
 }
 
+// ownRepositories is an installed project with one commit, and beside it a linked worktree of it (linked), a repository whose git
+// directory is elsewhere (apart, held) and a directory that is no repository (none). Its readers write nothing.
+var ownRepositories = basetest.Share(func(m *basetest.Making) error {
+	w := m.World
+	gitMade(w, w.Root, "commit", "-q", "--allow-empty", "-m", "one")
+	gitMade(w, w.Root, "worktree", "add", "-q", "--detach", m.Place("linked"))
+	gitMade(w, w.Root, "init", "-q", "--separate-git-dir", m.Place("held"), m.Place("apart"))
+	return os.Mkdir(m.Place("none"), 0o755)
+}, basetest.Installed())
+
 // With no GIT_DIR the guard's answer is base's, whatever holds the git directory, and so are its words when there is none.
 func TestOwnGitAnswersAsBaseDoes(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t, basetest.Installed())
+	w, _, places := ownRepositories.ReadOnly(t)
 	beside := filepath.Dir(w.Root)
-	linked, apart, none := filepath.Join(beside, "linked"), filepath.Join(beside, "apart"), filepath.Join(beside, "none")
-	git(t, w, w.Root, "commit", "-q", "--allow-empty", "-m", "one")
-	git(t, w, w.Root, "worktree", "add", "-q", "--detach", linked)
-	git(t, w, w.Root, "init", "-q", "--separate-git-dir", filepath.Join(beside, "held"), apart)
-	must(t, os.Mkdir(none, 0o755))
+	linked, apart, none := places["linked"], places["apart"], places["none"]
 	if info, err := os.Lstat(apart + "/.git"); err != nil || !info.Mode().IsRegular() {
 		t.Fatalf("the control: .git was to be a file: %v %v", info, err)
 	}

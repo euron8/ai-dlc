@@ -480,7 +480,7 @@ func TestPullStageRefuses(t *testing.T) {
 	// A repository of its own inside the project is not the pull's to commit.
 	g.git("read-tree", "HEAD")
 	put(t, g.r, "own/f", "x")
-	g.git("init", "-q", "own")
+	basetest.EmptyAtToChange(t, g.w, filepath.Join(g.r, "own"), basetest.OnlyThisTest)
 	g.git("-C", "own", "add", "f")
 	g.git("-C", "own", "commit", "-qm", "own")
 	s, err := pullStage(g.p, g.r+"/.git", []pullStatusRow{{XY: "??", Path: "own/", Pair: "-"}}, nil)

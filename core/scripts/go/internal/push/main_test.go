@@ -89,14 +89,28 @@ func git(t *testing.T, w base.World, args ...string) string {
 	return strings.TrimSuffix(string(out.Stdout), "\n")
 }
 
-// project is an installed project with one commit, and the agents' directory already there.
-func project(t *testing.T) (base.World, *basetest.Control) {
-	w, c := basetest.World(t, basetest.Installed())
-	git(t, w, "commit", "-q", "--allow-empty", "-m", "one")
-	if err := os.MkdirAll(w.Root+"/.claude/agents", 0o755); err != nil {
-		t.Fatal(err)
+// oneCommit is an installed project with one commit, and the agents' directory already there.
+var oneCommit = basetest.Prepare(func(m *basetest.Making) error {
+	if err := prepGit(m, m.World.Root, "commit", "-q", "--allow-empty", "-m", "one"); err != nil {
+		return err
 	}
+	return os.MkdirAll(m.World.Root+"/.claude/agents", 0o755)
+}, basetest.Installed())
+
+// project is a copy of oneCommit.
+func project(t *testing.T) (base.World, *basetest.Control) {
+	t.Helper()
+	w, c, _ := oneCommit.Copy(t)
 	return w, c
+}
+
+// prepGit runs git in a preparation, as git does in a test.
+func prepGit(m *basetest.Making, dir string, args ...string) error {
+	out := base.Git(m.World, dir, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid"}, args...)...)
+	if out.Err != nil || out.Exit != 0 {
+		return fmt.Errorf("git %v: exit %d %v: %s", args, out.Exit, out.Err, out.Stderr)
+	}
+	return nil
 }
 
 func recorded(t *testing.T, w base.World) string {
@@ -190,7 +204,7 @@ func TestPushAllGreen(t *testing.T) {
 			w, ctl = project(t)
 			ownTest(t, w, "mine", "echo noise\n")
 		} else {
-			w, ctl = basetest.World(t)
+			w, ctl = basetest.WorldToChange(t, basetest.OnlyThisTest)
 			git(t, w, "commit", "-q", "--allow-empty", "-m", "one")
 			ownTest(t, w, "mine", "exit 1\n") // no test runs in this layout
 		}
@@ -483,7 +497,7 @@ sh -c 'kill -PIPE $$'; echo "$?"; [ -c /dev/fd/0 ] && echo device; echo "$TMPDIR
 // The git a test starts reads the project's own refs, wherever the caller's environment leads.
 func TestATestReadsTheProjectsRefs(t *testing.T) {
 	standIn(t)
-	w, ctl := project(t)
+	w, ctl, _ := oneCommit.CopyToChange(t, basetest.OnlyThisTest)
 	first := strings.TrimSpace(string(base.Git(w, w.Root, "rev-parse", "HEAD").Stdout))
 	git(t, w, "commit", "-q", "--allow-empty", "-m", "two")
 	head := string(base.Git(w, w.Root, "rev-parse", "HEAD").Stdout)
@@ -788,17 +802,33 @@ func TestAgentsAreWrittenFirstOnlyWhenAbsent(t *testing.T) {
 	}
 }
 
+// linkedProject is what project gives, with a detached linked worktree beside it that has one commit more.
+var linkedProject = basetest.Prepare(func(m *basetest.Making) error {
+	linked := m.Place("linked")
+	for _, c := range []struct {
+		dir  string
+		args []string
+	}{
+		{m.World.Root, []string{"commit", "-q", "--allow-empty", "-m", "one"}},
+		{m.World.Root, []string{"worktree", "add", "-q", "--detach", linked}},
+		{linked, []string{"commit", "-q", "--allow-empty", "-m", "two"}},
+	} {
+		if err := prepGit(m, c.dir, c.args...); err != nil {
+			return err
+		}
+	}
+	return os.MkdirAll(m.World.Root+"/.claude/agents", 0o755)
+}, basetest.Installed())
+
 // From a linked worktree the record is the shared one, and the commit is the one checked out there.
 func TestPushFromALinkedWorktree(t *testing.T) {
 	standIn(t)
-	w, ctl := project(t)
+	w, ctl, places := linkedProject.Copy(t)
 	first := git(t, w, "rev-parse", "HEAD")
-	linked := t.TempDir() + "/linked"
-	git(t, w, "worktree", "add", "-q", "--detach", linked)
+	linked := places["linked"]
 	env := strings.Split(strings.TrimSuffix(string(w.Run(base.Cmd{Argv: []string{"env"}}).Stdout), "\n"), "\n")
 	l := w
 	l.Root, l.Cwd, l.FS, l.Run = linked, linked, base.OSFS(linked), base.OSRunEnv(linked, func() []string { return env })
-	git(t, l, "commit", "-q", "--allow-empty", "-m", "two")
 	second := git(t, l, "rev-parse", "HEAD")
 	ownTest(t, l, "mine", "pwd -P > where\n")
 	if exit := Main(l, nil); exit != 0 || first == second {

@@ -827,9 +827,7 @@ func TestDecArm(t *testing.T) {
 }
 
 func TestDecOursTranscriptDir(t *testing.T) {
-	x := newDec(t)
-	x.put("f", "x")
-	x.commit("one")
+	w, _, places := refShared.ReadOnly(t)
 	other := t.TempDir()
 	mk := func(name string) string {
 		d := filepath.Join(other, name)
@@ -838,29 +836,28 @@ func TestDecOursTranscriptDir(t *testing.T) {
 		}
 		return d
 	}
-	if !DecOursTranscriptDir(x.w, mk(TranscriptSlug(x.w.Root))) {
+	if !DecOursTranscriptDir(w, mk(TranscriptSlug(w.Root))) {
 		t.Error("the root's own directory was refused")
 	}
-	if DecOursTranscriptDir(x.w, mk(TranscriptSlug(x.w.Root)+"-2")) || DecOursTranscriptDir(x.w, mk("-another-project")) {
+	if DecOursTranscriptDir(w, mk(TranscriptSlug(w.Root)+"-2")) || DecOursTranscriptDir(w, mk("-another-project")) {
 		t.Error("another project's directory was taken")
 	}
 	// The root reached through a link: a session started at the real path is this project's.
 	link := filepath.Join(other, "link")
-	if err := os.Symlink(x.w.Root, link); err != nil {
+	if err := os.Symlink(w.Root, link); err != nil {
 		t.Fatal(err)
 	}
-	viaLink := x.w
+	viaLink := w
 	viaLink.Root = link
-	if !DecOursTranscriptDir(viaLink, filepath.Join(other, TranscriptSlug(x.w.Root))) || !DecOursTranscriptDir(viaLink, mk(TranscriptSlug(link))) {
+	if !DecOursTranscriptDir(viaLink, filepath.Join(other, TranscriptSlug(w.Root))) || !DecOursTranscriptDir(viaLink, mk(TranscriptSlug(link))) {
 		t.Error("the root's real path, or the path as given, was refused")
 	}
 	// A linked worktree answers for its own sessions and for its main checkout's.
-	wt := filepath.Join(other, "wt")
-	x.git("worktree", "add", "-q", "--detach", wt)
-	inWT := x.w
+	wt := places[refLinked]
+	inWT := w
 	inWT.Root, inWT.Cwd = wt, wt
 	inWT.FS, inWT.Run = base.OSFS(wt), base.OSRunEnv(wt, basetest.CleanEnv)
-	if !DecOursTranscriptDir(inWT, mk(TranscriptSlug(wt))) || !DecOursTranscriptDir(inWT, filepath.Join(other, TranscriptSlug(x.w.Root))) {
+	if !DecOursTranscriptDir(inWT, mk(TranscriptSlug(wt))) || !DecOursTranscriptDir(inWT, filepath.Join(other, TranscriptSlug(w.Root))) {
 		t.Error("a linked worktree's own session, or its main checkout's, was refused")
 	}
 	if DecOursTranscriptDir(inWT, filepath.Join(other, "-another-project")) {
@@ -869,18 +866,18 @@ func TestDecOursTranscriptDir(t *testing.T) {
 	// The directory is the one the path leads to: this project's under a link of another name, and after
 	// a ".." that climbs from where a link leads. A path that does not resolve is nobody's, whatever name
 	// it ends in.
-	ours := filepath.Join(other, TranscriptSlug(x.w.Root))
-	inside := mk(TranscriptSlug(x.w.Root) + "/inside")
+	ours := filepath.Join(other, TranscriptSlug(w.Root))
+	inside := mk(TranscriptSlug(w.Root) + "/inside")
 	if err := os.Symlink(ours, filepath.Join(other, "alias")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(inside, filepath.Join(mk("-another-project"), "hop")); err != nil {
 		t.Fatal(err)
 	}
-	if !DecOursTranscriptDir(x.w, filepath.Join(other, "alias")) || !DecOursTranscriptDir(x.w, filepath.Join(other, "-another-project", "hop")+"/..") {
+	if !DecOursTranscriptDir(w, filepath.Join(other, "alias")) || !DecOursTranscriptDir(w, filepath.Join(other, "-another-project", "hop")+"/..") {
 		t.Error("this project's directory, reached through a link, was refused")
 	}
-	if DecOursTranscriptDir(x.w, filepath.Join(other, "nope")+"/../"+TranscriptSlug(x.w.Root)) {
+	if DecOursTranscriptDir(w, filepath.Join(other, "nope")+"/../"+TranscriptSlug(w.Root)) {
 		t.Error("a path that does not resolve was taken as this project's")
 	}
 }

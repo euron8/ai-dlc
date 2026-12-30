@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 )
 
@@ -17,21 +18,20 @@ func TestPullAtTop(t *testing.T) {
 	k.at(k.typedRelease(classifyFiles{applyGoTreeCore + "internal/a.go": "package internal\n"}, classifyFiles{applyGoTreeCore + "internal/b.go": "package internal\n"}), k.b)
 	project, top := k.w.Root, filepath.Dir(k.w.Root)
 
-	opens := func(name, root string) {
+	// The linked worktree is one of another installed project: what is asked here is git's place of a project, not its files.
+	other, _, places := ownRepositories.ReadOnly(t)
+	opens := func(name string, w base.World, root string) {
 		t.Helper()
-		w := k.w
 		w.Root = root
 		if _, _, err := pullProject(w); err != nil {
 			t.Errorf("%s is refused: %v", name, err)
 		}
 	}
-	link, tree := filepath.Join(t.TempDir(), "link"), filepath.Join(t.TempDir(), "tree")
+	link := filepath.Join(t.TempDir(), "link")
 	must(t, os.Symlink(project, link))
-	git(t, k.w, project, "worktree", "add", "-q", "--detach", tree)
-	opens("the top", project)
-	opens("the top through a symlink", link)
-	opens("the top of a linked worktree", tree)
-	git(t, k.w, project, "worktree", "remove", tree)
+	opens("the top", k.w, project)
+	opens("the top through a symlink", k.w, link)
+	opens("the top of a linked worktree", other, places["linked"])
 
 	k.github()
 	must(t, os.Rename(filepath.Join(project, ".git"), filepath.Join(top, ".git")))

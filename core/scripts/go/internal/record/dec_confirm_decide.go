@@ -63,7 +63,16 @@ func decConfirmation(h decHists, id string, known []string) (key, at string, loo
 				continue
 			}
 			if decEntryKey(e) == key {
-				seen[i]++
+				if !e.recovered {
+					seen[i]++
+				}
+				continue
+			}
+			// An entry recovered from a damaged body can take the confirmation back by its tag, and does nothing else.
+			if e.recovered {
+				if decAnswers(e, id, i > 1) {
+					return "", "", nil
+				}
 				continue
 			}
 			switch {

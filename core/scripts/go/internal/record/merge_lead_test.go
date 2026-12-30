@@ -53,37 +53,11 @@ func TestMergeLeadText(t *testing.T) {
 	}
 }
 
-func mergeLeadCommit(t *testing.T, w base.World, dir string) string {
-	t.Helper()
-	for _, args := range [][]string{
-		{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "c"}, {"rev-parse", "HEAD"},
-	} {
-		out := w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git"}, args...)})
-		if out.Err != nil || out.Exit != 0 {
-			t.Fatalf("git %v: %v %s", args, out.Err, out.Stderr)
-		}
-		if args[0] == "rev-parse" {
-			return strings.TrimRight(string(out.Stdout), "\n")
-		}
-	}
-	return ""
-}
-
-func mergeLeadGit(t *testing.T, w base.World, args ...string) {
-	t.Helper()
-	if out := w.Run(base.Cmd{Argv: append([]string{"git"}, args...)}); out.Err != nil || out.Exit != 0 {
-		t.Fatalf("git %v: %v %s", args, out.Err, out.Stderr)
-	}
-}
-
 // A linked worktree finds the record of its main checkout; another repository has its own; a leaked repository
 // variable changes neither. Must-not 32, 41
 func TestMergeLeadPath(t *testing.T) {
-	w, _ := basetest.World(t)
-	mergeLeadCommit(t, w, "")
-	linked, other := filepath.Join(t.TempDir(), "linked"), filepath.Join(t.TempDir(), "other")
-	mergeLeadGit(t, w, "worktree", "add", "-q", "--detach", linked)
-	mergeLeadGit(t, w, "init", "-q", other)
+	w, _, places := readRepo.ReadOnly(t)
+	linked, other := places[madeLinked], places[madeOther]
 	want := w.Root + "/.git/ai-dlc/stories/s1-1"
 	other, _ = filepath.EvalSymlinks(other)
 	for repo, path := range map[string]string{".": want, "core": want, linked: want, other: other + "/.git/ai-dlc/stories/s1-1"} {

@@ -709,6 +709,10 @@ func signalSet(ignore string) {
 	os.Exit(3)
 }
 
+// RunTests runs the tests of this program. The external test package sets it to basetest.RunShared, which removes its shared
+// repositories after them: this package cannot import basetest, which imports it.
+var RunTests = (*testing.M).Run
+
 func TestMain(m *testing.M) {
 	if os.Getenv("AI_DLC_SIGNAL_CHILD")+os.Getenv("AI_DLC_READER_CHILD")+os.Getenv("AI_DLC_GROUP_CHILD")+os.Getenv("AI_DLC_TERMINAL_CHILD") != "" {
 		go endWithParent(os.Getppid())
@@ -738,7 +742,7 @@ func TestMain(m *testing.M) {
 		}
 	}
 	leaveTerminal() // no verdict hangs on where the tests are run; a row about a terminal opens its own
-	os.Exit(m.Run())
+	os.Exit(RunTests(m))
 }
 
 // endWithParent ends this program, which a test started, once the test's process is gone: a stop for silence ends a test without its
