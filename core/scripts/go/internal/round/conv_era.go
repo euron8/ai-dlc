@@ -20,6 +20,19 @@ func ConvEraResolve(w base.World, token, firstPass, firstAt string) ConvEra {
 // convEraResolve is ConvEraResolve with what it could not read: err is set when a directory, the rulebook or
 // git did not answer, and the era given beside it is the one ConvEraResolve answers.
 func convEraResolve(w base.World, token, firstPass, firstAt string) (ConvEra, error) {
+	return convEraResolveIn(w, token, firstPass, firstAt, new(convEraRepo))
+}
+
+// convEraRepo is what git said of the repository a rulebook stands in: root is the directory asked, "" before git answered.
+// It holds while nothing writes there.
+type convEraRepo struct {
+	root     string
+	workTree bool
+	full     bool // the history is known to be whole
+}
+
+// convEraResolveIn is convEraResolve for a caller that asks more than one era of a series.
+func convEraResolveIn(w base.World, token, firstPass, firstAt string, repo *convEraRepo) (ConvEra, error) {
 	if token == "" {
 		return ConvEra{State: ConvEraUndeclared}, nil
 	}
@@ -61,19 +74,16 @@ func convEraResolve(w base.World, token, firstPass, firstAt string) (ConvEra, er
 		none.Root = root
 		return none, unread
 	}
-	var g convEraGit
-	asked := mergeGit(w, root, "rev-parse", "--is-inside-work-tree")
-	if (asked.Err != nil || asked.Exit != 0 && convEraHasGit(w, root)) && unread == nil {
-		unread = fmt.Errorf("git did not answer in %s (exit %d)", root, asked.Exit)
-	}
-	g.WorkTree = mergeGitLine(asked) == "true"
-	if g.WorkTree {
-		asked = mergeGit(w, root, "rev-parse", "--is-shallow-repository")
-		if (asked.Err != nil || asked.Exit != 0) && unread == nil {
-			unread = fmt.Errorf("git did not answer in %s (exit %d)", root, asked.Exit)
+	if repo.root != root {
+		got, err := convEraRepoOf(w, root)
+		if err != nil && unread == nil {
+			unread = err
 		}
-		g.Full = mergeGitLine(asked) == "false"
+		if *repo = got; err != nil {
+			repo.root = "" // no answer is kept for the next era
+		}
 	}
+	g := convEraGit{WorkTree: repo.workTree, Full: repo.full}
 	if g.Full {
 		out := mergeGit(w, root, "log", "--first-parent", "--diff-merges=first-parent", "--no-patch", "--no-color",
 			"-S"+token, "--format=%ct", "--", convEraRulebook)
@@ -85,6 +95,25 @@ func convEraResolve(w base.World, token, firstPass, firstAt string) (ConvEra, er
 		}
 	}
 	return convEraDecide(root, firstAt, g), unread
+}
+
+// convEraRepoOf asks git about the repository root stands in. The error is a git that did not answer; what is known is
+// given beside it. Outside every repository git fails, and that is an answer here.
+func convEraRepoOf(w base.World, root string) (convEraRepo, error) {
+	r := convEraRepo{root: root}
+	var unread error
+	asked := mergeGit(w, root, "rev-parse", "--is-inside-work-tree")
+	if asked.Err != nil || asked.Exit != 0 && convEraHasGit(w, root) {
+		unread = fmt.Errorf("git did not answer in %s (exit %d)", root, asked.Exit)
+	}
+	if r.workTree = mergeGitLine(asked) == "true"; r.workTree {
+		asked = mergeGit(w, root, "rev-parse", "--is-shallow-repository")
+		if (asked.Err != nil || asked.Exit != 0) && unread == nil {
+			unread = fmt.Errorf("git did not answer in %s (exit %d)", root, asked.Exit)
+		}
+		r.full = mergeGitLine(asked) == "false"
+	}
+	return r, unread
 }
 
 // convEraHasGit says whether a repository is named in a directory or above it, so that a git that fails there

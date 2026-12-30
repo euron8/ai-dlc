@@ -3,6 +3,7 @@ package record
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1668,5 +1669,34 @@ func TestDecWriteLandsInTheFileRead(t *testing.T) {
 		strings.Count(string(written), "**Act check:**") != 1 || x.get(x.pending) != beside {
 		t.Errorf("exits %d and %d %v, the act ran %q, the file the link leads to: %v\n%s\nbeside the link: %q\n%s",
 			r1.Exit, r2.Exit, r2.Values, x.get("ran"), err, written, x.get(x.pending), out)
+	}
+}
+
+// The directory the project's worktrees share is asked of git once for all the decisions an arm checks. An answer git did
+// not give is asked for again.
+func TestDecArmAsksForTheSharedDirectoryOnce(t *testing.T) {
+	entry := func(id string) string {
+		return decEntryText("## E "+id+" 2030-01-01T00:00:00Z", decTimed(id, "**Irreversible act:** deploy", "**Act performer:** lead", "**Act check:** 2030-01-02T03:01:00Z MATCH")...)
+	}
+	for _, c := range []struct {
+		name  string
+		fails int // so many first questions get no answer
+		want  int
+	}{{"git answers", 0, 1}, {"git does not answer at first", 1, 2}} {
+		x := newDec(t)
+		x.put(x.pending, entry("DP-7-1")+entry("DP-7-2")+entry("DP-7-3"))
+		x.answer = func(int, []string) base.Result { return decSays(0, decTestMatch) }
+		asked, run := 0, x.w.Run
+		x.w.Run = func(cmd base.Cmd) base.Out {
+			if slices.Contains(cmd.Argv, "--git-common-dir") {
+				if asked++; asked <= c.fails {
+					return base.Out{Exit: 128}
+				}
+			}
+			return run(cmd)
+		}
+		if r, out, _ := x.run(DecArmVerb, "--dir", x.dir); r.Exit != 0 || r.Values["examined"] != "3" || asked != c.want {
+			t.Errorf("%s: exit %d %v, git was asked %d times, want %d\n%s", c.name, r.Exit, r.Values, asked, c.want, out)
+		}
 	}
 }

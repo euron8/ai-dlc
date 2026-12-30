@@ -14,8 +14,8 @@ import (
 
 func init() { Attach("commit-inflight-guard", evPre, 1, shcmdCommitRow) }
 
-// shcmdCommitGit bounds each question put to git, and shcmdCommitAsks how many are put: a command line with
-// more places than that is judged as one into the lead tree.
+// shcmdCommitGit bounds each question put to git, and shcmdCommitAsks how many places are asked about: a command
+// line with more than that is judged as one into the lead tree.
 const (
 	shcmdCommitGit  = 10 * time.Second
 	shcmdCommitAsks = 64
@@ -130,9 +130,13 @@ func shcmdNotAbsent(err error) error {
 // shcmdCommitHits says whether any of the commits may write into the lead tree: the working tree the project's
 // root stands in. unread says that the first one found so is text that was not read.
 func shcmdCommitHits(w base.World, cwd string, calls []shcmdCommitCall) (hit, unread bool) {
-	asks := 0
+	asks := 0                   // places asked about: one that git answered before counts too
+	tops := map[string]string{} // the working tree of a directory, by the name git was given; nothing here writes
 	top := func(dir string) (tree string, known bool, err error) {
 		asks++
+		if tree, known = tops[dir]; known {
+			return tree, true, nil
+		}
 		out := w.Run(base.Cmd{Dir: dir, Argv: []string{"git", "rev-parse", "--show-toplevel"}, Env: []string{"LC_ALL=C"}, Unset: shcmdGitUnset, Timeout: shcmdCommitGit})
 		if out.Err != nil {
 			return "", false, out.Err
@@ -141,7 +145,10 @@ func shcmdCommitHits(w base.World, cwd string, calls []shcmdCommitCall) (hit, un
 			return "", false, fmt.Errorf("git in %s: exit %d", dir, out.Exit)
 		}
 		tree = strings.TrimRight(string(out.Stdout), "\n")
-		return tree, out.Exit == 0 && tree != "", nil
+		if known = out.Exit == 0 && tree != ""; known {
+			tops[dir] = tree
+		}
+		return tree, known, nil
 	}
 	lead, known, err := top(w.Root)
 	if err == nil && !known {

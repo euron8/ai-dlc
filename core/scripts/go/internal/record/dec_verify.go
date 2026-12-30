@@ -141,6 +141,7 @@ type decRun struct {
 	plain   string // the act that cannot be undone, bound plainly
 	cflag   string // "--transcript", "--dir" or "" for this session's
 	cval    string
+	common  string // the directory the project's worktrees share, "" until git has named it: nothing in a check moves it
 
 	hists   decHists
 	histsOK bool
@@ -332,6 +333,12 @@ func (r *decRun) firstCheck(at string) string {
 // root's real path, or the main checkout the root is a linked worktree of. A session of another project
 // releases nothing here.
 func DecOursTranscriptDir(w base.World, dir string) bool {
+	return decOursTranscriptDir(w, dir, new(string))
+}
+
+// decOursTranscriptDir is DecOursTranscriptDir for a caller that asks more than once: common holds the directory the
+// project's worktrees share, "" until git has named it.
+func decOursTranscriptDir(w base.World, dir string, common *string) bool {
 	slug := decTranscriptName(w, dir)
 	if slug == "" {
 		return false
@@ -340,10 +347,13 @@ func DecOursTranscriptDir(w base.World, dir string) bool {
 	if real, held, err := base.PhysicalPathHeld(w.FS, w.Cwd, w.Root); err == nil && held {
 		dirs = append(dirs, real)
 	}
-	if common, err := GitCommonDir(w, w.Root); err == nil {
-		if main := strings.TrimSuffix(common, "/.git"); main != common {
-			dirs = append(dirs, main)
+	if *common == "" {
+		if got, err := GitCommonDir(w, w.Root); err == nil {
+			*common = got
 		}
+	}
+	if main := strings.TrimSuffix(*common, "/.git"); main != *common {
+		dirs = append(dirs, main)
 	}
 	for _, d := range dirs {
 		if d != "" && slug == TranscriptSlug(d) {
@@ -376,7 +386,7 @@ func (r *decRun) corpus(want string) (flag, val string, err error) {
 		return "", "", err
 	}
 	if r.cflag == "" {
-		file, err := TranscriptLocate(w, w.Env(decSessionEnv))
+		file, err := TranscriptLocateAgain(w, w.Env(decSessionEnv), &r.common)
 		if err != nil {
 			return "", "", err
 		}
@@ -400,7 +410,7 @@ func (r *decRun) corpus(want string) (flag, val string, err error) {
 	} else if _, err := w.FS.ReadTail(r.cval, 0); err != nil {
 		return "", "", unreadable
 	}
-	if !DecOursTranscriptDir(w, dir) {
+	if !decOursTranscriptDir(w, dir, &r.common) {
 		name := decTranscriptName(w, dir)
 		if name == "" {
 			name = dir

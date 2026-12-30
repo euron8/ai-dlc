@@ -19,6 +19,21 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1538.0] - 2026-12-29
+
+### Checks, merges and the handoff ask git less often, and a handoff survives a hook that moves the repository (BL-1585)
+
+- Five places asked git the same thing about the project several times in one command: the guard that reads a shell command for commits, the maps of a sprint's requirements files, `decision`, the dating of two rules when an adversarial pass is merged, and `architecture prenonce`. They now hand the first good answer on. What they decide and print stays the same.
+- A handoff whose push was refused first commits what is pending in the state directory and then moves misplaced state files. When a hook of the project moved the git directory at that commit, the handoff stopped with `paused-restore-failed`. It now finds the project again after each of its writes and goes on. When its own commit fails and its marker file cannot be removed, it says so.
+
+### Trimming Go's build cache gets through a large cache, a part each hour (BL-1590)
+
+- For work on ai-dlc itself; nothing changes in a project. After its last package `core/scripts/go/ai-dlc-release release go-test` trims Go's build cache, within 60 seconds. It looked at every file of the cache before it removed any. On the real cache, with about 200,000 files, looking alone can take longer than that. Then nothing was removed, nothing was noted, and every later run lost another 60 seconds.
+- The trim now goes through the cache one directory at a time, of the 256 that Go spreads its files over, and clears each before it looks at the next. Each may keep its share of the 60 GiB, 240 MiB. What goes and what stays is otherwise decided as before.
+- A trim that stops, after 60 seconds or for a push, notes the directory it had come to, and the trim of a later hour goes on there. The note is written when the work begins too, so two runs within an hour do not both trim, even when the first was killed.
+- The line on standard error says how many of the 256 directories were done and from which one. Its sizes are those of these directories.
+- A worktree that still has 0.1533.0 cannot read the new note: it says so in one line and does not trim. Leave the file it names where it is; the runs of newer trees use it.
+
 ## [0.1537.0] - 2026-12-29
 
 ### A push runs four packages at once and writes down what it took, and no session's tests stop for it (BL-1591)

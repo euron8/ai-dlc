@@ -272,7 +272,7 @@ func partDocMapBytes(w base.World, doc, at string, data []byte, scopeRef string)
 	if scopeRef == "" {
 		return partDocPartition(data, nil), "", nil
 	}
-	old, bad := partDocBaseOf(w, doc, at, scopeRef)
+	old, bad := partDocBaseOf(w, doc, at, scopeRef, nil)
 	if bad == nil {
 		m, bad = partDocMapBase(w, doc, at, data, old)
 	}
@@ -301,36 +301,47 @@ type partDocBase struct {
 	data   []byte // its bytes there
 }
 
+// partDocSpot is where a directory stands in its work tree. An empty prefix is an answer: the directory is the top.
+type partDocSpot struct{ top, prefix string }
+
 // partDocBaseOf asks git for the file in the ref's tree: not the index, not another commit. The ref is resolved first,
-// so that one that names nothing is never read as "the file is not there".
-func partDocBaseOf(w base.World, doc, at, ref string) (old partDocBase, bad *PartDocRefusal) {
+// so that one that names nothing is never read as "the file is not there". spots holds where the directories asked
+// about before stand, by their path, while nothing is written there; with nil, git is asked.
+func partDocBaseOf(w base.World, doc, at, ref string, spots map[string]partDocSpot) (old partDocBase, bad *PartDocRefusal) {
 	dir, name := partDocDirBase(at)
-	out := partDocGit(w, dir, "rev-parse", "--show-toplevel")
-	if out.Err != nil {
-		return old, partDocCannot("--scope-ref needs git on PATH")
-	}
-	top := strings.TrimRight(string(out.Stdout), "\n")
-	if out.Exit != 0 || top == "" {
-		return old, partDocCannot("%s is not inside a git work tree; --scope-ref has nothing to diff against", doc)
+	spot, asked := spots[dir]
+	if !asked {
+		out := partDocGit(w, dir, "rev-parse", "--show-toplevel")
+		if out.Err != nil {
+			return old, partDocCannot("--scope-ref needs git on PATH")
+		}
+		spot.top = strings.TrimRight(string(out.Stdout), "\n")
+		if out.Exit != 0 || spot.top == "" {
+			return old, partDocCannot("%s is not inside a git work tree; --scope-ref has nothing to diff against", doc)
+		}
 	}
 	commit, ok := partDocGitLine(w, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
 	if !ok {
-		return old, partDocCannot("--scope-ref %s does not name a commit in %s", ref, top)
+		return old, partDocCannot("--scope-ref %s does not name a commit in %s", ref, spot.top)
 	}
-	prefix, ok := partDocGitLine(w, dir, "rev-parse", "--show-prefix")
-	if !ok {
-		return old, partDocCannot("cannot locate %s inside %s", doc, top)
+	if !asked {
+		if spot.prefix, ok = partDocGitLine(w, dir, "rev-parse", "--show-prefix"); !ok {
+			return old, partDocCannot("cannot locate %s inside %s", doc, spot.top)
+		}
+		if spots != nil {
+			spots[dir] = spot
+		}
 	}
 	blob := commit + ":./" + name
 	held, ok := partDocHeld(w, dir, commit, name)
 	if !ok {
-		return old, partDocCannot("git cannot say whether %s holds %s", commit, prefix+name)
+		return old, partDocCannot("git cannot say whether %s holds %s", commit, spot.prefix+name)
 	}
-	old = partDocBase{at: at, commit: commit, name: prefix + name, held: held}
+	old = partDocBase{at: at, commit: commit, name: spot.prefix + name, held: held}
 	if !held {
 		return old, nil
 	}
-	out = partDocGit(w, dir, "cat-file", "blob", blob)
+	out := partDocGit(w, dir, "cat-file", "blob", blob)
 	if out.Err != nil || out.Exit != 0 {
 		return old, partDocCannot("cannot read %s at %s", old.name, commit)
 	}
@@ -606,7 +617,7 @@ func PartDigestRows(w base.World, m PartSubjectMapped) (PartDocDigests, error) {
 				old, asked := m.bases[r.File]
 				var bad *PartDocRefusal
 				if !asked || old.at != at || old.commit != m.Base {
-					if old, bad = partDocBaseOf(w, p, at, m.Base); bad != nil {
+					if old, bad = partDocBaseOf(w, p, at, m.Base, m.spots); bad != nil {
 						return PartDocDigests{}, bad
 					}
 				}

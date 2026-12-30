@@ -219,10 +219,11 @@ tests, and is no catalogue of what a script still in use lets through.
    `internal/basetest/share` holds the table of which package runs which.
    A `go vet`, `go build` or `go test -c` typed by hand takes `-trimpath`, as the hook and the verb give it to theirs: without it the
    shared build cache holds everything twice, and once more for each worktree. After its last package, at most once an hour and never
-   beside a push gate, the verb trims that cache, the one `go env GOCACHE` names when its path ends in `/go-build`: it removes what was
-   not used for 24 hours, then the oldest until 60 GiB are left. What can have been used in the last two hours stays. Go notes a use only
+   beside a push gate, the verb trims that cache, the one `go env GOCACHE` names when its path ends in `/go-build`. It goes through the
+   256 directories that hold entries one at a time: from each it removes what was not used for 24 hours, then the oldest until its share
+   of 60 GiB, 240 MiB, is left. What can have been used in the last two hours stays. Go notes a use only
    when the last one noted is an hour old, so the 24 hours can be 23. A trim stops at the first
-   directory after 60 seconds, and a later run goes on.
+   directory after 60 seconds, and the trim of a later hour goes on with that directory.
    A session and its hands together run one `go test`
    command, mutant or comparison program at a time.
 5. Nothing outside this repository's checkouts and the session's scratchpad is opened, listed, copied or run. One

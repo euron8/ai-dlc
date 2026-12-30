@@ -36,6 +36,13 @@ func PrepushStateFor(w base.World, dir, head string) PrepushAnswer {
 	if a.Head, err = prepushHead(w, dir, head); err != nil {
 		return a
 	}
+	return PrepushStateOf(w, record, a.Head)
+}
+
+// PrepushStateOf says how the pushes of a commit named in full ended, by the record at a path PrepushStateFor gave. It
+// asks git nothing.
+func PrepushStateOf(w base.World, record, head string) PrepushAnswer {
+	a := PrepushAnswer{State: PrepushUnreadable, Record: record, Head: head}
 	data, err := w.FS.ReadFile(record)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return a

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/round"
@@ -257,5 +258,28 @@ func TestArchMovedMore(t *testing.T) {
 		if archCitable(name) != want {
 			t.Errorf("%q", name)
 		}
+	}
+}
+
+// The arm on the snapshot goes by the repository the verb found at its start. With none found, git is asked again.
+func TestArchPrenonceAsksForTheRepositoryOnce(t *testing.T) {
+	basetest.Beside(t)
+	k := retroNew(t)
+	k.rules()
+	asked, run := 0, k.w.Run
+	k.w.Run = func(c base.Cmd) base.Out {
+		if len(c.Argv) == 3 && c.Argv[2] == "--git-dir" {
+			asked++
+		}
+		return run(c)
+	}
+	k.want("a repository", 0, "none", ArchPrenonce, []string{"--sprint", "3"}, "E3 NOT-APPLICABLE: empty")
+	if asked != 1 {
+		t.Errorf("git was asked %d times", asked)
+	}
+	asked = 0
+	k.want("no repository", 0, "none", ArchPrenonce, []string{"--sprint", "3", "--root", t.TempDir()}, "E3 PENDING: there is no git repository")
+	if asked != 2 {
+		t.Errorf("with none there, git was asked %d times", asked)
 	}
 }

@@ -212,7 +212,7 @@ func TestMergeUnreadMore(t *testing.T) {
 		{Name: "serial check, the conventions", Op: "stat", Path: "/" + mergeReviewCanonConv, Build: serial},
 
 		{Name: "check-keys, the first pass", Op: "stat", Path: "/stories-adversarial-p1.md", Build: keys},
-		{Name: "merge, a place of the rulebook above the series", Op: "stat", Path: "/" + convEraRulebook, In: "convEraResolve", Build: mergeUnreadTestAdv(later), Wrote: "stories-adversarial-p2.md"},
+		{Name: "merge, a place of the rulebook above the series", Op: "stat", Path: "/" + convEraRulebook, In: "convEraResolveIn", Build: mergeUnreadTestAdv(later), Wrote: "stories-adversarial-p2.md"},
 		{Name: "shard check, one of two stories counted", Op: "stat", Path: "/S02.md", In: "mergeAdvCSHasStories", Build: two},
 		{Name: "merge --document of a subject's file, the document as held", Op: "lstat", Path: "/d", In: "mergeAdvMapFile", Once: true, Readable: 1, Build: inside},
 		{Name: "merge --document of a subject's file, the document as asked for", Op: "lstat", Path: "/d", In: "mergeAdvMapFile", Once: true, Readable: 1, After: 1, Build: inside},

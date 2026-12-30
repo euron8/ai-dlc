@@ -2,25 +2,27 @@ package release
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
 	"ai-dlc/internal/base"
 )
 
-// goCacheStamp holds when the shared Go cache was last trimmed. It lies in the directory of goTestCacheEnv, not in Go's cache.
+// goCacheStamp holds when the shared Go cache was last trimmed, and where the next trim begins. It lies in the directory of
+// goTestCacheEnv, not in Go's cache.
 const goCacheStamp = "go-cache-trimmed"
 
-// goCacheFaults counts what could not be read or removed, and keeps the first reason.
-type goCacheFaults struct {
-	n     int
-	first error
+// goCacheSum is what came of the directories that a trim has done: their size before and after, the size that goCacheChoice meant to
+// leave, the files removed, and how much could not be read or removed, with the first reason.
+type goCacheSum struct {
+	before, after, planned int64
+	removed, faults        int
+	first                  error
 }
 
-func (f *goCacheFaults) add(err error) {
-	if f.n++; f.first == nil {
-		f.first = err
+func (s *goCacheSum) fault(err error) {
+	if s.faults++; s.first == nil {
+		s.first = err
 	}
 }
 
@@ -40,12 +42,13 @@ func (r *goTestRun) tellTrim() {
 // It counts and removes the entries alone: plain files whose names end in -a or -d, in the directories named by two hexadecimal digits.
 // Go keeps the programs of `go run` and `go tool` there as directories: they are neither removed nor in the sizes.
 //
-// A walk costs one listing and one lstat for each of the 256 directories, one lstat for each entry, and one more for each that is to go.
+// One directory is listed, chosen from and cleared before the next is looked at. A large cache takes longer than goCacheLimit to list
+// whole, for each entry costs an lstat that can go to the disk; a trim that listed all of it first would never remove anything.
 //
-// A push goes first: it does not begin beside a live gate, and looks for one before each directory, listing and removing. There it also
-// stops once goCacheLimit has passed since its start. The stamp is written when removing begins. So a trim that stops while it removes
-// has the next one go on with the rest an hour later; one that stops while it lists has removed nothing and left no stamp, and the next
-// run of the verb lists again from the start.
+// A push goes first: it does not begin beside a live gate, and looks for one before each directory. There it also stops once goCacheLimit
+// has passed since its start. The next trim begins with the directory before which this one stopped, so in turn it comes to every one.
+// The stamp is written before the first directory and again at the end: a trim that was stopped, or killed, still counts for its hour,
+// and no other run trims in that time. After a kill the next one begins where the killed one did.
 //
 // r.Common and r.Main.Dir were read from git before the tests ran, and a test may have moved them since. That fails safe: with the common
 // directory gone the listing for gates fails, and with the main checkout gone SameFile does, so nothing is trimmed.
@@ -62,18 +65,18 @@ func (r *goTestRun) trimCache() (string, error) {
 		return "", fmt.Errorf("%s is '%s', no absolute path, so there is no place for the time of the last trim", goTestCacheEnv, keep)
 	}
 	stamp := keep + "/" + goCacheStamp
-	due := func() (bool, error) {
+	due := func() (is bool, from int, err error) {
 		f, err := r.read(stamp)
 		if err != nil || !f.Has {
-			return err == nil, err
+			return err == nil, 0, err
 		}
-		is, err := goCacheDue(f.Data, r.W.Now())
+		is, from, err = goCacheDue(f.Data, r.W.Now())
 		if err != nil {
 			err = fmt.Errorf("%s: %v; remove that file", stamp, err)
 		}
-		return is, err
+		return is, from, err
 	}
-	if is, err := due(); err != nil || !is {
+	if is, _, err := due(); err != nil || !is {
 		return "", err
 	}
 	if err := goOn(); err != nil {
@@ -88,59 +91,96 @@ func (r *goTestRun) trimCache() (string, error) {
 		return "", fmt.Errorf("another run is at it, or its lock cannot be taken: %v", err)
 	}
 	defer unlock()
-	if is, err := due(); err != nil || !is { // asked again: another run may have trimmed it since
+	is, from, err := due() // asked again: another run may have trimmed it since
+	if err != nil || !is {
 		return "", err
 	}
-	var faults goCacheFaults
-	all, err := r.goCacheEntries(cache, goOn, &faults)
-	if err != nil {
+	// The gate alone, not the limit: when all before this took too long, the stamp must still be left, or the next run loses that time too.
+	if err := r.noGate(); err != nil {
 		return "", err
 	}
-	gone, before, planned := goCacheChoice(all, r.W.Now())
-	if err := r.write(stamp, goCacheStampText(r.W.Now())); err != nil {
+	if err := r.write(stamp, goCacheStampText(begun, from)); err != nil {
 		return "", err
 	}
-	after, removed, stopped := before, 0, error(nil)
-	slices.SortFunc(gone, func(a, b goCacheEntry) int { return strings.Compare(a.Path, b.Path) }) // directory by directory
-	last := ""
-	for _, e := range gone {
-		if e.Path[:2] != last {
-			if stopped = goOn(); stopped != nil {
-				break
-			}
-			last = e.Path[:2]
+	var sum goCacheSum
+	done, stopped := 0, error(nil)
+	for ; done < goCacheDirs; done++ {
+		if stopped = goOn(); stopped != nil {
+			break
 		}
-		at := cache + "/" + e.Path
+		r.trimCacheDir(cache, goCacheDirName(from+done), &sum)
+	}
+	gib := func(n int64) string { return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30)) }
+	said := fmt.Sprintf("Go's build cache %s: %d of its %d directories done, from %s on: they held %s before, %s after, %d file(s) removed",
+		cache, done, goCacheDirs, goCacheDirName(from), gib(sum.before), gib(sum.after), sum.removed)
+	if sum.faults > 0 {
+		said += fmt.Sprintf("; %d could not be read or removed, the first: %v", sum.faults, sum.first)
+	}
+	if stopped != nil {
+		said += fmt.Sprintf("; stopped before the end: %v", stopped)
+	} else if sum.planned > goCacheCap {
+		said += fmt.Sprintf("; still above %s: what a directory holds above its share can have been used in the last 2 h", gib(goCacheCap))
+	}
+	if err := r.write(stamp, goCacheStampText(begun, from+done)); err != nil {
+		said += fmt.Sprintf("; the next trim begins at %s again: %v", goCacheDirName(from), err)
+	}
+	return said, nil
+}
+
+// trimCacheDir trims one directory of the cache to its share and adds to sum what came of it. What is not there is passed over.
+func (r *goTestRun) trimCacheDir(cache, dir string, sum *goCacheSum) {
+	// look is what is there: not ok when nothing is any more, or it cannot be read, which is counted.
+	look := func(path string) (st base.Info, ok bool) {
+		st, err := r.W.FS.Lstat(path)
+		if err != nil && !base.NothingThere(err) {
+			sum.fault(err)
+		}
+		return st, err == nil
+	}
+	at := cache + "/" + dir
+	if st, ok := look(at); !ok || !st.IsDir {
+		return // a link to a directory leads out of the cache
+	}
+	names, err := r.W.FS.ReadDir(at)
+	if err != nil {
+		if !base.NothingThere(err) {
+			sum.fault(err)
+		}
+		return
+	}
+	var all []goCacheEntry
+	for _, name := range names {
+		if !goCacheFileName(name) {
+			continue
+		}
+		if st, ok := look(at + "/" + name); ok && st.IsRegular {
+			all = append(all, goCacheEntry{at + "/" + name, st.Size, st.ModTime})
+		}
+	}
+	gone, before, planned := goCacheChoice(all, r.W.Now(), goCacheCap/goCacheDirs)
+	sum.before += before
+	sum.after += before
+	sum.planned += planned
+	for _, e := range gone {
 		// Asked again: a go command may have used it since the listing. One that takes the path between this look and the Remove fails
 		// once with "no such file"; Go's own trim has the same window.
-		now, err := r.W.FS.Lstat(at)
+		now, err := r.W.FS.Lstat(e.Path)
 		if err != nil && !base.NothingThere(err) {
-			faults.add(err)
+			sum.fault(err)
 			continue
 		}
 		if err == nil {
 			if !now.IsRegular || !now.ModTime.Equal(e.Time) {
 				continue
 			}
-			if err := r.W.FS.Remove(at); err != nil {
-				faults.add(err)
+			if err := r.W.FS.Remove(e.Path); err != nil {
+				sum.fault(err)
 				continue
 			}
-			removed++
+			sum.removed++
 		}
-		after -= e.Size
+		sum.after -= e.Size
 	}
-	gib := func(n int64) string { return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30)) }
-	said := fmt.Sprintf("Go's build cache %s: %s before, %s after, %d file(s) removed", cache, gib(before), gib(after), removed)
-	if faults.n > 0 {
-		said += fmt.Sprintf("; %d could not be read or removed, the first: %v", faults.n, faults.first)
-	}
-	if stopped != nil {
-		said += fmt.Sprintf("; stopped before the end: %v", stopped)
-	} else if planned > goCacheCap {
-		said += fmt.Sprintf("; still above %s: what is left can have been used in the last 2 h", gib(goCacheCap))
-	}
-	return said, nil
 }
 
 // noGate is an error while a push gate is live, or when that cannot be read.
@@ -214,48 +254,4 @@ func goCacheWithin(files base.FS, path, dir string) (bool, error) {
 			path = "/"
 		}
 	}
-}
-
-// goCacheEntries lists the entries, and asks goOn before each directory. What cannot be read is counted in faults; the error is for a
-// trim that is not to go on.
-func (r *goTestRun) goCacheEntries(cache string, goOn func() error, faults *goCacheFaults) (all []goCacheEntry, err error) {
-	dirs, err := r.W.FS.ReadDir(cache)
-	if err != nil {
-		return nil, fmt.Errorf("%s cannot be listed: %v", cache, err)
-	}
-	// look is what is there: not ok when nothing is any more, or it cannot be read, which is counted.
-	look := func(path string) (st base.Info, ok bool) {
-		st, err := r.W.FS.Lstat(cache + "/" + path)
-		if err != nil && !base.NothingThere(err) {
-			faults.add(err)
-		}
-		return st, err == nil
-	}
-	for _, dir := range dirs {
-		if !goCacheDirName(dir) {
-			continue
-		}
-		if err := goOn(); err != nil {
-			return nil, fmt.Errorf("nothing was removed, for it stopped before the end of the listing: %v", err)
-		}
-		if st, ok := look(dir); !ok || !st.IsDir {
-			continue // a link to a directory leads out of the cache
-		}
-		names, err := r.W.FS.ReadDir(cache + "/" + dir)
-		if err != nil {
-			if !base.NothingThere(err) {
-				faults.add(err)
-			}
-			continue
-		}
-		for _, name := range names {
-			if !goCacheFileName(name) {
-				continue
-			}
-			if st, ok := look(dir + "/" + name); ok && st.IsRegular {
-				all = append(all, goCacheEntry{dir + "/" + name, st.Size, st.ModTime})
-			}
-		}
-	}
-	return all, nil
 }
