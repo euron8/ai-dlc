@@ -19,6 +19,20 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1536.0] - 2026-12-29
+
+### The tool for a sprint's hours and dollars is compared with the published figures of three sprints (BL-1578, BL-1265)
+
+- For work on ai-dlc itself; nothing changes for a project that uses it, and no program changes.
+- `core/scripts/go/ai-dlc-release analysis extract` was run on three sprints with published figures. The totals of hours, spawns and dollars agree with the newest published ones to their rounding. What differs, and why, stands in the two entries.
+- How the lead's time is divided between model, tool, agents and idle is not comparable with the older reports: the tool defines these four in another way. Their sum is.
+- The analysis plan records the comparison and no longer tells a report to call the tool's figures not compared. No decision rests on them yet. One reading is left, which needs a sprint that has not been run.
+
+### A comparison in an update makes its temporary directory without starting a program (BL-1585)
+
+- The comparisons of an update and the check of its rules started `mkdir` for each temporary directory. The directory is now made in the program itself, and a signal still leaves none behind.
+- When the directory cannot be made, the refusal gives the reason in the program's own words, such as `the name is taken`, and no longer the exit and the message of `mkdir`.
+
 ## [0.1535.0] - 2026-12-29
 
 ### A push shows every red in one pass, runs its short checks first and keeps each attempt's log (BL-1594)
