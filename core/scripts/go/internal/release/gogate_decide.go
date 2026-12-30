@@ -146,7 +146,7 @@ func goGateWatch(over <-chan struct{}, look func() (goGateShare, error)) (b goGa
 }
 
 // goGateReadings reads the record, the oldest line first, and counts the lines that are none of a gate's. The line of a gate as a
-// whole is passed over.
+// whole and that of the push hook are passed over.
 func goGateReadings(text []byte) (all []goGateReading, bad int) {
 	for _, l := range strings.Split(string(text), "\n") {
 		if l == "" {
@@ -154,10 +154,11 @@ func goGateReadings(text []byte) (all []goGateReading, bad int) {
 		}
 		var r struct {
 			goGateReading
-			Packages int `json:"packages"`
+			Packages int        `json:"packages"`
+			Stages   []struct{} `json:"stages"` // the push hook's own line has it
 		}
 		err := json.Unmarshal([]byte(l), &r)
-		if err == nil && r.Gate != "" && r.Package == "" && r.Packages > 0 {
+		if err == nil && r.Package == "" && (r.Gate != "" && r.Packages > 0 || len(r.Stages) > 0) {
 			continue
 		}
 		if err != nil || r.Gate == "" || r.Package == "" {

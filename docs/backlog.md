@@ -5787,13 +5787,14 @@ Work list:
 3. BUILT. `release go-test` no longer stops or waits for a push. It still runs two packages at a time. This closes one place of BL-1585 item 11 c, the waiting loop of `goTestRun.all` in release/gotest.go: it no longer waits on a git directory it asked for once.
 4. OPEN, release 2. A package that a release did not change keeps its pass.
 5. OPEN. The outcome, read from the delivering push's own line: the box's idle share, the time, and whether four stays the number.
-6. OPEN. The processor time of the hook's other stages, `ai-dlc-push`, `ai-dlc-release check` and `go vet`, is not recorded. The shell's `times` at the end of the hook would show it.
+6. BUILT. The push hook reads the user and system seconds of each of its five stages with the shell's `time`, prints them on the stage's last line, and prints the sum and the user share of all stages, on a refused push too. A push adds one line to `ai-dlc-gate-readings.jsonl`: its start, the commit, the name and the width of the line that `go-gate` had just written of that commit, and for each stage the exit, the wall, user and system seconds. A figure that cannot be taken or kept is told in a line and changes no answer. A run of the hook by hand prints them and keeps nothing.
 
 Limits:
 
 - The count of started programs is of those that package base's World starts, in the test's own process and in a program of this module that a test starts and that inherits the variable `AI_DLC_STARTS_FILE`. Not counted: what any other started program starts itself, and a start that a test makes past the World. It does not compare with the 191,174 of BL-1585, which another method counted.
 - How many tests of one package run at once is go's own default. Each `go test` runs one build command at a time, so four packages run at most four. `go vet ./...`, which the hook runs before them as a stage of its own, runs as many as go does by default.
 - The readings are of the whole box: they hold the work of everything else on it too, and do not say who took it. The user and system seconds of the packages are the push's own. The reading that runs when the last package ends can lie mostly after the tests: it is left out, unless it is the only one. The gate waits for it, ten seconds at most, or about 32 when iostat hangs and has to be stopped.
+- The seconds of a stage are those of the programs that ended and were waited for, and of theirs. Not counted: a program that was left running or that its parent did not wait for, what git does outside the hook, and what the system's own processes do on the push's behalf. The stage of the tests holds more than the packages' sum: also `go-gate` itself, its `go list` and its readings of the box. A hook that is stopped has no line, nor has a push that only deletes. The line can name another gate of the same commit, from another worktree, that began after this push did: one that ended after this push's gate and before the tests' stage was over, or any that ended by then when this push's gate wrote no line.
 
 Decision rule: "A step with no measured value goes" (`.claude/rules/operator-rulings.md`) applies to item 2: the record goes when neither item 4 nor the choice of the number in item 5 reads it.
 
@@ -5804,6 +5805,8 @@ Step: n/a
 Provenance: batch 286, cluster GATESELECT; id allocated by lead ai-dlc-manager.
 
 **PARTIAL (v0.1537.0).** Batch 286, cluster GATESELECT, release 1. Items 1 to 3 are built; items 4 to 6 are open.
+
+**PARTIAL (v0.1542.0).** Batch 286, cluster STAGETIMES. Item 6 is built; items 4 and 5 are open.
 
 verify: manual
 

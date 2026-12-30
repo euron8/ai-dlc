@@ -108,10 +108,10 @@ func TestCutoverHook(t *testing.T) {
 		t.Errorf("stages: %s", got)
 	}
 	names := []string{"ai-dlc-push", "ai-dlc-release check", "go vet", "go test", "ai-dlc-release check pushed-tree"}
-	// ends reads, for each stage, whether its last line says that it passed, and that it gives the seconds.
+	// ends reads, for each stage, whether its last line says that it passed, and that it gives the seconds, those of the processor too.
 	ends := func() (is []string) {
 		for _, n := range names {
-			m := regexp.MustCompile(`(?m)pre-push: `+n+`: (passed|did not pass), [0-9]+ s\s*$`).FindAllStringSubmatch(l.said, -1)
+			m := regexp.MustCompile(`(?m)pre-push: `+n+`: (passed|did not pass), [0-9]+ s, [0-9]+\.[0-9]{3} s user, [0-9]+\.[0-9]{3} s system\s*$`).FindAllStringSubmatch(l.said, -1)
 			if len(m) != 1 {
 				t.Errorf("%d end lines of %s: %s", len(m), n, l.said)
 				return nil
