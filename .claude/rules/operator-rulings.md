@@ -77,7 +77,8 @@ The push gate is the one full verification: no hand re-runs of carriers or valid
 no repeat reading passes. A
 test that cannot be trusted to catch what it claims gets a filing against the test, never a manual re-check
 around it. A change never invalidates a verdict whose read inputs it did not change; no release forces a
-whole-suite re-run. Nothing enforces this until a Go check exists.
+whole-suite re-run. For Go tests `release go-gate` and `release go-test` enforce this: they pass over a package whose
+recorded pass has the same inputs.
 
 Past sprint records are historical: no update step or check spends time re-judging a closed sprint's records.
 

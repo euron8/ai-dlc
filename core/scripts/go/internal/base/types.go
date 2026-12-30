@@ -169,6 +169,7 @@ type Info struct {
 	Size          int64
 	ModTime       time.Time
 	AccessTime    time.Time // when the file was last read; the zero time where the system does not say
+	ChangeTime    time.Time // when its content, its mode or its names last changed; no program can set it back
 	IsDir, IsLink bool
 	// IsRegular: a plain file, whose bytes can be read to an end. False for a directory, for a link seen by
 	// Lstat, and for a fifo, a socket or a device: reading one of those can wait for ever.

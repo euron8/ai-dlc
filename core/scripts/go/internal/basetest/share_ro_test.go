@@ -104,7 +104,7 @@ func TestExitFunctionsHaveAHome(t *testing.T) {
 func TestWhatASharedRepositoryLeaves(t *testing.T) {
 	tmp := t.TempDir()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestASharedRepositoryIsNotWritten$", "-test.v")
-	cmd.Env = append(CleanEnv(), "TMPDIR="+tmp)
+	cmd.Dir, cmd.Env = tmp, append(CleanEnv(), "TMPDIR="+tmp)
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "--- PASS: TestASharedRepositoryIsNotWritten") {
 		t.Fatalf("%v\n%s", err, out)

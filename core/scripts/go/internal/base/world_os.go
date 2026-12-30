@@ -4,6 +4,7 @@ package base
 // file under internal/ and cmd/ (tests and the test kit aside) to going through a World built here.
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -435,6 +436,7 @@ func info(st os.FileInfo) Info {
 		Size:       st.Size(),
 		ModTime:    st.ModTime(),
 		AccessTime: accessTime(st.Sys()),
+		ChangeTime: sysTime(st.Sys(), "Ctimespec", "Ctim"),
 		IsDir:      st.IsDir(),
 		IsRegular:  st.Mode().IsRegular(),
 		IsLink:     st.Mode()&os.ModeSymlink != 0,
@@ -445,7 +447,10 @@ func info(st os.FileInfo) Info {
 // accessTime reads the access time out of what the system said about a file. The field is named Atimespec
 // on macOS and Atim on Linux; it is found by name, so that this file, the only one that may ask the
 // system, needs no copy per system. Anything else is the zero time.
-func accessTime(sys any) time.Time {
+func accessTime(sys any) time.Time { return sysTime(sys, "Atimespec", "Atim") }
+
+// sysTime is the time in the first field there is of these names.
+func sysTime(sys any, names ...string) time.Time {
 	v := reflect.ValueOf(sys)
 	if v.Kind() == reflect.Pointer && !v.IsNil() {
 		v = v.Elem()
@@ -453,7 +458,7 @@ func accessTime(sys any) time.Time {
 	if v.Kind() != reflect.Struct {
 		return time.Time{}
 	}
-	for _, name := range []string{"Atimespec", "Atim"} {
+	for _, name := range names {
 		if f := v.FieldByName(name); f.IsValid() {
 			if ts, ok := f.Interface().(syscall.Timespec); ok {
 				return time.Unix(ts.Unix())
@@ -1386,6 +1391,7 @@ func init() {
 	if len(os.Args) == 2 && os.Args[0] == watcherName {
 		runWatcher(os.Args[1])
 	}
+	noteCopy()
 }
 
 // runGate is the gate: it waits, then becomes the command. first is the number of its file open, and fail is the next.
@@ -1932,25 +1938,47 @@ func runShared(c Cmd, cmd *exec.Cmd, cwd string, e *Exits, out, errb *bytes.Buff
 	return answer(cmd, werr, out, errb)
 }
 
-// StartsFileEnv names the file in which the commands that Worlds of this process start are counted, for a test run that is measured.
+// StartsFileEnv names the file in which the commands that Worlds of this process start are counted, for a test run that is measured, and
+// in which a reach into the tree that is tested is written down (Starts). Only a test run sets it. A process that has it and cannot
+// open the file, or cannot write down a reach, ends with exit 2: its run would be taken for one that reached for nothing.
 const StartsFileEnv = "AI_DLC_STARTS_FILE"
 
-// startsFile is that file, open for this process, or nil: the variable is not set, or there is no such file to write to.
-var startsFile = sync.OnceValue(func() *os.File {
+// ListMakersEnv, set to a file's path, has package basetest write every test down there that has git make a repository, and refuse none.
+const ListMakersEnv = "AI_DLC_LIST_REPOSITORY_MAKERS"
+
+type startsFile struct {
+	*os.File
+	tree string
+}
+
+// starts is that file, open for this process, or nil: the variable is not set.
+var starts = sync.OnceValue(func() *startsFile {
 	name := os.Getenv(StartsFileEnv)
 	if name == "" {
 		return nil
 	}
-	f, err := os.OpenFile(name, os.O_WRONLY|os.O_APPEND, 0)
-	if err != nil {
-		return nil
+	f, err := os.OpenFile(name, os.O_RDWR|os.O_APPEND, 0)
+	head := ""
+	if err == nil {
+		head, err = bufio.NewReader(f).ReadString('\n')
 	}
-	return f
+	if err == nil && startsTree(head) == "" {
+		err = errors.New("it does not begin with the name of a tree")
+	}
+	if err != nil {
+		startsLost(name, err)
+	}
+	return &startsFile{f, startsTree(head)}
 })
 
-// noteStart counts a command that was started: one byte, g for git. A count that cannot be written changes nothing for the command.
+func startsLost(name string, err error) {
+	fmt.Fprintf(os.Stderr, "%s, the file %s names, cannot take what this run starts: %v\n", ShownName(name), StartsFileEnv, shownPath(err))
+	os.Exit(2)
+}
+
+// noteStart counts a command that was started: one byte, g for git.
 func noteStart(program string) {
-	f := startsFile()
+	f := starts()
 	if f == nil {
 		return
 	}
@@ -1959,6 +1987,78 @@ func noteStart(program string) {
 		mark = "g"
 	}
 	f.WriteString(mark)
+}
+
+// noteReach writes down a command that is about to start and reaches into the tree: by the directory it will run in, its program, a word
+// of it, or a value of its environment. A PWD that it inherits is not looked at: go test itself sets that to the package's directory.
+func noteReach(cmd *exec.Cmd, set []string) {
+	f := starts()
+	if f == nil {
+		return
+	}
+	in := NewWithin(OSFS(""), f.tree)
+	dir := cmd.Dir
+	if !strings.HasPrefix(dir, "/") {
+		wd, err := os.Getwd()
+		if err != nil {
+			f.reach("a command whose directory is not known: " + cmd.Path)
+			return
+		}
+		dir = against(wd, dir)
+	}
+	reaches := func(name string) bool {
+		if strings.Contains(name, f.tree) {
+			return true
+		}
+		at, err := in.Find(against(dir, name))
+		return err != nil || at.Inside
+	}
+	if reaches("") {
+		f.reach("a command run in it: " + cmd.Path)
+		return
+	}
+	if reaches(cmd.Path) {
+		f.reach("a program of it: " + cmd.Path)
+		return
+	}
+	words := append([]string{}, cmd.Args[1:]...)
+	for _, kv := range cmd.Env {
+		if name, value, _ := strings.Cut(kv, "="); name != "PWD" || slices.Contains(set, kv) {
+			words = append(words, value)
+		}
+	}
+	for _, word := range words {
+		if slices.ContainsFunc(namesIn(word), reaches) {
+			f.reach("a command given a name in it: " + cmd.Path + " " + word)
+			return
+		}
+	}
+}
+
+func (f *startsFile) reach(what string) {
+	if len(what) > 300 {
+		what = what[:300]
+	}
+	if _, err := f.WriteString("!" + ShownName(what) + "\n"); err != nil {
+		startsLost(f.Name(), err)
+	}
+}
+
+// noteCopy writes down a process of this module that stands in the tree and that go test did not start itself: a copy of the test program,
+// which logs none of its reads.
+func noteCopy() {
+	f := starts()
+	if f == nil || slices.ContainsFunc(os.Args, func(a string) bool { return strings.HasPrefix(a, "-test.testlogfile=") }) {
+		return
+	}
+	wd, err := os.Getwd()
+	if err == nil {
+		var at Place
+		if at, err = NewWithin(OSFS(""), f.tree).Find(wd); err == nil && !at.Inside {
+			return
+		}
+	}
+	f.reach("a program that stands in it: " + strings.Join(os.Args, " "))
 }
 
 func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
@@ -1981,6 +2081,7 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 			cmd.Dir = against(cwd, c.Dir)
 		}
 		cmd.Env = commandEnv(environ(), c.Unset, c.Env)
+		noteReach(cmd, c.Env)
 		cmd.Stdin = bytes.NewReader(c.Stdin)
 		var out, errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errb

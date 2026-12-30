@@ -472,6 +472,7 @@ func (s classifySame) start(t *testing.T) {
 	text, err := json.Marshal(s)
 	must(t, err)
 	cmd := exec.Command(os.Args[0], "-test.run=^TestClassifyDifferentialSamePath$", "-test.timeout=5m")
+	cmd.Dir = t.TempDir()
 	cmd.Env = append(basetest.CleanEnv(), classifySameEnv+"="+string(text))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("the comparison's process: %v\n%s", err, out)

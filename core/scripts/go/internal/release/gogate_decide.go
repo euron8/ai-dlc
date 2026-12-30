@@ -18,7 +18,7 @@ import (
 // has measured it.
 const goGateWidth = 4
 
-// goGateWidthEnv is not handed to the tests: no result of theirs depends on it.
+// goGateWidthEnv is not handed to the tests: they get goTestWhole.
 const goGateWidthEnv = "AI_DLC_FIXTURE_JOBS"
 
 // goGateWide is how many packages run at a time by the text of that variable, and where the number comes from.
@@ -76,7 +76,8 @@ type goGateWhole struct {
 	Gate     string      `json:"gate"`
 	Commit   string      `json:"commit"`
 	Width    int         `json:"width"`
-	Packages int         `json:"packages"` // how many ran. No line of a package has it
+	Packages int         `json:"packages"` // how many ran. No line of a package has it, nor the next
+	Skipped  int         `json:"skipped"`  // how many did not run, for they passed before
 	Wall     float64     `json:"wall"`     // from the first package's start to the last one's end
 	User     float64     `json:"user"`     // the packages' sum, as is System
 	System   float64     `json:"system"`
@@ -86,10 +87,10 @@ type goGateWhole struct {
 	Box      goGateBox   `json:"box"`
 }
 
-// goGateWholeOf sums a gate up.
-func goGateWholeOf(now []goGateReading, wall time.Duration, read goGateBoxRead) goGateWhole {
+// goGateWholeOf sums up the packages of gate w that ran. None: the sums are 0, and there is no reading of the box.
+func goGateWholeOf(w goGateWhole, now []goGateReading, wall time.Duration, read goGateBoxRead) goGateWhole {
 	box := read.all
-	w := goGateWhole{Gate: now[0].Gate, Commit: now[0].Commit, Width: now[0].Width, Box: now[0].Box, Packages: len(now), Wall: wall.Seconds(), Failed: read.failed, Ended: read.ended}
+	w.Packages, w.Wall, w.Failed, w.Ended = len(now), wall.Seconds(), read.failed, read.ended
 	for _, r := range now {
 		w.User, w.System = w.User+r.User, w.System+r.System
 	}
@@ -155,10 +156,11 @@ func goGateReadings(text []byte) (all []goGateReading, bad int) {
 		var r struct {
 			goGateReading
 			Packages int        `json:"packages"`
+			Skipped  int        `json:"skipped"`
 			Stages   []struct{} `json:"stages"` // the push hook's own line has it
 		}
 		err := json.Unmarshal([]byte(l), &r)
-		if err == nil && r.Package == "" && (r.Gate != "" && r.Packages > 0 || len(r.Stages) > 0) {
+		if err == nil && r.Package == "" && (r.Gate != "" && r.Packages+r.Skipped > 0 || len(r.Stages) > 0) {
 			continue
 		}
 		if err != nil || r.Gate == "" || r.Package == "" {
@@ -309,12 +311,6 @@ func goGateIostat(text []byte) (s goGateShare, err error) {
 		}
 	}
 	return s, nil
-}
-
-// goGateStarts counts what package base wrote into a starts file: one byte for each command, a g for git.
-func goGateStarts(text []byte) (starts, gits *int) {
-	all, git := len(text), strings.Count(string(text), "g")
-	return &all, &git
 }
 
 // goGateOf is the reading of a package that ended.

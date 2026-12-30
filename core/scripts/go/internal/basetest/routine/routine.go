@@ -62,11 +62,25 @@ func (id ID) Waits(what string) bool { return waitsFor(id.trace(), what) }
 // In says whether the goroutine is inside the named function, such as syscall.Flock.
 func (id ID) In(function string) bool { return inside(id.trace(), function) }
 
-// WaitsIn says whether the goroutine is waiting for what inside the named function: both are read from one trace, so that a goroutine
-// which waits here and is there a moment later is no such answer.
+// WaitsIn says whether the goroutine is waiting for what in the named function itself, not in one that this calls: Go's log of the
+// files a test opens has a lock, and one that holds a lock of ours and opens a file may wait there for a moment. All is read from one
+// trace, so that a goroutine which waits here and is there a moment later is no such answer.
 func (id ID) WaitsIn(what, function string) bool {
 	trace := id.trace()
-	return waitsFor(trace, what) && inside(trace, function)
+	if !waitsFor(trace, what) {
+		return false
+	}
+	_, calls, _ := bytes.Cut(trace, []byte("\n"))
+	for _, call := range bytes.Split(calls, []byte("\n")) {
+		if bytes.HasPrefix(call, []byte(function+"(")) {
+			return true
+		}
+		if !bytes.HasPrefix(call, []byte("\t")) && // the file and line of the call before it
+			!bytes.HasPrefix(call, []byte("sync.")) && !bytes.HasPrefix(call, []byte("internal/sync.")) && !bytes.HasPrefix(call, []byte("runtime.")) {
+			return false
+		}
+	}
+	return false
 }
 
 // Resting counts the goroutines of the whole process that are inside the named function: those that wait for what, and the others. All

@@ -54,7 +54,7 @@ func TestGoGateSays(t *testing.T) {
 	now[0].Box.Processors = 30
 	box := goGateBoxRead{all: []goGateShare{{20, 40, 40}, {25, 66, 9}, {24, 38, 10}, {23, 40, 37}}}
 	says := func(now, before []goGateReading) string {
-		return strings.Join(goGateSays(now, before, goGateWholeOf(now, 8*time.Second, box), box), "\n")
+		return strings.Join(goGateSays(now, before, goGateWholeOf(goGateWhole{Box: now[0].Box}, now, 8*time.Second, box), box), "\n")
 	}
 	want := `the packages took 12.0 s of user time (60%) and 8.0 s of system time (40%); the tests started 20 programs, 8 of them git
 the box during the tests, 4 reading(s) of 10 s: 24% idle on average, 9% at the lowest, 1 of them under 10%; 23% user, 46% system
@@ -122,7 +122,7 @@ func TestGoGateIostat(t *testing.T) {
 	}
 }
 
-// Readings follow one another until the tests are over, and the one that runs then counts. One that fails is left out; three in a row
+// Readings follow one another until the tests are over. One that fails is left out; three in a row
 // end the readings. The one that runs when the tests end is left out where there is another.
 func TestGoGateWatch(t *testing.T) {
 	t.Parallel()
@@ -155,7 +155,7 @@ func TestGoGateWatch(t *testing.T) {
 			return goGateShare{Idle: n}, nil
 		})
 		now := []goGateReading{gateRead("1", "./a", 0, 1, 1, 1)}
-		whole := goGateWholeOf(now, 0, got)
+		whole := goGateWholeOf(goGateWhole{}, now, 0, got)
 		says := goGateSays(now, nil, whole, got)
 		if whole.Failed != strings.Count(did, "x") || whole.Ended != strings.Contains(c.says, "no more") {
 			t.Errorf("%s: the line of the gate: %+v", name, whole)
@@ -233,16 +233,19 @@ func newGoGateLab(t *testing.T, packages ...string) *goGateLab {
 	l.c.SetEnv(goGateWidthEnv, "1") // so that the order is seen
 	l.file = l.w.Root + "/.git/" + goGateFile
 	l.step = l.ends()
+	l.tools["go version"] = "go version go9 x/y"
 	inner := l.w.Run
 	l.w.Run = func(c base.Cmd) base.Out {
-		switch strings.Join(c.Argv, " ") {
+		argv := c.Argv
+		if argv[0] == "/usr/bin/env" {
+			argv = argv[2+slices.IndexFunc(argv[2:], func(a string) bool { return !strings.Contains(a, "=") }):]
+		}
+		switch strings.Join(argv, " ") {
 		case "go list ./...":
 			if l.list.Exit != 0 {
 				return l.list
 			}
 			return base.Out{Stdout: []byte(strings.Join(l.packages, "\n") + "\n")}
-		case "go version":
-			return base.Out{Stdout: []byte("go version go9 x/y\n")}
 		case "sw_vers -productVersion":
 			return l.macos
 		case "iostat -n 0 -w 10 -c 2":
@@ -252,17 +255,17 @@ func newGoGateLab(t *testing.T, packages ...string) *goGateLab {
 			return l.iostat
 		}
 		out := inner(c)
-		if len(c.Argv) > 1 && c.Argv[1] == "test" {
+		if len(argv) > 1 && argv[1] == "test" {
 			out.User, out.System = 2*time.Second, time.Second
-			for _, kv := range c.Env {
+			for _, kv := range c.Argv {
 				if at, named := strings.CutPrefix(kv, base.StartsFileEnv+"="); named {
 					l.mu.Lock()
 					l.startsHanded++
 					l.mu.Unlock()
-					if text, err := os.ReadFile(at); err != nil || len(text) != 0 || filepath.Dir(at) != l.cache {
+					if text, err := os.ReadFile(at); err != nil || string(text) != "tree "+l.w.Root+"\n" || filepath.Dir(at) != l.cache {
 						l.Errorf("the starts file %s: %q, %v", at, text, err)
 					}
-					os.WriteFile(at, []byte(".g."), 0o644)
+					os.WriteFile(at, append(base.StartsHead(l.w.Root), ".g."...), 0o644)
 				}
 			}
 		}
@@ -333,7 +336,7 @@ func TestGoGate(t *testing.T) {
 	if out := l.c.Stdout(); strings.Count(out, "said by ") != 3 {
 		t.Errorf("standard output: %s", out)
 	}
-	if argv := strings.Join(l.argv, " "); argv != "go test -count=1 -p 1 ./a" || early == 0 {
+	if argv := strings.Join(l.argv, " "); !strings.HasPrefix(argv, "go test -count=1 -p 1 ./a -args -test.testlogfile="+l.cache+"/run-") || early == 0 {
 		t.Errorf("started %q, a line was seen %d times before the last package began", argv, early)
 	}
 	if left, err := os.ReadDir(l.cache); err != nil || len(left) != 0 || l.startsHanded != 3 {
@@ -353,7 +356,7 @@ func TestGoGate(t *testing.T) {
 	}
 	for _, want := range []string{
 		"1 package(s) at a time: from AI_DLC_FIXTURE_JOBS\n",
-		"2 package(s) passed, 1 failed\n",
+		"2 package(s) passed, 1 failed, 0 did not run for they passed before\n",
 		"6.0 s of user time (67%) and 3.0 s of system time (33%); the tests started 9 programs, 3 of them git\n",
 		" reading(s) of 10 s: 58% idle on average, 58% at the lowest, 0 of them under 10%; 10% user, 31% system\n",
 		fmt.Sprintf(" of %d processors busy on average\n", runtime.NumCPU()),
@@ -457,9 +460,9 @@ func TestGoGateWidth(t *testing.T) {
 			atOnce, inner := min(c.want, len(packages)), l.w.Run
 			var given []string
 			l.w.Run = func(cmd base.Cmd) base.Out {
-				if len(cmd.Argv) > 1 && cmd.Argv[1] == "test" {
+				if slices.Contains(cmd.Argv, "test") {
 					l.mu.Lock()
-					given = append(given, fmt.Sprint(cmd.Unset, strings.Contains(strings.Join(cmd.Env, " "), goGateWidthEnv)))
+					given = append(given, fmt.Sprint(cmd.Env, strings.Contains(strings.Join(cmd.Argv, " "), goGateWidthEnv)))
 					l.mu.Unlock()
 				}
 				return inner(cmd)
@@ -482,8 +485,8 @@ func TestGoGateWidth(t *testing.T) {
 			if got.Exit != 0 || got.Values["passed"] != "6" || l.most != atOnce {
 				t.Errorf("exit %d, values %v, %d at once, want %d", got.Exit, got.Values, l.most, atOnce)
 			}
-			if want := slices.Repeat([]string{"[AI_DLC_FIXTURE_JOBS] false"}, 6); !slices.Equal(given, want) {
-				t.Errorf("the variable is dropped and not given: %v", given)
+			if want := slices.Repeat([]string{"[] false"}, 6); !slices.Equal(given, want) {
+				t.Errorf("the variable is given: %v", given)
 			}
 		})
 	}
@@ -538,15 +541,28 @@ func TestGoGateEndedByASignal(t *testing.T) {
 			t.Parallel()
 			w, _ := basetest.World(t)
 			dir := t.TempDir()
-			put(t, w, "core/scripts/go/go.mod", "module x\n")
-			runsOn := func(name string) string {
-				return "echo $$ > '" + dir + "/" + name + ".new'; mv '" + dir + "/" + name + ".new' '" + dir + "/" + name + ".pid'; exec sleep 600\n"
+			// iostat is found on the caller's PATH. go is the real one, for the verb looks for it in no other place than its own.
+			stand := testSh + "echo $$ > '" + dir + "/iostat.new'; mv '" + dir + "/iostat.new' '" + dir + "/iostat.pid'; exec sleep 600\n"
+			if err := os.WriteFile(dir+"/iostat", []byte(stand), 0o755); err != nil {
+				t.Fatal(err)
 			}
-			for name, text := range map[string]string{"iostat": runsOn("iostat"), "go": "case $1 in list) echo ./a; exit ;; version) echo v; exit ;; esac\n" + runsOn("go")} {
-				if err := os.WriteFile(dir+"/"+name, []byte(testSh+text), 0o755); err != nil {
-					t.Fatal(err)
-				}
-			}
+			put(t, w, "core/scripts/go/go.mod", "module x\n\ngo 1.27\n")
+			put(t, w, "core/scripts/go/a/a_test.go", fmt.Sprintf(`package a
+
+import (
+	"os"
+	"strconv"
+	"testing"
+	"time"
+)
+
+func TestA(t *testing.T) {
+	if os.WriteFile(%[1]q, []byte(strconv.Itoa(os.Getpid())), 0o644) != nil || os.Rename(%[1]q, %[2]q) != nil {
+		t.Fatal("the pid is not written down")
+	}
+	time.Sleep(9 * time.Minute)
+}
+`, dir+"/go.new", dir+"/go.pid"))
 			cmd := exec.Command(os.Args[0], "-test.run=^TestLeadProgram$", "--", "release", "go-gate")
 			cmd.Dir = w.Root
 			cmd.Env = append(basetest.CleanEnv(), "AI_DLC_LEAD_PROGRAM=yes", "PATH="+dir+":"+os.Getenv("PATH"), leadHomeEnv+"="+t.TempDir(), "AI_DLC_PROJECT_ROOT="+w.Root, goTestCacheEnv+"="+dir)
@@ -558,11 +574,11 @@ func TestGoGateEndedByASignal(t *testing.T) {
 			ended := make(chan error, 1)
 			go func() { ended <- cmd.Wait() }()
 			there := func(name string) bool { _, err := os.Stat(dir + "/" + name + ".pid"); return err == nil }
-			for limit := time.Now().Add(time.Minute); !there("iostat") || !there("go"); {
+			for limit := time.Now().Add(5 * time.Minute); !there("iostat") || !there("go"); {
 				if time.Now().After(limit) {
 					cmd.Process.Signal(syscall.SIGTERM)
 					<-ended
-					t.Fatalf("after a minute iostat runs: %v, the tests run: %v\n%s", there("iostat"), there("go"), out.String())
+					t.Fatalf("after five minutes iostat runs: %v, the tests run: %v\n%s", there("iostat"), there("go"), out.String())
 				}
 				select {
 				case err := <-ended:
@@ -582,7 +598,12 @@ func TestGoGateEndedByASignal(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
+				// A process that has ended answers until its parent, or the system, has collected it.
+				err = syscall.Kill(pid, 0)
+				for limit := time.Now().Add(time.Minute); err != syscall.ESRCH && time.Now().Before(limit); err = syscall.Kill(pid, 0) {
+					time.Sleep(5 * time.Millisecond)
+				}
+				if err != syscall.ESRCH {
 					t.Errorf("%s runs on: %v", name, err)
 					syscall.Kill(pid, syscall.SIGKILL)
 				}

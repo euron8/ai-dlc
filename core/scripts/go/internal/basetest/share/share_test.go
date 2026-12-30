@@ -2,6 +2,7 @@ package share
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -76,5 +77,15 @@ go's own words
 func TestTableFits(t *testing.T) {
 	if _, err := Check("../../update"); err != nil {
 		t.Error(err)
+	}
+}
+
+// The inner run logs its reads where the calling one does, under a name of its own, and only then.
+func TestInnerRunLogsItsReads(t *testing.T) {
+	const words = "test -count=1 -timeout=9m -json -run ^TestA ai-dlc/internal/update"
+	for log, want := range map[string]string{"": words, "/a/log": words + " -args -test.testlogfile=/a/log" + Log} {
+		if got := strings.Join(inner("^TestA", log), " "); got != want {
+			t.Errorf("with the log %q: %s", log, got)
+		}
 	}
 }

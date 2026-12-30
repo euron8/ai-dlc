@@ -29,7 +29,7 @@ var startsPastTheWorld = map[string]int{
 	"internal/base/reader_gone_test.go":            1,
 	"internal/base/root_lock_test.go":              2,
 	"internal/base/shown_errors_test.go":           2,
-	"internal/base/starts_test.go":                 1,
+	"internal/base/starts_test.go":                 2,
 	"internal/base/terminal_darwin_test.go":        2,
 	"internal/basetest/ending_test.go":             1,
 	"internal/checks/artpath_test.go":              1,

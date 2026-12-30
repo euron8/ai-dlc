@@ -9,6 +9,13 @@ import (
 	"ai-dlc/internal/basetest/share"
 )
 
+// TestSharesFit asks again what TestMain asks: package testing logs what a test reads, and nothing that is read before the tests begin.
+func TestSharesFit(t *testing.T) {
+	if out, err := share.Out("."); err != nil || out == 0 {
+		t.Errorf("%d tests are left to the shares: %v", out, err)
+	}
+}
+
 // TestMain leaves the tests of the other shares out of a run of everything: internal/basetest/share says which package runs which. A
 // test whose name fits no share runs here. `go test ./internal/update` alone does not show, when it passes, that it left any out:
 // update whole is `./internal/update/...`. A run that names its tests, by -run, -skip or -list, gets what it names.

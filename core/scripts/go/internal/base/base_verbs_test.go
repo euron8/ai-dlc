@@ -615,6 +615,7 @@ func TestWorldOfATestRunsExitFunctions(t *testing.T) {
 // test binary runs itself on the one test below, which is such a test and does nothing otherwise.
 func TestKitReportsAPanicAtExit(t *testing.T) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestKitChildWithAPanicAtExit$", "-test.count=1")
+	cmd.Dir = t.TempDir()
 	cmd.Env = append(os.Environ(), "AI_DLC_KIT_CHILD=1")
 	out, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "panic at exit: the kit must tell") {

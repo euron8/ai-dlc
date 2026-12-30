@@ -80,24 +80,6 @@ func TestGoCacheDue(t *testing.T) {
 	}
 }
 
-func TestGoTestFlags(t *testing.T) {
-	t.Parallel()
-	for caller, want := range map[string]string{
-		"":                        "-trimpath",
-		"-v":                      "-v -trimpath",
-		"-trimpath":               "-trimpath",
-		"--trimpath -v":           "--trimpath -v",
-		"-trimpath=false -v":      "-trimpath=false -v -trimpath",
-		"-trimpath --trimpath=0":  "-trimpath --trimpath=0 -trimpath",
-		"-trimpathology":          "-trimpathology -trimpath",
-		"'-ldflags=a -trimpath '": "'-ldflags=a -trimpath ' -trimpath",
-	} {
-		if got := goTestFlags(caller); got != want {
-			t.Errorf("%q: %q, want %q", caller, got, want)
-		}
-	}
-}
-
 // cacheLab is a goTestLab with a Go cache of its own in the test's directory.
 type cacheLab struct {
 	*goTestLab
@@ -235,7 +217,7 @@ func TestGoTestTrimsTheCache(t *testing.T) {
 			})
 
 			got := l.run("./a")
-			if got.Exit != exit || got.Values["outcome"] != map[int]string{0: "", 1: "T1"}[exit] || len(got.Values) != 2 {
+			if got.Exit != exit || got.Values["outcome"] != map[int]string{0: "", 1: "T1"}[exit] || got.Values["unchanged"] != "0" || len(got.Values) != 3 {
 				t.Errorf("exit %d, values %v", got.Exit, got.Values)
 			}
 			if want := GoTestVerb + ": Go's build cache " + l.cache + ": 256 of its 256 directories done, from 00 on: they held 3.5 GiB before, 2.0 GiB after, 4 file(s) removed\n"; strings.Count(l.c.Stderr(), want) != 1 {

@@ -175,6 +175,7 @@ func TestSpawnManyProcesses(t *testing.T) {
 	cmds := make([]*exec.Cmd, n)
 	for i := range cmds {
 		cmds[i] = exec.Command(os.Args[0], "-test.run=^TestSpawnManyProcesses$")
+		cmds[i].Dir = w.Root
 		cmds[i].Env = append(os.Environ(), "AI_DLC_SPAWN_CONTENDER="+w.Root, "AI_DLC_SPAWN_CONTENDER_ID=t"+strconv.Itoa(i))
 		if err := cmds[i].Start(); err != nil {
 			t.Fatal(err)

@@ -786,6 +786,7 @@ func TestSignal(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
 			cmd := exec.Command(os.Args[0], "-test.run=^$")
+			cmd.Dir = dir
 			set := "none"
 			if c.ignore != "" {
 				set = c.ignore

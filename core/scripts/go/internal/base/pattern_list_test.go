@@ -26,7 +26,8 @@ func TestAProgramEndsThePatternList(t *testing.T) {
 		os.Exit(runProcess("zzlist", nil, RunFunc))
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestAProgramEndsThePatternList$", "-test.count=1")
-	cmd.Env = append(os.Environ(), "AI_DLC_LIST_CHILD=1", "AI_DLC_PROJECT_ROOT="+t.TempDir())
+	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), "AI_DLC_LIST_CHILD=1", "AI_DLC_PROJECT_ROOT="+cmd.Dir)
 	out, err := cmd.CombinedOutput()
 	if err != nil || strings.TrimSpace(string(out)) != "the list has ended" {
 		t.Errorf("the program ended with %v and said %q", err, out)

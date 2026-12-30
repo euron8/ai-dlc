@@ -167,6 +167,7 @@ func TestACopyKeepsTheDirectoryItIsGiven(t *testing.T) {
 	}
 	given := t.TempDir()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestACopyKeepsTheDirectoryItIsGiven$")
+	cmd.Dir = given
 	cmd.Env = append(CleanEnv(), say+"=1", "TMPDIR="+given)
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "<"+given+">\n") {
@@ -238,6 +239,7 @@ func TestWhatACopyStartsWith(t *testing.T) {
 		{"a directory no process owns", quiet + "/x/T", "", false, false},
 	} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestWhatACopyStartsWith$")
+		cmd.Dir = t.TempDir()
 		cmd.Env = append(CleanEnv(), "GIT_CONFIG_GLOBAL="+c.config, say+"="+later, "TMPDIR="+c.tmp)
 		out, err := cmd.CombinedOutput()
 		_, line, _ := strings.Cut(string(out), "<")

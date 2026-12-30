@@ -19,6 +19,19 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1545.0] - 2026-12-30
+
+### A test package whose inputs did not change does not run again (BL-1591)
+
+For work on ai-dlc itself; nothing changes in a project that uses it.
+
+- From now on a push, and a session's `release go-test`, leave out each package whose tests passed before and of which nothing has changed since: the files it is built from, the files and directories that its tests read in the repository, go, git, macOS, and the variables the tests get. Before, a push ran every package, whatever the release changed. A pass counts for both commands and in every worktree of the clone. A line says when a package passed and where HEAD was then, or which input made it run.
+- When something cannot be read or trusted, the package runs. The tests that start programs on the repository itself (`internal/jointest`) always run.
+- A changed node, gh or other program, and anything in the home directory, does not make a package run again. `release go-test -all` runs everything, and so does `AI_DLC_GO_TEST_ALL=1` for a push.
+- `release go-test` with no package named runs every package that has no pass, and says before it starts how long they took the last time.
+- The tests get a fixed set of variables and one fixed PATH, whoever starts them, so a setting of one session no longer reaches them.
+- What this saves in a push is not measured yet. A change of Go code in package base still makes nearly every package run.
+
 ## [0.1544.0] - 2026-12-30
 
 ### A test project's git repository is written with 5 entries in place of 13 (BL-1585)

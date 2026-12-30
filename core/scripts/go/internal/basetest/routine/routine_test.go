@@ -16,15 +16,18 @@ func TestWhereARoutineStands(t *testing.T) {
 	var rw sync.RWMutex
 	mu.Lock()
 	rw.RLock()
-	for what, lock := range map[string]func(){Mutex: func() { mu.Lock(); mu.Unlock() }, RWMutex: func() { rw.Lock(); rw.Unlock() }} {
+	for what, lock := range map[string]sync.Locker{Mutex: &mu, RWMutex: &rw} {
 		id, ended := make(chan ID, 1), make(chan struct{})
-		go func() { id <- Self(); waitIn(lock); close(ended) }()
+		go func() { id <- Self(); waitBelow(lock); close(ended) }()
 		one := <-id
 		if !one.WaitsBefore(what, ended) || one.Waits(ForGood) {
 			t.Errorf("one that waits for a %s was not seen", what)
 		}
 		if in := "ai-dlc/internal/basetest/routine.waitIn"; !one.WaitsIn(what, in) || one.WaitsIn(ForGood, in) || one.WaitsIn(what, "syscall.Flock") {
 			t.Errorf("where one waits for a %s was not told", what)
+		}
+		if above := "ai-dlc/internal/basetest/routine.waitBelow"; !one.In(above) || one.WaitsIn(what, above) {
+			t.Errorf("one that waits for a %s was taken to wait in the function above", what)
 		}
 		if what == Mutex {
 			mu.Unlock()
@@ -45,7 +48,14 @@ func TestWhereARoutineStands(t *testing.T) {
 	}
 }
 
-func waitIn(lock func()) { lock() }
+//go:noinline
+func waitBelow(lock sync.Locker) { waitIn(lock) }
+
+//go:noinline
+func waitIn(lock sync.Locker) {
+	lock.Lock()
+	lock.Unlock()
+}
 
 func restIn(f func()) { f() }
 
@@ -56,7 +66,7 @@ func TestHowManyRest(t *testing.T) {
 	var all sync.WaitGroup
 	all.Add(3)
 	go func() { defer all.Done(); restIn(func() { <-gate }) }()
-	go func() { defer all.Done(); waitIn(func() { <-gate }) }()
+	go func() { defer all.Done(); <-gate }()
 	go func() {
 		defer all.Done()
 		restIn(func() {

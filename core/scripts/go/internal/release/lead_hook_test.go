@@ -10,7 +10,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -212,28 +211,17 @@ func TestCutoverHook(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
-	// The verb gives its go tests the flags that this hook gives its go, but for a -trimpath that the hook repeats. Started by the hook, it
-	// hands on what it got and adds none.
+	// go vet and the verb get the caller's flags and -trimpath from the hook. What the verb gives its go tests is its own (goTestTrim).
 	if err := os.WriteFile(l.log+"/fail.go", nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var given string
-	w := base.World{Env: func(name string) string {
-		return map[string]string{goTestCacheEnv: "/the/cache", "GOFLAGS": given}[name]
-	}}
 	for _, l.goflags = range []string{"", "-mod=mod -v", "-v -trimpath=false", "-trimpath"} {
 		os.Remove(l.log + "/env.go")
 		os.Remove(l.log + "/env.go-gate")
-		given = l.goflags
 		out, _ := hook(l.log + "/bin:" + os.Getenv("PATH"))
-		got, found := strings.CutPrefix(l.kept("env.go"), "off local cache ")
-		flags := strings.Join(slices.Compact(strings.Fields(got)), " ")
-		if want := []string{goTestCacheEnv + "=/the/cache", "GOFLAGS=" + flags}; !found || !strings.HasSuffix(flags, "-trimpath") || !slices.Equal(goTestEnv(w), want) {
-			t.Errorf("GOFLAGS %q: the hook gives %q, the verb %q: %s", l.goflags, got, goTestEnv(w), out)
-		}
-		given = strings.TrimSuffix(got, "\n")
-		if l.kept("env.go-gate") != l.kept("env.go") || !slices.Equal(goTestEnv(w), []string{goTestCacheEnv + "=/the/cache", "GOFLAGS=" + given}) {
-			t.Errorf("GOFLAGS %q: the hook gives go vet %q and the verb %q, which gives its go tests %q", l.goflags, l.kept("env.go"), l.kept("env.go-gate"), goTestEnv(w))
+		want := strings.TrimSpace("off local cache "+l.goflags) + " -trimpath\n"
+		if l.kept("env.go") != want || l.kept("env.go-gate") != want {
+			t.Errorf("GOFLAGS %q: the hook gives go vet %q and the verb %q, want %q: %s", l.goflags, l.kept("env.go"), l.kept("env.go-gate"), want, out)
 		}
 	}
 	l.goflags = ""

@@ -17,45 +17,48 @@ const (
 	goTestWidth    = 2                      // packages at a time
 	goTestLook     = 250 * time.Millisecond // between two looks at what runs
 	goTestCacheEnv = "AI_DLC_GO_CACHE"      // package basetest refuses a run that has none
+	goTestAllEnv   = "AI_DLC_GO_TEST_ALL"   // 1: no pass is used, and every package runs
 )
 
 func init() {
-	base.Register(base.Verb{Name: GoTestVerb, Usage: "[-<go test flag>[=<value>]]... <package>...", Run: LeadGoTest})
+	base.Register(base.Verb{Name: GoTestVerb, Usage: "[-all] [-<go test flag>[=<value>]]... [<package>...]", Run: LeadGoTest})
 }
 
 type goTestEnd struct {
 	pkg  string
 	out  base.Out
+	from time.Time // when it started
 	wall time.Duration
 }
 
-// LeadGoTest runs each named package as a `go test -count=1 -p 1` of its own, two at a time, also while a push gate runs. What go
-// printed goes out when its package has ended; the verb's own lines go to standard error. After the last package it trims Go's shared build
-// cache (trimCache), which changes nothing of the answer.
+// LeadGoTest runs each named package, or with none named each of the module, as a `go test -count=1 -p 1` of its own, two at a time, also
+// while a push gate runs. A package whose tests passed and of which no input has changed since does not run (goPasses): a line says when it
+// passed. With -all every package runs, and with a flag of go test or with base.ListMakersEnv too. What go printed goes out when its package has ended; the verb's own
+// lines go to standard error. After the last package it trims Go's shared build cache (trimCache), which changes nothing of the answer.
 //
-// Exit 0: every package passed. Exit 1, Values "outcome": T1 a package failed. Exit 2: it could not run.
+// Exit 0: every package passed, now or before. Exit 1, Values "outcome": T1 a package failed. Exit 2: it could not run.
 func LeadGoTest(w base.World, args []string) base.Result {
 	return leadStep(w, GoTestVerb, func(d *leadDesk) (map[string]string, error) {
-		flags, patterns, err := goTestAsk(args)
+		flags, patterns, all, err := goTestAsk(args)
 		if err != nil {
 			return nil, err
 		}
-		cache := goTestEnv(w)
-		if cache == nil {
-			return nil, errGoTestCache
+		t, err := newGoTester(d, goTestWidth, flags, all)
+		if err != nil {
+			return nil, err
 		}
-		queue, err := goTestPackages(w, nil, patterns)
+		t.listMakers()
+		packages, err := goTestPackages(w, t.env, patterns)
 		if err != nil {
 			return nil, fmt.Errorf("%w (a flag and its value are one word: -run=TestX)", err)
 		}
-		words := append(slices.Clone(goTestWords), flags...)
-		r := newGoTestRun(d, queue, goTestWidth, func(pkg string) base.Out { return w.Run(goTestCmd(w, words, cache, pkg)) })
-		if err := r.all(); err != nil {
+		t.plan(packages)
+		if err := t.all(); err != nil {
 			return nil, err
 		}
-		r.tell("%d package(s) passed, %d failed", r.passed, len(r.failed))
-		r.tellTrim()
-		return r.verdict()
+		t.sayEnd()
+		t.tellTrim()
+		return t.verdict()
 	})
 }
 
@@ -65,7 +68,7 @@ func goTestModule(w base.World) string { return w.Root + "/core/scripts/go" }
 
 // goTestPackages is the packages that go finds for the patterns, in its order; there is at least one.
 func goTestPackages(w base.World, env, patterns []string) ([]string, error) {
-	list := w.Run(base.Cmd{Dir: goTestModule(w), Argv: append([]string{"go", "list"}, patterns...), Env: env})
+	list := goTestWith(w, env, append([]string{"go", "list"}, patterns...)...)
 	if list.Err != nil || list.Exit != 0 {
 		return nil, fmt.Errorf("go list: exit %d %v: %s", list.Exit, list.Err, base.TrimSpaceC(string(list.Stderr)))
 	}
@@ -74,6 +77,52 @@ func goTestPackages(w base.World, env, patterns []string) ([]string, error) {
 		return nil, fmt.Errorf("%s: no package", strings.Join(patterns, " "))
 	}
 	return packages, nil
+}
+
+// goTestPath is where every run finds its programs, whoever starts it: go, git, node, gh, jq and those of the system. It is written here
+// alone. A program that is in none of these directories is not found, and what a session has before them on its own PATH is not used.
+const goTestPath = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+// goTestTrim is GOFLAGS for every go test. Without -trimpath the directory of a package is in the key of its compiled form, so each worktree
+// would compile the module again and keep all of it in the shared cache. .githooks/pre-push gives its go the same after the caller's flags.
+const goTestTrim = "GOFLAGS=-trimpath"
+
+// goTestPlaces is the variables that only say where something lies: they are no input of a pass. Sessions have each a HOME of their own.
+var goTestPlaces = []string{"HOME", "TMPDIR", "GOCACHE", goTestCacheEnv, base.StartsFileEnv}
+
+// goTestWhole is every variable that a go started here gets. Nothing else of the caller's reaches it, so that a test answers the same
+// under every session and under the push hook. nil: there is no place for the build cache.
+func goTestWhole(w base.World) []string {
+	at := goTestCacheDir(w)
+	if at == "" {
+		return nil
+	}
+	if !strings.HasPrefix(at, "/") {
+		at = w.Cwd + "/" + at // a test stands in its package's directory
+	}
+	env := []string{"PATH=" + goTestPath, "LANG=en_US.UTF-8", goTestTrim, "GOPROXY=off", "GOTOOLCHAIN=local", "GOENV=off", "GOWORK=off", goTestCacheEnv + "=" + at}
+	for _, name := range []string{"HOME", "TMPDIR", "GOCACHE"} {
+		if value := w.Env(name); value != "" {
+			env = append(env, name+"="+value)
+		}
+	}
+	// Go says where its own cache is, for a test that has another HOME. When it does not, the variable stays as the caller has it.
+	if out := goTestWith(w, env, "go", "env", "GOCACHE"); out.Err == nil && out.Exit == 0 && base.TrimSpaceC(string(out.Stdout)) != "" {
+		env = slices.DeleteFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "GOCACHE=") })
+		env = append(env, "GOCACHE="+base.TrimSpaceC(string(out.Stdout)))
+	}
+	slices.Sort(env)
+	return env
+}
+
+// goTestWith runs a command in the module with these variables and no other. A signal ends go at once and leaves its test program, which then
+// ends the commands of its tests.
+func goTestWith(w base.World, env []string, argv ...string) base.Out {
+	out := w.Run(base.Cmd{Dir: goTestModule(w), Argv: append(append([]string{"/usr/bin/env", "-i"}, env...), argv...), OwnGroup: true, EndsOwn: true})
+	if out.Err == nil && (out.Exit == 126 || out.Exit == 127) { // env's own word for a program that does not start
+		out.Err = fmt.Errorf("%s does not start: %s", argv[0], base.TrimSpaceC(string(out.Stderr)))
+	}
+	return out
 }
 
 // goTestRun runs the packages of queue, each as one command, no more than width at a time.
@@ -94,11 +143,6 @@ func newGoTestRun(d *leadDesk, queue []string, width int, start func(pkg string)
 	return &goTestRun{leadDesk: d, queue: queue, width: width, start: start, ends: make(chan goTestEnd, width), ended: func(goTestEnd) {}}
 }
 
-// goTestCmd is `go <words> <package>`. A signal ends go at once and leaves its test program, which then ends the commands of its tests.
-func goTestCmd(w base.World, words, env []string, pkg string) base.Cmd {
-	return base.Cmd{Dir: goTestModule(w), Argv: append(append([]string{"go"}, words...), pkg), Env: env, OwnGroup: true, EndsOwn: true}
-}
-
 func (r *goTestRun) tell(format string, a ...any) {
 	fmt.Fprintf(r.W.Stderr, "%s: %s\n", r.Verb, base.ShownName(fmt.Sprintf(format, a...)))
 }
@@ -114,7 +158,7 @@ func (r *goTestRun) all() error {
 			go func() {
 				from := r.W.Now()
 				out := r.start(pkg)
-				r.ends <- goTestEnd{pkg, out, r.W.Now().Sub(from)}
+				r.ends <- goTestEnd{pkg, out, from, r.W.Now().Sub(from)}
 			}()
 		}
 		if r.running == 0 {
@@ -156,6 +200,152 @@ func (r *goTestRun) collect() {
 	}
 }
 
+// goTester is a goTestRun of go test itself, for both verbs: it leaves out the packages with a pass that still holds, and keeps the passes
+// of those that run.
+type goTester struct {
+	*goTestRun
+	env, flags []string
+	every      bool      // no pass is used
+	bare       string    // why no pass is used or kept, when that is so from the start
+	passes     *goPasses // nil: none is read or kept
+	commit     string    // "" when it is not known
+	aside      string    // the directory of what a run leaves for this verb, and the beginning of the names
+	left       int       // packages that did not run
+	told       func(e goTestEnd, starts *base.Starts)
+}
+
+// goTestLogs is the kinds of the logs that a run leaves: its own, and for a share of package update the one of the go test it starts.
+var goTestLogs = []string{"log", "log.share"}
+
+func newGoTester(d *leadDesk, width int, flags []string, every bool) (*goTester, error) {
+	env := goTestWhole(d.W)
+	if env == nil {
+		return nil, errGoTestCache
+	}
+	t := &goTester{env: env, flags: flags, every: every || d.W.Env(goTestAllEnv) == "1", told: func(goTestEnd, *base.Starts) {}}
+	if len(flags) > 0 {
+		t.bare = "a flag of go test is given"
+	}
+	for _, kv := range env {
+		if at, is := strings.CutPrefix(kv, goTestCacheEnv+"="); is {
+			t.aside = fmt.Sprintf("%s/run-%d-", at, d.W.Pid)
+		}
+	}
+	t.goTestRun = newGoTestRun(d, nil, width, t.goTest)
+	t.ended = t.end
+	return t, nil
+}
+
+func (t *goTester) file(pkg, kind string) string {
+	return t.aside + strings.ReplaceAll(pkg, "/", "-") + "." + kind
+}
+
+// listMakers hands base.ListMakersEnv on when the caller has set it. The tests refuse less then, so no pass comes of it.
+func (t *goTester) listMakers() {
+	at := t.W.Env(base.ListMakersEnv)
+	if at == "" {
+		return
+	}
+	if !strings.HasPrefix(at, "/") {
+		at = t.W.Cwd + "/" + at // a test stands in its package's directory
+	}
+	t.env, t.bare = append(t.env, base.ListMakersEnv+"="+at), base.ListMakersEnv+" is set"
+}
+
+// plan makes the queue: the packages without a pass that still holds. It says which do not run and why the others do.
+func (t *goTester) plan(packages []string) {
+	t.queue = packages
+	if t.bare != "" {
+		t.tell("%s: every package runs, and no pass is kept", t.bare)
+		return
+	}
+	commit, err := leadRepo{t.W, t.W.Root}.line("rev-parse", "HEAD")
+	if err != nil {
+		t.tell("the commit is not known: %v", err)
+	}
+	t.commit = commit
+	if t.W.AtExit != nil { // a run that a signal stops leaves nothing
+		t.W.AtExit(func(base.World) { t.clear(packages) })
+	}
+	if t.passes, err = newGoPasses(t.W, t.Common, t.env, packages, t.commit); err != nil {
+		t.tell("every package runs, and no pass is kept: %v", err)
+		return
+	}
+	repo, why, took := t.passes.look(), map[string]string{}, map[string]float64{}
+	t.queue = nil
+	for _, pkg := range packages {
+		pass, last, because := repo.valid(pkg)
+		if last != nil {
+			took[pkg] = last.Wall
+		}
+		if pass != nil && !t.every {
+			t.left++
+			t.tell("does not run %s: it passed on %s with HEAD at %.12s, and nothing it rests on has changed", pkg, pass.When.Format("2006-01-02 15:04 UTC"), pass.Commit)
+			continue
+		}
+		if t.every && goPassAlways[pkg] == "" {
+			because = "every package is asked for"
+		}
+		t.queue, why[pkg] = append(t.queue, pkg), because
+	}
+	for _, line := range goPassSays(t.queue, why, len(packages)) {
+		t.tell("%s", line)
+	}
+	if len(t.queue) > 0 {
+		t.tell("%s", goPassCost(t.queue, took))
+	}
+}
+
+// goTest is one package's go test. What its tests start and read is written down beside the build cache; where that cannot be, they run
+// all the same and leave no pass.
+func (t *goTester) goTest(pkg string) base.Out {
+	argv := append(append([]string{"go"}, goTestWords...), t.flags...)
+	argv, env := append(argv, pkg), t.env
+	if starts := t.file(pkg, "starts"); t.bare == "" && t.W.FS.WriteFile(starts, base.StartsHead(t.W.Root), 0o644) == nil {
+		env = append(slices.Clone(env), base.StartsFileEnv+"="+starts)
+		argv = append(argv, "-args", "-test.testlogfile="+t.file(pkg, goTestLogs[0]))
+	}
+	return goTestWith(t.W, env, argv...)
+}
+
+// end takes what a package's run left, and keeps its pass.
+func (t *goTester) end(e goTestEnd) {
+	var starts *base.Starts
+	if text, err := t.W.FS.ReadFile(t.file(e.pkg, "starts")); err == nil {
+		if s, whole := base.ReadStarts(text); whole {
+			starts = &s
+		}
+	}
+	if t.passes != nil && e.out.Err == nil && e.out.Exit == 0 {
+		read := func(kind string) ([]byte, error) { return t.W.FS.ReadFile(t.file(e.pkg, kind)) }
+		if err := t.passes.keep(e, starts, read); err != nil {
+			t.tell("the pass of %s is not kept: %v", e.pkg, err)
+		}
+	}
+	t.clear([]string{e.pkg})
+	t.told(e, starts)
+}
+
+// clear removes what runs of these packages left for this verb.
+func (t *goTester) clear(packages []string) {
+	for _, pkg := range packages {
+		for _, kind := range append([]string{"starts"}, goTestLogs...) {
+			t.W.FS.Remove(t.file(pkg, kind))
+		}
+	}
+}
+
+func (t *goTester) sayEnd() {
+	t.tell("%d package(s) passed, %d failed, %d did not run for they passed before", t.passed, len(t.failed), t.left)
+}
+
+// verdict is the run's, with how many packages did not run.
+func (t *goTester) verdict() (map[string]string, error) {
+	values, err := t.goTestRun.verdict()
+	values["unchanged"] = strconv.Itoa(t.left)
+	return values, err
+}
+
 // goTestCacheDir is the directory of the programs built by core/scripts/go/launch: the one the caller has set, else launch's default.
 // "": no HOME. It is not Go's own build cache.
 func goTestCacheDir(w base.World) string {
@@ -166,14 +356,12 @@ func goTestCacheDir(w base.World) string {
 	return at
 }
 
-// goTestEnv is what every go test is started with: the variable without which package basetest refuses one, and the flags of the push
-// hook's go (goTestFlags). A go that a test starts itself, as package basetest/share does, inherits both. A receipt of the backlog gets
-// them too, for it starts go test itself.
-// None: no HOME.
+// goTestEnv is what a receipt of the backlog gets, for it starts go test itself: the variable without which package basetest refuses a
+// go test, and goTestTrim. None: no HOME.
 func goTestEnv(w base.World) []string {
 	at := goTestCacheDir(w)
 	if at == "" {
 		return nil
 	}
-	return []string{goTestCacheEnv + "=" + at, "GOFLAGS=" + goTestFlags(w.Env("GOFLAGS"))}
+	return []string{goTestCacheEnv + "=" + at, goTestTrim}
 }
