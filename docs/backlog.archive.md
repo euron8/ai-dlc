@@ -62475,3 +62475,34 @@ Provenance: batch 286, cluster DONESTATUS; id allocated by lead ai-dlc-manager.
 **LANDED (v0.1530.0).** Batch 286. Items 1 to 4.
 
 verify: sh cd core/scripts/go || exit 9; grep -q "^func TestClosingStatusDeclared(" internal/record/closing_status_test.go || exit 9; n="$(go test -count=1 -v -run "^(TestClosingStatusDeclared|TestClosingStatusRefusalNamesTheDefiner|TestClosingStatusFiles|TestOpenStatusesAreTheTreesOwn)$" ./internal/record | grep -c -E "^--- PASS: ")"; [ "$n" = 4 ] || exit 3
+## BL-1592 — a hold that no command closes sends the lead to an edit that a hook refuses
+
+Done when `check held-stories` prints, once for each hold that an UNBLOCKED with a dispatch name, an UNDECLARED-HOLD or a STALE-HOLD tells the lead to close, a command that closes it, or names the line that the operator removes.
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/scripts/go/internal/checks/held_account_decide.go` and `core/skills/ai-dlc/steps/_dispatch-protocol.md`.
+
+For a hold that `snapshot update --close-item` does not close alone, the check ended with "edit the snapshot by hand", and two lines of the dispatch step repeated it. The write hook refuses every file-tool write of the snapshot and names `snapshot update`, the verb that had just been found not to close the line. Found by reading, by ai-dlc-9e; then each removing form of the verb was run on scratch snapshots.
+
+Work list:
+
+1. BUILT. The check also tries `--line-delete` with the whole line, its dash included, in the section where the verb takes the line to be. That closes a hold that a note quotes, and a hold below a heading in a code fence. Last it tries `--key-delete` with the key `held`, which closes a hold that is the section's only line with that key when a note quotes its whole line, dash included. Each is asked of the verb's own argument reader and operation before it is printed.
+2. BUILT. Where none of these works, the line says that only the operator can mend the snapshot, and gives the text of the line to remove and its number when the check ran.
+3. BUILT. The dispatch step tells the lead to run the other printed commands, check again, and give that line to the operator, word for word.
+4. BUILT. A STALE-HOLD, which was printed alone, has the same line under it.
+
+Limits:
+
+- `--line-delete` in Open Items is no way out for a line that stands twice: it takes a text that exactly one line holds, as `--close-item` does. The same line inside a code fence counts as the second one.
+- A hold whose whole line a note quotes, dash included, goes to the operator when its section has another line with the key `held`.
+- MALFORMED-HOLD and AGED-HOLD print no command. The lead rewrites that line with the verb, and for one that stands twice the verb refuses.
+- Two holds that are alike give two lines for the operator. When one is removed, the check prints a command for the other.
+- Not built: `--close-item` taking the first of several lines that are the same. It would close such holds without the operator, and it changes what the verb refuses.
+- No record shows that a lead has met this.
+
+Step: n/a
+
+Provenance: batch 286, cluster HELDTEXT, by ai-dlc-ce; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1532.0).** Batch 286. Items 1 to 4.
+
+verify: sh cd core/scripts/go || exit 9; grep -qF '{"the same hold twice", ' internal/checks/held_verb_test.go || exit 1; n="$(go test -count=1 -v -run "^(TestHeldCloseCommandWorks|TestHeldDecide)$" ./internal/checks | grep -cE "^--- PASS: (TestHeldCloseCommandWorks|TestHeldDecide) ")"; [ "$n" = 2 ] || exit 3

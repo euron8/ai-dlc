@@ -53,18 +53,19 @@ type heldCandidate struct {
 	Closes   []string
 }
 
-// heldCloseCommand is the command that closes one hold line of the snapshot. The close form takes a text that one
-// line of the section holds, a note or a fenced line included, so a hold the short text does not name alone is
-// named with its epoch. Where that does not close this very line either, no command does, and the line says so.
+// heldCloseCommand is the command that closes one hold line of the snapshot. Where no form of the verb removes this
+// very line (one that stands twice), the lead may not write the snapshot with a file tool either: the line names what
+// the operator removes.
 func heldCloseCommand(it heldItem, snapshot []byte, on string) string {
-	text := it.Hold.CloseText()
-	if !record.HeldCloses(snapshot, it.Line, text) {
-		text = strings.TrimPrefix(it.Text, "- ")
-		if !record.HeldCloses(snapshot, it.Line, text) {
-			return "  no command closes this hold: given " + heldQuoted(text) + " the snapshot verb does not close this line alone; edit the snapshot by hand"
-		}
+	args := record.HeldCloseArgs(snapshot, it.Line, it.Hold.CloseText(), it.Text)
+	if args == nil {
+		return fmt.Sprintf("  no command closes this hold: only the operator can mend the snapshot, by removing this line (line %d when this check ran): %s", it.Line+1, heldQuoted(it.Text))
 	}
-	return "  run: " + HeldProgram + " " + record.SnapshotUpdateVerb + on + " --close-item " + heldQuoted(text)
+	run := "  run: " + HeldProgram + " " + record.SnapshotUpdateVerb + on + " " + args[0]
+	for _, a := range args[1:] {
+		run += " " + heldQuoted(a)
+	}
+	return run
 }
 
 // heldQuoted is a text as one word of a shell command, on one line and with no control character in it.
@@ -145,6 +146,10 @@ func heldDecide(in heldInput) heldAccount {
 		s := in.Stories[k]
 		if !before(k) {
 			add("STALE-HOLD %s", s.label())
+			if l := heldCloseCommand(it, in.Snap.Raw, in.On); !closed[l] {
+				closed[l] = true
+				add("%s", l)
+			}
 			continue
 		}
 		h := holds[k]

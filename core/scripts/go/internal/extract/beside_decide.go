@@ -18,6 +18,8 @@ type part struct {
 	out   string   // the file its output goes to, "" when it is seen or goes into a pipe
 	tees  []string // the files that tee writes beside it
 	count bool     // it says of the files only how many, which or whether
+	shows []string // the same names as reads, with the line's own variables filled in; only showsOwn uses it
+	into  string   // the same name as out, likewise
 }
 
 var (

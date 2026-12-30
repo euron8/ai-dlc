@@ -86,8 +86,9 @@ func leadStampWords(args []string) (ask leadStampAsk, subjectFile string, err er
 // S6 release text and version do not go together; S7, S8 the backlog is not the base plus the members' own
 // changes, or (S7) a receipt fails, or the release is not one commit on its base; S9 two members change one
 // entry; S10 a file that cannot be cut into its parts; S11 the release's claim is refused; S12 the name holds a
-// stamp; S13 a candidate id the message does not name. Exit 2: it could not run. A stamp that is refused or
-// stopped records nothing; the next one of that name clears what it left.
+// stamp; S13 a candidate id the message does not name; W1 another step is stamping that name, or stays at the
+// window's record for two minutes when this one would be recorded. Exit 2: it could not run. A stamp that is refused or stopped records
+// nothing; the next one of that name clears what it left.
 func LeadStamp(w base.World, args []string) base.Result {
 	return leadStep(w, LeadStampVerb, func(d *leadDesk) (map[string]string, error) {
 		ask, file, err := leadStampWords(args)
@@ -159,7 +160,13 @@ func leadBeside(members []leadMember, parent string) int {
 	return -1
 }
 
+// stamp makes the release. Two stamps of one name would build in one directory, so the second is refused at once.
 func (d *leadDesk) stamp(ask leadStampAsk) (*leadRelease, error) {
+	unlock, err := d.W.Lock(base.LockSpec{Dir: d.Home + "/.stamp-" + ask.Branch + ".lock"})
+	if err != nil {
+		return nil, leadRefuse("W1", "another step is stamping "+ask.Branch, err.Error(), "wait for it, then see "+LeadStatusVerb)
+	}
+	defer unlock()
 	all, err := d.held()
 	if err != nil {
 		return nil, err
@@ -211,24 +218,15 @@ func (d *leadDesk) stamp(ask leadStampAsk) (*leadRelease, error) {
 	if err := d.write(r.Dir+"/candidates", lines); err != nil {
 		return nil, err
 	}
-	if err := d.build(r, ask, version, members); err != nil {
+	err = d.build(r, ask, version, members)
+	if err == nil {
+		err = d.record(r)
+	}
+	if err != nil {
 		// What a refused stamp built is of no use to anyone; what could not be cleared the next one clears.
 		if cerr := d.dropUnfinished(r.Dir); cerr != nil {
 			fmt.Fprintf(d.W.Stderr, "%s: %s\n", d.Verb, base.ShownName(cerr.Error()))
 		}
-		return nil, err
-	}
-	for _, f := range []struct{ name, text string }{{"branch", r.Branch}, {"base", r.Base}, {"version", r.Version}} {
-		if err := d.write(r.Dir+"/"+f.name, f.text+"\n"); err != nil {
-			return nil, err
-		}
-	}
-	// The precheck names, "on" and "accept-absent" are files that earlier releases of this program, or its shell
-	// forerunner, left in a directory of this name; nothing writes them now.
-	if err := d.remove(r.Dir, "on", "accept-absent", "precheck.log", "precheck.rc", "precheck.start", "precheck.end", leadPushLog, leadPushRC); err != nil {
-		return nil, err
-	}
-	if err := d.write(r.Dir+"/"+leadStampFile, r.Stamp+"\n"); err != nil {
 		return nil, err
 	}
 	named := r.Version
@@ -239,6 +237,33 @@ func (d *leadDesk) stamp(ask leadStampAsk) (*leadRelease, error) {
 	d.say("  tree %s parent %s version %s", r.Object, r.Base, named)
 	d.say("  worktree %s", r.Tree.Dir)
 	return r, nil
+}
+
+// record writes a built stamp's state, the stamp last: a directory without one holds no release. It is done under the lock
+// a restack holds while it renames a release, and the name is looked for again there.
+func (d *leadDesk) record(r *leadRelease) error {
+	return d.underWindowLockWithin(leadRecordWait, func() error {
+		all, err := d.held()
+		if err != nil {
+			return err
+		}
+		if h, err := d.taken(all, r.Branch, ""); err != nil {
+			return err
+		} else if h != nil {
+			return leadRefuse("S12", "another step gave a release the name "+r.Branch+" meanwhile", "stamp "+h.Stamp+" in "+d.Home+"/"+h.Name, "choose another name")
+		}
+		for _, f := range []struct{ name, text string }{{"branch", r.Branch}, {"base", r.Base}, {"version", r.Version}} {
+			if err := d.write(r.Dir+"/"+f.name, f.text+"\n"); err != nil {
+				return err
+			}
+		}
+		// The precheck names, "on" and "accept-absent" are files that earlier releases of this program, or its shell
+		// forerunner, left in a directory of this name; nothing writes them now.
+		if err := d.remove(r.Dir, "on", "accept-absent", "precheck.log", "precheck.rc", "precheck.start", "precheck.end", leadPushLog, leadPushRC); err != nil {
+			return err
+		}
+		return d.write(r.Dir+"/"+leadStampFile, r.Stamp+"\n")
+	})
 }
 
 // versionAbove refuses a version that is not above the base's, which held is the file of.

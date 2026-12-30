@@ -182,7 +182,7 @@ func (d *leadDesk) there(path string) (bool, error) {
 type leadHeld struct {
 	Name, Branch, Stamp string
 	Void                bool
-	Object              bool // this repository holds the stamp
+	Object              bool // this repository holds the stamp; not asked of a void one
 	Tree                bool // its worktree is there
 }
 
@@ -211,7 +211,7 @@ func (d *leadDesk) held() ([]leadHeld, error) {
 		if h.Branch, err = d.first(dir + "/branch"); err != nil {
 			return nil, err
 		}
-		if claimObjectNameRe.MatchString(h.Stamp) {
+		if !h.Void && claimObjectNameRe.MatchString(h.Stamp) { // no step asks it of a void one
 			if _, h.Object, err = d.Main.commit(h.Stamp); err != nil {
 				return nil, err
 			}
@@ -362,8 +362,25 @@ func (r leadRepo) changes() ([]string, error) {
 	return r.lines("--no-optional-locks", "status", "--porcelain", "--untracked-files=normal")
 }
 
-// astray says why a release's worktree is not its stamp, "" when it is.
-func (d *leadDesk) astray(r *leadRelease) (string, error) {
+// astray says why a release's worktree is not its stamp, "" when it is. A restack that moves the stamp takes the worktree
+// off it for a while, under the lock, so a worktree that is off its stamp is looked at again there: a step beside such
+// a restack is refused (W1) and is not told to put the worktree back. A step that holds the lock calls offStamp.
+func (d *leadDesk) astray(r *leadRelease) (why string, err error) {
+	if why, err = d.offStamp(r); err != nil || why == "" {
+		return why, err
+	}
+	err = d.underWindowLock(func() error {
+		if err := d.changed(r); err != nil {
+			return err
+		}
+		why, err = d.offStamp(r)
+		return err
+	})
+	return why, err
+}
+
+// offStamp is that look, made once.
+func (d *leadDesk) offStamp(r *leadRelease) (string, error) {
 	if ok, err := d.isWorktree(r.Tree.Dir); err != nil {
 		return "", err
 	} else if !ok {
@@ -458,8 +475,13 @@ func (d *leadDesk) window() (*leadWindow, error) {
 func (d *leadDesk) windowPath() string { return d.Home + "/" + leadWindowFile }
 
 // underWindowLock runs a read of that record, and what is done on the strength of it, as one step.
-func (d *leadDesk) underWindowLock(f func() error) error {
-	unlock, err := d.W.Lock(base.LockSpec{Dir: d.windowPath() + ".lock"})
+func (d *leadDesk) underWindowLock(f func() error) error { return d.underWindowLockWithin(0, f) }
+
+// leadRecordWait is how long a built stamp waits for the lock: refused, it would be built again, which can take minutes.
+const leadRecordWait = 2 * time.Minute
+
+func (d *leadDesk) underWindowLockWithin(wait time.Duration, f func() error) error {
+	unlock, err := d.W.Lock(base.LockSpec{Dir: d.windowPath() + ".lock", Wait: wait})
 	if err != nil {
 		return leadRefuse("W1", "another step is at the window's record", err.Error(), "run the same command again")
 	}

@@ -19,6 +19,32 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1532.0] - 2026-12-29
+
+### A hold that could not be closed no longer sends the lead to edit the snapshot by hand (BL-1592)
+
+- `check held-stories` prints the command that closes a hold. Where it found none it told the lead to edit the pipeline snapshot by hand. A hook refuses that edit and names the command that had just been found not to work.
+- It now finds a command in more cases: a note in Open Items quotes the whole hold, or a heading inside a code fence stands above it.
+- It prints the command under a STALE-HOLD too. Before, only the finding was printed.
+- For a hold that no command closes, such as the same line written twice, it says that only the operator can mend the snapshot, and gives the text of the line to remove and its number at that time. The dispatch step tells the lead to run the other commands, check again, and hand that line to the operator.
+
+### A release name goes to one release, and a step beside a restack is told to wait (BL-1585)
+
+For work on ai-dlc itself; nothing changes for a project that uses it.
+
+- `release stamp` and `release restack` look for the new name again right before they record it. A stamp that is built waits up to two minutes for its turn to record. Before, a stamp and a restack at the same moment could both take one name, and every later step that was given that name refused, because two releases answered to it.
+- A second `release stamp` of a name that is being stamped is refused at once. Before, both built in one directory, and one lost its work.
+- `release restack`, `release window open` and `release push` that meet a restack in the middle of its work say to run the same command again, or, when it has just ended, that another step changed the release. Before, they said to put the worktree back, or stopped, and putting it back would have disturbed the restack.
+
+### Five more wrong readings of the tool for a sprint's hours and dollars are mended (BL-1578)
+
+- For work on ai-dlc itself: a second run of `core/scripts/go/ai-dlc-release analysis extract` left two sprints without their close and gave four reports that nothing stood behind. Nothing changes in a project.
+- A sprint's close is seen when a program waited for the file with its exit, and when the command showed the output of its own check before the close commit.
+- An activity text with an `@` in it is no longer reported as a possible step change. 0.1524.0 had brought that in.
+- A review check by the old review program, `merge-review-shards.sh`, is no longer reported as a possible start of a gate because the command does not tell its file's name.
+- When the model goes on by itself after a compaction, its time is no longer counted as idle because a notice came in between. 0.1524.0 had brought that in too.
+- The comparison is not finished. Until it is, no decision rests on the tool's figures.
+
 ## [0.1531.0] - 2026-12-29
 
 ### Checking a seal looks at a directory's names once (BL-1585)

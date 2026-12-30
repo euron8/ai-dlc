@@ -275,6 +275,13 @@ func filesOf(command, dir string) (f files) {
 		}
 		return path.Join(dir, text)
 	}
+	inLine := func(w hooks.FrameShellWord) string {
+		n := name(w)
+		if full := filled(w.Text, known); n == unread && path.IsAbs(full) && !strings.ContainsAny(full, "$`") {
+			return path.Join(full)
+		}
+		return n
+	}
 	for i, s := range line.Segs {
 		place := dir
 		if depth > 0 && s.Depth >= depth {
@@ -304,12 +311,13 @@ func filesOf(command, dir string) (f files) {
 			continue
 		}
 		had := len(f.reads)
+		var shows []string
 		for _, r := range s.Redirs {
 			n := name(r.Target)
 			switch {
 			case n == "/dev/null" || strings.HasPrefix(r.Op, "<<"):
 			case r.Op == "<" && printers[s.Prog()]:
-				f.reads = append(f.reads, n)
+				f.reads, shows = append(f.reads, n), append(shows, inLine(r.Target))
 			case r.Op == ">&" && strings.Trim(r.Target.Text, "0123456789-") == "":
 			case strings.Contains(r.Op, ">"):
 				if f.writes = append(f.writes, n); r.Fd != "2" {
@@ -340,15 +348,15 @@ func filesOf(command, dir string) (f files) {
 			case prints && pattern:
 				pattern = false
 			case prints && !(s.Prog() == "sed" && flag("-i")):
-				f.reads = append(f.reads, n)
-			case !reads(s) && path.IsAbs(n):
+				f.reads, shows = append(f.reads, n), append(shows, inLine(w))
+			case !reads(s) && !oldWaits(ran) && path.IsAbs(n):
 				f.touches = append(f.touches, n)
 			}
 		}
-		p := part{seg: s, reads: slices.Clone(f.reads[had:]), tees: tees}
+		p := part{seg: s, reads: slices.Clone(f.reads[had:]), tees: tees, shows: shows}
 		for _, r := range s.Redirs {
 			if r.Op == "&>" || r.Op == "&>>" || strings.HasPrefix(r.Op, ">") && (r.Fd == "" || r.Fd == "1") && (r.Op != ">&" || strings.Trim(r.Target.Text, "0123456789-") != "") {
-				p.out = name(r.Target)
+				p.out, p.into = name(r.Target), inLine(r.Target)
 			}
 		}
 		p.count = slices.ContainsFunc(s.Words, func(w hooks.FrameShellWord) bool {

@@ -332,11 +332,12 @@ func walkLead(t *transcript, line *timeline, sprints []sprint, agents []span, ra
 	return out
 }
 
-// turnAfter is the first record that a turn or a restart begins with: neither one that the client wrote for itself, a
-// compaction's among them, nor a command of its own. Empty when there is none.
+// turnAfter is the first record that a turn or a restart begins with: neither a notice in the queue, which can also reach
+// a turn that runs, nor one that the client wrote for itself, a compaction's among them, nor a command of its own. Empty
+// when there is none.
 func turnAfter(ev []event) event {
 	for _, e := range ev {
-		turn := e.Type == "user" || e.Type == "assistant" || e.Human || e.Notice
+		turn := e.Type == "user" || e.Type == "assistant" || e.Human
 		if e.Restart || turn && !e.Settings && !e.Compact {
 			return e
 		}
