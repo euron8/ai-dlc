@@ -229,7 +229,7 @@ For each completed task, verify:
   each deferred AC's predicate in the validation verdict so a later step can
   mechanically confirm it; the closing writer — a `code-reviewer` the lead
   dispatches after gate 3 — copies those AC ids into the story's
-  `deferred_acs` in `sprint-status.yaml` at `done`, which is how
+  `deferred_acs` in `sprint-status.yaml` among its closing writes, which is how
   `scripts/ai-dlc/go/ai-dlc sprint close` sees them still owed, and
   copies each id with its predicate text into the story file's `## Deferred ACs`,
   the section deploy-validate §4b reads each predicate from (`code-reviewer.md` "As the

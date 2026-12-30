@@ -30,10 +30,11 @@ type partDiffCase struct {
 // below the worktree's top, for a name in decomposed form or through a link are asked for in
 // part_diff_paths_test.go; no recorded case has such an input.
 var partDiffRuled = map[string]string{
-	"gate1-rerun-quoted": "the shell reads no line of a path git quotes and answers GATE1-SKIP (rd:357-368)",
-	"route-twoclass":     "the shell answers FULL too, saying the class is `?`, not one of the routed ones (rd:271)",
-	"narrow-twoclass":    "the shell answers FULL too, saying the class is `?`, not one it can place (rd:303)",
-	"narrow-twofiles":    "the shell answers FULL too, saying the finding has more than one Files: line (rd:297)",
+	"map-inherited-git-dir": "the shell does not ask what GIT_DIR names and answers that the frozen sha names no commit",
+	"gate1-rerun-quoted":    "the shell reads no line of a path git quotes and answers GATE1-SKIP (rd:357-368)",
+	"route-twoclass":        "the shell answers FULL too, saying the class is `?`, not one of the routed ones (rd:271)",
+	"narrow-twoclass":       "the shell answers FULL too, saying the class is `?`, not one it can place (rd:303)",
+	"narrow-twofiles":       "the shell answers FULL too, saying the finding has more than one Files: line (rd:297)",
 }
 
 func partDiffMapCase(name string, exit int, from, to string, more ...string) partDiffCase {
@@ -266,11 +267,7 @@ func TestPartDiffRecordedAnswers(t *testing.T) {
 			w := r.w
 			w.Env = func(name string) string { return map[string]string{partDiffMinFilesEnv: c.env}[name] }
 			if c.dir != "" {
-				run := w.Run
-				w.Run = func(x base.Cmd) base.Out {
-					x.Env = append(x.Env, "GIT_DIR="+r.fill(c.dir))
-					return run(x)
-				}
+				w = basetest.Inherit(w, "GIT_DIR", r.fill(c.dir))
 			}
 			var got partDiffRecorded
 			if args[0] == "--map" {

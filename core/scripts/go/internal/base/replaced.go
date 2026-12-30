@@ -5,7 +5,7 @@ import "sync"
 var (
 	replacedMu   sync.Mutex
 	replacedRows []Replacement
-	replacedOlds []string                     // each row's Old once, in the order added
+	replacedOlds = newOldIndex()              // each row's Old once, in the order added
 	replacedBy   = map[string][]Replacement{} // the rows of one Old, in the order added
 )
 
@@ -27,7 +27,7 @@ func AddReplaced(r Replacement) {
 	}
 	replacedRows = append(replacedRows, r)
 	if replacedBy[r.Old] == nil {
-		replacedOlds = append(replacedOlds, r.Old)
+		replacedOlds.add(r.Old)
 	}
 	replacedBy[r.Old] = append(replacedBy[r.Old], r)
 }
@@ -38,7 +38,7 @@ func AddReplaced(r Replacement) {
 func Replaced(oldName string) []Replacement {
 	replacedMu.Lock()
 	defer replacedMu.Unlock()
-	old, ok := matchOld(replacedOlds, oldName)
+	old, ok := replacedOlds.match(oldName)
 	if !ok {
 		return nil
 	}

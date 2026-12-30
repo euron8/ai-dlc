@@ -1,5 +1,5 @@
 exit 2
 --- out
 --- err
-partition-review-diff: REFUSED — frozen sha 4200a83262a5abff203750fc552751a02f8506ea names no commit in @WT@
+partition-review-diff: REFUSED — the environment's GIT_DIR names @WT@/other.git, and the project's git directory is @WT@/.git
 --- manifest
