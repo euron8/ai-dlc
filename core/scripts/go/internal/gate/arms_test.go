@@ -416,6 +416,9 @@ func TestArmsProjectChecks(t *testing.T) {
 					if calls++; !c.ToOutputEnd {
 						t.Errorf("%q is not read to its output's end", c.Argv)
 					}
+					if c.Group != base.GroupSharedINT {
+						t.Errorf("%q has group %v, want GroupSharedINT", c.Argv, c.Group)
+					}
 				}
 				return run(c)
 			}
@@ -441,6 +444,60 @@ func TestArmsProjectChecks(t *testing.T) {
 			}
 			if ours, _ := o.row("x1"); ours.Result != resPass {
 				t.Errorf("our own row did not answer: %+v", ours)
+			}
+		})
+	}
+}
+
+// TestArmsProgram is the other process of TestArmsEndsBySignal: the program itself.
+func TestArmsProgram(t *testing.T) {
+	if os.Getenv("AI_DLC_GATE_ARMS_PROGRAM") == "" {
+		return
+	}
+	for i, a := range os.Args {
+		if a == "--" {
+			os.Args = append([]string{"ai-dlc"}, os.Args[i+1:]...)
+			break
+		}
+	}
+	base.Main()
+}
+
+// A project's arm that signals its group ends gate arms by that signal, and no result is printed. The arm that
+// signals nothing prints its row in the same harness.
+func TestArmsEndsBySignal(t *testing.T) {
+	for name, row := range map[string]struct {
+		script string
+		exit   int    // the signal rows' exit; unused when want is set
+		want   string // a row that is printed; "": the program ends by the signal, with exit and no result
+	}{
+		"TERM to the group":          {"kill 0\n", 143, ""},
+		"INT ignored by the arm":     {"trap '' INT; kill -INT 0; echo GATE-ARM EXT-1 PASS examined=1 -; exit 0\n", 130, ""},
+		"a child signals later, out": {"echo GATE-ARM EXT-1 PASS examined=1 -; (while kill -0 $$ 2>/dev/null; do sleep 0.02; done; kill 0) &\n", 143, ""},
+		"no signal":                  {"echo GATE-ARM EXT-1 PASS examined=1 -\n", -1, "GATE-RESULT EXT-1 PASS examined=1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w, _ := armsProject(t)
+			at := atRoot(w, w.Root)
+			armsPutOurs(t, at, armsExtFile, armsEntry("EXT-1|<!-- GATE_ARM: a.sh | native -->"))
+			put(t, at, armsTestHome+"a.sh", row.script)
+			if err := os.Chmod(filepath.Join(w.Root, armsTestHome+"a.sh"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			put(t, at, "t.jsonl", "")
+			out := w.Run(base.Cmd{Dir: w.Root, Argv: []string{os.Args[0], "-test.run=^TestArmsProgram$", "--", "gate", "arms", "--gate", "story", "--sprint", "7", "--step", "s.md",
+				"--series", "p/a", "--transcript", "t.jsonl", "--transcript-dir", ".", "--root", w.Root},
+				Env: []string{"AI_DLC_PROJECT_ROOT=" + w.Root, "AI_DLC_GATE_ARMS_PROGRAM=yes"}, OwnGroup: true}) // the arm's signal never reaches the test
+			said := string(out.Stdout) + string(out.Stderr)
+			if row.want != "" {
+				if out.Err != nil || !strings.Contains(said, row.want) {
+					t.Errorf("err %v, want %q:\n%s", out.Err, row.want, said)
+				}
+				return
+			}
+			if out.Exit != row.exit || out.Err != nil || strings.Contains(said, "GATE-RESULT") || strings.Contains(said, "GATE-RUN") {
+				t.Errorf("exit %d, err %v, want %d and no result:\n%s", out.Exit, out.Err, row.exit, said)
 			}
 		})
 	}

@@ -67,7 +67,8 @@ func TestWriteOwedPathCheck(t *testing.T) {
 
 	dirs := []string{"", "s3/", "s4/", "s03/", "S3/", "sprint-3/", "s3-x/", "sub/", "sub/s3/", "s3/sub/", "stories/", "s3/stories/", "sub/stories/x/", "stories/s3/"}
 	names := []string{"x.md", "s3-x.md", "x-s3.md", "x-s3-y.md", "x.s3.md", "s3.md", "S3-x.md", "sprint-3-x.md", "sprint-s3-x.md", "s03-x.md", "s3-s4-x.md",
-		"s93-2-x.md", "s93-2-s3.md", "s99999999999999999999-x.md", "story-3-2-s3.md", "story-1-2-s3.md", "story-2-s3-x.md", "\u00e9-s3.md"}
+		"s93-2-x.md", "s93-2-s3.md", "s99999999999999999999-x.md", "story-3-2-s3.md", "story-1-2-s3.md", "story-2-s3-x.md", "\u00e9-s3.md",
+		"s3-x y.md", "s3-x,y.md", "s3-x\ty.md", "s3-x.md\r"}
 	// Nothing is ignored in this project: git is asked for the first path, and its answer stands for every other.
 	git, asked := w.Run, false
 	w.Run = func(c base.Cmd) base.Out {

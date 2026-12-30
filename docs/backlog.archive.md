@@ -64351,3 +64351,57 @@ verify: manual
 
 verify: manual
 
+## BL-1503 — a gate check that signals its own process group does not end the Go gate
+
+**LANDED (v0.1561.0).** Batch 286. Every item is built or closed by reading.
+
+Filed 2026-12-26 (batch 286). DEFECT. Owner: `core/scripts/go/internal/gate/arms.go`.
+
+Goal, one done condition: a GATE_ARM script that signals the process group it runs in ends `gate arms` where it ends the gate program it replaces, with no GATE-RESULT line printed; which signals do is decided by a run of `gate_run.py`.
+
+What the Go gate did, run on two arms: an arm that died of the signal was a FAIL row (`arm-error rc=143`, 130, 129 or 137), the next arm ran, and the gate exited 1. An arm that said PASS and then signalled its group from an EXIT trap, that ignored or caught the signal, or whose child signalled later, was a PASS row, and the gate exited 0.
+
+Work list:
+
+1. DONE by reading (not run). `gate-run.sh` and `gate_run.py` were deleted at `2a7713047` (0.1475.0) and `git ls-files` finds neither; the last copy is at `82f7bb664`. `gate_run.py:579` starts the arm through `run()` (`:34-40`), and `subprocess.run` leaves it in the gate's own group; the file catches no signal. So TERM, HUP, USR1 and KILL to the group end the gate, INT also when the arm ignores it, and so does a signal that a child sends late while it holds the pipe. `GATE-RESULT` is printed only after all arms (`:643-646`).
+2. BUILT. The call at `gate/arms.go` asks for `Group: base.GroupSharedINT`. Before stopping the group at the time limit (only a Timeout; an Idle stop keeps its old answer), package base ends the watcher's wait (closes its hold, waits for its end) and records that the watcher ended before that TERM. The watcher's own signal then stands in place of the time limit, and the limit's own TERM and KILL are not taken for it; an INT the watcher noted reaches the answer by INT for `GroupSharedINT` through the watcher's note. Rows: `TestArmsEndsBySignal` (child through the project World with `OwnGroup`; a twin signals nothing and prints its PASS row), `TestArmsProjectChecks`, two timeout rows and one Idle row of `TestGroupSignals`.
+
+Step: n/a
+
+Provenance: batch 286; found with BL-1502; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1610 — hooks passed over some file names, and lost some records without a word
+
+**DEFECT.** The artifact-path write hook passed over a file name that held any ASCII byte outside letters, digits, `.`, `_` and `-`. The pre-push path check has no such filter and judges it, so `s312-x y.md` was written without a word and blamed at the push. The context-mode protection hook and the gate remediation guard could lose an entry of the protection log, or a row of the verdict or artifact write ledger, and tell nobody.
+
+Goal: each of the hooks' answers that were left open is either built or has its reason recorded here.
+
+Work list:
+
+1. BUILT. An append to the context-mode protection log that fails, at the directory, the log or the entry, is told to the operator as "was not written whole", on a refused and on an allowed call (`core/scripts/go/internal/hooks/write_protect.go`). `TestWriteProtectLogUnwritable` holds it.
+2. BUILT. A failed append to the verdict-write ledger or the artifact-write ledger is told to the operator, for the lead and for a teammate, beside the flow log's sentence (`remed_check.go`, `remed_ledger.go`, `remed_text_decide.go`). `TestRemedWritesChangeNoAnswer` holds it.
+3. NO CHANGE. The dispatch guard prints two model names raw, the configured key and the model it is pinned to (`core/scripts/go/internal/hooks/agent_dispatch_text_decide.go:150-151`). Both come from the settings, and `core/scripts/go/internal/checks/spawn_settings_decide.go:118-152` refuses every ASCII control byte in one and `:57-68` a backslash. The requested model already goes through `base.ShownName` (`agent_dispatch_text_decide.go:133-138`, used at `:148` and `:151`). Read in the code and not run: U+0085, U+2028 and characters of that class are not refused in a settings model key or name, and are printed raw.
+4. BUILT. The artifact-path write hook judges every file name that carries a sprint, as the pre-push path check does (`core/scripts/go/internal/hooks/write_artpath_decide.go`). `TestWriteArtpathNamed`, `TestWriteArtpathJudge`, `TestWriteArtpathWrite`, `TestWriteArtpathBashBlankName` and jointest `TestWriteOwedPathCheck` hold it. Read in the code and not run: the report after a Bash call matches a name as the command spells it, so a name spelled another way, such as `x\ y`, or git's C-quoted form of a tab or a carriage return, is not matched.
+5. LEFT OUT. The partial-write wording that a builder reported: no complaint about it was found in the handoff notes.
+
+Done when a Write of a misnamed file is refused whatever bytes its name holds, an entry or ledger row that was not written whole is told to the operator, and items 3 and 5 have their reason recorded here.
+
+**LANDED (v0.1561.0).** Batch 286, cluster HOOKLEFT. Items 1 and 2 shipped in v0.1559.0 and item 4 is built here; item 3 needs no change; item 5 is left out.
+
+Provenance: batch 286, cluster HOOKLEFT.
+
+verify: sh cd core/scripts/go || exit 9; grep -qF '"the entry is not appended": {' internal/hooks/write_protect_test.go || exit 1; grep -qF 'func (f remedNoAppend) Append(' internal/hooks/remed_arms_test.go || exit 1; grep -qF '{"a blank in the name", r + "area/reviews/s312-x y.md"' internal/hooks/write_artpath_test.go || exit 1; n="$(go test -count=1 -v -run "^(TestWriteProtectLogUnwritable|TestRemedWritesChangeNoAnswer|TestWriteArtpathNamed|TestWriteArtpathJudge|TestWriteArtpathWrite|TestWriteArtpathBashBlankName|TestWriteOwedPathCheck)$" ./internal/hooks ./internal/jointest | grep -cE "^--- PASS: (TestWriteProtectLogUnwritable|TestRemedWritesChangeNoAnswer|TestWriteArtpathNamed|TestWriteArtpathJudge|TestWriteArtpathWrite|TestWriteArtpathBashBlankName|TestWriteOwedPathCheck) ")"; [ "$n" = 7 ] || exit 3
+
+## BL-1615 — rows of package base that end a child by HUP or INT hang or fail under a caller that ignores the signal
+
+**DEFECT.** Filed 2026-12-30 (batch 286). When the caller of base's test binary ignores HUP, as `nohup` does, or INT, as a shell's `&` does, the binary passes the ignore on to every program it starts. `watchSignals` (`core/scripts/go/internal/base/world_os.go`) leaves an ignored HUP or INT ignored, on purpose, and `sleep` inherits it, so a row that ends a child by that signal hangs or fails. Seen: in `TestGroupSignals` the row `HUP, ignored` failed and `HUP to the program` hung for 600 s; in `TestTerminal` the row `HUP to the program` hung. With both signals ignored and no fix, rows of all three tests hung or failed by hand.
+
+The width is rows of four tests of the package, not one row: `TestGroupSignals`, `TestTerminal`, `TestTerminalNotLent` and `TestPassOn` (its row `apart, a hangup`).
+
+Fix: `TestMain` (`exits_test.go`) takes an ignored HUP or INT with `signal.Notify`, after the dispatches to the child programs and before the tests run. The test binary still drops the signal, and what it starts has the default. No file outside the tests changes.
+
+**LANDED (v0.1561.0).** Batch 286, cluster GROUPHUP.
+
+verify: sh grep -q 'func TestMain' core/scripts/go/internal/base/exits_test.go || exit 9; d=$(mktemp -d) || exit 9; (cd core/scripts/go && go test -c -trimpath -o "$d/base.test" ./internal/base) || { rm -f "$d/base.test"; rmdir "$d"; exit 9; }; out=$(trap '' HUP INT; cd core/scripts/go/internal/base && "$d/base.test" -test.v -test.run '^(TestGroupSignals|TestTerminalNotLent)$/^(HUP|HUP,_ignored|INT)$' 2>&1); rc=$?; rm -f "$d/base.test"; rmdir "$d"; [ $rc -eq 0 ] || exit 1; for r in 'TestGroupSignals/HUP,_ignored' 'TestGroupSignals/INT' 'TestTerminalNotLent/HUP' 'TestTerminalNotLent/INT'; do case "$out" in *"--- PASS: $r ("*) ;; *) exit 9;; esac; done

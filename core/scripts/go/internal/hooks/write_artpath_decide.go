@@ -16,19 +16,9 @@ import (
 // that carries the sprint is refused. The judgement is of the FILE NAME alone. A sprint in a directory's name
 // was not chosen by the call and has two lawful remedies, so it is never blamed here.
 
-// writeArtpathNamed is the cheap half of the judgement, asked before any file is read: the name is made of
-// ASCII letters, digits, `.`, `_`, `-` and bytes outside ASCII only, carries a sprint token, and is not itself
-// a slot.
-func writeArtpathNamed(name string) bool {
-	for i := 0; i < len(name); i++ {
-		if !writeArtpathNameByte(name[i]) {
-			return false
-		}
-	}
-	return base.SprintToken(name) && !base.SprintSlot(name)
-}
-
-func writeArtpathNameByte(c byte) bool { return c >= 0x80 || writeArtpathWordByte(c) }
+// writeArtpathNamed is the cheap half of the judgement, asked before any file is read: the name carries a sprint
+// token and is not itself a slot. It may hold any other byte, as the pre-push path check judges it.
+func writeArtpathNamed(name string) bool { return base.SprintToken(name) && !base.SprintSlot(name) }
 
 // writeArtpathWordByte: a byte of a word in a call's text.
 func writeArtpathWordByte(c byte) bool {
@@ -57,7 +47,8 @@ func writeArtpathWords(texts []string) bool {
 	return false
 }
 
-// writeArtpathMentions: the call's text holds the name.
+// writeArtpathMentions: the call's text holds the name, byte for byte. Known limit: a text that spells the name
+// another way is not matched, such as `x\ y` in a command, or the C-quoted form git prints for a tab or a CR.
 func writeArtpathMentions(texts []string, name string) bool {
 	for _, t := range texts {
 		if strings.Contains(t, name) {

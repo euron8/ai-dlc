@@ -841,6 +841,10 @@ var (
 	idleAfter = time.After
 )
 
+// timeoutAfter is the timer of a command's Timeout. A test sets it, so that a Timeout passes once the command has
+// done what the test is about.
+var timeoutAfter = time.After
+
 // runWaited is called when a command with an Idle has been waited for and its end is there for Run to read.
 // A test sets it, to know that moment without guessing at it.
 var runWaited = func() {}
@@ -1117,6 +1121,7 @@ type lentTerminal struct {
 	hold    io.Closer
 	first   chan byte      // the first byte it says, or closed
 	noted   int            // how many it said after that
+	before  bool           // the watcher ended before Run's own TERM at a Timeout, else false
 	died    syscall.Signal // what it died of, else 0; for passOn
 	dead    chan struct{}  // closed when it has ended, by itself or ended by unwatch
 	reaped  chan struct{}  // closed when the watcher was waited for
@@ -1584,10 +1589,37 @@ func (l *lentTerminal) unwatch() {
 	}
 }
 
+// beforeStop ends the watcher's wait and waits for its end before Run stops the group at a Timeout, and says it ended
+// before the limit's own TERM.
+func (l *lentTerminal) beforeStop() bool {
+	if l == nil || l.watcher == nil || l.group == GroupApart || l.gate.why != nil {
+		return false
+	}
+	changed := make(chan os.Signal, 1)
+	signal.Notify(changed, syscall.SIGCHLD) // before the first continue, as in unwatch
+	defer signal.Stop(changed)
+	l.hold.Close()
+	w := l.watcher.Process
+	w.Signal(syscall.SIGCONT) // a stopped watcher would not see its input end
+	for waiting := true; waiting; {
+		select {
+		case <-l.dead:
+			waiting = false
+		case <-changed:
+			if isLost(w.Pid) || isStopped(w.Pid) {
+				w.Signal(syscall.SIGCONT)
+			}
+		}
+	}
+	return true
+}
+
 // endedBy is the signal this process ends with after its command, else 0: one the command died of in front, or a quit
 // or a hangup its group got, whatever the command did with it. A shell script waiting for a command dies of those two
 // itself, but of the interrupt only when the command did. For a command that shares its group's signals it is any that the
-// group got (GroupSignals); stopped says that Run ended the group itself, with TERM and KILL.
+// group got (GroupSignals); stopped says that Run ended the group itself, with TERM and KILL, and before says that the
+// watcher ended before that TERM at a Timeout, so its own signal (got, from the watcher's ProcessState, right on every system)
+// stands in place of the time limit.
 func (l *lentTerminal) endedBy(st *os.ProcessState, stopped bool) syscall.Signal {
 	if sig := terminalSignal(st); sig != 0 && l.front.Load() {
 		return sig
@@ -1600,7 +1632,7 @@ func (l *lentTerminal) endedBy(st *os.ProcessState, stopped bool) syscall.Signal
 			return 0
 		}
 	case syscall.SIGTERM, syscall.SIGKILL:
-		if stopped {
+		if stopped && !l.before {
 			return 0
 		}
 	}
@@ -2254,7 +2286,7 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 		lent.lend(pgid) // after that step: a signal finds the group and ends it, whatever this waits for
 		var timeout, idle <-chan time.Time
 		if c.Timeout > 0 {
-			timeout = time.After(c.Timeout)
+			timeout = timeoutAfter(c.Timeout)
 		}
 		if seen != nil {
 			seen.touch(idleNow()) // the idle time starts when the command does
@@ -2339,6 +2371,9 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 			}
 		}
 		if stopped != nil {
+			if lent != nil && stopped == ErrTimeout { // an Idle stop keeps its own answer
+				lent.before = lent.beforeStop() // the TERM and KILL below reach the watcher too
+			}
 			ended := false
 			within := func(most time.Duration) bool {
 				select {

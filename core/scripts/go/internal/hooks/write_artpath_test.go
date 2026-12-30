@@ -133,6 +133,12 @@ func TestWriteArtpathWrite(t *testing.T) {
 		{"a letter outside ASCII after the sprint", r + "area/reviews/s312-\u00e9.md", "area/reviews/s312/\u00e9.md"},
 		{"a letter outside ASCII before the sprint", r + "area/reviews/\u00e9-s312.md", "area/reviews/s312/\u00e9.md"},
 		{"a no-break space in the name", r + "area/reviews/s312-x\u00a0.md", "area/reviews/s312/x\u00a0.md"},
+		{"a blank in the name", r + "area/reviews/s312-x y.md", "area/reviews/s312/x y.md"},
+		// The destination is shown quoted, as Go quotes a string.
+		{"a carriage return at the end", r + "area/reviews/s312-x.md\r", `"area/reviews/s312/x.md\r"`},
+		// "!" and a reason: refused with no destination.
+		{"a tab in the name", r + "area/reviews/s312-x\ty.md", "!the path holds a tab or a newline"},
+		{"a newline inside", r + "area/reviews/s312-x\n.md", "!the path holds a tab or a newline"},
 
 		{"no sprint", r + "area/reviews/x.md", ""},
 		{"the sprint in the slot", r + "area/reviews/s312/x.md", ""},
@@ -149,8 +155,7 @@ func TestWriteArtpathWrite(t *testing.T) {
 		{"the name is a slot", r + "area/reviews/s312", ""},
 		{"a declared id only", r + "area/reviews/s93-2-x.md", ""},
 		{"a full-width letter", r + "area/reviews/\uff53312-x.md", ""},
-		{"a carriage return at the end", r + "area/reviews/s312-x.md\r", ""},
-		{"a newline inside", r + "area/reviews/s312-x\n.md", ""},
+		{"a blank after the number, so no token", r + "area/reviews/s312 x.md", ""},
 		{"no path", "", ""},
 		{"only newlines", "\n\n", ""},
 		{"null", nil, ""},
@@ -164,7 +169,11 @@ func TestWriteArtpathWrite(t *testing.T) {
 			}
 			continue
 		}
-		if !strings.Contains(a.Deny, "Write it to `"+x.want+"` instead") {
+		said := "Write it to `" + x.want + "` instead"
+		if why, none := strings.CutPrefix(x.want, "!"); none {
+			said = "Where it belongs cannot be told: " + why
+		}
+		if !strings.Contains(a.Deny, said) {
 			t.Errorf("%s (%q): want %s, got %q", x.name, x.path, x.want, a.Deny)
 		}
 		if !strings.Contains(a.Context, writeArtpathContext) || a.Context == writeArtpathContext || !strings.Contains(a.Context, "ai-dlc-artifact-path-guard") {
@@ -263,6 +272,18 @@ func TestWriteArtpathBashOnce(t *testing.T) {
 	left, _ := os.ReadDir(w.Root + "/.git/ai-dlc-artifact-path-reported")
 	if len(left) != 1 {
 		t.Errorf("working directories left behind: %v", left)
+	}
+}
+
+// A misnamed file whose name holds a blank is reported, and both words of the remedy are quoted.
+func TestWriteArtpathBashBlankName(t *testing.T) {
+	w := writeArtpathWorld(t)
+	const bad = "area/reviews/s312-x y.md"
+	writeArtpathPut(t, w, bad, "x")
+	got := writeArtpathRun(t, w, "touch '"+bad+"'", nil)
+	line := "- " + bad + " -> area/reviews/s312/x y.md    remedy: mkdir -p 'area/reviews/s312' && [ ! -e 'area/reviews/s312/x y.md' ] && [ ! -L 'area/reviews/s312/x y.md' ] && mv -n '" + bad + "' 'area/reviews/s312/x y.md'\n"
+	if strings.Count(got, line) != 1 || strings.Count(got, "\n- ") != 1 {
+		t.Errorf("got %q", got)
 	}
 }
 

@@ -9,7 +9,7 @@ import (
 )
 
 // goCacheStamp is what the path of a cache of Go's is followed by in the path of its stamp: a file beside the cache, not in it, that holds
-// when that cache was last trimmed and where its next trim begins.
+// the time from which goCacheEvery is counted to the next trim and where that trim begins.
 const goCacheStamp = ".trimmed"
 
 // goCacheSum is what came of the directories that a trim has done: their size before and after, the size that goCacheChoice meant to
@@ -36,8 +36,8 @@ func (r *goTestRun) tellTrim() {
 	}
 }
 
-// trimCache removes from the cache that `go env GOCACHE` names what goCacheChoice chooses, at most once in goCacheEvery for each cache:
-// all runs that use one cache share its stamp and its lock, whatever their HOME and worktree. Between two trims it says nothing. Go itself
+// trimCache removes from the cache that `go env GOCACHE` names what goCacheChoice chooses, at most once in goCacheEvery for each cache,
+// but again goCacheRetry after a trim that stopped at its limit: all runs that use one cache share its stamp and its lock, whatever their HOME and worktree. Between two trims it says nothing. Go itself
 // removes only what was not used for five days, and knows no size.
 //
 // goCache is asked first in every run, for the stamp lies beside the cache it finds. So a cache that it refuses is told in every run.
@@ -50,18 +50,19 @@ func (r *goTestRun) tellTrim() {
 //
 // A push goes first: it does not begin beside a live gate, and looks for one before each directory. There it also stops once goCacheLimit
 // has passed since its start. The next trim begins with the directory before which this one stopped, so in turn it comes to every one.
-// The stamp is written before the first directory and again at the end: a trim that was stopped, or killed, still counts for its hour,
-// and no other run trims in that time. After a kill the next one begins where the killed one did.
+// The stamp is written before the first directory and again at the end: a trim that was stopped before a push gate, or killed, still
+// counts for its hour, and no other run trims in that time. One that stopped at its limit is due again goCacheRetry after it ended.
+// After a kill the next one begins where the killed one did.
 //
 // r.Common and r.Main.Dir were read from git before the tests ran, and a test may have moved them since. That fails safe: with the common
 // directory gone the listing for gates fails, and with the main checkout gone SameFile does, so nothing is trimmed.
 func (r *goTestRun) trimCache() (string, error) {
 	begun := r.W.Now()
-	goOn := func() error {
+	goOn := func() (atLimit bool, err error) {
 		if r.W.Now().Sub(begun) >= goCacheLimit {
-			return fmt.Errorf("the trim has reached its limit of %d s", int(goCacheLimit/time.Second))
+			return true, fmt.Errorf("the trim has reached its limit of %d s", int(goCacheLimit/time.Second))
 		}
-		return r.noGate()
+		return false, r.noGate()
 	}
 	cache, err := r.goCache()
 	if err != nil {
@@ -95,20 +96,22 @@ func (r *goTestRun) trimCache() (string, error) {
 	if err := r.noGate(); err != nil {
 		return "", err
 	}
+	// The first field is when this trim began, so a trim killed during the walk still counts for its hour.
 	if err := r.write(stamp, goCacheStampText(begun, from)); err != nil {
 		return "", err
 	}
 	var sum goCacheSum
-	done, stopped := 0, error(nil)
+	done, stopped, atLimit := 0, error(nil), false
 	for ; done < goCacheDirs; done++ {
-		if stopped = goOn(); stopped != nil {
+		if atLimit, stopped = goOn(); stopped != nil {
 			break
 		}
 		r.trimCacheDir(cache, goCacheDirName(from+done), &sum)
 	}
+	took := r.W.Now().Sub(begun)
 	gib := func(n int64) string { return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30)) }
-	said := fmt.Sprintf("Go's build cache %s: %d of its %d directories done, from %s on: they held %s before, %s after, %d file(s) removed",
-		cache, done, goCacheDirs, goCacheDirName(from), gib(sum.before), gib(sum.after), sum.removed)
+	said := fmt.Sprintf("Go's build cache %s: %d of its %d directories done, from %s on: they held %s before, %s after, %d file(s) removed in %d s",
+		cache, done, goCacheDirs, goCacheDirName(from), gib(sum.before), gib(sum.after), sum.removed, int(took/time.Second))
 	if sum.faults > 0 {
 		said += fmt.Sprintf("; %d could not be read or removed, the first: %v", sum.faults, sum.first)
 	}
@@ -117,7 +120,12 @@ func (r *goTestRun) trimCache() (string, error) {
 	} else if sum.planned > goCacheCap {
 		said += fmt.Sprintf("; still above %s: what a directory holds above its share can have been used in the last 2 h", gib(goCacheCap))
 	}
-	if err := r.write(stamp, goCacheStampText(begun, from+done)); err != nil {
+	// After a stop at the limit the first field is not the time the trim began but goCacheEvery less goCacheRetry before its end, so that the unchanged goCacheDue finds the next trim due goCacheRetry after that end.
+	stampAt := begun
+	if atLimit {
+		stampAt = r.W.Now().Add(goCacheRetry - goCacheEvery)
+	}
+	if err := r.write(stamp, goCacheStampText(stampAt, from+done)); err != nil {
 		said += fmt.Sprintf("; the next trim begins at %s again: %v", goCacheDirName(from), err)
 	}
 	return said, nil
