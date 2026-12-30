@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,30 +20,37 @@ const armsTestHome = "scripts/ai-dlc" + "-local/"
 // armsProject is a small project with this repository's own gate file, enforcement map and schemas in it.
 func armsProject(t *testing.T, opts ...basetest.Option) (base.World, *basetest.Control) {
 	t.Helper()
-	top, err := filepath.Abs("../../../../..")
-	if err != nil {
+	armsInDistribution(t)
+	w, c := basetest.World(t, opts...)
+	if err := armsLay(w); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(top, "core/skills/ai-dlc/steps")); err != nil {
+	return w, c
+}
+
+// armsInDistribution skips the test in an installed tree.
+func armsInDistribution(t *testing.T) {
+	t.Helper()
+	if _, err := os.Stat("../../../../../core/skills/ai-dlc/steps"); err != nil {
 		t.Skipf("not in the distribution: %v", err)
 	}
-	w, c := basetest.World(t, opts...)
+}
+
+// armsLay puts armsProject's files into a project.
+func armsLay(w base.World) error {
 	files := []string{"core/skills/ai-dlc/steps/gate-validation" + ".md", "core/skills/ai-dlc/enforcement-map" + ".yaml"}
-	schemas, err := filepath.Glob(top + "/core/schemas/*.json")
+	dir, err := shippedDir()
+	if err != nil {
+		return err
+	}
+	schemas, err := filepath.Glob(dir + "/schemas/*.json")
 	if err != nil || len(schemas) == 0 {
-		t.Fatalf("no schema: %v", err)
+		return fmt.Errorf("no schema: %v", err)
 	}
 	for _, s := range schemas {
 		files = append(files, "core/schemas/"+filepath.Base(s))
 	}
-	for _, f := range files {
-		data, err := os.ReadFile(filepath.Join(top, f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		armsPutOurs(t, w, f, string(data))
-	}
-	return w, c
+	return madeOurs(w, shipped, files...)
 }
 
 // armsPutOurs puts one of our files where the World's layout has it.

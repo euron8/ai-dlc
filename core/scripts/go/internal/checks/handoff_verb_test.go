@@ -35,7 +35,23 @@ type handoffBed struct {
 
 func handoffSeed(t *testing.T, files ...string) handoffBed {
 	t.Helper()
-	w, c := basetest.World(t)
+	w, c := basetest.WorldToChange(t, basetest.OtherChange("the first commit is laid with one start of git, as many as a copy of it takes"))
+	b := handoffOver(t, w, c)
+	b.base = b.commit(files...)
+	return b
+}
+
+// handoffLinked is the bed over a copy of a prepared project with a linked worktree. The base is where main stands.
+func handoffLinked(t *testing.T, made *basetest.Prepared) (b handoffBed, link string) {
+	t.Helper()
+	w, c, places := made.CopyToChange(t, basetest.BetweenRuns)
+	b = handoffOver(t, w, c)
+	b.base, *b.refs = testTip(t, w.Root, ""), 1
+	return b, places[linkedName]
+}
+
+func handoffOver(t *testing.T, w base.World, c *basetest.Control) handoffBed {
+	t.Helper()
 	c.SetEnv("TMPDIR", t.TempDir())
 	b := handoffBed{carriedBed: carriedBed{t, w}, refs: new(int),
 		mem: &handoffMemory{run: w.Run, kept: map[string]base.Out{}, made: map[string]bool{}}}
@@ -45,7 +61,6 @@ func handoffSeed(t *testing.T, files ...string) handoffBed {
 		t.Fatal("no place for the schema")
 	}
 	b.write(w.Root, schema, handoffSchema(t))
-	b.base = b.commit(files...)
 	return b
 }
 
@@ -108,12 +123,27 @@ type handoffStep struct {
 // grow lays the commits with one start of git and returns them in order. The working tree is not touched.
 func (b handoffBed) grow(steps ...handoffStep) []string {
 	b.t.Helper()
+	for i := range steps {
+		if steps[i].branch == "" {
+			*b.refs++
+			steps[i].branch = fmt.Sprintf("c%d", *b.refs)
+		}
+	}
+	shas := b.lay(b.mem.run, b.base, steps...)
+	b.mem.lock.Lock()
+	defer b.mem.lock.Unlock()
+	for _, sha := range shas {
+		b.mem.made[sha] = true
+	}
+	return shas
+}
+
+// lay writes commits, each on the branch it names, with one start of git, and returns them in order. The working tree is not touched.
+// module is the commit a submodule stands at.
+func (b carriedBed) lay(run func(base.Cmd) base.Out, module string, steps ...handoffStep) []string {
+	b.t.Helper()
 	var in bytes.Buffer
 	for i, s := range steps {
-		if s.branch == "" {
-			*b.refs++
-			s.branch = fmt.Sprintf("c%d", *b.refs)
-		}
 		fmt.Fprintf(&in, "commit refs/heads/%s\nmark :%d\ncommitter seed <seed@invalid> 1893553445 +0000\ndata 5\nseed\n\n", s.branch, i+1)
 		if s.from != "" {
 			fmt.Fprintf(&in, "from %s\n", s.from)
@@ -125,20 +155,15 @@ func (b handoffBed) grow(steps ...handoffStep) []string {
 			fmt.Fprintf(&in, "D %s\n", s.gone)
 		}
 		if s.module != "" {
-			fmt.Fprintf(&in, "M 160000 %s %s\n", b.base, s.module)
+			fmt.Fprintf(&in, "M 160000 %s %s\n", module, s.module)
 		}
 		fmt.Fprintf(&in, "\nget-mark :%d\n", i+1)
 	}
 	in.WriteString("done\n")
-	out := b.mem.run(base.Cmd{Dir: b.w.Root, Argv: []string{"git", "-c", "fastimport.unpackLimit=1", "fast-import", "--quiet", "--done"}, Stdin: in.Bytes()})
+	out := run(base.Cmd{Dir: b.w.Root, Argv: []string{"git", "-c", "fastimport.unpackLimit=1", "fast-import", "--quiet", "--done"}, Stdin: in.Bytes()})
 	shas := strings.Split(strings.TrimSuffix(string(out.Stdout), "\n"), "\n")
 	if out.Err != nil || out.Exit != 0 || len(shas) != len(steps) {
 		b.t.Fatalf("git fast-import: exit %d %v %s, %d commits of %d", out.Exit, out.Err, out.Stderr, len(shas), len(steps))
-	}
-	b.mem.lock.Lock()
-	defer b.mem.lock.Unlock()
-	for _, sha := range shas {
-		b.mem.made[sha] = true
 	}
 	return shas
 }
@@ -218,6 +243,30 @@ func (b handoffBed) want(name string, exit int, words []string, verb string, arg
 func (b handoffBed) evidence(name string, exit int, words []string, frozen string) base.Result {
 	b.t.Helper()
 	return b.want(name, exit, words, HandoffEvidenceVerb, handoffAt, b.base, frozen)
+}
+
+// handoffRowPath finds what each row of a shared commit has for itself: its captures and its tests.
+var handoffRowPath = regexp.MustCompile(`\b(ev|t)/`)
+
+// handoffRowStory is the story of the ith row of a shared commit.
+func handoffRowStory(i int) string { return fmt.Sprintf("stories/1-1-r%d.md", i) }
+
+// handoffRow is a row's text or path with the names that are the row's own, so that many rows lie in one commit.
+func handoffRow(i int, s string) string {
+	return handoffRowPath.ReplaceAllString(strings.ReplaceAll(s, handoffAt, handoffRowStory(i)), fmt.Sprintf("${1}/%d/", i))
+}
+
+func handoffRowOf(i int, texts []string) (own []string) {
+	for _, s := range texts {
+		own = append(own, handoffRow(i, s))
+	}
+	return own
+}
+
+// rowEvidence asks about the ith row of a shared commit.
+func (b handoffBed) rowEvidence(i int, name string, exit int, words []string, frozen string) {
+	b.t.Helper()
+	b.want(name, exit, handoffRowOf(i, words), HandoffEvidenceVerb, handoffRowStory(i), b.base, frozen)
 }
 
 // block is the story's block as the verb prints it at a commit.
@@ -349,14 +398,38 @@ func TestHandoffEvidenceCaptures(t *testing.T) {
 			[]string{"WARN ac-citation-unresolved " + handoffAt + ": S case - (test) cites t/a.py, and t/a.py is not tracked", "T case - (test) cites ../a.py, and resolves outside"}},
 		{"row citing a file", "## Strategy Test IDs\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n| S | | test | t/a.py |\n", []string{"t/a.py", "x"}, 0, []string{"!ac-citation"}},
 	}
-	stories := make([]handoffHanded, len(cases))
-	for i, c := range cases {
-		stories[i] = handoffHanded{b.base, c.text, c.files}
+	// A row that holds the program to the number of files changed has a commit of its own; the others lie in one.
+	alone := func(i int) bool {
+		return slices.ContainsFunc(cases[i].words, func(s string) bool { return s == "!WARN" || strings.Contains(s, "file(s)") })
 	}
+	var stories []handoffHanded
+	shared := handoffStep{from: b.base}
+	for i, c := range cases {
+		if alone(i) {
+			stories = append(stories, handoffHanded{b.base, c.text, c.files})
+		} else {
+			shared.files = append(shared.files, handoffRowOf(i, append([]string{handoffAt, handoffStatus + c.text + handoffDone}, c.files...))...)
+		}
+	}
+	bare := b.grow(shared)[0]
+	blocks := handoffStep{from: bare, files: make([]string, 0, 2*len(cases))}
+	for i, c := range cases {
+		if !alone(i) {
+			text := b.want("the block of "+c.name, 0, nil, HandoffDarVerb, handoffRowStory(i), bare).Printed
+			blocks.files = append(blocks.files, handoffRowStory(i), handoffRow(i, handoffStatus+c.text+handoffDone)+string(text))
+		}
+	}
+	whole := b.grow(blocks)[0]
 	later := b.grow(handoffStep{from: b.base, files: []string{"ev/old.txt", "no command\n"}}, handoffStep{from: ":1", files: []string{"side", "x"}})
 	at := b.hand(append(stories, handoffHanded{later[0], "ev/old.txt\n", nil})...)
-	last := at[len(cases)]
+	last := at[len(stories)]
 	dir := b.grow(handoffStep{from: last, files: []string{handoffAt, handoffStatus + "RED ev/d.txt\n" + handoffDone, "ev/d.txt/x", "y"}})[0]
+	own := map[int]string{}
+	for i := range cases {
+		if alone(i) {
+			own[i] = at[len(own)]
+		}
+	}
 	from := b
 	from.base = later[0]
 	handoffEach(len(cases)+4, func(i int) {
@@ -370,7 +443,11 @@ func TestHandoffEvidenceCaptures(t *testing.T) {
 		case 3: // A file of this name that is a directory is no capture.
 			from.evidence("a directory", 1, []string{"red-untracked ev/d.txt"}, dir)
 		default:
-			b.evidence(cases[i].name, cases[i].exit, cases[i].words, at[i])
+			if c := cases[i]; own[i] != "" {
+				b.evidence(c.name, c.exit, c.words, own[i])
+			} else {
+				b.rowEvidence(i, c.name, c.exit, c.words, whole)
+			}
 		}
 	})
 }
@@ -413,15 +490,30 @@ func TestHandoffStrictTier(t *testing.T) {
 }
 
 // Must-not 12 and 13: the block at the frozen commit, and the commit the rule dates from.
+const (
+	handoffCiting = handoffStatus + "see ev/a.txt\n" + handoffDone
+	handoffOneRun = "$ x\nhead: 0123456\n"
+)
+
+// handoffShallow is a history of the older program with a story, cloned to a depth that leaves that commit out.
+var handoffShallow = basetest.Prepare(func(k *basetest.Making) error {
+	m := making{w: k.World}
+	m.commit(handoffOldPaths[0], "--render-dar", handoffAt, handoffCiting, "ev/a.txt", handoffOneRun)
+	m.commit("x", "x")
+	m.commit("y", "y")
+	m.git(m.w.Root, "clone", "-q", "--depth", "2", "file://"+m.w.Root, k.Place("shallow"))
+	return m.err
+})
+
 func TestHandoffBlockEpoch(t *testing.T) {
 	basetest.Beside(t)
-	story := handoffStatus + "see ev/a.txt\n" + handoffDone
+	story := handoffCiting
 	old := func(text string) handoffStep { return handoffStep{files: []string{handoffOldPaths[0], text}} }
 	render, mod := old("--render-dar"), handoffStep{files: []string{handoffGoPaths[0], "module x\n"}}
 	added := handoffStep{files: []string{handoffAt, story}}
 	swap := mod
 	swap.gone = handoffOldPaths[0]
-	head := "$ x\nhead: 0123456\n"
+	head := handoffOneRun
 	cases := []struct {
 		name  string
 		steps []handoffStep
@@ -449,15 +541,8 @@ func TestHandoffBlockEpoch(t *testing.T) {
 		}
 		ends = append(ends, len(steps)-1)
 	}
-	// Where a shallow history ends every file counts as added, so the block is owed.
-	all := render
-	all.from, all.files = b.base, append(slices.Clone(render.files), handoffAt, story, "ev/a.txt", head)
-	n := len(steps)
-	steps = append(steps, all, handoffStep{from: fmt.Sprintf(":%d", n+1), files: []string{"x", "x"}},
-		handoffStep{from: fmt.Sprintf(":%d", n+2), files: []string{"y", "y"}, branch: "deep"})
 	shas := b.grow(steps...)
-	shallow := filepath.Join(t.TempDir(), "s")
-	b.git(b.w.Root, "clone", "-q", "--depth", "2", "--branch", "deep", "file://"+b.w.Root, shallow)
+	_, _, places := handoffShallow.Copy(t)
 
 	// The block itself, by the evidence check, which judges it.
 	block := b
@@ -514,11 +599,23 @@ func TestHandoffBlockEpoch(t *testing.T) {
 		{"a NUL in a capture cited for no count", strings.Replace(shown("$ x", ""), "Full-collection run: ", "", 1), capture("$ x\nhead: 0123456\n6 fai\x00led\n"), 0, []string{"OK"}},
 		{"a name tracked as nothing", strings.Replace(dir, "ev/d.txt", "ev/none.txt", 1), handoffStep{module: "ev/m.txt"}, 0, []string{"OK", "!capture-not-a-file"}},
 	}
+	// The rows lie in one commit, but for those with a submodule.
 	steps = nil
-	for _, c := range blocks {
-		c.more.from, c.more.files = first, append([]string{handoffAt, c.story}, c.more.files...)
-		steps = append(steps, c.more)
+	shared, alone := handoffStep{from: block.base}, map[int]int{}
+	for i, c := range blocks {
+		if c.more.module != "" {
+			alone[i] = len(steps)
+			c.more.from, c.more.files = first, append([]string{handoffAt, c.story}, c.more.files...)
+			steps = append(steps, c.more)
+			continue
+		}
+		files := append([]string{handoffAt, c.story}, c.more.files...)
+		if !slices.Contains(c.more.files, "ev/a.txt") {
+			files = append(files, "ev/a.txt", head+"2 passed\n9 failed\n")
+		}
+		shared.files = append(shared.files, handoffRowOf(i, files)...)
 	}
+	rows := b.grow(shared)[0]
 	at := b.grow(append(steps, handoffStep{from: first, files: []string{handoffAt, open + "RED ev/gone.txt\n"}},
 		handoffStep{from: first, files: []string{handoffAt, counted, "ev/a.txt", "$ x\nmutation-red replay\nhead: 0123456\n1 failed\n"}})...)
 
@@ -528,25 +625,34 @@ func TestHandoffBlockEpoch(t *testing.T) {
 	}
 	for i, c := range blocks {
 		asks = append(asks,
-			func() { block.evidence(c.name, c.exit, c.words, at[i]) })
+			func() {
+				if n, ok := alone[i]; ok {
+					block.evidence(c.name, c.exit, c.words, at[n])
+				} else {
+					block.rowEvidence(i, c.name, c.exit, c.words, rows)
+				}
+			})
 	}
-	asks = append(asks, func() {
-		b.want("shallow", 1, []string{"REFUSED dar-heads-missing"}, HandoffEvidenceVerb, "-C", shallow, handoffAt, "HEAD~1", "HEAD")
+	asks = append(asks, func() { // Where a shallow history ends every file counts as added, so the block is owed.
+		b.want("shallow", 1, []string{"REFUSED dar-heads-missing"}, HandoffEvidenceVerb, "-C", places["shallow"], handoffAt, "HEAD~1", "HEAD")
 	}, func() {
-		block.evidence("a citation after an opener never closed", 1, []string{"REFUSED ", "red-untracked ev/gone.txt"}, at[len(blocks)])
+		block.evidence("a citation after an opener never closed", 1, []string{"REFUSED ", "red-untracked ev/gone.txt"}, at[len(alone)])
 	}, func() { // A replay's own count is not shown.
-		if got := b.block(at[len(blocks)+1]); strings.Contains(got, "failed") {
+		if got := b.block(at[len(alone)+1]); strings.Contains(got, "failed") {
 			t.Errorf("a replay's count is shown: %s", got)
 		}
 	})
 	handoffEach(len(asks), func(i int) { asks[i]() })
 }
 
+// handoffWithModule is a project whose first commit has the module and whose second is empty, and a linked worktree at the first.
+var handoffWithModule = linked([]string{handoffGoPaths[1], "module x\n"}, nil)
+
 // Must-not 9 and 20: the commit is read, not the working tree; the repository named, not another; and one story
 // has one answer however it is spelled.
 func TestHandoffWhatIsRead(t *testing.T) {
 	basetest.Beside(t)
-	b := handoffSeed(t, handoffGoPaths[1], "module x\n")
+	b, other := handoffLinked(t, handoffWithModule)
 	good := "$ x\nhead: " + b.base + "\n"
 	files := []string{"ev/a.txt", good, "t/a.py", "def t():\n"}
 	text := "RED ev/a.txt\n" + handoffRows + "| S | c | test | t/a.py::t |\n"
@@ -576,8 +682,7 @@ func TestHandoffWhatIsRead(t *testing.T) {
 		asks = nil
 	}
 	root := b.w.Root
-	other := filepath.Join(t.TempDir(), "wt")
-	b.git(root, "worktree", "add", "-q", "--detach", other, frozen)
+	b.git(other, "checkout", "-q", "--detach", frozen)
 	all(b, "as it lies", handoffAt)
 	all(b, "absolute", root+"/"+handoffAt)
 	all(b, "the long way", "stories/../stories/./1-1-a.md")
@@ -814,13 +919,14 @@ func TestHandoffStrategyVerb(t *testing.T) {
 		"a fence never closed": {"| S-1 | a | test | t/a.py::two |\n```", "fence-unclosed s/x.md: a fence opened at line 7"},
 	}
 	names := slices.Sorted(maps.Keys(cases))
-	var steps []handoffStep
-	for _, name := range names {
-		steps = append(steps, handoffStep{from: was, files: []string{"s/x.md", table(cases[name][0])}})
+	rows := handoffStep{from: was} // each row's story lies in one commit
+	own := func(i int) string { return fmt.Sprintf("s/x%d.md", i) }
+	for i, name := range names {
+		rows.files = append(rows.files, own(i), table(cases[name][0]))
 	}
-	at := b.grow(steps...)
+	at := b.grow(rows)[0]
 	handoffEach(len(names), func(i int) {
-		b.want(names[i], 1, []string{"REFUSED ", cases[names[i]][1]}, HandoffStrategyVerb, at[i], "s/x.md")
+		b.want(names[i], 1, []string{"REFUSED ", strings.ReplaceAll(cases[names[i]][1], "s/x.md", own(i))}, HandoffStrategyVerb, at, own(i))
 	})
 	near := b.grow(handoffStep{from: was, files: []string{"s/x.md", table("|\tS-1\t|\ta\t|\ttest\t| t/a.py::two\tx |", "| SHORT-1 | a | manual | x |", "| Short | UNCLOSED | manual | SHORT |")}})[0]
 	b.want("tabs around cells and in the last, and ids near a marker", 0, []string{"3 row(s)"}, HandoffStrategyVerb, near, "s/x.md")
@@ -897,28 +1003,36 @@ func TestHandoffStoryZero(t *testing.T) {
 		{"before the text", "## Dev Agent Record\n\x00Built it.\n", 1},
 		{"before the only value", "## Dev Agent Record\n### Model:\x00 opus\n", 1},
 	}
-	var steps []handoffStep
-	for _, c := range cases {
-		steps = append(steps, handoffStep{from: b.base, files: []string{handoffAt, handoffStatus + c.text}})
+	rows := handoffStep{from: b.base}
+	for i, c := range cases {
+		rows.files = append(rows.files, handoffRowStory(i), handoffStatus+c.text)
 	}
-	at := b.grow(steps...)
+	at := b.grow(rows)[0]
 	for i, c := range cases {
 		var words []string
 		if c.exit != 0 {
 			words = []string{"REFUSED story-nul"}
 		}
-		b.evidence(c.name, c.exit, words, at[i])
+		b.rowEvidence(i, c.name, c.exit, words, at)
 	}
 }
+
+// handoffWithin is a project whose linked worktree stands inside it.
+var handoffWithin = basetest.Prepare(func(k *basetest.Making) error {
+	m := making{w: k.World}
+	m.commit(".gitignore", "/wt\n")
+	m.git(m.w.Root, "worktree", "add", "-q", "--detach", m.w.Root+"/wt/one")
+	return m.err
+})
 
 // A row citing a file by a path in another worktree is read only where that worktree is at the commit judged.
 func TestHandoffRowWorktree(t *testing.T) {
 	basetest.Beside(t)
-	b := handoffSeed(t, ".gitignore", "/wt\n")
+	b, _ := handoffLinked(t, handoffWithin)
 	row := func(p string) string { return handoffRows + "| S | c | test | `" + p + "` |\n" }
 	at := b.w.Root + "/wt/one"
 	frozen := b.commit(handoffAt, handoffStatus+row(at+"/t/gone.py")+row(b.w.Root+"/t/lost.py")+row("/api/x.py")+handoffDone, "t/a.py", "x")
-	b.git(b.w.Root, "worktree", "add", "-q", "--detach", at, "HEAD")
+	b.git(at, "checkout", "-q", "--detach", frozen)
 	b.evidence("at the commit", 0, []string{"cites " + at + "/t/gone.py, and t/gone.py is not tracked", "lost.py is not tracked", "!/api/x.py"}, frozen)
 	b.git(at, "checkout", "-q", "--detach", b.base)
 	b.evidence("elsewhere", 0, []string{"!t/gone.py is not tracked", "lost.py is not tracked"}, frozen)

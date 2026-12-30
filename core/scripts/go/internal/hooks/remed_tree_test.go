@@ -3,7 +3,6 @@ package hooks
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -79,17 +78,16 @@ func remedQuiet(t *testing.T, b *remedBox) {
 }
 
 // Where git does not list the worktrees its records on disk give the answer the list gives, in both layouts. The
-// repositories are made by git for this test: what is read is what git writes into them.
+// project's worktrees and the submodule are made by git for this test: what is read is what git writes for them.
 func TestRemedTreesOnDisk(t *testing.T) {
 	basetest.Beside(t)
-	for layout, opts := range map[string][]basetest.Option{"distribution": nil, "installed": {basetest.Installed()}} {
+	for i, layout := range []string{"distribution", "installed"} {
 		t.Run(layout, func(t *testing.T) {
-			b := remedNew(t, opts...)
+			b, _ := remedTrees(t, remedCommitMade[i])
 			b.put(b.transcript, remedMarker(remedSkill))
-			remedGit(t, b.w.Root, "commit", "-q", "--allow-empty", "-m", "x")
 			out := t.TempDir()
 			add := func(at string, more ...string) string {
-				remedGit(t, b.w.Root, append(append(more, "worktree", "add", "-q", "--detach"), at)...)
+				remedMake(t, b.w, b.w.Root, append(append(more, "worktree", "add", "-q", "--detach"), at)...)
 				return at
 			}
 			side, other, super := add(out+"/side"), out+"/other", out+"/super"
@@ -99,12 +97,12 @@ func TestRemedTreesOnDisk(t *testing.T) {
 			remedMust(t, os.Remove(loose+"/.git"))
 			remedMust(t, os.Remove(b.path(".git/worktrees/bare/commondir")))
 			remedMust(t, os.Rename(away, out+"/moved"))
-			for _, repo := range []string{other, super, side + "/nested"} {
-				remedGit(t, out, "init", "-q", repo)
-				remedGit(t, repo, "commit", "-q", "--allow-empty", "-m", "x")
+			for _, repo := range []string{other, super} {
+				remedCommitMade[0].Copy(t, basetest.At(basetest.Project, repo))
 			}
-			remedGit(t, other, "worktree", "add", "-q", "--detach", out+"/otherside")
-			remedGit(t, super, "-c", "protocol.file.allow=always", "submodule", "add", "-q", other, "sub")
+			basetest.EmptyAt(t, b.w, side+"/nested")
+			remedMake(t, b.w, other, "worktree", "add", "-q", "--detach", out+"/otherside")
+			remedMake(t, b.w, super, "-c", "protocol.file.allow=always", "submodule", "add", "-q", other, "sub")
 			b.put(out+"/copied/.git", b.read(side+"/.git"))
 			b.put(out+"/linked/x", "")
 			remedMust(t, os.Symlink(b.path(".git"), out+"/linked/.git"))
@@ -140,11 +138,9 @@ func TestRemedTreesOnDisk(t *testing.T) {
 // While git lists the worktrees that is the one process started, and none of its records is read.
 func TestRemedTreesOnlyAfterFailure(t *testing.T) {
 	basetest.Beside(t)
-	b := remedNew(t)
+	b, places := remedTrees(t, remedSideMade)
 	b.put(b.transcript, remedMarker(remedSkill))
-	remedGit(t, b.w.Root, "commit", "-q", "--allow-empty", "-m", "x")
-	side := filepath.Join(t.TempDir(), "side")
-	remedGit(t, b.w.Root, "worktree", "add", "-q", "--detach", side)
+	side := places["side"]
 	looks, starts, run := 0, []string{}, b.w.Run
 	b.w.FS = base.FSOver(remedRecords{b.w.FS, &looks}, b.w.FS)
 	b.w.Run = func(c base.Cmd) base.Out { starts = append(starts, strings.Join(c.Argv, " ")); return run(c) }
@@ -164,6 +160,7 @@ func TestRemedTreesOnlyAfterFailure(t *testing.T) {
 // repository.
 func TestRemedTreesProjectPlaces(t *testing.T) {
 	basetest.Beside(t)
+	w, _ := basetest.World(t)
 	at := func(root string) *remedBox {
 		b := remedNew(t)
 		b.put(b.transcript, remedMarker(remedSkill))
@@ -172,14 +169,13 @@ func TestRemedTreesProjectPlaces(t *testing.T) {
 		return b
 	}
 	repo := func(dir string) string {
-		remedGit(t, t.TempDir(), "init", "-q", dir)
-		remedGit(t, dir, "commit", "-q", "--allow-empty", "-m", "x")
-		return dir
+		_, _, places := remedCommitMade[0].Copy(t, basetest.At(basetest.Project, dir))
+		return places[basetest.Project]
 	}
 
 	main := repo(t.TempDir() + "/main")
 	side := t.TempDir() + "/side"
-	remedGit(t, main, "worktree", "add", "-q", "--detach", side)
+	remedMake(t, w, main, "worktree", "add", "-q", "--detach", side)
 	b := at(side)
 	remedSame(t, b, "the main tree, from a worktree", main+"/src/a.py", true)
 	remedSame(t, b, "the worktree's own code", "src/a.py", true)
@@ -191,7 +187,7 @@ func TestRemedTreesProjectPlaces(t *testing.T) {
 	// A main repository that lost a part is still the project's, though git then says that there is none.
 	for _, part := range []string{"HEAD", "objects"} {
 		hurt := repo(t.TempDir() + "/hurt")
-		remedGit(t, hurt, "worktree", "add", "-q", "--detach", hurt+"side")
+		remedMake(t, w, hurt, "worktree", "add", "-q", "--detach", hurt+"side")
 		b = at(hurt)
 		remedMust(t, os.RemoveAll(hurt+"/.git/"+part))
 		b.deny("a repository without its "+part, hurt+"side/src/a.py", nil)
@@ -206,24 +202,24 @@ func TestRemedTreesProjectPlaces(t *testing.T) {
 	remedQuiet(t, b)
 
 	c := t.TempDir()
-	remedGit(t, c, "clone", "-q", "--bare", main, ".bare")
+	remedMake(t, w, c, "clone", "-q", "--bare", main, ".bare")
 	remedMust(t, os.WriteFile(c+"/.git", []byte("gitdir: ./.bare\n"), 0o644))
-	remedGit(t, c, "worktree", "add", "-q", "--detach", c+"/one")
-	remedGit(t, c, "worktree", "add", "-q", "--detach", c+"/two")
+	remedMake(t, w, c, "worktree", "add", "-q", "--detach", c+"/one")
+	remedMake(t, w, c, "worktree", "add", "-q", "--detach", c+"/two")
 	b = at(c + "/one")
 	remedSame(t, b, "a worktree beside", c+"/two/src/a.py", true)
 	remedSame(t, b, "notes in the directory around them", c+"/notes/a.py", false)
 	remedQuiet(t, b)
 
 	apart := t.TempDir()
-	remedGit(t, apart, "init", "-q", "--separate-git-dir", apart+"/kept", apart+"/main")
-	remedGit(t, apart+"/main", "commit", "-q", "--allow-empty", "-m", "x")
-	remedGit(t, apart+"/main", "worktree", "add", "-q", "--detach", apart+"/side")
+	remedMake(t, w, apart, "init", "-q", "--separate-git-dir", apart+"/kept", apart+"/main")
+	remedGit(t, w, apart+"/main", "commit", "-q", "--allow-empty", "-m", "x")
+	remedMake(t, w, apart+"/main", "worktree", "add", "-q", "--detach", apart+"/side")
 	remedSame(t, at(apart+"/main"), "a worktree, the repository kept apart", apart+"/side/src/a.py", true)
 	remedSame(t, at(apart+"/side"), "the main tree that git's list does not name", apart+"/main/src/a.py", false)
 
 	super := repo(t.TempDir() + "/super")
-	remedGit(t, super, "-c", "protocol.file.allow=always", "submodule", "add", "-q", main, "sub")
+	remedMake(t, w, super, "-c", "protocol.file.allow=always", "submodule", "add", "-q", main, "sub")
 	b = at(super + "/sub")
 	remedSame(t, b, "the repository around a submodule", super+"/src/a.py", false)
 	remedQuiet(t, b)
@@ -270,26 +266,22 @@ func TestRemedTreesUnread(t *testing.T) {
 		"the records may not be listed":      {func(t *testing.T, kept string) { shut(t, kept+"/worktrees") }, "permission denied", false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			b := remedNew(t)
+			b, places := remedTrees(t, remedThirdMade)
 			b.put(b.transcript, remedMarker(remedSkill))
-			remedGit(t, b.w.Root, "commit", "-q", "--allow-empty", "-m", "x")
-			out := t.TempDir()
-			remedGit(t, b.w.Root, "worktree", "add", "-q", "--detach", out+"/side")
-			remedGit(t, b.w.Root, "worktree", "add", "-q", "--detach", out+"/third")
 			b.w.Run = remedGitFails
-			b.deny("before", out+"/side/src/a.py", nil)
+			b.deny("before", places["side"]+"/src/a.py", nil)
 			c.change(t, b.path(".git"))
 			b.allow("a settings file of the project", ".editorconfig")
 			b.allow("another", ".claude/settings.json")
 			remedQuiet(t, b)
 			b.put(b.transcript, remedMarker(remedUpdater))
-			b.allow("an updater session", out+"/side/src/a.py")
+			b.allow("an updater session", places["side"]+"/src/a.py")
 			remedQuiet(t, b)
 			b.put(b.transcript, remedMarker(remedSkill))
-			b.allow("after", out+"/side/src/a.py")
+			b.allow("after", places["side"]+"/src/a.py")
 			remedUnchecked(t, b, c.why)
 			if c.rest {
-				b.deny("the other worktree", out+"/third/src/a.py", nil)
+				b.deny("the other worktree", places["third"]+"/src/a.py", nil)
 			}
 			b.deny("the project's own tree", "src/a.py", nil)
 		})
@@ -301,11 +293,9 @@ func TestRemedTreesUnread(t *testing.T) {
 		"the shared directory is not told": {"", "fifo", "is no plain file"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			b := remedNew(t)
+			b, places := remedTrees(t, remedSideMade)
 			b.put(b.transcript, remedMarker(remedSkill))
-			main, side := b.w.Root, filepath.Join(t.TempDir(), "side")
-			remedGit(t, main, "commit", "-q", "--allow-empty", "-m", "x")
-			remedGit(t, main, "worktree", "add", "-q", "--detach", side)
+			main, side := b.w.Root, places["side"]
 			b.w.Root, b.w.Cwd, b.w.Run = side, side, remedGitFails
 			b.put(remedState+record.SnapshotName, "# snapshot\n")
 			b.deny("before", main+"/src/a.py", nil)
@@ -320,21 +310,17 @@ func TestRemedTreesUnread(t *testing.T) {
 		})
 	}
 	// A worktree under .claude/worktrees that is not known stands in the project's own tree.
-	b := remedNew(t)
+	b, _ := remedTrees(t, remedInMade)
 	b.put(b.transcript, remedMarker(remedSkill))
-	remedGit(t, b.w.Root, "commit", "-q", "--allow-empty", "-m", "x")
-	remedGit(t, b.w.Root, "worktree", "add", "-q", "--detach", b.path(".claude/worktrees/in"))
 	shut(t, b.path(".git/worktrees/in/gitdir"))
 	b.w.Run = remedGitFails
 	b.allow("a worktree inside the project", ".claude/worktrees/in/src/a.py")
 	remedUnchecked(t, b, "permission denied")
 
 	// A path that the text and the system read differently: in the project as text, in the unknown tree as it is walked.
-	b = remedNew(t)
+	b, places := remedTrees(t, remedSideMade)
 	b.put(b.transcript, remedMarker(remedSkill))
-	remedGit(t, b.w.Root, "commit", "-q", "--allow-empty", "-m", "x")
-	side := filepath.Join(t.TempDir(), "side")
-	remedGit(t, b.w.Root, "worktree", "add", "-q", "--detach", side)
+	side := places["side"]
 	b.put(side+"/sub/deep/x", "")
 	remedMust(t, os.Symlink(side+"/sub/deep", b.path("lnk")))
 	b.w.Run = remedGitFails

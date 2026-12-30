@@ -76,7 +76,7 @@ func TestRotateUnreadableDirectory(t *testing.T) {
 
 // A report changes nothing and names what --apply then moves, tracked files and others, and nothing else.
 func TestRotateReportThenApply(t *testing.T) {
-	w, c := basetest.World(t, basetest.Installed())
+	w, c := basetest.WorldToChange(t, basetest.OnlyThisTest, basetest.Installed())
 	a := rotatePut(t, w, "p", rotateT1, "p-s3-x", "FAIL")
 	b := rotatePut(t, w, "q", rotateT2, "q-s3-x", "PASS")
 	put(t, w, a+".repair.md", "tracked")
@@ -243,7 +243,7 @@ func TestRotateGitFails(t *testing.T) {
 
 // Names that are patterns to git, or that a shell would cut, are files like any other.
 func TestRotateOddNames(t *testing.T) {
-	w, c := basetest.World(t)
+	w, c := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	for _, n := range []string{"a[b]*", "sp ace", "it's", "é", "t\tb"} {
 		rotatePut(t, w, n, rotateT1, "p-s3-x", "PASS")
 	}
@@ -257,13 +257,24 @@ func TestRotateOddNames(t *testing.T) {
 	}
 }
 
+// The directory a caller names is resolved from where it stands, and the hint names it as the system does.
 func TestRotateStateDir(t *testing.T) {
-	for _, c := range []struct{ from, given string }{{"sub", "../other dir"}, {"", "other dir"}, {"sub", "/other dir"}, {"", "link/"}} {
+	for i, c := range []struct{ from, given string }{{"sub", "../other dir"}, {"", "other dir"}, {"sub", "/other dir"}, {"", "link/"}} {
 		w, ctl := basetest.World(t, basetest.In(c.from))
 		put(t, w, "other dir"+rotateLive1+"p-"+rotateT1+".verdict.json", rotateDoc("x", "FAIL"))
 		os.Symlink("other dir", w.Root+"/link")
 		if strings.HasPrefix(c.given, "/") {
 			c.given = w.Root + c.given
+		}
+		if i > 0 { // the first row is carried through to the hint and the move
+			ask := rotateAsk{Sprint: "s3", StateDir: c.given}
+			at := w.Root + "/other dir"
+			d, there, err := rotateResolve(w, &ask)
+			if err != nil || !there || ask.StateDir != at || d.State != at || d.Live != at+strings.TrimSuffix(rotateLive1, "/") ||
+				d.Dest != at+"/"+rotateArtifacts+"/s3"+strings.TrimSuffix(rotateLive1, "/") {
+				t.Errorf("%+v: %+v, there %v, %v; the caller's word reads %q", c, d, there, err, ask.StateDir)
+			}
+			continue
 		}
 		exit := rotateRun(w, "--sprint", "s3", "--state-dir", c.given)
 		if want := " --series 'x' --state-dir '" + w.Root + "/other dir'\n"; exit != 1 || !strings.Contains(ctl.Stderr(), want) {
@@ -277,12 +288,8 @@ func TestRotateStateDir(t *testing.T) {
 }
 
 func TestRotateLinkedWorktree(t *testing.T) {
-	w, c := basetest.World(t)
-	stem := rotatePut(t, w, "p", rotateT1, "p-s3-x", "PASS")
-	git(t, w, w.Root, "add", "-A")
-	git(t, w, w.Root, "commit", "-qm", "x")
-	linked := w.Root + "/linked"
-	git(t, w, w.Root, "worktree", "add", "-q", linked)
+	w, c, places := rotateLinkedMade.Copy(t)
+	stem, linked := rotateMadeStem, places[madeTree]
 	x := w
 	x.Root, x.Cwd = linked, linked
 	if exit := rotateRun(x, "--sprint", "s3", "--apply"); exit != 0 || get(t, w, stem+".verdict.json") == "" || get(t, x, stem+".verdict.json") != "" {
@@ -318,6 +325,11 @@ func TestRotateRemediesConverge(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w, c := basetest.World(t)
 			make(t, w)
+			if name != "no tagged verdict" { // what is selected and printed never asks git: one row moves with it
+				if err := os.RemoveAll(w.Root + "/.git"); err != nil {
+					t.Fatal(err)
+				}
+			}
 			said := 0
 			run := func(args ...string) (int, []string) {
 				exit := rotateRun(w, args...)
@@ -377,8 +389,13 @@ func TestRotateABadArchive(t *testing.T) {
 		if name == "unreadable" {
 			w.FS = rotateNoListFS{w.FS, "/s2" + strings.TrimSuffix(rotateLive1, "/")}
 		}
-		res := Rotate(w, []string{"--sprint", "s3", "--apply"})
-		if res.Exit != 0 || !strings.Contains(ctl.Stdout(), "moved 1 verdict(s)") || !strings.Contains(ctl.Stderr(), c.says) {
+		// The hint is made before a file moves: one row moves it, the others say what would.
+		args, done := []string{"--sprint", "s3"}, "1 verdict(s) and 0 sidecar(s) would move"
+		if name == "a dead link" {
+			args, done = append(args, "--apply"), "moved 1 verdict(s)"
+		}
+		res := Rotate(w, args)
+		if res.Exit != 0 || !strings.Contains(ctl.Stdout(), done) || !strings.Contains(ctl.Stderr(), c.says) {
 			t.Errorf("%s: %+v\n%s%s", name, res, ctl.Stdout(), ctl.Stderr())
 		}
 	}

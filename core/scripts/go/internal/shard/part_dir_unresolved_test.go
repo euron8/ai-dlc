@@ -42,12 +42,9 @@ func partDirInState(dir string) string {
 
 // The repository's common git directory cannot be resolved: that is not "no repository".
 func TestPartDirUnresolvedRepository(t *testing.T) {
-	w, _ := basetest.World(t)
-	partDocWrite(t, partDirInState(w.Root), partDocThree)
-	partDocCommit(t, w)
-	tree := filepath.Dir(w.Root) + "/tree-" + filepath.Base(w.Root)
-	partDocRepo(t, w, "worktree", "add", "-q", "--detach", tree)
-	t.Cleanup(func() { os.RemoveAll(tree) })
+	w, _, places := partDirLinkedMade.Copy(t)
+	tree := places["linked"]
+	partDocWrite(t, partDirInState(tree), partDocThree)
 	there := w
 	there.Root, there.Cwd, there.FS, there.Run = tree, tree, base.OSFS(tree), base.OSRunEnv(tree, basetest.CleanEnv)
 	partDirClosed(t, there, partDirInState(tree), w.Root)
@@ -62,7 +59,7 @@ func TestPartDirUnresolvedArtifact(t *testing.T) {
 	}
 	inner := bare + "/closed/repo"
 	partDocWrite(t, partDirInState(inner+"/sub"), partDocThree)
-	partDocRepo(t, w, "init", "-q", inner)
+	basetest.EmptyAt(t, w, inner)
 	partDirClosed(t, w, partDirInState(inner+"/sub"), bare+"/closed")
 }
 
@@ -125,7 +122,7 @@ func TestPartDirAskedByAnotherName(t *testing.T) {
 	w, _ := basetest.World(t)
 	repo := w.Root + "/Kestrel/Marlow"
 	partDocWrite(t, partDirInState(repo), partDocThree)
-	partDocRepo(t, w, "init", "-q", repo)
+	basetest.EmptyAt(t, w, repo)
 	above, own := partDirOtherName(t, w.Root, "Kestrel"), partDirOtherName(t, w.Root+"/Kestrel", "Marlow")
 	if above == "" || own == "" {
 		t.Skip("on this disk a name opens by its stored name alone, so no other name can be asked for: " +
@@ -195,7 +192,7 @@ func partOtherWorld(t *testing.T, w base.World) (moved base.World, other, way st
 // A story asked for by another name than the stored one is no path of the repository, for every question
 // asked about a story.
 func TestPartStoryAskedByAnotherName(t *testing.T) {
-	seeded, _ := basetest.World(t)
+	seeded, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	text := partRoReady + "more\n"
 	partDocWrite(t, seeded.Root+"/Marlow.Dir/Finch.md", partRoReady)
 	from := partDocCommit(t, seeded)
@@ -462,7 +459,7 @@ func TestPartDirRoundGitCannotAnswer(t *testing.T) {
 	}
 	os.Remove(bare + "/.git")
 	// git answers where the repository is, and nothing from the question about the round on.
-	partDocRepo(t, w, "init", "-q", bare)
+	basetest.EmptyAt(t, w, bare)
 	silent, run := false, w.Run
 	quiet := w
 	quiet.Run = func(c base.Cmd) base.Out {
@@ -483,14 +480,8 @@ func TestPartDirRoundGitCannotAnswer(t *testing.T) {
 // A linked worktree that git names by another name than the stored one still holds a copy that is compared
 // with the main checkout's.
 func TestPartDirLinkedWorktreeNamedOtherwise(t *testing.T) {
-	w, _, _ := partDirWorld(t)
-	partDocWrite(t, w.Root+"/notes/design.md", partDocThree)
-	partDocCommit(t, w)
-	away, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	partDocRepo(t, w, "worktree", "add", "-q", "--detach", away+"/linked")
+	w, _, places := partDirLinkedMade.Copy(t)
+	away := filepath.Dir(places["linked"])
 	other := partDirOtherName(t, away, "linked")
 	if other == "" {
 		t.Skip(partNoOtherName)
@@ -513,17 +504,9 @@ func TestPartDirLinkedWorktreeNamedOtherwise(t *testing.T) {
 // An artifact in a linked worktree lies outside the state directory's checkout: each path is asked for in its
 // own, and the pass opens when both are committed.
 func TestPartDirRoundInLinkedWorktree(t *testing.T) {
-	w, plan, _ := partDirWorld(t)
-	partDocWrite(t, w.Root+"/notes/design.md", partDocThree)
-	partDocCommit(t, w)
-	away, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	tree := away + "/linked"
-	if out := partDocGit(w, w.Root, "worktree", "add", "-q", "--detach", tree); out.Exit != 0 {
-		t.Fatalf("%s", out.Stderr)
-	}
+	w, _, places := partDirLinkedMade.CopyToChange(t, basetest.BetweenRuns)
+	plan, _ := partDirPaths(w)
+	tree := places["linked"]
 	there := w
 	there.Cwd = tree
 	run := func(pass string) (int, string) {

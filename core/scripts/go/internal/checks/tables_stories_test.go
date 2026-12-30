@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,7 +41,7 @@ func TestTablesArtifactsStoriesPlace(t *testing.T) {
 	)
 	s3 := tablesPlanning + "/s3/"
 	here := s3 + "a.yaml\n"
-	b := tablesSeed(t, here)
+	b := tablesFrom(t, tablesNamed, basetest.BetweenRuns)
 	b.next(s3+"a.yaml", "")
 	b.lead(tablesStory)
 	rel, _ := base.InLayout(b.w.Layout, "core/schemas/sprint-status"+".json")
@@ -52,7 +53,7 @@ func TestTablesArtifactsStoriesPlace(t *testing.T) {
 		return base.Call(b.w, TablesVerb, "7", "--story-file", story, "--base", b.base, "--sha", b.head, "--sprint", sprint, "--lead-root", ".")
 	}
 
-	for _, c := range []struct {
+	rows := []struct {
 		name, declared, sprint string
 		refs, loose            string // what the story names beside a.yaml; a file of the lead checkout no entry names
 		exit                   int
@@ -67,17 +68,29 @@ func TestTablesArtifactsStoriesPlace(t *testing.T) {
 		{"moved: produced beside them", moved, "3", s3 + "stories/no.md", "", 0, "produced=1"},
 		{"moved: a story file no entry names", moved, "3", "", s3 + "tales/one.md", 1, "story-files-without-entry=one.md"},
 		{"moved: a file beside them", moved, "3", "", s3 + "stories/one.md", 0, "7 PASS"},
-	} {
-		b.declare(schema, c.declared)
-		text := front + here
+	}
+	// One commit holds every row's story, at a path of its own.
+	at := func(i int) string { return fmt.Sprintf("st/row%d.md", i) }
+	texts, files := make([]string, len(rows)), []string(nil)
+	for i, c := range rows {
+		texts[i] = front + here
 		if c.refs != "" {
-			text += c.refs + " (AC2)\n"
+			texts[i] += c.refs + " (AC2)\n"
 		}
-		b.next(tablesStory, text+"<!-- "+c.name+" -->\n")
+		files = append(files, at(i), texts[i])
+	}
+	b.next(files...)
+	opened := map[string]tablesCommits{} // no row writes with git
+	for _, sprint := range []string{"3", "03"} {
+		opened[sprint] = b.opened("7", "--sprint", sprint, "--lead-root", ".")
+	}
+	for i, c := range rows {
+		b.lead(at(i))
+		b.declare(schema, c.declared)
 		if c.loose != "" {
 			b.write(b.w.Root, c.loose, "x\n")
 		}
-		tablesWant(t, c.name, seven(tablesStory, c.sprint), c.exit, "", c.say)
+		tablesWant(t, c.name, b.judged(opened[c.sprint], b.head, at(i), texts[i]), c.exit, "", c.say)
 		if c.loose != "" {
 			if err := os.Remove(filepath.Join(b.w.Root, c.loose)); err != nil {
 				t.Fatal(err)
@@ -89,6 +102,7 @@ func TestTablesArtifactsStoriesPlace(t *testing.T) {
 	// file or not.
 	s4, docs, tale := tablesPlanning+"/s4/stories/two.md", "docs/stories/two.md", tablesPlanning+"/s4/tales/two.md"
 	b.next(s4, here, docs, here, tale, here)
+	three := b.opened("7", "--sprint", "3", "--lead-root", ".") // again, after the commit; nothing below writes with git
 	for _, c := range []struct{ name, declared, story string }{
 		{"of another sprint", "", s4},
 		{"outside the planning directory", "", docs},
@@ -96,14 +110,14 @@ func TestTablesArtifactsStoriesPlace(t *testing.T) {
 	} {
 		b.lead(tablesStory, c.story)
 		b.declare(schema, c.declared)
-		tablesWant(t, "a story "+c.name, seven(c.story, "3"), 2, "", other+"3")
+		tablesWant(t, "a story "+c.name, b.judged(three, b.head, c.story, here), 2, "", other+"3")
 	}
 
 	// A directory no path from git is spelled under is refused: nothing would be found in it.
 	b.lead(tablesStory)
 	for _, odd := range []string{moved + "/", "./" + moved, record.OutputName + "/x/../s{sprint}/tales"} {
 		b.declare(schema, odd)
-		tablesWant(t, "declared as "+odd, seven(tablesStory, "3"), 2, "", "a path with an empty step")
+		tablesWant(t, "declared as "+odd, b.judged(three, b.head, tablesStory, here), 2, "", "a path with an empty step")
 	}
 	if err := os.Remove(filepath.Join(b.w.Root, rel)); err != nil {
 		t.Fatal(err)

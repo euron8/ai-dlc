@@ -185,15 +185,16 @@ func TestCloseSeededCopies(t *testing.T) {
 	if got := b.git("status", "--porcelain") + b.git("fsck", "--strict") + b.git("rev-parse", "HEAD") + b.git("show", "HEAD:seed"); got != seed+"s" {
 		t.Errorf("git says %q of the copy", got)
 	}
-	link := filepath.Join(t.TempDir(), "link")
-	b.git("worktree", "add", "-q", "--detach", link, seed)
-	if got := closeHead(t, link); got != seed {
+
+	c, link := closeTrunkLinkedRepo(t)
+	first, tip := c.git("rev-parse", "main~1"), c.git("rev-parse", "main")
+	if got := closeHead(t, link); got != first {
 		t.Errorf("a detached HEAD is read as %s", got)
 	}
-	if got := closeRepoState(t, link); !strings.HasPrefix(got, "HEAD "+seed) || !strings.Contains(got, link) || !strings.Contains(got, "/refs/heads/main "+seed) {
+	if got := closeRepoState(t, link); !strings.HasPrefix(got, "HEAD "+first) || !strings.Contains(got, link) || !strings.Contains(got, "/refs/heads/main "+tip) {
 		t.Errorf("the state from a linked worktree: %s", got)
 	}
-	if got := closeRepoState(t, b.w.Root); !strings.Contains(got, link) || got == was {
+	if got := closeRepoState(t, c.w.Root); !strings.Contains(got, link) {
 		t.Errorf("the state does not show a worktree: %s", got)
 	}
 }

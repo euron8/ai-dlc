@@ -30,25 +30,31 @@ func newHeld(t *testing.T, opts ...basetest.Option) *heldWorld {
 	t.Helper()
 	w, c := basetest.World(t, opts...)
 	x := &heldWorld{t: t, w: w, c: c}
-	cwd, err := os.Getwd()
+	data, err := heldSchema()
 	if err != nil {
 		t.Fatal(err)
+	}
+	to, _ := base.InLayout(w.Layout, heldSchemaPath)
+	x.put(to, string(data))
+	c.SetNow(heldTime())
+	return x
+}
+
+const heldSchemaPath = "core/schemas/sprint-status.json"
+
+// heldSchema is this tree's own sprint schema.
+func heldSchema() ([]byte, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return nil, err
 	}
 	has := func(p string) (bool, bool) {
 		st, err := os.Stat(p)
 		return err == nil, err == nil && st.IsDir()
 	}
 	root := base.ResolveRoot(base.RootInputs{Cwd: cwd, Has: has})
-	const schema = "core/schemas/sprint-status.json"
-	from, _ := base.InLayout(base.LayoutOf(root, has), schema)
-	data, err := os.ReadFile(filepath.Join(root, from))
-	if err != nil {
-		t.Fatal(err)
-	}
-	to, _ := base.InLayout(w.Layout, schema)
-	x.put(to, string(data))
-	c.SetNow(heldTime())
-	return x
+	from, _ := base.InLayout(base.LayoutOf(root, has), heldSchemaPath)
+	return os.ReadFile(filepath.Join(root, from))
 }
 
 func (x *heldWorld) abs(p string) string {
@@ -111,6 +117,13 @@ type heldTestStory struct {
 
 func (x *heldWorld) sprint(stories ...heldTestStory) {
 	x.t.Helper()
+	for files := heldSprint(stories...); len(files) > 0; files = files[2:] {
+		x.put(files[0], files[1])
+	}
+}
+
+// heldSprint is the files of a sprint, a path and a text by turns.
+func heldSprint(stories ...heldTestStory) (files []string) {
 	view := "sprint: 7\nstatus: in_progress\n"
 	if len(stories) > 0 {
 		view += "stories:\n"
@@ -127,9 +140,9 @@ func (x *heldWorld) sprint(stories ...heldTestStory) {
 		if s.tip != "" {
 			text += "needs_tip: [" + s.tip + "]\n"
 		}
-		x.put(s.file, text+"---\n\n# Story\n")
+		files = append(files, s.file, text+"---\n\n# Story\n")
 	}
-	x.put(heldViewPath, view)
+	return append(files, heldViewPath, view)
 }
 
 // heldText is a snapshot at a step, with Open Items lines and In-Flight rows (`role | deliverable`).

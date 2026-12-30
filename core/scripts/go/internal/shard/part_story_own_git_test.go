@@ -12,7 +12,7 @@ import (
 // The map of a story's difference is drawn from the repository its worktree is in. A twin holds the same commits, so
 // that repository answered as the project does; GIT_DIR of it is refused.
 func TestPartDiffInheritedGitDir(t *testing.T) {
-	r := partDiffSeed(t)
+	r := partDiffReadOnly(t)
 	want := r.partDiffRun(r.w, "c0", "big")
 	twin := basetest.Twin(t, r.w)
 	for _, c := range []struct {
@@ -26,7 +26,7 @@ func TestPartDiffInheritedGitDir(t *testing.T) {
 		}
 	}
 	// The count of lines a fix moved, which starts git by itself.
-	from, to := partRoRun(t, r.w, "rev-parse", "big"), partRoRun(t, r.w, "rev-parse", "value")
+	from, to := r.refs["big"], r.refs["value"]
 	route := func(w base.World) string { return fmt.Sprintf("%+v", PartGate1Rerun(w, r.w.Root, from, to, "")) }
 	if own, got := route(r.w), route(basetest.Inherit(r.w, "GIT_OBJECT_DIRECTORY", t.TempDir())); got != own || !strings.Contains(own, "non-blank") {
 		t.Errorf("a route under another object directory: %q, want %q", got, own)
@@ -35,8 +35,7 @@ func TestPartDiffInheritedGitDir(t *testing.T) {
 
 // Every question about a story's record is asked of the repository it names.
 func TestPartRoInheritedGitDir(t *testing.T) {
-	w, _ := basetest.World(t)
-	partRoSeed(t, w)
+	w, _, _ := partRoState.ReadOnly(t)
 	twin := basetest.Twin(t, w)
 	for fn, args := range map[string][]string{
 		"paths": {".", partRoStoryPath, "ready", "records"}, "waiver": {".", partRoStoryPath, "ready", "none, AC-1 waives it"},

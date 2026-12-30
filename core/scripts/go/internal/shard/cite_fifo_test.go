@@ -37,6 +37,11 @@ func (f citeWatchFS) ReadTail(path string, max int64) ([]byte, error) {
 func citeFifoWorld(t *testing.T) (base.World, *[]string) {
 	t.Helper()
 	w, _ := basetest.World(t)
+	return citeFifoIn(t, w)
+}
+
+func citeFifoIn(t *testing.T, w base.World) (base.World, *[]string) {
+	t.Helper()
 	citeTree(t, w)
 	for _, rel := range []string{"pipes/chan.py", "pipes/only.py", "pipes/talk.md", "pipes/findings.md"} {
 		p := filepath.Join(w.Root, rel)
@@ -103,7 +108,8 @@ func TestCiteShowFifo(t *testing.T) {
 // A fifo given as the findings file, or as a subject file of `cite resolve`, is refused and never opened; the
 // same call on a regular file answers.
 func TestCiteFifoAsInput(t *testing.T) {
-	w, opened := citeFifoWorld(t)
+	plain, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
+	w, opened := citeFifoIn(t, plain)
 	if r, err := shard.CiteShow(w, shard.CiteShowInput{FindingsPath: "pipes/findings.md"}); err == nil ||
 		!strings.Contains(err.Error(), "cannot read findings file: pipes/findings.md") || len(r.Items) != 0 {
 		t.Errorf("a fifo as findings file: err %v, %d items", err, len(r.Items))
@@ -112,7 +118,9 @@ func TestCiteFifoAsInput(t *testing.T) {
 	if _, text := citeShow(t, w, shard.CiteShowInput{FindingsPath: "work/f.md"}); !strings.HasPrefix(text, "CITE a.py:1\n") {
 		t.Errorf("a regular findings file:\n%s", text)
 	}
-	citeGit(t, w, w.Root, "add", "a.py")
+	if err := citeGit(w, w.Root, "add", "a.py"); err != nil {
+		t.Fatal(err)
+	}
 	r := base.Call(w, shard.CiteResolveVerb, "work/f.md", "pipes/findings.md")
 	if r.Exit != 2 || len(r.Printed) != 0 || !strings.Contains(string(r.PrintedErr), "cannot read subject file: pipes/findings.md") {
 		t.Errorf("a fifo as subject file: exit %d\n%s%s", r.Exit, r.Printed, r.PrintedErr)

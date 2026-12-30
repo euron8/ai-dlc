@@ -24,7 +24,7 @@ func TestFrameInheritedRepository(t *testing.T) {
 	twin := basetest.Twin(t, b.w) // before the second commit
 	b.put("data.txt", "two\n")
 	b.git(b.w.Root, "commit", "-q", "-a", "-m", "y")
-	r := newShcmdCommitRig(t, shcmdCommitBusy)
+	r := newShcmdCommitAsked(t, shcmdCommitBusy)
 
 	head := func(w base.World) string {
 		return string(base.Git(w, b.w.Root, "show", "HEAD:data.txt").Stdout)

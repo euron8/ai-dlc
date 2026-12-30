@@ -19,6 +19,45 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1550.0] - 2026-12-30
+
+### The tests of package shard share their repositories (BL-1585)
+
+For work on ai-dlc itself; nothing changes in a project that uses it. Only tests change.
+
+- The tests of `internal/shard` made most of their git repositories anew, and 32 of the tests used `git init`, `clone` or `worktree add` for it. Tests that begin from the same repository now share one that is made once: a test that only reads gets one that cannot be written, any other test a copy.
+- Outside the states that are made once, no test of the package has git make a repository any more, so its list `testdata/makes_repositories.txt` is gone and the check holds for all of them.
+- Expected are 800 to 950 git starts fewer in a run of the package, of about 5,090. That is an estimate. Before is the gate of 0.1549.0; after is the next gate that runs the package. No saving of time is claimed.
+
+### The tests of the repository checks start git less often (BL-1585)
+
+For work on ai-dlc itself; nothing changes for a project that uses it.
+
+- The tests of the gate tables, of the carried lines, of the handoff checks and of the trunk audit made a repository, a commit or a whole audit for nearly every row. Rows that do not depend on each other now lie in one repository, one commit or one audit, each under names of its own. A row that counts what changed keeps a commit of its own, and the commands still run whole for each distinct outcome.
+- The held stories, the linked worktrees and the clones that these tests begin from are prepared once and copied. The list of tests that have git make a repository of their own goes from 25 lines to 3.
+
+### The tests of the gate and of the hooks start git less often (BL-1585)
+
+- For work on ai-dlc itself; nothing changes in a project that uses it. Only tests changed.
+- Tests of packages `gate` and `hooks` that begin from the same repository now copy one that git made once, in place of having git make it again each time.
+- The guard that refuses a commit while a teammate works is tested with several hundred commands. What git says of the eight directories they name is now stated in the test, and one test asks git itself and fails when a stated answer is wrong.
+
+### The commit guard's remedies are tested with the real size check (BL-1439)
+
+- When the guard refuses a commit it prints the commands that clear it. The test that runs them gave the snapshot command a stand-in for its size check; it now runs the real one. With this the entry for the three guards on shell commands is done.
+
+### A retro looks for the log between two sprints where it was filed (BL-1600)
+
+- A flow log found over budget at the start of a sprint is moved into the folder of the sprint that closed. `retro.md` had the next retro look for it in its own sprint's folder, so that window could go unread. The retro now looks in the folder of the sprint that closed before it.
+- `artifact-path-grammar.md` gives the form of the span line, `<!-- covers s<first>..s<last> -->`, and no longer says that no retro opens that window.
+- The remedy for an escalation's status line that stands below a `# ` heading: move it above the entry's first such heading, below its other status lines. The last status line is the one that counts, so the old wording could change the entry's status.
+- The steps no longer forbid making the next sprint's folder early, for the reason they gave was false: `sprint roll` does not make it. A rotated log is still never filed there.
+- A second log moved into one folder takes the next free number. The step named `-archive-2.md` alone, which replaced the first.
+
+### An entry of the Go base package is closed (BL-1431)
+
+- Its last item is met by code and tests already on main. BL-1444 stays open for one part: some commands still open a file they found in a directory without asking whether it is a plain file. No program changes.
+
 ## [0.1549.0] - 2026-12-30
 
 ### The tests of the release program start fewer git programs (BL-1585)

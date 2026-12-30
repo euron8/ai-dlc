@@ -17,7 +17,7 @@ import (
 // no answer, and without a scope git is not asked. The other repository is a copy that holds every commit.
 func TestPartDocInheritedGitDir(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	doc := w.Root + "/doc.txt"
 	partDocWrite(t, doc, "## A\n")
 	partDocCommit(t, w)

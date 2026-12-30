@@ -40,13 +40,14 @@ type transitionBed struct {
 	calls []string               // and how they were asked
 }
 
-// transitionMade is the bed as the first test made it: its two directories and its two commits.
+// transitionMade is the bed as git made it for the first test that asked: its two directories and its two commits. Every test
+// gets a copy, the first one too.
 var transitionMade struct{ root, tree, base, sha string }
 
 func newTransitionBed(t *testing.T) *transitionBed {
 	t.Helper()
 	basetest.Alone(t) // the made bed is every test's
-	w, c := basetest.World(t, basetest.Installed())
+	w, c := basetest.WorldToChange(t, basetest.BetweenRuns, basetest.Installed())
 	c.SetEnv("TMPDIR", t.TempDir())
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -73,11 +74,12 @@ func newTransitionBed(t *testing.T) *transitionBed {
 	git(t, w, w.Root, "add", "-A")
 	git(t, w, w.Root, "commit", "-q", "-m", "base")
 	b.base = git(t, w, w.Root, "rev-parse", "HEAD")
-	git(t, w, w.Root, "worktree", "add", "-q", "--detach", b.tree)
+	basetest.MadeByGit(t, w, w.Root, basetest.OtherMake("made once for the process and copied without starting git, where a copy of a preparation refreshes the index of each tree"),
+		"worktree", "add", "-q", "--detach", b.tree)
 	b.sha = b.commit("src/a.go", "package a\n\nvar A = 1\n", transitionStory, transitionStatus+transitionDone)
 	put(t, w, transitionStory, transitionStatus+transitionDone)
 	transitionMade.root, transitionMade.tree, transitionMade.base, transitionMade.sha = keepTree(t, w.Root), keepTree(t, b.tree), b.base, b.sha
-	return b
+	return newTransitionBed(t)
 }
 
 // joinTrees writes the two files by which git ties a worktree to its repository, for where the copies stand.
@@ -94,19 +96,11 @@ func (b *transitionBed) joinTrees() {
 // transitionShipped is a file of this repository under core/, in either layout.
 func transitionShipped(t *testing.T, rel string) string {
 	t.Helper()
-	d, err := os.Getwd()
+	text, err := shipped("core/" + rel)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for ; filepath.Dir(d) != d; d = filepath.Dir(d) {
-		for _, top := range []string{"core", ".claude"} {
-			if data, err := os.ReadFile(filepath.Join(d, top, rel)); err == nil {
-				return string(data)
-			}
-		}
-	}
-	t.Fatalf("%s is in neither layout above the test", rel)
-	return ""
+	return text
 }
 
 // write puts files into the story's worktree; commit commits them too.

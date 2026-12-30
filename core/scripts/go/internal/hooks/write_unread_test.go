@@ -485,6 +485,17 @@ func TestWriteSealUnrecorded(t *testing.T) {
 // A file whose checkout cannot be told is not checked in the project instead: its own data differs.
 func TestWriteDerivCheckoutUnchecked(t *testing.T) {
 	two := writeDerivFenced("$ grep -c . data.txt", "2")
+	b, second := writeDerivCheckouts(t, "/app")
+	entry, err := os.ReadFile(second + "/.git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole := func(name string) {
+		t.Helper()
+		b.put(second+"/.git", string(entry))
+		writeDerivSays(t, name, b.write(second+"/app/n.md", two), "actual: 3")
+	}
+	whole("before")
 	for name, spoil := range map[string]func(b *writeDerivBench, second string){
 		"a .git that leads nowhere": func(b *writeDerivBench, second string) { b.put(second+"/.git", "gitdir: /no/such/place\n") },
 		"a .git that is no pointer": func(b *writeDerivBench, second string) { b.put(second+"/.git", "x\n") },
@@ -499,13 +510,15 @@ func TestWriteDerivCheckoutUnchecked(t *testing.T) {
 			writeUnreadSpoil(&b.w, writeUnreadFS{end: second + "/.git", lstat: true}, true)
 		},
 	} {
-		b, second := writeDerivCheckouts(t, "/app")
-		writeDerivSays(t, name+", before", b.write(second+"/app/n.md", two), "actual: 3")
-		spoil(&b, second)
-		writeDerivSays(t, name, b.write(second+"/app/n.md", two), "NOT checked (")
+		x := b // each row spoils a World of its own, over the entry as git wrote it
+		x.put(second+"/.git", string(entry))
+		spoil(&x, second)
+		writeDerivSays(t, name, x.write(second+"/app/n.md", two), "NOT checked (")
 	}
+	whole("after")
 	// Where no .git stands there is no checkout, and the project is where the commands run.
-	b, _ := writeDerivCheckouts(t, "")
+	b = writeDerivNew(t)
+	b.put("data.txt", "a\nb\n")
 	alone := t.TempDir() + "/n.md"
 	writeDerivQuiet(t, "a file in no checkout", b.write(alone, two))
 	// A project whose own checkout is broken is still where its own files' commands run.

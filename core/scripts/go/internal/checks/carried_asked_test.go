@@ -10,8 +10,7 @@ import (
 // A review named in another case is not the one a commit from before the rule added, so the rule binds it.
 func TestCarriedReviewCase(t *testing.T) {
 	basetest.Beside(t)
-	b := carriedSeed(t)
-	b.commit(carriedP1, carriedOne, carriedP2, "x\n")
+	b := carriedToChange(t, carriedPair, basetest.OnlyThisTest)
 	b.commit(carriedOldPaths[0], "x\n")
 	b.want("as it is stored", 0, "pre-adoption", "PENDING: ", carriedP1, carriedP2)
 	root := b.w.Root + "/"

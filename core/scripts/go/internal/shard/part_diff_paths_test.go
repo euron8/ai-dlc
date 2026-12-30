@@ -10,14 +10,23 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
-// partDiffSettings runs ask once under each git setting, in the repository's own configuration.
+// partDiffConfig adds a git setting to the repository's own configuration and gives the way back to what was there.
+func (r *partDiffRepo) partDiffConfig(setting string) (back func()) {
+	r.t.Helper()
+	name, value, _ := strings.Cut(setting, "=")
+	section, key, _ := strings.Cut(name, ".")
+	was := partDocText(r.t, r.w.Root+"/.git/config")
+	r.put(".git/config", was+"["+section+"]\n\t"+key+" = "+value+"\n")
+	return func() { r.put(".git/config", was) }
+}
+
+// partDiffSettings runs ask once under each git setting alone.
 func (r *partDiffRepo) partDiffSettings(settings []string, ask func(setting string)) {
 	r.t.Helper()
 	for _, s := range settings {
-		name, value, _ := strings.Cut(s, "=")
-		r.git("", "config", name, value)
+		back := r.partDiffConfig(s)
 		ask(s)
-		r.git("", "config", "--unset", name)
+		back()
 	}
 }
 
@@ -31,9 +40,9 @@ func TestPartGate1RerunGitSettings(t *testing.T) {
 		if a := PartGate1Rerun(r.w, r.w.Root, r.refs["big"], r.refs["value"], ""); a.Word != PartRouteRerun || !strings.Contains(a.Line, "changes 2 non-blank, non-comment, non-docstring line(s) in code or test paths, first api/x.py") {
 			t.Errorf("%s, a code line: %q", s, a.Line)
 		}
-		// The nearest miss: comments and blanks alone.
-		if a := PartGate1Rerun(r.w, r.w.Root, r.refs["big"], r.refs["comments"], ""); a.Word != PartRouteSkip {
-			t.Errorf("%s, comments: %q", s, a.Line)
+		// The nearest miss: a comment alone.
+		if a := PartGate1Rerun(r.w, r.w.Root, r.refs["odd"], r.refs["oddcolonnote"], ""); a.Word != PartRouteSkip {
+			t.Errorf("%s, a comment: %q", s, a.Line)
 		}
 	})
 }
@@ -77,17 +86,15 @@ func TestPartGate1RerunSubdirectory(t *testing.T) {
 // Must-not 23: a file name in decomposed form, as another system commits it, is that file. Git on this system
 // otherwise composes the name it is asked about and finds nothing, and the shell answers GATE1-SKIP.
 func TestPartGate1RerunDecomposedName(t *testing.T) {
-	r := partDiffSeed(t)
-	r.git("", "config", "core.precomposeUnicode", "true")
+	r := partDiffSeedToChange(t, basetest.OnlyThisTest)
+	r.partDiffConfig("core.precomposeUnicode=true")
 	name := "cafe\u0301.py"
-	r.stream.Reset()
-	r.commit("nfd", "c0", map[string]string{name: "# one\nx = 1\n"})
-	r.commit("nfdcode", "nfd", map[string]string{name: "# one\nx = 2\n"})
-	r.commit("nfdnote", "nfd", map[string]string{name: "# two\nx = 1\n"})
-	r.git(strings.ReplaceAll(r.stream.String(), "from refs/heads/c0\n", "from "+r.refs["c0"]+"\n"), "fast-import", "--quiet")
-	for _, n := range []string{"nfd", "nfdcode", "nfdnote"} {
-		r.refs[n] = r.git("", "rev-parse", n)
-	}
+	var more partDiffStream
+	more.commit("nfd", "c0", map[string]string{name: "# one\nx = 1\n"})
+	more.commit("nfdcode", "nfd", map[string]string{name: "# one\nx = 2\n"})
+	more.commit("nfdnote", "nfd", map[string]string{name: "# two\nx = 1\n"})
+	r.git(strings.ReplaceAll(more.String(), "from refs/heads/c0\n", "from "+r.refs["c0"]+"\n"), "fast-import", "--quiet")
+	r.refs = branches(t, r.w)
 	if a := PartGate1Rerun(r.w, r.w.Root, r.refs["nfd"], r.refs["nfdcode"], ""); a.Word != PartRouteRerun || !strings.Contains(a.Line, "changes 2 non-blank") {
 		t.Errorf("a code line: %q", a.Line)
 	}

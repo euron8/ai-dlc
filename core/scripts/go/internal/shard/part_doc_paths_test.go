@@ -12,26 +12,31 @@ import (
 	"ai-dlc/internal/record"
 )
 
+var partDocThreeCRLF = strings.ReplaceAll(partDocThree, "\n", "\r\n")
+
+var partDocCRLF = prepare(func(s *seeder) {
+	s.put("doc.md", partDocThreeCRLF)
+	s.commit()
+})
+
 // An untouched document is out of scope however git converts what it reads from the disk (must-nots 1, 5).
 func TestPartDocScopeConverted(t *testing.T) {
-	crlf := strings.ReplaceAll(partDocThree, "\n", "\r\n")
-	for _, c := range []struct{ name, attributes, key, value string }{
-		{"text=auto", "* text=auto\n", "", ""},
-		{"eol=crlf", "* text eol=crlf\n", "", ""},
-		{"autocrlf=true", "", "core.autocrlf", "true"},
-		{"autocrlf=input", "", "core.autocrlf", "input"},
-		{"clean filter", "* filter=x\n", "filter.x.clean", "tr a z"},
+	crlf := partDocThreeCRLF
+	for _, c := range []struct{ name, attributes, config string }{
+		{"text=auto", "* text=auto\n", ""},
+		{"eol=crlf", "* text eol=crlf\n", ""},
+		{"autocrlf=true", "", "[core]\n\tautocrlf = true\n"},
+		{"autocrlf=input", "", "[core]\n\tautocrlf = input\n"},
+		{"clean filter", "* filter=x\n", "[filter \"x\"]\n\tclean = tr a z\n"},
 	} {
-		w, env := basetest.World(t)
+		w, env, _ := partDocCRLF.Copy(t)
 		tmp := t.TempDir()
 		env.SetEnv("TMPDIR", tmp)
-		partDocWrite(t, w.Root+"/doc.md", crlf)
-		partDocCommit(t, w)
 		if c.attributes != "" {
 			partDocWrite(t, w.Root+"/.gitattributes", c.attributes)
 		}
-		if c.key != "" {
-			partDocRepo(t, w, "config", c.key, c.value)
+		if c.config != "" {
+			partDocWrite(t, w.Root+"/.git/config", partDocText(t, w.Root+"/.git/config")+c.config)
 		}
 		if r, out, errb := partDocVerb(w, PartMapVerb, "doc.md", "--scope-ref", "HEAD"); r.Exit != 0 || out+errb != "" {
 			t.Errorf("%s: %d %q %s", c.name, r.Exit, out, errb)
@@ -48,15 +53,13 @@ func TestPartDocScopeConverted(t *testing.T) {
 
 // The file the commit's bytes go through is private, and goes on a refusal and when the process is ended.
 func TestPartDocScopeTemp(t *testing.T) {
-	w, c := basetest.World(t)
+	w, c, _ := uDocMade.ReadOnly(t)
 	tmp := t.TempDir()
 	c.SetEnv("TMPDIR", tmp)
 	left := func() []string {
 		names, _ := w.FS.ReadDir(tmp)
 		return names
 	}
-	partDocWrite(t, w.Root+"/doc.md", partDocThree)
-	partDocCommit(t, w)
 	var end func(base.World)
 	seen := 0
 	during := func(then func()) base.World {
@@ -79,7 +82,7 @@ func TestPartDocScopeTemp(t *testing.T) {
 		}
 		return x
 	}
-	if r, _, errb := partDocVerb(during(func() {}), PartMapVerb, "doc.md", "--scope-ref", "HEAD"); r.Exit != 2 || !strings.Contains(errb, "failed (rc=128)") || len(left()) != 0 {
+	if r, _, errb := partDocVerb(during(func() {}), PartMapVerb, "sub/doc.md", "--scope-ref", "HEAD"); r.Exit != 2 || !strings.Contains(errb, "failed (rc=128)") || len(left()) != 0 {
 		t.Errorf("a refused run: %d %s, left %v", r.Exit, errb, left())
 	}
 	partDocVerb(during(func() {
@@ -87,19 +90,19 @@ func TestPartDocScopeTemp(t *testing.T) {
 		if len(left()) != 0 {
 			t.Errorf("after the exit function: %v", left())
 		}
-	}), PartMapVerb, "doc.md", "--scope-ref", "HEAD")
+	}), PartMapVerb, "sub/doc.md", "--scope-ref", "HEAD")
 	if seen != 2 {
 		t.Errorf("git compared %d times", seen)
 	}
 	// Ended before the file is written: it is not written any more.
 	ending := w
 	ending.AtExit = func(f func(base.World)) { f(w) }
-	if r, _, errb := partDocVerb(ending, PartMapVerb, "doc.md", "--scope-ref", "HEAD"); r.Exit != 2 || !strings.Contains(errb, "cannot stage the scope list") || len(left()) != 0 {
+	if r, _, errb := partDocVerb(ending, PartMapVerb, "sub/doc.md", "--scope-ref", "HEAD"); r.Exit != 2 || !strings.Contains(errb, "cannot stage the scope list") || len(left()) != 0 {
 		t.Errorf("ended first: %d %s, left %v", r.Exit, errb, left())
 	}
 	// No directory for it.
 	c.SetEnv("TMPDIR", tmp+"/none")
-	if r, _, errb := partDocVerb(w, PartMapVerb, "doc.md", "--scope-ref", "HEAD"); r.Exit != 2 || !strings.Contains(errb, "cannot stage the scope list") {
+	if r, _, errb := partDocVerb(w, PartMapVerb, "sub/doc.md", "--scope-ref", "HEAD"); r.Exit != 2 || !strings.Contains(errb, "cannot stage the scope list") {
 		t.Errorf("no directory: %d %s", r.Exit, errb)
 	}
 }
@@ -118,9 +121,8 @@ func partDocLinked(t *testing.T, w base.World) {
 
 // A ".." after a link is taken from where the link leads, as the system takes it (must-nots 1, 4, 6).
 func TestPartDocDotDotAfterLink(t *testing.T) {
-	w, _ := basetest.World(t)
+	w := uDoc(t)
 	partDocLinked(t, w)
-	partDocCommit(t, w)
 	if r, out, errb := partDocVerb(w, PartMapVerb, "ln/../doc.md"); r.Exit != 0 || out != "1\t1\t2\t## A\n2\t3\t4\t## B\n3\t5\t6\t## C\n" {
 		t.Errorf("map: %d %q %s", r.Exit, out, errb)
 	}
@@ -267,7 +269,7 @@ func TestPartDirOtherCase(t *testing.T) {
 	w, _ := basetest.World(t)
 	root := w.Root + "/r"
 	partDocWrite(t, root+"/"+record.OutputName+"/planning-artifacts/s3/architecture.md", partDocThree)
-	partDocRepo(t, w, "init", "-q", root)
+	basetest.EmptyAt(t, w, root)
 	if is, err := partDocIsDir(w, w.Root+"/R"); !is || err != nil {
 		t.Skip("this disk tells upper case from lower case")
 	}

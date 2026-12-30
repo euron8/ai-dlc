@@ -485,15 +485,25 @@ func TestCloseCycleCommitsSprintSource(t *testing.T) {
 	}
 }
 
+// closeCycleLinked is a sprint branch with a commit past main, and the next sprint's branch, with its three commits, in a linked worktree.
+var closeCycleLinked = basetest.Prepare(func(k *basetest.Making) error {
+	m := making{w: k.World}
+	m.commit()
+	m.git(m.w.Root, "checkout", "-q", "-b", "ai-dlc/feature/sprint-3")
+	m.commit()
+	m.git(m.w.Root, "worktree", "add", "-q", "-b", "ai-dlc/feature/sprint-4", k.Place(linkedName), "main")
+	for _, subject := range closeCycleThree("Sprint 4 brief") {
+		m.git(k.Place(linkedName), "commit", "-q", "--allow-empty", "-m", subject)
+	}
+	return m.err
+})
+
 func TestCloseCycleCommitsLinkedWorktree(t *testing.T) {
 	basetest.Beside(t)
-	x := closeCycleWorld(t, "ai-dlc/feature/sprint-3")
-	merged := x.git("rev-parse", "main")
-	x.commit("not a cycle")
-	dir := filepath.Join(filepath.Dir(x.w.Root), "linked")
-	x.git("worktree", "add", "-q", "-b", "ai-dlc/feature/sprint-4", dir, "main")
-	y := closeCycleT{t, closeWorldAt(x.w, dir), x.c}
-	y.commit(closeCycleThree("Sprint 4 brief")...)
+	w, c, places := closeCycleLinked.Copy(t)
+	x := closeCycleT{t, w, c}
+	merged := testTip(t, w.Root, "main")
+	y := closeCycleT{t, closeWorldAt(x.w, places[linkedName]), x.c}
 	y.log(closeCycleSec("4", "Brief", 3, "") + closeCycleSec("3", "PRD", 3, merged))
 	y.want(0, "", closeCycleMerged)
 	y.want(1, "", "FAIL (<3 commits)", "ai-dlc/feature/sprint-3")

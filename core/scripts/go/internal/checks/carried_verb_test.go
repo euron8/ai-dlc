@@ -28,9 +28,34 @@ type carriedBed struct {
 	w base.World
 }
 
-func carriedSeed(t *testing.T, opts ...basetest.Option) carriedBed {
+// carriedSeed is an empty repository that the test commits to; carriedPlain is one that it does not change with git.
+func carriedSeed(t *testing.T) carriedBed {
 	t.Helper()
-	w, _ := basetest.World(t, opts...)
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
+	return carriedBed{t, w}
+}
+
+func carriedPlain(t *testing.T) carriedBed {
+	t.Helper()
+	w, _ := basetest.World(t)
+	return carriedBed{t, w}
+}
+
+// The first commits that more than one test begins from: a pair of passes, and the rule's module.
+var (
+	carriedPair   = committed(carriedP1, carriedOne, carriedP2, "x\n")
+	carriedModule = committed(carriedGoPaths[1], "x\n")
+)
+
+func carriedCopy(t *testing.T, made *basetest.Prepared) carriedBed {
+	t.Helper()
+	w, _, _ := made.Copy(t)
+	return carriedBed{t, w}
+}
+
+func carriedToChange(t *testing.T, made *basetest.Prepared, why basetest.WhyChange, opts ...basetest.Option) carriedBed {
+	t.Helper()
+	w, _, _ := made.CopyToChange(t, why, opts...)
 	return carriedBed{t, w}
 }
 
@@ -88,8 +113,7 @@ func (b carriedBed) want(name string, exit int, reason, say string, args ...stri
 
 func TestCarriedCannotRun(t *testing.T) {
 	basetest.Beside(t)
-	b := carriedSeed(t)
-	b.commit(carriedGoPaths[1], "module x\n")
+	b := carriedCopy(t, carriedModule)
 	b.write(b.w.Root, carriedP1, carriedOne, carriedP2, carriedYes, "reviews/nul.md", carriedOne+"\x00", "reviews/shut.md", carriedOne)
 	if err := os.Chmod(filepath.Join(b.w.Root, "reviews/shut.md"), 0); err != nil {
 		t.Fatal(err)
@@ -126,7 +150,7 @@ func carriedHas(m map[string]string, k string) bool { _, ok := m[k]; return ok }
 
 func TestCarriedRowsAlone(t *testing.T) {
 	basetest.Beside(t)
-	b := carriedSeed(t)
+	b := carriedPlain(t)
 	b.write(b.w.Root, carriedP1, carriedMark+"## Findings\n### Critical\nA lead-in.\n#### B  b.\nClass: CODE\nFiles: b.go\n#### H\nhandover: AC-1\n### Important\n#### A\n",
 		"reviews/bad.md", carriedMark+"## Findings\n#### A\nClass: EVIDENCE\n### Critical\n- foo\n")
 	res := b.want("list", 0, "", "B b.", "--list", carriedP1)
@@ -151,7 +175,7 @@ func TestCarriedRowsAlone(t *testing.T) {
 // The first line on Stderr is the failure, and the refusal, whatever notes there are.
 func TestCarriedFailureFirst(t *testing.T) {
 	basetest.Beside(t)
-	b := carriedSeed(t)
+	b := carriedPlain(t)
 	b.write(b.w.Root, carriedP1, carriedMark+"## Findings\n### Critical\nA lead-in.\n#### One\n", carriedP2, "x\n", "reviews/open.md", "carried: One \u2014 open\n")
 	res := b.want("a failure", 1, "", "FAIL: prior Critical finding", carriedP1, carriedP2)
 	if !strings.Contains(string(res.PrintedErr), "\nNOTE: ") || len(res.Printed) > 0 {
@@ -175,90 +199,100 @@ func TestCarriedFailureFirst(t *testing.T) {
 // The rule binds from the commit that added it, whichever of the four files that commit added.
 func TestCarriedEpoch(t *testing.T) {
 	basetest.Beside(t)
-	for _, rule := range append(append([]string{}, carriedOldPaths...), carriedGoPaths...) {
-		b := carriedSeed(t)
-		b.commit(carriedP1, carriedOne, carriedP2, "x\n")
-		b.want(rule+": no rule yet", 0, "pre-adoption", "PENDING: ", carriedP1, carriedP2)
+	const third = "reviews/1-2-code-review-p3.md"
+	b := carriedToChange(t, carriedPair, basetest.BetweenRuns)
+	first := testTip(t, b.w.Root, "")
+	b.want("no rule yet", 0, "pre-adoption", "PENDING: ", carriedP1, carriedP2)
+	for i, rule := range append(append([]string{}, carriedOldPaths...), carriedGoPaths...) {
+		b.git(b.w.Root, "checkout", "-q", "-B", "rule", first)
 		b.commit(rule, "x\n")
 		b.want(rule+": a pass from before it", 0, "pre-adoption", "PENDING: ", carriedP1, carriedP2)
-		b.write(b.w.Root, "reviews/1-2-code-review-p3.md", "x\n")
-		b.want(rule+": a new pass", 1, "", "has no carried: line", carriedP1, "reviews/1-2-code-review-p3.md")
-		b.commit()
-		b.want(rule+": a pass from after it", 1, "", "has no carried: line", carriedP1, "reviews/1-2-code-review-p3.md")
+		b.write(b.w.Root, third, "x\n")
+		b.want(rule+": a new pass", 1, "", "has no carried: line", carriedP1, third)
+		if i == 0 { // which file brought the rule says nothing about a commit after it
+			b.commit()
+			b.want(rule+": a pass from after it", 1, "", "has no carried: line", carriedP1, third)
+		} else if err := os.Remove(filepath.Join(b.w.Root, third)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
 func TestCarriedEpochIsTheEarliest(t *testing.T) {
 	basetest.Beside(t)
-	// The rule taken out and brought back: what lies between is bound.
+	old, mod, back := carriedOldPaths[1], carriedGoPaths[1], carriedGoPaths[0]
+	pair := []string{carriedP1, carriedOne, carriedP2, "x\n"}
 	b := carriedSeed(t)
-	b.commit(carriedGoPaths[0], "x\n")
-	b.commit(carriedP1, carriedOne, carriedP2, "x\n")
-	b.git(b.w.Root, "rm", "-q", carriedGoPaths[0])
-	b.commit()
-	b.commit(carriedGoPaths[0], "y\n")
+	at := b.lay(b.w.Run, "",
+		// The rule taken out and brought back.
+		handoffStep{branch: "back", files: []string{back, "x\n"}},
+		handoffStep{branch: "back", from: ":1", files: pair},
+		handoffStep{branch: "back", from: ":2", gone: back},
+		handoffStep{branch: "back", from: ":3", files: []string{back, "y\n"}},
+		// The older program first, the module later.
+		handoffStep{branch: "oldfirst", files: []string{old, "x\n"}},
+		handoffStep{branch: "oldfirst", from: ":5", files: pair},
+		handoffStep{branch: "oldfirst", from: ":6", files: []string{mod, "x\n"}},
+		// A pass from before both.
+		handoffStep{branch: "before", files: pair},
+		handoffStep{branch: "before", from: ":8", files: []string{old, "x\n"}},
+		handoffStep{branch: "before", from: ":9", files: []string{mod, "x\n"}},
+		// The module first.
+		handoffStep{branch: "modulefirst", files: []string{mod, "x\n"}},
+		handoffStep{branch: "modulefirst", from: ":11", files: pair},
+		handoffStep{branch: "modulefirst", from: ":12", files: []string{old, "x\n"}},
+		// Two branches of one root.
+		handoffStep{branch: "one", files: []string{"root", "x\n"}},
+		handoffStep{branch: "side", from: ":14", files: []string{mod, "x\n"}},
+		handoffStep{branch: "one", from: ":14", files: []string{old, "x\n"}},
+		handoffStep{branch: "one", from: ":16", files: pair},
+	)
+	on := func(n int) { b.t.Helper(); b.git(b.w.Root, "checkout", "-q", "--detach", at[n-1]) }
+
+	on(4) // what lies between is bound
 	b.want("between", 1, "", "has no carried: line", carriedP1, carriedP2)
-
-	// The older program first, the module later: a pass between the two is bound.
-	b = carriedSeed(t)
-	b.commit(carriedOldPaths[1], "x\n")
-	b.commit(carriedP1, carriedOne, carriedP2, "x\n")
-	b.commit(carriedGoPaths[1], "x\n")
+	on(7) // a pass between the two is bound
 	b.want("after the first of two", 1, "", "has no carried: line", carriedP1, carriedP2)
-
-	// A pass from before both: the answer names both.
-	b = carriedSeed(t)
-	b.commit(carriedP1, carriedOne, carriedP2, "x\n")
-	old := b.commit(carriedOldPaths[1], "x\n")
-	b.want("before the only one", 0, "pre-adoption", "does not descend from "+old[:12]+" ", carriedP1, carriedP2)
-	module := b.commit(carriedGoPaths[1], "x\n")
-	b.want("before both", 0, "pre-adoption", "descends from neither "+old[:12]+" nor "+module[:12]+" ", carriedP1, carriedP2)
-
-	// And the other way round.
-	b = carriedSeed(t)
-	b.commit(carriedGoPaths[1], "x\n")
-	b.commit(carriedP1, carriedOne, carriedP2, "x\n")
-	b.commit(carriedOldPaths[1], "x\n")
+	on(9)
+	b.want("before the only one", 0, "pre-adoption", "does not descend from "+at[8][:12]+" ", carriedP1, carriedP2)
+	on(10) // the answer names both
+	b.want("before both", 0, "pre-adoption", "descends from neither "+at[8][:12]+" nor "+at[9][:12]+" ", carriedP1, carriedP2)
+	on(13)
 	b.want("after the module", 1, "", "has no carried: line", carriedP1, carriedP2)
-
-	// Brought on two branches: a pass that has either one is bound.
-	b = carriedSeed(t)
-	root := b.commit()
-	b.commit(carriedOldPaths[1], "x\n")
-	b.commit(carriedP1, carriedOne, carriedP2, "x\n")
-	b.git(b.w.Root, "checkout", "-q", "-b", "side", root)
-	b.commit(carriedGoPaths[1], "x\n")
-	b.git(b.w.Root, "merge", "-q", "--no-edit", "main")
+	on(15) // a pass that has either one is bound
+	b.git(b.w.Root, "merge", "-q", "--no-edit", "one")
 	b.want("on one of two branches", 1, "", "has no carried: line", carriedP1, carriedP2)
 }
 
 // The rule in the checkout and in no commit has no epoch, and binds.
 func TestCarriedEpochUncommitted(t *testing.T) {
 	basetest.Beside(t)
+	b := carriedToChange(t, carriedPair, basetest.BetweenRuns)
 	for _, rule := range append(append([]string{}, carriedOldPaths...), carriedGoPaths...) {
-		b := carriedSeed(t)
-		b.commit(carriedP1, carriedOne, carriedP2, "x\n")
 		b.write(b.w.Root, rule, "x\n")
 		res := b.want(rule+" untracked", 1, "", "has no carried: line", carriedP1, carriedP2)
 		if !strings.Contains(string(res.PrintedErr), "NOTE: "+b.w.Root+"/"+rule+" is untracked") {
 			t.Errorf("%s", res.PrintedErr)
 		}
-		b.commit(".gitignore", rule+"\n") // the commit leaves the ignored file out
+		b.write(b.w.Root, ".gitignore", rule+"\n")
 		res = b.want(rule+" ignored", 1, "", "has no carried: line", carriedP1, carriedP2)
 		if !strings.Contains(string(res.PrintedErr), "is gitignored") {
 			t.Errorf("%s", res.PrintedErr)
 		}
+		for _, p := range []string{rule, ".gitignore"} {
+			if err := os.Remove(filepath.Join(b.w.Root, p)); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	// A module not committed yet beside an older program that is: the epoch is the older one's.
-	b := carriedSeed(t)
-	b.commit(carriedP1, carriedOne, carriedP2, "x\n")
 	b.commit(carriedOldPaths[0], "x\n")
 	b.write(b.w.Root, carriedGoPaths[0], "x\n")
 	b.want("the older epoch", 0, "pre-adoption", "PENDING: ", carriedP1, carriedP2)
 }
 
 func TestCarriedNoHistoryBinds(t *testing.T) {
-	b := carriedSeed(t)
+	b := carriedPlain(t)
 	b.write(b.w.Root, carriedP1, carriedOne, carriedP2, "x\n")
 	b.want("no commit at all", 1, "", "has no carried: line", carriedP1, carriedP2)
 	out := t.TempDir()
@@ -270,19 +304,25 @@ func TestCarriedNoHistoryBinds(t *testing.T) {
 	b.w.Run = run
 }
 
+// carriedClones is a project with the rule and a pair, and two clones of it.
+var carriedClones = basetest.Prepare(func(k *basetest.Making) error {
+	m := making{w: k.World}
+	m.commit(carriedGoPaths[1], "x\n")
+	m.commit(carriedP1, carriedOne, carriedP2, carriedYes)
+	m.git(m.w.Root, "clone", "-q", "--depth", "1", "file://"+m.w.Root, k.Place("shallow"))
+	m.git(m.w.Root, "clone", "-q", "file://"+m.w.Root, k.Place("whole"))
+	return m.err
+})
+
 func TestCarriedShallow(t *testing.T) {
 	basetest.Beside(t)
-	b := carriedSeed(t)
-	b.commit(carriedGoPaths[1], "x\n")
-	b.commit(carriedP1, carriedOne, carriedP2, carriedYes)
-	at := t.TempDir()
-	b.git(b.w.Root, "clone", "-q", "--depth", "1", "file://"+b.w.Root, at+"/shallow")
-	b.git(b.w.Root, "clone", "-q", "file://"+b.w.Root, at+"/whole")
-	s := at + "/shallow/"
+	w, _, places := carriedClones.Copy(t)
+	b := carriedBed{t, w}
+	s, whole := places["shallow"]+"/", places["whole"]+"/"
 	for _, args := range [][]string{{s + carriedP1, s + carriedP2}, {"--list", s + carriedP1}, {"--classes", s + carriedP1}} {
 		b.want("shallow", 2, "", "is a shallow repository", args...)
 	}
-	b.want("whole", 0, "", "PASS: ", at+"/whole/"+carriedP1, at+"/whole/"+carriedP2)
+	b.want("whole", 0, "", "PASS: ", whole+carriedP1, whole+carriedP2)
 
 	// Whether it is shallow is not known: the question is refused.
 	run := b.w.Run
@@ -295,14 +335,14 @@ func TestCarriedShallow(t *testing.T) {
 	b.want("not known", 2, "", "does not say whether", carriedP1, carriedP2)
 }
 
+// carriedLinked is a project whose second commit brings the rule, and a linked worktree at the first.
+var carriedLinked = linked(nil, []string{carriedGoPaths[1], "x\n"})
+
 // The review's own repository decides, not the one the caller stands in.
 func TestCarriedSecondWorktree(t *testing.T) {
 	basetest.Beside(t)
-	b := carriedSeed(t)
-	root := b.commit()
-	b.commit(carriedGoPaths[1], "x\n")
-	wt := t.TempDir() + "/wt"
-	b.git(b.w.Root, "worktree", "add", "-q", "--detach", wt, root)
+	w, _, places := carriedLinked.CopyToChange(t, basetest.BetweenRuns)
+	b, wt := carriedBed{t, w}, places[linkedName]
 	b.write(wt, carriedP1, carriedOne, carriedP2, "x\n")
 	b.want("a worktree cut before the rule", 0, "pre-adoption", "PENDING: ", wt+"/"+carriedP1, wt+"/"+carriedP2)
 	b.git(wt, "checkout", "-q", "--detach", "main")
@@ -311,11 +351,9 @@ func TestCarriedSecondWorktree(t *testing.T) {
 
 func TestCarriedInheritedGitDir(t *testing.T) {
 	basetest.Beside(t)
-	b := carriedSeed(t)
-	b.commit(carriedGoPaths[1], "x\n")
+	b := carriedCopy(t, carriedModule)
 	b.write(b.w.Root, carriedP1, carriedOne, carriedP2, "x\n")
-	other := carriedSeed(t) // a repository with no rule in it: asked, it would answer PENDING
-	other.commit("a", "a\n")
+	other := carriedCopy(t, carriedPair) // a repository with no rule in it: asked, it would answer PENDING
 	env := func() []string {
 		d := other.w.Root + "/.git"
 		return append(basetest.CleanEnv(), "GIT_DIR="+d, "GIT_WORK_TREE="+other.w.Root, "GIT_COMMON_DIR="+d, "GIT_INDEX_FILE="+d+"/index")
@@ -329,8 +367,7 @@ func TestCarriedInheritedGitDir(t *testing.T) {
 
 func TestCarriedStandingBelow(t *testing.T) {
 	basetest.Beside(t)
-	b := carriedSeed(t, basetest.In("reviews"))
-	b.commit(carriedP1, carriedOne, carriedP2, "x\n")
+	b := carriedToChange(t, carriedPair, basetest.OnlyThisTest, basetest.In("reviews"))
 	b.commit(carriedGoPaths[1], "x\n")
 	b.want("relative to the caller", 0, "pre-adoption", "PENDING: ", "1-2-code-review.md", "../reviews/1-2-code-review-p2.md")
 	inherits := b
@@ -347,12 +384,11 @@ func TestCarriedHeldPrior(t *testing.T) {
 	basetest.Beside(t)
 	const bullet = "## Findings\n### Critical\n- foo\n"
 	b := carriedSeed(t)
-	b.commit("reviews/early.md", carriedMark+bullet)
+	first := b.commit("reviews/early.md", carriedMark+bullet)
 	b.want("no rule on the history", 1, "", "cannot be carried", "--list", "reviews/early.md")
 	b.commit(carriedGoPaths[1], "x\n")
 	b.want("from before the module alone", 1, "", "cannot be carried", "--list", "reviews/early.md")
-	b = carriedSeed(t)
-	b.commit("reviews/early.md", carriedMark+bullet)
+	b.git(b.w.Root, "checkout", "-q", "-b", "old", first)
 	b.commit(carriedOldPaths[1], "x\n")
 	b.commit("reviews/late.md", carriedMark+bullet, "reviews/unmarked.md", bullet)
 	b.write(b.w.Root, "reviews/new.md", carriedMark+bullet)
@@ -369,12 +405,27 @@ func TestCarriedGate2(t *testing.T) {
 	basetest.Beside(t)
 	const with, without = "# QA\n## Carried Findings\n", "# QA\n"
 	for _, role := range carriedRolePaths {
-		b := carriedSeed(t)
-		none := b.commit(carriedGoPaths[1], "x\n")
+		b := carriedToChange(t, carriedModule, basetest.OnlyThisTest)
+		none := testTip(t, b.w.Root, "")
 		before := b.commit(role, without)
 		after := b.commit(role, with)
 		b.write(b.w.Root, carriedQ1, carriedOne, carriedP1, carriedOne)
 		pass := func(sha string) { b.write(b.w.Root, carriedQ2, "reviewed-sha: "+sha+"\n") }
+		// asks is the pair's own question of the role file, in the repository read once: a value of this test alone, and no row
+		// writes with git. let is what lets the pass off, "" for a pass that is checked.
+		at, no := carriedRead(b.w, "review", carriedQ1)
+		repo, lost := carriedLocate(b.w, at.path)
+		if no != "" || lost != "" {
+			t.Fatalf("%s: %s%s", role, no, lost)
+		}
+		asks := func(name, let string) {
+			t.Helper()
+			cur, no := carriedRead(b.w, "review", carriedQ2)
+			got, refused := repo.carriedLegacy(b.w, cur.data)
+			if no != "" || refused != "" || (got == "") != (let == "") || !strings.Contains(got, let) {
+				t.Errorf("%s: %s: let off by %q, want %q%s%s", role, name, got, let, no, refused)
+			}
+		}
 
 		pass(before)
 		b.want("asked by no role file", 0, "pre-adoption", "LEGACY: ", carriedQ1, carriedQ2)
@@ -386,13 +437,13 @@ func TestCarriedGate2(t *testing.T) {
 		// The sha decides against the checkout, and the checkout where the sha does not.
 		b.write(b.w.Root, role, without)
 		pass(after)
-		b.want("the sha over the checkout", 1, "", "has no carried: line", carriedQ1, carriedQ2)
+		asks("the sha over the checkout", "")
 		for _, sha := range []string{none, "", "main", strings.Repeat("1", 40), before + "\nreviewed-sha: " + after} {
 			pass(sha)
 			b.write(b.w.Root, role, without)
-			b.want("on disk without: "+sha, 0, "pre-adoption", "(on disk: ", carriedQ1, carriedQ2)
+			asks("on disk without: "+sha, "(on disk: ")
 			b.write(b.w.Root, role, with)
-			b.want("on disk with: "+sha, 1, "", "has no carried: line", carriedQ1, carriedQ2)
+			asks("on disk with: "+sha, "")
 		}
 
 		// A role file that cannot be read lets nothing go unchecked.
@@ -402,16 +453,16 @@ func TestCarriedGate2(t *testing.T) {
 			if err := os.Chmod(filepath.Join(b.w.Root, role), 0); err != nil {
 				t.Fatal(err)
 			}
-			b.want("a file shut to the reader", 1, "", "has no carried: line", carriedQ1, carriedQ2)
+			asks("a file shut to the reader", "")
 		}
 		if err := os.Remove(filepath.Join(b.w.Root, role)); err != nil {
 			t.Fatal(err)
 		}
-		b.want("no role file", 1, "", "has no carried: line", carriedQ1, carriedQ2)
+		asks("no role file", "")
 		if err := os.Mkdir(filepath.Join(b.w.Root, role), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		b.want("a directory", 1, "", "has no carried: line", carriedQ1, carriedQ2)
+		asks("a directory", "")
 		b.want("the list is not asked of a role file", 0, "", "One", "--list", carriedQ1)
 	}
 }
@@ -476,7 +527,7 @@ func (o carriedOpens) ReadTail(p string, most int64) ([]byte, error) {
 // A fifo named as a review is refused, and its bytes are never asked for: with no writer that would wait for ever.
 func TestCarriedFifo(t *testing.T) {
 	basetest.Beside(t)
-	b := carriedSeed(t)
+	b := carriedPlain(t)
 	b.write(b.w.Root, carriedP1, carriedOne)
 	if err := syscall.Mkfifo(filepath.Join(b.w.Root, "reviews/fifo.md"), 0o644); err != nil {
 		t.Skip(err)

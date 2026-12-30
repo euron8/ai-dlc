@@ -24,14 +24,68 @@ const (
 	heldReport   = "out/report" + ".md"
 )
 
-func newHeldTree(t *testing.T, opts ...basetest.Option) *heldTree {
+const heldBranch21 = "dev/sprint-7/story-2-1"
+
+var (
+	heldTwoStories = []heldTestStory{{key: "one", status: heldReady, index: "1-1"}, {key: "two", status: heldReady, index: "1-2"}}
+	heldOne        = heldPrepared(false, heldBranch11, "s7-1-1")
+	heldReported   = heldPrepared(true, heldBranch11, "s7-1-1")
+	heldTwo        = heldPrepared(false, heldBranch11, "s7-1-1", heldBranch21, "s7-2-1")
+	heldTwoReports = heldPrepared(true, heldBranch11, "s7-1-1", heldBranch21, "s7-2-1")
+)
+
+// heldPrepared is the project of a heldTree with a worktree for each branch, given with its name; reported says that each branch
+// has its report committed. The records and the snapshot, which name the project's place, are the copy's.
+func heldPrepared(reported bool, branches ...string) *basetest.Prepared {
+	return basetest.Prepare(func(k *basetest.Making) error {
+		m := making{w: k.World}
+		schema, err := heldSchema()
+		if err != nil {
+			return err
+		}
+		to, _ := base.InLayout(m.w.Layout, heldSchemaPath)
+		m.files(m.w.Root, to, string(schema))
+		m.commit(heldSprint(heldTwoStories...)...)
+		for i := 0; i < len(branches); i += 2 {
+			dir := heldWorktreeAt(m.w.Root, branches[i+1])
+			m.git(m.w.Root, "worktree", "add", "-q", "-b", branches[i], dir)
+			if reported {
+				m.files(dir, heldReport, "done\n")
+				m.git(dir, "add", "-A")
+				m.git(dir, "commit", "-q", "-m", "work")
+			}
+		}
+		return m.err
+	})
+}
+
+func heldWorktreeAt(root, name string) string { return filepath.Join(root, ".git", "wt-"+name) }
+
+func heldCopy(t *testing.T, made *basetest.Prepared) *heldTree {
 	t.Helper()
-	return heldTreeIn(newHeld(t, opts...))
+	w, c, _ := made.Copy(t)
+	return heldOver(t, w, c)
+}
+
+func heldToChange(t *testing.T, made *basetest.Prepared, why basetest.WhyChange) *heldTree {
+	t.Helper()
+	w, c, _ := made.CopyToChange(t, why)
+	return heldOver(t, w, c)
+}
+
+// heldOver is the bed over a copy of a project that heldPrepared made.
+func heldOver(t *testing.T, w base.World, c *basetest.Control) *heldTree {
+	t.Helper()
+	c.SetNow(heldTime())
+	x := &heldTree{heldWorld: &heldWorld{t: t, w: w, c: c}, branch: heldBranch11, dispatch: testTip(t, w.Root, "")}
+	x.tree, x.record = x.recorded("s7-1-1"), ".git/ai-dlc/stories/s7-1-1"
+	x.hold(heldBranch11)
+	return x
 }
 
 func heldTreeIn(h *heldWorld) *heldTree {
 	x := &heldTree{heldWorld: h, branch: heldBranch11}
-	x.sprint(heldTestStory{key: "one", status: heldReady, index: "1-1"}, heldTestStory{key: "two", status: heldReady, index: "1-2"})
+	x.sprint(heldTwoStories...)
 	x.git("", "add", "-A")
 	x.git("", "commit", "-q", "-m", "base")
 	x.dispatch = testTip(x.t, x.w.Root, "")
@@ -44,8 +98,14 @@ func heldTreeIn(h *heldWorld) *heldTree {
 // predecessor makes a branch in a worktree of its own and its lead record.
 func (x *heldTree) predecessor(branch, name string) string {
 	x.t.Helper()
-	dir := filepath.Join(x.w.Root, ".git", "wt-"+name)
-	x.git("", "worktree", "add", "-q", "-b", branch, dir, x.dispatch)
+	x.git("", "worktree", "add", "-q", "-b", branch, heldWorktreeAt(x.w.Root, name), x.dispatch)
+	return x.recorded(name)
+}
+
+// recorded writes the lead record of a branch's worktree.
+func (x *heldTree) recorded(name string) string {
+	x.t.Helper()
+	dir := heldWorktreeAt(x.w.Root, name)
 	x.put(".git/ai-dlc/stories/"+name, "dispatch: "+x.dispatch+"\nworktree: "+dir+"\ndeliverable: "+dir+"/"+heldReport+"\n")
 	return dir
 }
@@ -189,11 +249,10 @@ func (f heldNoRead) Stat(p string) (base.Info, error) {
 
 func TestHeldUnreadableIsNotAbsent(t *testing.T) {
 	basetest.Beside(t)
-	x := newHeldTree(t)
+	x := heldCopy(t, heldReported)
 	pending := record.DecPendingPaths(x.w)
 	x.put(pending[0], "# Pending\n")
 	x.put(pending[1], "# Archive\n")
-	x.commit(x.tree, heldReport, "done\n")
 	disk := x.w.FS
 	for _, c := range []struct{ verb, path string }{
 		{HeldStoriesVerb, record.SnapshotPath(x.w)}, {HeldStoriesVerb, "story-1-1-x" + ".md"}, {HeldStoriesVerb, "/s7-1-1"}, {HeldStoriesVerb, x.w.Root + "/.git"}, {HeldStoriesVerb, "/wt-s7-1-1"},
@@ -214,7 +273,7 @@ func TestHeldUnreadableIsNotAbsent(t *testing.T) {
 
 func TestHeldStoriesMet(t *testing.T) {
 	basetest.Beside(t)
-	x := newHeldTree(t)
+	x := heldToChange(t, heldOne, basetest.BetweenRuns)
 	// No commit past the dispatch: the predecessor is at work, and nothing is said.
 	x.want(0, heldPendingEdges)
 	// Work, and a report that is only on disk.
@@ -255,7 +314,7 @@ func TestHeldStoriesMet(t *testing.T) {
 
 func TestHeldStoriesTipHasNoWorktreeAndNoReport(t *testing.T) {
 	basetest.Beside(t)
-	x := newHeldTree(t)
+	x := heldToChange(t, heldOne, basetest.OnlyThisTest)
 	x.commit(x.tree, "code", "x")
 	x.git("", "worktree", "remove", x.tree)
 	x.want(0, "PENDING two (1.2) "+heldBranch11+" "+heldNotCommitted(heldReport, false), heldPendingEdges)
@@ -264,7 +323,7 @@ func TestHeldStoriesTipHasNoWorktreeAndNoReport(t *testing.T) {
 // A deliverable that is a directory at the tip is no report.
 func TestHeldStoriesReportIsAFile(t *testing.T) {
 	basetest.Beside(t)
-	x := newHeldTree(t)
+	x := heldToChange(t, heldOne, basetest.BetweenRuns)
 	x.commit(x.tree, heldReport+"/inner", "x")
 	x.want(1, "HOLD-UNEVALUABLE two (1.2) "+heldBranch11+" "+heldReport+" is no file at the branch tip, so it is no report", heldPendingEdges)
 	// Nor is one in the project's own checkout, once the branch is gone.
@@ -277,8 +336,7 @@ func TestHeldStoriesReportIsAFile(t *testing.T) {
 
 func TestHeldStoriesRecordDoesNotSay(t *testing.T) {
 	basetest.Beside(t)
-	x := newHeldTree(t)
-	x.commit(x.tree, heldReport, "done\n")
+	x := heldCopy(t, heldReported)
 	path := x.w.Root + "/" + x.record
 	good := "dispatch: " + x.dispatch + "\nworktree: " + x.tree + "\ndeliverable: " + x.tree + "/" + heldReport + "\n"
 	for _, c := range []struct{ text, why string }{
@@ -308,8 +366,7 @@ func TestHeldStoriesRecordDoesNotSay(t *testing.T) {
 
 func TestHeldStoriesBranchStoredInOtherLetters(t *testing.T) {
 	basetest.Beside(t)
-	x := newHeldTree(t)
-	x.commit(x.tree, heldReport, "done\n")
+	x := heldToChange(t, heldReported, basetest.OnlyThisTest)
 	x.git("", "worktree", "remove", x.tree)
 	x.git("", "branch", "-q", "-m", heldBranch11, "aside")
 	x.git("", "branch", "-q", "-m", "aside", "dev/sprint-7/Story-1-1")
@@ -322,9 +379,8 @@ func TestHeldStoriesBranchStoredInOtherLetters(t *testing.T) {
 
 func TestHeldStoriesTwoBranches(t *testing.T) {
 	basetest.Beside(t)
-	x := newHeldTree(t)
-	second := "dev/sprint-7/story-2-1"
-	tree2 := x.predecessor(second, "s7-2-1")
+	x, second := heldToChange(t, heldTwo, basetest.BetweenRuns), heldBranch21
+	tree2 := x.recorded("s7-2-1")
 	x.commit(x.tree, heldReport, "one\n")
 	x.hold(heldBranch11 + ", " + second)
 	// One of the two is not met.
@@ -355,8 +411,7 @@ func TestHeldStoriesNoGit(t *testing.T) {
 // index has none at all, and then no command is printed.
 func TestHeldStoriesDispatchName(t *testing.T) {
 	basetest.Beside(t)
-	x := newHeldTree(t)
-	x.commit(x.tree, heldReport, "done\n")
+	x := heldCopy(t, heldReported)
 	x.sprint(heldTestStory{key: "one", status: heldReady, index: "1-1"}, heldTestStory{key: "two", status: heldReady, file: "elsewhere/story-1-2-x" + ".md"})
 	x.unblocked(heldBranch11)
 	x.sprint(heldTestStory{key: "one", status: heldReady, index: "1-1"}, heldTestStory{key: "two", status: heldReady, file: "elsewhere/x" + ".md"})
@@ -414,8 +469,7 @@ func TestHeldCloseCommandWorks(t *testing.T) {
 			return base.Result{Values: map[string]string{"tokens": "1", "budget": "2", "ceiling": "3", "bytes_per_token": "4"}}
 		})
 	}
-	x := newHeldTree(t)
-	x.commit(x.tree, heldReport, "done\n")
+	x := heldCopy(t, heldReported)
 	since := fmt.Sprint(heldNow)
 	keep := "- held: 1.1 until " + heldBranch11 + " lands since " + since
 	hold := "- held: 1.2 until " + heldBranch11 + "  since "
@@ -523,8 +577,8 @@ func TestHeldStoriesPredecessorInSomeReading(t *testing.T) {
 // Exit 2.
 func TestHeldGitEnvironmentAndFailure(t *testing.T) {
 	basetest.Beside(t)
-	x := newHeldTree(t)
-	x.commit(x.tree, heldReport, "done\n")
+	x := heldToChange(t, heldTwoReports, basetest.BetweenRuns)
+	guarded := x.w.Run
 	other, _ := basetest.World(t)
 	exits := base.NewExits()
 	run := base.OSRunExits(x.w.Cwd, func() []string {
@@ -549,9 +603,8 @@ func TestHeldGitEnvironmentAndFailure(t *testing.T) {
 		x.refused(HeldStoriesVerb, "made to fail")
 	}
 	fail = ""
-	second := "dev/sprint-7/story-2-1"
-	x.w.Run = base.OSRunExits(x.w.Cwd, basetest.CleanEnv, exits)
-	x.commit(x.predecessor(second, "s7-2-1"), heldReport, "two\n")
+	x.w.Run = guarded
+	x.recorded("s7-2-1")
 	x.git("", "worktree", "remove", x.tree)
 	x.git("", "branch", "-q", "-D", heldBranch11)
 	real := x.w.Run

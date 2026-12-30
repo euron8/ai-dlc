@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -111,13 +110,17 @@ func TestRemedProductPaths(t *testing.T) {
 	})
 }
 
-func remedGit(t *testing.T, dir string, args ...string) {
+func remedGit(t *testing.T, w base.World, dir string, args ...string) {
 	t.Helper()
-	c := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
-	c.Env = basetest.CleanEnv()
-	if out, err := c.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v: %s", args, err, out)
+	if out := base.Git(w, dir, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...); out.Err != nil || out.Exit != 0 {
+		t.Fatalf("git %v: exit %d, %v: %s", args, out.Exit, out.Err, out.Stderr)
 	}
+}
+
+// remedMake has git make a repository or a worktree: the records that git then writes are what the check reads.
+func remedMake(t *testing.T, w base.World, dir string, args ...string) {
+	t.Helper()
+	basetest.MadeByGit(t, w, dir, basetest.GitsOwnMaking, args...)
 }
 
 // The trees seen by a reader of git's list that stops at a line that is not UTF-8 text: one that names a tree does not
@@ -137,12 +140,9 @@ func TestRemedWorktreesSeen(t *testing.T) {
 // A worktree is a tree of its own, also one inside the project; with git failing its records on disk say so.
 func TestRemedProductWorktrees(t *testing.T) {
 	basetest.Beside(t)
-	b := remedNew(t)
+	b, places := remedTrees(t, remedAroundMade)
 	b.put(b.transcript, remedMarker(remedSkill))
-	remedGit(t, b.w.Root, "commit", "-q", "--allow-empty", "-m", "x")
-	side := filepath.Join(t.TempDir(), "side")
-	remedGit(t, b.w.Root, "worktree", "add", "-q", "--detach", side)
-	remedGit(t, b.w.Root, "worktree", "add", "-q", "--detach", b.path(".claude/worktrees/in"))
+	side := places["side"]
 	real, err := filepath.EvalSymlinks(side)
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +153,6 @@ func TestRemedProductWorktrees(t *testing.T) {
 	b.allow("the directory beside it", ".claude/worktrees/x.py")
 	// Some readers of git's list stop at a branch name that is not UTF-8 text: a path is judged with and without the
 	// trees after it.
-	remedGit(t, b.w.Root, "worktree", "add", "-q", "--detach", b.path("src/w1"))
 	b.allow("the documents of a worktree under src", "src/w1/docs/a.py")
 	run := b.w.Run
 	b.w.Run = func(c base.Cmd) base.Out {

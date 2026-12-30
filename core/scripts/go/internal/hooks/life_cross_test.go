@@ -17,6 +17,9 @@ func TestLifeCompactionThrough(t *testing.T) {
 	for _, layout := range [][]basetest.Option{nil, {basetest.Installed()}} {
 		for _, step := range []string{"story-dev", "handoff"} {
 			for _, session := range []string{"s1", "s2"} {
+				if session == "s2" && (layout != nil || step != "handoff") {
+					continue // another session is told apart by its id alone
+				}
 				t.Run(fmt.Sprintf("%s/%s/%d", step, session, len(layout)), func(t *testing.T) {
 					x := tGateNew(t, layout...)
 					x.step = x.steps(step)

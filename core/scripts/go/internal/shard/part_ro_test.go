@@ -18,37 +18,24 @@ const (
 		"  - **AC-3** waives the canonical run: indented\n## Notes\n- **AC-4** waives the canonical run: elsewhere\n"
 )
 
-func partRoRun(t *testing.T, w base.World, args ...string) string {
-	t.Helper()
-	o := base.Git(w, "", append([]string{"-c", "user.name=t", "-c", "user.email=t@invalid", "-c", "commit.gpgsign=false",
-		"-c", "tag.gpgsign=false", "-c", "protocol.file.allow=always"}, args...)...)
-	if o.Err != nil || o.Exit != 0 {
-		t.Fatalf("git %v: %v %s", args, o.Err, o.Stderr)
-	}
-	return strings.TrimSpace(string(o.Stdout))
-}
-
-// partRoSeed builds the repository the answers were recorded on. Each tag is one commit; `<from>` in a step names
-// the tag it starts at, and an empty content removes the file.
-func partRoSeed(t *testing.T, w base.World) {
-	t.Helper()
+// partRoState is the repository the answers were recorded on, standing at "ready". Each tag is one commit; `from` in a step names the
+// tag it starts at, and an empty content removes the file. Beside it stand a worktree of it at "records" and three clones: one
+// shallow, one with objects replaced, one with a graft.
+var partRoState = prepare(func(s *seeder) {
 	step := func(tag, from string, files ...string) {
-		t.Helper()
 		if from != "" {
-			partRoRun(t, w, "checkout", "-q", "--detach", from)
+			s.git("checkout", "-q", "--detach", from)
 		}
 		for i := 0; i < len(files); i += 2 {
 			if files[i+1] == "" {
-				partRoRun(t, w, "rm", "-q", files[i])
-			} else if err := w.FS.Mkdir(filepath.Dir(files[i]), 0o755); err != nil {
-				t.Fatal(err)
-			} else if err := w.FS.WriteFile(files[i], []byte(files[i+1]), 0o644); err != nil {
-				t.Fatal(err)
+				s.git("rm", "-q", files[i])
+			} else {
+				s.put(files[i], files[i+1])
 			}
 		}
-		partRoRun(t, w, "add", "-A")
-		partRoRun(t, w, "commit", "-q", "--allow-empty", "-m", tag)
-		partRoRun(t, w, "tag", tag)
+		s.git("add", "-A")
+		s.git("commit", "-q", "--allow-empty", "-m", tag)
+		s.git("tag", tag)
 	}
 	story := func(old, new string) string { return strings.Replace(partRoReady, old, new, 1) }
 	view := "sprint-status.yaml"
@@ -65,18 +52,13 @@ func partRoSeed(t *testing.T, w base.World) {
 	}
 	step("pygone", "py", "docs/reviews/t.py", "")
 	step("mixed", "ready", "docs/reviews/a.md", "x\n", "src/a.go", "x\n", "src/b.go", "x\n")
-	partRoRun(t, w, "checkout", "-q", "--detach", "ready")
-	if err := w.FS.Mkdir("docs/reviews", 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("s2", filepath.Join(w.Root, "docs/reviews/link")); err != nil {
-		t.Fatal(err)
-	}
+	s.git("checkout", "-q", "--detach", "ready")
+	s.link("s2", "docs/reviews/link")
 	step("link", "")
-	partRoRun(t, w, "checkout", "-q", "--detach", "ready")
-	partRoRun(t, w, "update-index", "--add", "--cacheinfo", "160000,"+partRoRun(t, w, "rev-parse", "ready")+",docs/reviews/sub")
-	partRoRun(t, w, "commit", "-q", "-m", "gitlink")
-	partRoRun(t, w, "tag", "gitlink")
+	s.git("checkout", "-q", "--detach", "ready")
+	s.git("update-index", "--add", "--cacheinfo", "160000,"+s.git("rev-parse", "ready")+",docs/reviews/sub")
+	s.git("commit", "-q", "-m", "gitlink")
+	s.git("tag", "gitlink")
 
 	step("labelled", "ready", partRoStoryPath, partRoReady+"- Full-collection run: `pytest`\n")
 	step("fencedlabel", "ready", partRoStoryPath, partRoReady+"```\nFull-collection run: `pytest`\n```\n")
@@ -89,16 +71,32 @@ func partRoSeed(t *testing.T, w base.World) {
 	step("deleted", "ready", partRoStoryPath, "")
 	step("readded", "", partRoStoryPath, partRoReady)
 	step("side", "empty", "side", "x\n") // never held the story, so the merge hides its deletion from the default walk
-	partRoRun(t, w, "merge", "-q", "--no-ff", "-m", "merged", "deleted")
-	partRoRun(t, w, "tag", "merged")
+	s.git("merge", "-q", "--no-ff", "-m", "merged", "deleted")
+	s.git("tag", "merged")
 	step("mergedadded", "", partRoStoryPath, partRoReady)
 
 	step("nowaiver", "ready", partRoStoryPath, "---\nstatus: ready\n---\n### Canonical-run waivers\n- **AC-1** waives the canonical run\n")
 	step("lateentry", "nowaiver", partRoStoryPath, partRoReady)
 	step("twice", "ready", partRoStoryPath, partRoReady+"##  Canonical-run waivers \n- **AC-1** waives the canonical run\n")
 	step("crlf", "ready", partRoStoryPath, strings.ReplaceAll(partRoReady, "\n", "\r\n"))
-	partRoRun(t, w, "checkout", "-q", "--detach", "ready")
-}
+	s.git("checkout", "-q", "--detach", "ready")
+
+	s.link("stories", "into")
+	for _, tag := range []string{"deleted", "readded"} { // a shallow clone holds what a branch names
+		s.git("branch", "at-"+tag, tag)
+	}
+	s.git("worktree", "add", "-q", "--detach", s.place("records"), "records")
+	clone := func(name string, options ...string) string {
+		at := s.place(name)
+		s.git(append(append([]string{"clone", "-q"}, options...), "file://"+s.w.Root, at)...)
+		return at
+	}
+	clone("shallow", "--depth", "1", "--no-single-branch")
+	replaced := clone("replaced")
+	s.gitIn(replaced, "", "replace", "--graft", "deleted")
+	s.gitIn(replaced, "", "replace", "code", "records")
+	s.putAt(clone("grafted")+"/.git/info/grafts", s.git("rev-parse", "deleted")+"\n")
+})
 
 type partRoCase struct {
 	world, fn string
@@ -159,43 +157,24 @@ var partRoCases = func() []partRoCase {
 	return out
 }()
 
-// partRoWorlds makes each world the cases stand in, with the environment a git started there inherits. One
-// repository is seeded; the others are clones of it.
+// partRoWorlds gives each world the cases stand in. The program only reads there.
 func partRoWorlds(t *testing.T) map[string]base.World {
-	seeded, _ := basetest.World(t)
-	partRoSeed(t, seeded)
-	if err := os.Symlink("stories", filepath.Join(seeded.Root, "into")); err != nil {
-		t.Fatal(err)
-	}
-	for _, tag := range []string{"deleted", "readded"} { // a shallow clone holds what a branch names
-		partRoRun(t, seeded, "branch", "at-"+tag, tag)
-	}
+	plain, _, places := partRoState.ReadOnly(t)
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	stand := func(at string, env ...string) base.World {
-		w := seeded
-		w.Cwd, w.FS = at, base.OSFS(at)
-		w.Run = base.OSRunEnv(at, func() []string { return append(basetest.CleanEnv(), env...) })
-		return w
-	}
-	clone := func(name string, options ...string) base.World {
-		at := filepath.Join(dir, name)
-		partRoRun(t, seeded, append(append([]string{"clone", "-q"}, options...), "file://"+seeded.Root, at)...)
-		return stand(at)
-	}
-	made := map[string]base.World{"plain": seeded, "norepo": stand(dir)}
-	made["shallow"] = clone("shallow", "--depth", "1", "--no-single-branch")
-	made["replaced"] = clone("replaced")
-	partRoRun(t, made["replaced"], "replace", "--graft", "deleted")
-	partRoRun(t, made["replaced"], "replace", "code", "records")
-	made["grafted"] = clone("grafted")
-	graft := partRoRun(t, seeded, "rev-parse", "deleted") + "\n"
-	if err := made["grafted"].FS.WriteFile(".git/info/grafts", []byte(graft), 0o644); err != nil {
-		t.Fatal(err)
+	made := map[string]base.World{"plain": plain, "norepo": partRoStand(plain, dir)}
+	for _, name := range []string{"shallow", "replaced", "grafted"} {
+		made[name] = partRoStand(plain, places[name])
 	}
 	return made
+}
+
+// partRoStand is w with its caller in another directory.
+func partRoStand(w base.World, at string) base.World {
+	w.Cwd, w.FS, w.Run = at, base.OSFS(at), base.OSRunEnv(at, basetest.CleanEnv)
+	return w
 }
 
 func partRoGitAsk(w base.World, fn string, a []string) PartRo {

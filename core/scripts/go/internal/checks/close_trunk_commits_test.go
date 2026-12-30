@@ -229,22 +229,19 @@ func TestCloseTrunkCommitsLines(t *testing.T) {
 		label   string
 		classes []string
 		exit    int
-		said    string
+		said    []string // one that opens with ! is not said
 	}{
-		{"a line that reads its input does not hide the next", []string{"validator: cat", "validator: read -r x; true", "validator: false"}, 1, "'false' exits non-zero"},
-		{"every line runs after a failing one", []string{"validator: echo one; exit 3", "validator: echo two >&2; exit 1"}, 1, "said: two"},
-		{"a file that is not in the tree", []string{"validator: ./nosuch x", "validator: false"}, 1, "'./nosuch' does not exist"},
-		{"a directory is no validator", []string{"validator: d/s7 x"}, 1, "does not exist"},
-		{"a command that is nowhere", []string{"validator: nosuch-command-here"}, 1, "exits non-zero"},
-		{"it stands in the commit's tree", []string{"validator: test -f d/s7/r && test ! -e classes.md"}, 0, ""},
-		{"a captured value", []string{"capture: n ^d/s([0-9]+)/r$", "validator: bash v" + closeShell + " {n}"}, 0, ""},
-		{"no captured value", []string{"capture: n ^q/([0-9]+)$", "validator: bash v" + closeShell + " {n}"}, 1, "capture 'n' took a value from none"},
-		{"none", []string{"validator: none"}, 0, ""},
-		{"what it left prints late", []string{"validator: (while kill -0 $$ 2>/dev/null; do sleep 0.05; done; echo late) & exit 1"}, 1, "said: late"},
-		{"the first line is the first written", []string{"validator: echo why >&2; (while kill -0 $$ 2>/dev/null; do sleep 0.05; done; echo late) & exit 1"}, 1, "said: why"},
-		{"silence", []string{"validator: false"}, 1, "(it printed nothing)"},
-		{"it takes its own worktree away", []string{"validator: rm -f .git"}, 0, ""},
-		{"the root's name is not handed on", []string{"validator: test -z \"$AI_DLC_PROJECT_ROOT\""}, 0, ""},
+		// An audit runs every line of a class and says of each that fails why, so lines that need nothing of their own share one.
+		{"lines that pass", []string{"capture: n ^d/s([0-9]+)/r$", "validator: test -f d/s7/r && test ! -e classes.md", "validator: bash v" + closeShell + " {n}",
+			"validator: test -z \"$AI_DLC_PROJECT_ROOT\""}, 0, nil},
+		{"lines that fail, one that reads its input first", []string{"validator: cat", "validator: read -r x; true", "validator: false", "validator: echo one; exit 3", "validator: echo two >&2; exit 1",
+			"validator: ./nosuch x", "validator: d/s7 x", "validator: nosuch-command-here"}, 1,
+			[]string{"'false' exits non-zero", "(it printed nothing)", "said: one", "said: two", "'./nosuch' does not exist", "'d/s7' does not exist", "'nosuch-command-here' exits non-zero", "!'cat'", "!'read"}},
+		{"no captured value", []string{"capture: n ^q/([0-9]+)$", "validator: bash v" + closeShell + " {n}"}, 1, []string{"capture 'n' took a value from none"}},
+		{"none", []string{"validator: none"}, 0, nil},
+		{"what it left prints late", []string{"validator: (while kill -0 $$ 2>/dev/null; do sleep 0.05; done; echo late) & exit 1"}, 1, []string{"said: late"}},
+		{"the first line is the first written", []string{"validator: echo why >&2; (while kill -0 $$ 2>/dev/null; do sleep 0.05; done; echo late) & exit 1"}, 1, []string{"said: why"}},
+		{"it takes its own worktree away", []string{"validator: rm -f .git"}, 0, nil},
 	} {
 		os.Remove(record.CloseWatermarkPath(r.w))
 		r.classes(append([]string{"class: a", "paths: ^d/"}, c.classes...)...)
@@ -256,8 +253,11 @@ func TestCloseTrunkCommitsLines(t *testing.T) {
 			q := r
 			q.t = t
 			t.Setenv("AI_DLC_PROJECT_ROOT", r.w.Root)
-			if res := q.want(c.exit, outcome, mark, seed); !strings.Contains(string(res.Printed), c.said) {
-				t.Errorf("%s", res.Printed)
+			res := q.want(c.exit, outcome, mark, seed)
+			for _, said := range c.said {
+				if text, not := strings.CutPrefix(said, "!"); strings.Contains(string(res.Printed), text) == not {
+					t.Errorf("%q in %s", said, res.Printed)
+				}
 			}
 		})
 	}
@@ -273,17 +273,31 @@ func TestCloseTrunkCommitsLines(t *testing.T) {
 	r.want(0, closeTrunkPass, c1, seed)
 }
 
+// closeTrunkLinked is the project of closeTrunkNewRepo with one commit more, and a linked worktree at its first.
+var closeTrunkLinked = basetest.Prepare(func(k *basetest.Making) error {
+	m := making{w: k.World}
+	m.files(m.w.Root, ".git/info/exclude", "classes.md\n"+closeTrunkTestContract+"\n"+record.OutputName+"\n", closeTrunkTestContract, closeTrunkContractKey+" classes.md\n")
+	seed := m.commit("seed", "s\n")
+	m.commit("a", "1\n")
+	m.git(m.w.Root, "worktree", "add", "-q", "--detach", k.Place(linkedName), seed)
+	return m.err
+})
+
+func closeTrunkLinkedRepo(t *testing.T, opts ...basetest.Option) (r closeTrunkRepo, link string) {
+	t.Helper()
+	w, c, places := closeTrunkLinked.Copy(t, opts...)
+	c.SetEnv("TMPDIR", t.TempDir())
+	if err := os.MkdirAll(record.OutputDir(w), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return closeTrunkRepo{t, w, c}, places[linkedName]
+}
+
 // From a linked worktree the audit reads that worktree's class file and leaves both checkouts alone.
 func TestCloseTrunkCommitsLinked(t *testing.T) {
 	basetest.Beside(t)
-	r, seed := closeTrunkNewRepo(t, basetest.In("sub"))
-	c1 := r.commit("a", "1\n")
-	link := filepath.Join(t.TempDir(), "link")
-	r.git("worktree", "add", "-q", "--detach", link, seed)
-	link, err := filepath.EvalSymlinks(link)
-	if err != nil {
-		t.Fatal(err)
-	}
+	r, link := closeTrunkLinkedRepo(t, basetest.In("sub"))
+	seed, c1 := closeHead(t, link), testTip(t, r.w.Root, "")
 	q := r
 	q.w = closeWorldAt(r.w, link)
 	q.write(closeTrunkTestContract, closeTrunkContractKey+" classes.md\n")

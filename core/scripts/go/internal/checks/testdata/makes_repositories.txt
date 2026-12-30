@@ -1,26 +1,4 @@
 # Tests, and kits that serve the first test that asks, that have git make a repository without basetest.MadeByGit. Only shortened, never added to: docs/go-unit-standards.md 5.10.
 kit closeSeeded
-TestCarriedSecondWorktree
-TestCarriedShallow
-TestCloseAnchorsUnknownRegionHidesNothing
-TestCloseCycleCommitsLinkedWorktree
 TestCloseMandatoryRulesLinkedWorktree
 TestCloseRetroEvidencePushedBranchOnly
-TestCloseSeededCopies
-TestCloseTrunkCommitsLinked
-TestEscSprintRelabel
-TestHandoffBlockEpoch
-TestHandoffRowWorktree
-TestHandoffWhatIsRead
-TestHeldCloseCommandWorks
-TestHeldGitEnvironmentAndFailure
-TestHeldStoriesBranchStoredInOtherLetters
-TestHeldStoriesDispatchName
-TestHeldStoriesMet
-TestHeldStoriesRecordDoesNotSay
-TestHeldStoriesReportIsAFile
-TestHeldStoriesTipHasNoWorktreeAndNoReport
-TestHeldStoriesTwoBranches
-TestHeldUnreadableIsNotAbsent
-TestTablesFreezeAdmits
-TestTablesFrozen
