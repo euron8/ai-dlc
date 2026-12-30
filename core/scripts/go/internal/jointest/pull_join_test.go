@@ -101,23 +101,6 @@ func newPullJoin(t *testing.T) *pullJoin {
 	if err := os.Rename(tr.src, goAt); err != nil {
 		t.Fatal(err)
 	}
-	err = filepath.WalkDir(goAt, func(p string, d os.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			return err
-		case d.IsDir() && d.Name() == "testdata":
-			if err := os.RemoveAll(p); err != nil {
-				return err
-			}
-			return filepath.SkipDir
-		case strings.HasSuffix(p, "_test.go"):
-			return os.Remove(p)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, rel := range []string{
 		"core/skills/ai-dlc/core-manifest.md", "core/skills/ai-dlc/steps/gate-validation.md", "core/skills/ai-dlc/escalations.md",
 		"core/schemas/pipeline-state-paths.json", "core/schemas/provenance-block.json",

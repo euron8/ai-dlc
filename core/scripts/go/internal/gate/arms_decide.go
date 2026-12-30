@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/checks"
 	"ai-dlc/internal/record"
 )
 
@@ -31,6 +33,7 @@ type armsOutcome struct {
 	Exit     int
 	Why      string
 	Rows     []armsRow
+	Reused   []record.GatesliceExtCheck // the project's checks that got no row, for a core row has their number
 	Nonce    string
 	LeadRows []string // the rows the lead owes before close, in order
 	Worklist string   // the worklist's path; "" when no row waits for the adjudicator
@@ -175,17 +178,14 @@ func armsDisagrees(g GateRows, expected []string) (ids []string) {
 	return ids
 }
 
-// armsWorklist is the rows an adjudicator judges, each with the lines of the gate file to read for it.
+// armsWorklist is the rows an adjudicator judges, each with the lines of the gate file to read for it. All of them
+// are ours: a check of the project's is a script's or the lead's.
 func armsWorklist(rows []armsRow, plan record.GateslicePlanResult) (list []record.LookWorklistRow) {
-	entry := map[string]string{}
-	for _, c := range plan.ExtensionChecks {
-		entry[c.ID] = c.Entry
-	}
 	for _, r := range rows {
 		if r.Kind != KindJudgment {
 			continue
 		}
-		at := record.LookWorklistRow{Check: r.ID, Entry: entry[r.ID]}
+		at := record.LookWorklistRow{Check: r.ID}
 		for _, read := range plan.Reads {
 			if contains(read.Checks, r.ID) {
 				at.Offset, at.Limit = read.Offset, read.Limit
@@ -206,6 +206,16 @@ func armsCount(rows []armsRow, result string) (n int) {
 	return n
 }
 
+// armsReused is a line for each check of the project's that got no row, for its number is that of a core row.
+func armsReused(o armsOutcome) (lines []string) {
+	for _, c := range o.Reused {
+		instead, _ := checks.LayerOutOfBand(c.ID) // a core row never has a number of the project's range
+		lines = append(lines, oneLine(fmt.Sprintf("NO-ROW check %s of %s has the number of a core check of this gate, so it got no row and nothing records it: call it %s or the next free one, for a project's own numbers start at %d and its own letters with %s",
+			c.ID, base.ShownName(c.Entry), instead, checks.LayerBandFloor, checks.LayerBandAlphaPrefix)))
+	}
+	return lines
+}
+
 // armsLines is what a gate's first half prints: a line for each row, then a remedy for each that failed, or
 // the rows the lead owes and the worklist, then the line that ends the run. rerun is the command that runs
 // the gate again.
@@ -213,6 +223,7 @@ func armsLines(gate string, o armsOutcome, rerun string) (lines []string) {
 	for _, r := range o.Rows {
 		lines = append(lines, oneLine(fmt.Sprintf("%s%s %s examined=%s evidence=%s %s", record.LookGateResult, r.ID, r.Result, r.Examined, r.Evidence, r.Message)))
 	}
+	lines = append(lines, armsReused(o)...)
 	tally := fmt.Sprintf("pass=%d fail=%d skip=%d pending=%d", armsCount(o.Rows, resPass), armsCount(o.Rows, resFail),
 		armsCount(o.Rows, resSkip), armsCount(o.Rows, resPending))
 	if o.Exit != 0 {

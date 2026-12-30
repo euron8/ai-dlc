@@ -12,6 +12,17 @@ type Recorded struct {
 	Status string // RecordAppended, RecordMoved or RecordNotRecorded
 	Reason string // why no row was written; "" when one was
 	Have   string // with RecordMoved: the sha256 on disk
+	// Placed is the place of the file of a tool's write that left no row, for a caller that needs it too; nil when the
+	// recorder did not look for one, or when the call answers an error.
+	Placed *RecordedPlace
+}
+
+// RecordedPlace is ReviewLocate's answer about one file: its place, or in Err why it has none. A git that did not start or
+// did not end, or that failed where a .git stands above the file, gives no such answer: that is RecordTool's own error.
+type RecordedPlace struct {
+	File  string // the file as it was asked about: another spelling is another question
+	Place ReviewPlace
+	Err   error
 }
 
 func notRecorded(format string, a ...any) Recorded {

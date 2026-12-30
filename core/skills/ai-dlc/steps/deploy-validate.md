@@ -149,16 +149,19 @@ that triggers one.
 unit with changed paths in the sprint diff, the lead MUST prove the
 just-built artifact is the one actually running before smoke tests run.
 
-<!-- {running_digest_command}: read the CONTENT DIGEST of the artifact
-     currently running in the target environment (e.g. the image digest
-     of a running container/task, a build hash from a version endpoint).
-     If your deploy model has NO queryable running artifact (static site,
-     serverless function, published library), you have no digest to read:
-     skip the digest equality check and assert freshness via the
-     fallback below (rollout/publish timestamp > merge timestamp). -->
+**The command that reads the running digest is the project's.** Take it from the
+`Running digest command` line of the operations protocol §2 reads. Where that line
+is absent or unfilled, find the read-only command that prints the content digest of
+the running artifact (the image digest of a running container or task, a build hash
+from a version endpoint) from that protocol and the deploy tooling, and record the
+command in the gate log. Read the digest of each changed unit on its own. Use the
+no-digest fallback below only for a unit that exposes no running artifact to query
+(static site, serverless function, published library); where the line says `none` and
+a unit does expose one, treat the line as absent. Never pass `none` to
+`deploy freshness`.
 
 1. Read the CONTENT DIGEST of the artifact currently running in the
-   target environment ({running_digest_command}).
+   target environment with that command.
 2. It MUST equal the content digest of the artifact just built and
    pushed for this sprint; also confirm the rollout/start timestamp is
    newer than the merge.
@@ -171,7 +174,7 @@ does not vacuously pass: assert freshness on the rollout/publish
 timestamp instead — it MUST be newer than the sprint merge — and record
 in the gate log that no digest was available.
 
-For each changed unit run `scripts/ai-dlc/go/ai-dlc deploy freshness <unit> <built-digest> <running-digest> <rollout-epoch> <merge-epoch>` with the digest read by `{running_digest_command}`; its `FAIL freshness` line is the gate's FAIL. Exit 2 judged nothing and is no pass: correct the value it names and re-run.
+For each changed unit that has a running digest run `scripts/ai-dlc/go/ai-dlc deploy freshness <unit> <built-digest> <running-digest> <rollout-epoch> <merge-epoch>` with the digest that command read; its `FAIL freshness` line is the gate's FAIL. Exit 2 judged nothing and is no pass: correct the value it names and re-run.
 
 **Freshness MUST be asserted on the running-artifact CONTENT DIGEST (or,
 in the fallback, the rollout timestamp), never on a re-pointable
@@ -313,11 +316,16 @@ job/queue completion records — whatever records the system doing
 its job) and verify the deployed feature has actually executed its
 function.
 
-<!-- {function_verification_command}: A read-only probe of your
-     production work-execution telemetry. Examples:
-     - count rows in an execution/audit log table since deploy
-     - query a processed-work or completion-event metric
-     - grep production logs for completion events on the changed path -->
+**The probe is the project's.** Take it from the `Function verification command`
+line of the operations protocol §2 reads, and narrow it to the changed path and the
+time since the deploy. Where that line is absent, unfilled or `none`, find a read-only probe
+of the work-execution telemetry from that protocol and the deployed system, and
+record the command in the gate log:
+- count rows in an execution/audit log table since deploy
+- query a processed-work or completion-event metric
+- grep production logs for completion events on the changed path
+
+Judge what the probe reads:
 
 - Expected work appears in the telemetry → PASS.
 - Attempts present with zero successes, or expected activity

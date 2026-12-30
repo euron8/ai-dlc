@@ -46,7 +46,7 @@ type frameProject struct {
 
 func newFrameProject(t *testing.T, installed, bare bool) *frameProject {
 	t.Helper()
-	tr := newTree(t)
+	tr := newEmptyTree(t)
 	dir := filepath.Join(filepath.Dir(tr.src), "project")
 	goTree := filepath.Join(dir, "core", "scripts", "go")
 	marker := filepath.Join(dir, "core", "skills", "ai-"+"dlc")
@@ -69,6 +69,7 @@ func newFrameProject(t *testing.T, installed, bare bool) *frameProject {
 		t.Fatal(err)
 	}
 	if !bare {
+		tr.copyModule()
 		if err := os.WriteFile(filepath.Join(tr.src, "internal", "hooks", "zz_join_attach.go"), []byte(frameAttachSource), 0o644); err != nil {
 			t.Fatal(err)
 		}

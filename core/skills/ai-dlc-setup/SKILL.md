@@ -76,8 +76,10 @@ If no argument was provided, run the project scan (Step 1) and check
 for remaining template variables:
 
 ```bash
-grep -rn '{[a-z_]*}' .claude/skills/ai-dlc/ .claude/team-roles/ CLAUDE.md QUICKSTART.md docs/coding-conventions.md 2>/dev/null | grep -v '{project-root}' | grep -v '<!--'
+grep -rn '{[a-z_]*}' .claude/skills/ai-dlc/ .claude/team-roles/ CLAUDE.md QUICKSTART.md docs/coding-conventions.md docs/operator-runbooks/deploy-protocol.md 2>/dev/null | grep -v '{project-root}' | grep -v '<!--'
 ```
+
+In `docs/operator-runbooks/deploy-protocol.md` count only the tokens Step 9 names.
 
 - **If template variables remain:** This is a fresh or partial install.
   Present the scan summary (Step 1) and then walk through steps 2-10
@@ -90,7 +92,7 @@ grep -rn '{[a-z_]*}' .claude/skills/ai-dlc/ .claude/team-roles/ CLAUDE.md QUICKS
   AI/DLC is already configured. What would you like to update?
 
   1. Models         — API tier and model strings
-  2. Deploy         — Deploy and smoke test commands
+  2. Deploy         — Deploy, smoke test and deploy verification commands
   3. Ownership      — Dev and QA directory ownership
   4. Operations     — Deployment infrastructure rules
   5. Launch         — Shell launch function
@@ -416,7 +418,9 @@ below and note what you find. Do NOT ask the user anything yet.
   (literal string) — if not, it was already configured
 - Check if `docs/operator-runbooks/deploy-protocol.md` still contains
   `{operations_protocol_full}` (literal string) — if the file is absent or
-  lacks it, it is the project's own and Steps 3 and 5 do not write it
+  lacks it, it is already configured or the project's own: Step 5 does not write
+  it, and Step 3 only replaces the tokens it lists and, on the user's yes,
+  adds or replaces the two deploy verification lines
 - Check if `docs/coding-conventions.md` still contains
   `{project_general_conventions}` (literal string)
 
@@ -588,6 +592,38 @@ Wait for the user's answer.
 
 Wait for the user's answer.
 
+> **Which command prints the content digest of the build that is running now?**
+> (Read-only. It proves that a deploy replaced the running build. It prints one
+> digest, in the form your build reports it. With several deployable units,
+> write `<unit>` where the unit's name goes, or give one command per unit.
+> Answer `none` only if no unit has a running build to query, such as a static
+> site, a serverless function or a published library.)
+>
+> Detected: [what you found, or "nothing detected"]
+>
+> Examples:
+> - `docker inspect --format '{{.Image}}' <unit>`
+> - `kubectl get pods -l app=<unit> -o jsonpath='{.items[*].status.containerStatuses[0].imageID}' | tr ' ' '\n' | sed 's/.*@//' | sort -u`
+> - `curl -sf https://your-app.com/version`
+> - `none`
+
+Wait for the user's answer.
+
+> **Which command shows that the deployed system has done its work?**
+> (Read-only. It reads the record of completed work, not a health check.)
+>
+> Detected: [what you found, or "nothing detected"]
+>
+> Examples:
+> - `psql "$DATABASE_URL" -c "select count(*) from job_runs where finished_at > now() - interval '1 hour'"`
+> - `docker logs --since 1h worker | grep -c 'job completed'`
+
+Wait for the user's answer. When it is `none`, ask where the system records
+completed work, and build the command from that. When the user can name no such
+record, delete the `Function verification command` line with its comment from
+the file below, or add none, and tell the user that the deploy step then looks
+for a probe at every deploy.
+
 Replace in these files:
 
 **`CLAUDE.md`:**
@@ -598,6 +634,20 @@ Replace in these files:
 these tokens):
 - `{deploy_command}` (in the Deployment Commands section)
 - `{smoke_test_command}` (in the Deployment Commands section)
+- `{running_digest_command}` (in the Deployment Verification Commands section)
+- `{function_verification_command}` (in the Deployment Verification Commands section)
+
+If that file exists and has no `Running digest command` or no
+`Function verification command` line, or has one with another command, show the
+user the lines, filled in as below. Only when the user says yes, replace a line
+that is there and add a missing one at the end of the file. If
+the file does not exist, do the same with the `## Deployment Commands` section
+of `CLAUDE.md`.
+
+```markdown
+- Running digest command: `<command, or none>`
+- Function verification command: `<command>`
+```
 
 **`.claude/skills/ai-dlc/steps/deploy-validate.md`:**
 - `{deploy_command}` (in the Deploy section)
@@ -1012,10 +1062,14 @@ Append the configured block to `docs/coding-conventions.md`.
 Run a comprehensive check for remaining template variables:
 
 ```bash
-grep -rn '{[a-z_]*}' .claude/skills/ai-dlc/ .claude/team-roles/ CLAUDE.md QUICKSTART.md docs/coding-conventions.md 2>/dev/null | grep -v '{project-root}' | grep -v '<!--'
+grep -rn '{[a-z_]*}' .claude/skills/ai-dlc/ .claude/team-roles/ CLAUDE.md QUICKSTART.md docs/coding-conventions.md docs/operator-runbooks/deploy-protocol.md 2>/dev/null | grep -v '{project-root}' | grep -v '<!--'
 ```
 
 **If matches found:**
+- In `docs/operator-runbooks/deploy-protocol.md` count only
+  `{operations_protocol_full}`, `{deploy_command}`, `{smoke_test_command}`,
+  `{running_digest_command}` and `{function_verification_command}`. Leave any
+  other match there as it is: it is the project's own text
 - Show each remaining variable to the user
 - For each, either resolve it (if you have enough context) or ask
 - Repeat the sweep until zero matches remain
@@ -1043,6 +1097,8 @@ grep -rn '{[a-z_]*}' .claude/skills/ai-dlc/ .claude/team-roles/ CLAUDE.md QUICKS
 ### Deployment
 - Deploy: `[command]`
 - Smoke test: `[command]`
+- Running digest: `[command, or none]`
+- Function verification: `[command, or "looked for at every deploy"]`
 
 ### Ownership
 - Dev: [directories]

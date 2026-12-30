@@ -75,7 +75,8 @@ func joinGitHistory(w base.World, dir string, named bool, git func(args ...strin
 	return false, fault
 }
 
-// joinNoRepository: no directory from dir up holds a repository.
+// joinNoRepository: no directory from dir up holds a repository. It walks as record.RepositoryAbove does and keeps a walk
+// of its own for its words: fault names the directory or the entry that could not be looked at.
 func joinNoRepository(w base.World, dir string) (none bool, fault string) {
 	real, err := base.PhysicalPath(w.FS, w.Cwd, dir)
 	if err != nil {

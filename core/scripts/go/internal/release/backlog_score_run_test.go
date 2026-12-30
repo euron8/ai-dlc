@@ -458,7 +458,6 @@ func TestBacklogScoreReason(t *testing.T) {
 		{127, gone(was), "bash " + was, old, "driver-absent/DRIVER-REMOVED"},
 		{127, gone(was), "bash " + was, now, "EXCLUDED-DRIVER-ABSENT-AT-BASE"},
 		{127, gone(was), "bash " + was, "", "driver-absent/DRIVER-ABSENT-UNRESOLVED-BASE"},
-		{127, gone(was), "bash " + was, "no-such-commit", "driver-absent/DRIVER-ABSENT-UNRESOLVED-BASE"},
 		{127, gone("tools/../" + was), "bash tools/../" + was, now, "driver-absent/DRIVER-REMOVED"},
 		{1, gone(was), "bash -e " + was, old, "driver-absent/DRIVER-REMOVED"},
 		{1, gone(was), "bash " + was, old, ""},
@@ -467,8 +466,8 @@ func TestBacklogScoreReason(t *testing.T) {
 		{127, gone("VERSION"), "bash VERSION", old, ""},
 		{127, gone(was), "cd tools && bash " + was, old, ""},
 	} {
-		if got := backlogScoreReason(w, c.exit, []byte(c.stderr), w.Root, c.receipt, c.base); got != c.want {
-			t.Errorf("exit %d, %s, base %q: %q, want %q", c.exit, c.receipt, c.base, got, c.want)
+		if got, err := backlogScoreReason(w, c.exit, []byte(c.stderr), w.Root, c.receipt, c.base); err != nil || got != c.want {
+			t.Errorf("exit %d, %s, base %q: %q %v, want %q", c.exit, c.receipt, c.base, got, err, c.want)
 		}
 	}
 }

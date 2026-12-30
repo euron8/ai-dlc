@@ -222,18 +222,23 @@ func recordToolReview(w base.World, p place, file string, t ToolWrite) (Recorded
 	if unresolved {
 		return Recorded{}, err
 	}
+	missed := func(format string, a ...any) (Recorded, error) {
+		rec := notRecorded(format, a...)
+		rec.Placed = &RecordedPlace{File: file, Place: loc, Err: err}
+		return rec, nil
+	}
 	if err != nil {
-		return notRecorded("%v", err), nil
+		return missed("%v", err)
 	}
 	if !SealedReview(loc.Rel) || loc.storedOnly {
-		return notRecorded("%s is not under seal", t.FilePath), nil
+		return missed("%s is not under seal", t.FilePath)
 	}
 	data, have, _, err := hashFile(w, loc.File)
 	if err != nil {
 		return Recorded{}, err
 	}
 	if have == "" {
-		return notRecorded("%s is not a file that is there", file), nil
+		return missed("%s is not a file that is there", file)
 	}
 	rel, top := loc.asked()
 	return appendRow(p, toolSeal(rel, top, t, have, reviewBodyHash(data)))

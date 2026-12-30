@@ -72,11 +72,22 @@ func writeSealMissed(w base.World, t seal.ToolWrite, rec seal.Recorded, failed e
 		if !strings.HasPrefix(file, "/") {
 			file = w.Root + "/" + file
 		}
-		loc, err := seal.ReviewLocate(w, file)
-		if err != nil {
-			return err
+		// The recorder's answer from git is used when it is about this file in this spelling. git is asked again only
+		// when the recorder did not ask it, or asked about another spelling: a relative path where the root is reached
+		// through a link, and the feedback prints the spelling made here. An error handed on is no failure that is kept
+		// (docs/go-unit-standards.md 3.6). Either git named no worktree and no .git stands above the file, whatever exit
+		// git ended with, or what git named, or the path itself, does not place the file; the recorder has already
+		// answered by that. A git that did not start or did not end, and one that failed where a .git stands above the
+		// file, is RecordTool's own error, returned above.
+		placed := rec.Placed
+		if placed == nil || placed.File != file {
+			loc, err := seal.ReviewLocate(w, file)
+			placed = &seal.RecordedPlace{File: file, Place: loc, Err: err}
 		}
-		if !seal.SealedReview(loc.Rel) {
+		if placed.Err != nil {
+			return placed.Err
+		}
+		if !seal.SealedReview(placed.Place.Rel) {
 			return nil
 		}
 	}

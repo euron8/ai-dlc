@@ -198,14 +198,14 @@ func backlogTextShaRule(r *backlogRun, _ []backlogTextSpan) backlogVerdict {
 			}
 			seen[s.Sha] = true
 			why := ""
-			full := backlogGit(r.W, r.L.Top, "rev-parse", "--verify", "--quiet", s.Sha+"^{commit}")
-			if full.Err != nil {
-				return fail(fmt.Errorf("git could not be run: %v", full.Err))
+			full, is, err := backlogCommit(r.W, r.L.Top, s.Sha)
+			if err != nil {
+				return fail(err)
 			}
-			if full.Exit != 0 || !strings.HasPrefix(string(full.Stdout), s.Sha) {
+			if !is || !strings.HasPrefix(full, s.Sha) {
 				why = "does not name a commit"
 			} else {
-				anc := backlogGit(r.W, r.L.Top, "merge-base", "--is-ancestor", strings.TrimRight(string(full.Stdout), "\n"), r.Base)
+				anc := backlogGit(r.W, r.L.Top, "merge-base", "--is-ancestor", full, r.Base)
 				if anc.Err != nil || anc.Exit > 1 {
 					return fail(fmt.Errorf("whether %s is on %s could not be asked: %s", s.Sha, r.Base, strings.TrimRight(string(anc.Stderr), "\n")))
 				}

@@ -122,6 +122,11 @@ type Cmd struct {
 	// OwnGroup true: with a terminal it is not lent, the command is started as one with a limit is, in a group of its own and kept from
 	// the terminal, so that a signal to this process ends everything in that group, and a question fails at once.
 	OwnGroup bool
+	// EndsOwn true: the command, or a child of it, ends commands of its own when it is signalled, as a test program does. When a signal ends this process
+	// what is left of the command's group gets time for that, until lateKill, also when the command itself has ended; without it the KILL comes
+	// after the grace, and at once when the command has ended. A Timeout or an Idle that passes stops it as any other. It is read for a command in a group of
+	// its own: OwnGroup makes sure of one.
+	EndsOwn bool
 }
 
 // GroupSignals is Cmd.Group. A shell script is in the group of the commands it runs, so a command that signals its group

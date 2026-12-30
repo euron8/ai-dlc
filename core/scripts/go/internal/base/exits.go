@@ -30,6 +30,7 @@ type Exits struct {
 	running   []int                 // the process group of every command the verb started and has not waited for; for one in alone, minus its number
 	alone     map[int]func(sig int) // signals one command that is in this process's own group, and nothing once it was waited for
 	outlast   []int                 // those of running that a TERM or an INT does not stop (Cmd.Outlast)
+	endsOwn   []int                 // those of running that get until lateKill to end by themselves (Cmd.EndsOwn)
 	holdINT   int                   // the commands that have not ended and whose end decides what an INT to this process does
 	ints      int                   // the INTs that came while one did
 	watcher   groupWatcher          // of this process's own group
@@ -186,6 +187,13 @@ func (e *Exits) finish(groups ...int) (signalled bool) {
 	return false
 }
 
+// late is whether a listed command gets until lateKill.
+func (e *Exits) late(listed int) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Contains(e.endsOwn, listed)
+}
+
 // ended takes a command's process group out: nothing of it is left.
 func (e *Exits) ended(pgid int) {
 	e.mu.Lock()
@@ -198,6 +206,7 @@ func (e *Exits) drop(pgid int) {
 	e.running = slices.DeleteFunc(e.running, func(g int) bool { return g == pgid })
 	delete(e.alone, pgid)
 	e.outlast = slices.DeleteFunc(e.outlast, func(g int) bool { return g == pgid })
+	e.endsOwn = slices.DeleteFunc(e.endsOwn, func(g int) bool { return g == pgid })
 	if len(e.running) == 0 && e.idle != nil {
 		close(e.idle)
 		e.idle = nil

@@ -90,14 +90,9 @@ func checkpointContender() (int, base.World, bool) {
 	return i, w, true
 }
 
-func checkpointDeadPid(t *testing.T) int {
-	t.Helper()
-	cmd := exec.Command("true")
-	if err := cmd.Run(); err != nil {
-		t.Fatal(err)
-	}
-	return cmd.Process.Pid
-}
+// checkpointDeadPid is a pid that no process has: above the largest macOS and Linux give out, and the largest a lock's reader takes. The
+// pid of a process that has ended can be given to a later one, and a lock planted with it would then be held.
+const checkpointDeadPid = 1 << 30
 
 func checkpointPlantLock(t *testing.T, dir string, pid int) {
 	t.Helper()
@@ -122,7 +117,7 @@ func TestCheckpointManyPuts(t *testing.T) {
 		return
 	}
 	w, _ := basetest.World(t)
-	checkpointPlantLock(t, record.CheckpointLedgerLock(w, checkpointN).Dir, checkpointDeadPid(t))
+	checkpointPlantLock(t, record.CheckpointLedgerLock(w, checkpointN).Dir, checkpointDeadPid)
 	seen, looks := 0, 0
 	look := func() {
 		b, err := os.ReadFile(record.CheckpointLedgerPath(w, checkpointN))
@@ -193,7 +188,7 @@ func TestCheckpointOpenAgainstReopen(t *testing.T) {
 	w, _ := basetest.World(t)
 	checkpointPlant(t, w, "LEFT", checkpointN+"\tb\ta\n")
 	checkpointPlant(t, w, "STEP", "b\ts\n")
-	checkpointPlantLock(t, record.CheckpointMarkersLock(w).Dir, checkpointDeadPid(t))
+	checkpointPlantLock(t, record.CheckpointMarkersLock(w).Dir, checkpointDeadPid)
 	checkpointContend(t, "TestCheckpointOpenAgainstReopen", w.Root, func() {
 		if state, _, err := record.CheckpointBusy(w); state == record.CheckpointIdle || err != nil {
 			t.Fatalf("a gate was under way throughout; busy said %q %v", state, err)

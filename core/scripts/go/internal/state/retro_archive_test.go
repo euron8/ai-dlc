@@ -137,6 +137,62 @@ func TestRetroArchiveVerb(t *testing.T) {
 	}
 }
 
+// A SUPPRESSED entry stays in the escalation file, whatever its lifetime: no metrics file is here, so none of these
+// is in force.
+func TestRetroArchiveSuppressed(t *testing.T) {
+	basetest.Beside(t)
+	k := retroNew(t)
+	paths := record.DecPendingPaths(k.w)
+	pending, archive := strings.TrimPrefix(paths[0], k.w.Root+"/"), strings.TrimPrefix(paths[1], k.w.Root+"/")
+	status := func(s string) string { return "**Status:** " + s + "\n" }
+	fields := "**Suppresses:** [core] 7 — a check\n**Expires after:** 1 gates\n**Operator authorization:** 2026-01-02T03:04:05Z | \"go past check seven for now\"\n"
+	done := "## E-1 2026-01-01 a\n" + status("RESOLVED") + "The SUPPRESSED entry below is another one.\n\n"
+	held := "## E-2 2026-01-02 b\n" + status("SUPPRESSED") + fields + "\n"
+	for _, c := range []struct {
+		name, live, archive, ids string
+		exit                     int
+		outcome, prints          string
+		keep, arch               string // after a move; a refusal leaves both files as they were
+	}{
+		{"listed second", "# P\n\n" + done + held, "", "E-1\nE-2\n", 1, "suppressed",
+			"ARCHIVE: HARD_BLOCK escalations — listed id(s) name a SUPPRESSED entry, which stays in " + pending + ": E-2 (line 7); nothing written", "", ""},
+		{"beside one that is not listed", "# P\n\n" + done + held, "", "E-1\n", 0, "moved", "moved 4 line(s)", "# P\n\n" + held, done},
+		{"a record that would travel", "## E-3 c\n" + status("RESOLVED") + "### part\n" + status("SUPPRESSED"), "", "E-3\n", 1, "suppressed", ": E-3 (line 3);", "", ""},
+		{"a record of the next entry", "## E-3 c\n" + status("RESOLVED") + "## E-4 d\n### part\n" + status("SUPPRESSED"), "", "E-3\n", 0, "moved", "moved 2 line(s)",
+			"## E-4 d\n### part\n" + status("SUPPRESSED"), "## E-3 c\n" + status("RESOLVED")},
+		{"a status below a title line", "## E-3 c\n# T\n" + status("SUPPRESSED"), "", "E-3\n", 1, "suppressed", ": E-3 (line 1);", "", ""},
+		{"another status below one", "## E-3 c\n" + status("SUPPRESSED") + "# T\n" + status("RESOLVED"), "", "E-3\n", 1, "cut-entry",
+			"ARCHIVE: HARD_BLOCK escalations — listed id(s) name an entry with a status line below a `# ` heading, which ends the entry: E-3 (line 4); nothing written", "", ""},
+		{"one that would fall to the entry above", "## E-2 b\n" + status("SUPPRESSED") + "## E-3 c\n# T\n" + status("RESOLVED"), "", "E-3\n", 1, "cut-entry", ": E-3 (line 5);", "", ""},
+		{"a title line with no status below", "## E-3 c\n" + status("RESOLVED") + "# T\nx\n", "", "E-3\n", 0, "moved", "moved 2 line(s)", "# T\nx\n", "## E-3 c\n" + status("RESOLVED")},
+		{"a status inside a line", "## E-3 c\nDecided; **Status:** SUPPRESSED\n", "", "E-3\n", 1, "suppressed", ": E-3 (line 1);", "", ""},
+		{"a status on an inline entry's line", "## E-3 c\n**[I-1]** Status: OPEN **Status:** SUPPRESSED\n", "", "E-3\n", 0, "moved", "moved 2 line(s)", "", "## E-3 c\n**[I-1]** Status: OPEN **Status:** SUPPRESSED\n"},
+		{"closed since", "## E-3 c\n" + status("SUPPRESSED") + status("RESOLVED"), "", "E-3\n", 0, "moved", "moved 3 line(s)", "", "## E-3 c\n" + status("SUPPRESSED") + status("RESOLVED")},
+		{"suppressed since", "## E-3 c\n" + status("RESOLVED") + status("SUPPRESSED"), "", "E-3\n", 1, "suppressed", ": E-3 (line 1);", "", ""},
+		{"two entries of one id", "## E-3 c\n" + status("RESOLVED") + "## E-3 again\n" + status("SUPPRESSED") + "## (E-3) once more\n" + status("SUPPRESSED"), "", "E-3\n", 1, "suppressed", ": E-3 (line 3), E-3 (line 5);", "", ""},
+		{"the same in both files", held, held, "E-2\n", 1, "suppressed", ": E-2 (line 1);", "", ""},
+		{"not the same in both", held + "more\n", held, "E-2\n", 1, "suppressed", ": E-2 (line 1);", "", ""},
+		{"in the archive only", done, held, "E-2\n", 0, "nothing", "already archived in " + archive + ": E-2", done, held},
+		{"entries that cannot be told apart", done + "\x01\n", "", "E-1\n", 2, "", "line 5 holds the control byte 0x01", "", ""},
+		{"nor need be", done + "\x01\n", held, "E-2\n", 0, "nothing", "already archived", done + "\x01\n", held},
+	} {
+		k.put(pending, c.live)
+		k.put(archive, c.archive)
+		k.put("ids", c.ids)
+		k.want(c.name, c.exit, c.outcome, RetroArchiveEscalations, []string{"ids"}, c.prints)
+		if c.exit != 0 {
+			c.keep, c.arch = c.live, c.archive
+		}
+		if l, a := k.get(pending), k.get(archive); l != c.keep || a != c.arch {
+			t.Errorf("%s: live %q archive %q", c.name, l, a)
+		}
+	}
+	// The carry-over backlog knows no such status.
+	k.put(retroBacklogRel(), "## CO-1 a\n"+status("SUPPRESSED"))
+	k.put("ids", "CO-1\n")
+	k.want("the backlog", 0, "moved", RetroArchiveBacklog, []string{"ids"}, "moved 2 line(s)")
+}
+
 // writeFS runs a step right after the live file is read, as another writer would.
 type writeFS struct {
 	base.FS

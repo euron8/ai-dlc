@@ -61,9 +61,10 @@ type armsRun struct {
 	values  rowValues
 	plan    record.GateslicePlanResult
 	exts    []armsExt
-	calls   map[string][][]string // the argument lists of each row that runs
-	early   map[string]answer     // the rows whose answer is known before anything runs
-	stage   string                // where the rows' output is kept, from the root
+	reused  []record.GatesliceExtCheck // the project's checks that have the number of a core row, and no row
+	calls   map[string][][]string      // the argument lists of each row that runs
+	early   map[string]answer          // the rows whose answer is known before anything runs
+	stage   string                     // where the rows' output is kept, from the root
 	preDone bool
 	pre     *answer // the answer of a row that skips before spec adoption; nil when the sprint is past it
 }
@@ -82,7 +83,7 @@ func armsWith(w base.World, ask armsAsk, g GateRows, known map[string]ruleFunc) 
 		return armsOutcome{Exit: 2, Why: err.Error()}
 	}
 	if armsCount(rows, resFail) > 0 {
-		return armsOutcome{Exit: 1, Rows: rows}
+		return armsOutcome{Exit: 1, Rows: rows, Reused: r.reused}
 	}
 	o, err := r.open(now, rows)
 	if err != nil {
@@ -113,7 +114,7 @@ func (r *armsRun) ready() (err error) {
 		return err
 	}
 	var refused string
-	if r.exts, refused = armsExtensions(r.gate, r.plan.ExtensionChecks); refused != "" {
+	if r.exts, r.reused, refused = armsExtensions(r.gate, r.plan.ExtensionChecks); refused != "" {
 		return errors.New(refused)
 	}
 	if r.stories, err = armsStories(r.w, r.ask); err != nil {
@@ -447,11 +448,11 @@ func (r *armsRun) runTheirs(e armsExt, home string) (answer, error) {
 // another gate has opened, and it writes nothing at a nonce that has a gate already: another run of the same second.
 // When a write fails, what was written is taken away and the marker is what it was.
 func (r *armsRun) open(now time.Time, rows []armsRow) (o armsOutcome, err error) {
-	o = armsOutcome{Rows: rows, Nonce: r.gate.Type + "-" + now.Format("20060102T150405Z")}
+	o = armsOutcome{Rows: rows, Reused: r.reused, Nonce: r.gate.Type + "-" + now.Format("20060102T150405Z")}
 	rec := record.GateRun{AdjudRun: record.AdjudRun{Gate: r.gate.ID, GateType: r.gate.Type, Sprint: r.ask.Sprint, Step: r.ask.Step,
 		Nonce: o.Nonce, TS: now.Format("2006-01-02T15:04:05Z"), Stories: r.stories}}
-	for _, c := range r.plan.ExtensionChecks {
-		rec.Ext = append(rec.Ext, record.GateRunExt{ID: c.ID, Entry: c.Entry})
+	for _, e := range r.exts {
+		rec.Ext = append(rec.Ext, record.GateRunExt{ID: e.Row.ID, Entry: e.Entry})
 	}
 	for _, row := range rows {
 		rec.Rows = append(rec.Rows, record.GateRunRow{ID: row.ID, Kind: row.Kind, Result: row.Result, Examined: row.Examined, Evidence: row.Evidence, Message: row.Message})

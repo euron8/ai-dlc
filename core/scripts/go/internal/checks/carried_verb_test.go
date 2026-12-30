@@ -266,7 +266,7 @@ func TestCarriedNoHistoryBinds(t *testing.T) {
 	b.want("no repository", 1, "", "has no carried: line", out+"/p1.md", out+"/p2.md")
 	run := b.w.Run
 	b.w.Run = func(c base.Cmd) base.Out { return base.Out{Err: os.ErrNotExist} }
-	b.want("no git", 1, "", "has no carried: line", carriedP1, carriedP2)
+	b.want("a git that does not start", 2, "", "does not say which repository", carriedP1, carriedP2)
 	b.w.Run = run
 }
 

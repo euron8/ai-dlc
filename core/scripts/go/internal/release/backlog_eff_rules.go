@@ -171,10 +171,10 @@ func backlogEffTreeOf(r *backlogRun) backlogEffTree {
 		},
 		Touched: func(path, phrase string) (bool, error) {
 			out := backlogGit(r.W, r.L.Top, "-c", "log.follow=false", "--literal-pathspecs", "log", "-S"+phrase, "--oneline", "-1", r.MergeBase+"..HEAD", "--", path)
-			if out.Err != nil {
-				return false, fmt.Errorf("the history of %s cannot be read: %v", path, out.Err)
+			if out.Err != nil || out.Exit != 0 { // a phrase that no commit touched is exit 0 and no line
+				return false, fmt.Errorf("the history of %s cannot be read%s", path, base.GitSaid(out))
 			}
-			return out.Exit == 0 && len(out.Stdout) > 0, nil
+			return len(out.Stdout) > 0, nil
 		},
 	}
 }

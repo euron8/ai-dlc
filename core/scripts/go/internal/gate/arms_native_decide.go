@@ -204,18 +204,23 @@ type armsExt struct {
 }
 
 // armsExtensions is the rows the project's extensions add to a gate, in order. refused is a check no gate can
-// be run with: one that arms a check of ours.
-func armsExtensions(g GateRows, checks []record.GatesliceExtCheck) (exts []armsExt, refused string) {
+// be run with: one that arms a check of ours. reused is the checks with the number of one of ours and no arm: they
+// get no row, and the row of that number stays ours.
+func armsExtensions(g GateRows, checks []record.GatesliceExtCheck) (exts []armsExt, reused []record.GatesliceExtCheck, refused string) {
 	ours, first := map[string]bool{}, map[string]string{}
 	for _, r := range g.Rows {
 		ours[r.ID] = true
+	}
+	for _, id := range g.Beside {
+		ours[id] = true
 	}
 	for _, c := range checks {
 		armed := c.Arm != "" || c.ArmError != ""
 		if ours[c.ID] {
 			if armed {
-				return nil, fmt.Sprintf("extension check %s (%s) carries a GATE_ARM line but its id is a core row of %s", c.ID, base.ShownName(c.Entry), g.ID)
+				return nil, nil, fmt.Sprintf("extension check %s (%s) carries a GATE_ARM line but its id is a core row of %s", c.ID, base.ShownName(c.Entry), g.ID)
 			}
+			reused = append(reused, c)
 			continue
 		}
 		e := armsExt{Row: Row{ID: c.ID, Kind: KindScript, Skips: c.Skip}, Entry: c.Entry, Line: c.ArmLine}
@@ -259,7 +264,7 @@ func armsExtensions(g GateRows, checks []record.GatesliceExtCheck) (exts []armsE
 		}
 		exts = append(exts, e)
 	}
-	return exts, ""
+	return exts, reused, ""
 }
 
 // armsDefaultHome is where a project keeps its own arms when no manifest says: the one the shipped manifest names.

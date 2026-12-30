@@ -14,12 +14,12 @@ const closeShell = "." + "sh"
 // hook exports them, and a git that obeyed them would answer about the repository being pushed.
 var closeGitUnset = base.GitVars()
 
-// closeGit runs git in dir; an empty dir is where the caller stands.
+// closeGit runs git in dir, with its words untranslated; an empty dir is where the caller stands.
 func closeGit(w base.World, dir string, args ...string) base.Out {
 	if dir == "" {
 		dir = w.Cwd
 	}
-	return w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git"}, args...), Unset: closeGitUnset})
+	return w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git"}, args...), Env: []string{"LC_ALL=C"}, Unset: closeGitUnset})
 }
 
 // closeLook looks at paths and keeps the first thing that kept one from being looked at. Nothing is at a path

@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -543,7 +544,9 @@ func TestCloseCycleCommitsGitFails(t *testing.T) {
 		{"log", base.Out{Err: base.ErrTimeout}, "list the commits"},
 		{"log", base.Out{Stdout: []byte(closeCycleShaA + " \xff\n")}, "not UTF-8 text"},
 		{"--abbrev-ref", base.Out{Exit: 128}, "name the branch checked out"},
-		{"cat-file", base.Out{Err: base.ErrTimeout}, "look for commit"},
+		{"cat-file", base.Out{Err: base.ErrTimeout}, "look for the commits"},
+		{"cat-file", base.Out{Exit: 128, Stderr: []byte("bad object\n")}, "bad object"},
+		{"cat-file", base.Out{}, "look for the commits"},
 	} {
 		x.w.Run = func(cmd base.Cmd) base.Out {
 			if cmd.Argv[1] == c.word || len(cmd.Argv) > 2 && cmd.Argv[2] == c.word {
@@ -553,4 +556,83 @@ func TestCloseCycleCommitsGitFails(t *testing.T) {
 		}
 		x.want(2, "", c.says)
 	}
+}
+
+// Where the range gives no answer the two names are looked up: git says that a name leads to no commit, or it fails.
+func TestCloseCycleCommitsNames(t *testing.T) {
+	basetest.Beside(t)
+	x := closeCycleWorld(t, "ai-dlc/feature/sprint-3")
+	x.commit(closeCycleThree("Sprint 3 brief")...)
+	x.log(closeCycleSec("3", "Brief", 3, ""))
+	x.git("branch", "other")
+	// An id that names a tree is no commit that the log can cite.
+	id := func(rev string) string {
+		return strings.TrimSpace(string(x.w.Run(base.Cmd{Dir: x.w.Root, Argv: []string{"git", "rev-parse", rev}}).Stdout))
+	}
+	ids := []string{id("HEAD"), id("HEAD^{tree}"), closeCycleShaA}
+	got, o, ok := closeCycleThere(x.w, ids)
+	if !ok || !got[ids[0]] || got[ids[1]] || got[ids[2]] {
+		t.Errorf("commit, tree, nothing: %v %v %+v, want true, false, false", got, ok, o)
+	}
+	run := x.w.Run
+	x.w.Run = func(c base.Cmd) base.Out { o := run(c); o.Exit = 128; return o }
+	if _, _, ok := closeCycleThere(x.w, ids); ok {
+		t.Error("a git that failed after its last line is an answer")
+	}
+	x.w.Run = func(base.Cmd) base.Out { return base.Out{} }
+	if got, _, ok := closeCycleThere(x.w, ids[:1]); ok && got[ids[0]] {
+		t.Error("an empty line is a commit")
+	}
+	x.w.Run = run
+	// A short id in a directory of objects that git may not open is not known to be none.
+	shut := x.w.Root + "/.git/objects/" + ids[0][:2]
+	if err := os.Chmod(shut, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got, o, ok := closeCycleThere(x.w, []string{ids[0][:8]}); ok {
+		t.Errorf("objects that cannot be read: %v %+v", got, o)
+	}
+	x.want(2, "", "could not count the commits", ids[0][:8])
+	if err := os.Chmod(shut, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	x.w.Run = func(c base.Cmd) base.Out {
+		o := run(c)
+		o.Stderr = []byte("error: unable to open object pack directory: /x: Permission denied\n")
+		return o
+	}
+	if got, o, ok := closeCycleThere(x.w, []string{closeCycleShaA}); ok {
+		t.Errorf("nothing found, and objects that cannot be read: %v %+v", got, o)
+	}
+	if got, o, ok := closeCycleThere(x.w, ids[:1]); !ok || !got[ids[0]] {
+		t.Errorf("a commit that is found beside a store that cannot be read: %v %+v", got, o)
+	}
+	x.w.Run = run
+	// A damaged object is not missing.
+	bad := x.w.Root + "/.git/objects/" + closeCycleShaA[:2] + "/" + closeCycleShaA[2:]
+	if err := errors.Join(os.MkdirAll(filepath.Dir(bad), 0o755), os.WriteFile(bad, nil, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	if got, o, ok := closeCycleThere(x.w, []string{closeCycleShaA}); ok {
+		t.Errorf("a damaged object: %v %+v", got, o)
+	}
+	if err := os.Remove(bad); err != nil {
+		t.Fatal(err)
+	}
+	x.want(1, "no-commits", "'nosuch' names no commit", "nosuch")
+	open := x.w
+	x.w = errorsGit(errorsGit(open, "log --format"), "rev-list")
+	x.want(2, "", "could not count the commits")
+	x.w = errorsGit(x.w, "rev-parse --verify")
+	x.want(2, "", "could not count the commits", "nosuch")
+	if n, err := closeCycleCount(x.w, "nosuch"); err == nil {
+		t.Errorf("a name that git fails to look up has the count %q", n)
+	}
+	x.w = open
+	file := filepath.Join(x.w.Root, ".git/refs/heads/other")
+	if err := os.Chmod(file, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(file, 0o644) })
+	x.want(2, "", "could not read other", "other")
 }

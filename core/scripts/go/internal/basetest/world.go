@@ -45,6 +45,7 @@ type Control struct {
 	stdin  *bytes.Buffer
 	stdout *lockedBuffer
 	stderr *lockedBuffer
+	out    func() // takes the World off the list of those whose commands end with this process (ending.go)
 }
 
 type lockedBuffer struct {
@@ -163,10 +164,12 @@ func worldOf(t *testing.T, root string, cfg config, above ...string) (base.World
 	t.Helper()
 	home := t.TempDir() // beside the root, never in it; it goes after what a verb left for its exit has run
 	exits := base.NewExits()
+	out := func() {}
 	t.Cleanup(func() {
 		for _, p := range exits.Run() {
 			t.Errorf("panic at exit: %s", p)
 		}
+		out()
 	})
 	if own, err := filepath.EvalSymlinks(filepath.Dir(home)); err == nil {
 		above = append(above, own)
@@ -175,6 +178,7 @@ func worldOf(t *testing.T, root string, cfg config, above ...string) (base.World
 	if err != nil {
 		t.Fatalf("basetest: %v", err)
 	}
+	out = c.out
 	return w, c
 }
 
@@ -245,7 +249,9 @@ func worldOver(root, home string, cfg config, exits *base.Exits, judge func(func
 		Stdout: c.stdout,
 		Stderr: c.stderr,
 	}
-	return judgeExits(w.WithExits(exits), judge), c, nil
+	w = judgeExits(w.WithExits(exits), judge)
+	c.out = running.add(w)
+	return w, c, nil
 }
 
 // judgeExits is w whose exit functions, and those that they add, are handed a World with a judged Run: package base gives them a Run of its own.

@@ -328,7 +328,10 @@ func (t *backlogTracer) first(e backlogEntry) (o *backlogTraceOne, traced bool, 
 	if moved, _ := t.readAfter(control, mark); moved {
 		return refuse("must-miss")
 	}
-	member, _ := t.s.noAnswer(tree, o.text, out)
+	member, _, err := t.s.noAnswer(tree, o.text, out)
+	if err != nil {
+		return nil, false, err
+	}
 	if member != "" {
 		// A receipt that measures nothing while it is traced is believed only when it measures nothing, for
 		// the same reason, run as every other rule runs it.
@@ -336,7 +339,11 @@ func (t *backlogTracer) first(e backlogEntry) (o *backlogTraceOne, traced bool, 
 		if err != nil {
 			return nil, false, err
 		}
-		if again, _ := t.s.noAnswer(tree, o.text, plain); again != member || plain.Exit != out.Exit {
+		again, _, err := t.s.noAnswer(tree, o.text, plain)
+		if err != nil {
+			return nil, false, err
+		}
+		if again != member || plain.Exit != out.Exit {
 			return refuse("traced-run-differs")
 		}
 	}
@@ -402,7 +409,10 @@ func (t *backlogTracer) removed(o *backlogTraceOne, name string, paths []string)
 		return backlogTraceRow{}, err
 	}
 	// A removal stands for a rename inside a release: the commit before it is what is asked about the script.
-	why := backlogScoreReason(t.w, out.Exit, out.Stderr, tree, o.text, t.s.r.Head)
+	why, err := backlogScoreReason(t.w, out.Exit, out.Stderr, tree, o.text, t.s.r.Head)
+	if err != nil {
+		return backlogTraceRow{}, err
+	}
 	row := backlogTraceRow{Guarded: why != "", Label: o.e.Label, Path: name, Exit: out.Exit, Why: why}
 	if why == "" {
 		row.Why = "-"

@@ -19,6 +19,81 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1541.0] - 2026-12-30
+
+### The installer's test commits, clones and checks out half as many files of the Go module (BL-1595)
+
+- `TestInstallJoin` commits the installed project and makes a clone and a second worktree of it. The commit no longer holds the Go module's own tests and their data, 1,485 of its 2,859 files, so 2,970 files fewer are written in the two trees, counted on 0.1539.0. The project itself is still compared with all 2,859.
+- No longer shown: that git takes those test files into a commit, and brings them into a clone and a worktree unchanged.
+- No time was measured, and the package can still come near Go's ten-minute limit when the computer is busy.
+- For work on ai-dlc itself; nothing changes in a project that uses it.
+
+### The tests of the launcher and the hooks copy 60% fewer files of the Go module (BL-1595)
+
+- Each of these tests makes its own copy of the Go module. The copy no longer holds the module's own tests and their data, which go into no program, and five test projects that never used the copy no longer get one.
+- By count, these copies come to 32,976 files (231 MB) in one run of the package, in place of 82,911 (674 MB). Counted on 0.1539.0. No time was measured; the push that delivers this records it.
+- None of these tests loses a check. Still open: the package can come near Go's ten-minute limit when many test runs share the computer. One prepared project for the four tests that try the installer's steps is dropped: by count it would write more files.
+- For work on ai-dlc itself; nothing changes in a project that uses it.
+
+### A test run that is stopped ends the commands its tests started (BL-1588)
+
+For work on ai-dlc itself; nothing changes in a project that uses it.
+
+- When `release go-test` or a push's Go tests are stopped, or a test program alone gets TERM, INT or HUP, the commands that the tests had started end too. Before, they had process groups of their own and could go on for minutes beside the next run.
+- A stopped run therefore ends about 2 seconds later when a test's command ignores TERM, and after 20 seconds at the latest it is killed as before.
+- One command of the terminal tests, which could loop for ever after its test program was killed, now ends with it.
+- Not covered: a test program that is killed or reaches Go's ten-minute limit, commands that a test starts without the test kit, and what a tested program itself has started in a group of its own that ignores TERM.
+
+### After a write that is not recorded, the content seal asks git once (BL-1585)
+
+- After each Write, Edit or MultiEdit the content seal records the file when it is under seal, and says so when it could not. For a file that has the form of a review shard it asks git which worktree holds the file. When it recorded nothing, it asked git the same questions again to decide whether to say so. It now decides from the first answer. This concerns a file that git's answer does not place (no worktree holds it, or it is not under the worktree's root by the names it was asked for), one that is no review shard under its worktree's root, one that is a shard only by the names the disk holds and not by those it was asked for, and one that was gone for a moment while it was being recorded.
+- While nothing changes between the two looks, the feedback and the recorded rows stay the same. If git's answer, or a name or directory on the path, changes between them, the first answer now stands. That can go either way: feedback where there was none before, or none where there was some.
+- Such a write asks git 2 questions in place of 4, or 1 in place of 2 when git's answer does not place the file. The tests count these, except for a file that is not under the worktree's root by the names it was asked for: that one is read from the code. A write that is recorded asks 2, as before. A relative path in a project whose root is reached through a link is still asked about again. How often such writes happen was not counted, and no time is claimed.
+
+### Five tests of locks and of the review merge lose a short time limit or a process number that could be reused (BL-1585)
+
+For work on ai-dlc itself; only tests change, and nothing changes in a project that uses it.
+
+- Two tests start up to twenty writers of the snapshot at once. Each writer had 90 seconds to get the lock, so on a slow machine the last one could be refused and the test failed. Each now waits an hour, longer than Go lets the package run.
+- Two tests of the gate's checkpoint planted a lock with the number of a process that had just ended. The system can give that number to a new process, and the test would then have waited for it. They now use a number that neither macOS nor Linux gives out.
+- One test of the review merge would fail when git took more than 20 seconds for one of two questions. The tests that share its set-up now let git take an hour. The program keeps its 20 seconds.
+- The same test asked git 3 or 23 times in its last part, by chance. It now asks the same number of times in each run, 3 when it was counted.
+
+No test was seen to fail for these reasons. How often package record starts `ps` still changes with the waiting; no test of the package reads that number, and it stays open in BL-1585.
+
+### A project's check that reuses a core number no longer takes over core's row at a gate (BL-1510)
+
+- An extension of `steps/gate-validation.md` can define a check with no `GATE_ARM` line and a number that a core check of the same gate has. The gate then recorded core's verdict under the project's file: in the gate log as `[ext:<file>]`, in the metrics as `extension:<file>` with that file's size, so a suppression of the core check did not match. Where the number was that of a check the adjudicator judges, `gate close` also waited for a record from the lead that nobody owes. The project's own check had no row, and nothing said so.
+- Core's row now stays core's in the gate log, the metrics, the worklist of the adjudicator and the lead's rows.
+- `scripts/ai-dlc/go/ai-dlc gate arms` prints a line for each such check, `NO-ROW check <id> of <file> ...`, with the number to give it: 24 becomes 924, H1 becomes XH1. `gate transition` prints it at implementation gate 3. The gate still opens; give the check that number and it gets its row. At implementation gate 3 the number 22, which the transition records itself, counts as that of a core row too: a check 22 with a `GATE_ARM` line is now refused there with exit 2, as the number of any core row is.
+- A gate that was opened before this update and is closed after it still has the project's file on core's row. The next gate is right.
+
+### Setup asks how to read the running digest and how to prove that a deployed feature works (BL-1509)
+
+- `/ai-dlc-setup` never asked for these two commands, so the deploy step met `{running_digest_command}` and `{function_verification_command}` unfilled. It now asks for both and writes them to `docs/operator-runbooks/deploy-protocol.md`, which is the project's own and which no update writes. A project with no running build to query answers `none`, and the step checks the rollout time.
+- The deploy step takes both commands from that file. Where a line is absent, it says how to find the command.
+- **A project that is already set up:** run `/ai-dlc-setup deploy`, or add the lines `- Running digest command:` and `- Function verification command:` to that file yourself. Where the project has no such file, put them under `## Deployment Commands` in `CLAUDE.md` and do not create the file for them: once it exists, the deploy step reads it in place of the operations rules in `CLAUDE.md`. An override of the freshness or function-verification section still applies. Both sections changed, so the update can ask for core's new text to be merged into it: keep your command in that merge.
+- **A command written into the deploy step by hand** has no place there any more. The update hands the file back for a merge, and the session names the command and the line that takes it.
+- The deploy step now says never to pass `none` to `deploy freshness`: two equal words read there as two equal digests.
+
+### A suppression can no longer be archived at retro (BL-819)
+
+- `ai-dlc retro archive-escalations` moved every entry it was given, whatever its status. A `SUPPRESSED` entry that was archived stopped covering its check, and where the check's last recorded result was a failure let through under that entry, the next gate failed Check 2t until the lead moved the entry back or, past its lifetime, filed a new one.
+- It now refuses a list that names a `SUPPRESSED` entry, in force or expired, or an entry that holds a `SUPPRESSED` record under it. It exits 1, prints `ARCHIVE: HARD_BLOCK` with the id and the line, and writes nothing, for the other listed ids too. `steps/retro.md` says what the lead does then: take the id off the list, leave the entry in `pending.md`, and run it again.
+- It also refuses, with exit 1, a listed entry with a status line below a `# ` heading. The entry ends at that heading, so the move left the line behind, where it became the status of the entry above. The line is to be moved up under the entry's own heading first.
+- Behaviour change: when `docs/escalations/pending.md` holds a listed entry and its entries cannot be told apart, because of a control byte or a no-break space, the command exits 2 and moves nothing. It used to move the entry. `check suppressions` already refuses such a file.
+- An id that only the archive holds still passes as already archived, so a suppression archived earlier does not stop a retro. `retro archive-backlog` is unchanged.
+
+### A git that fails is no longer read as "no" in eight more files (BL-1586)
+
+For a project:
+
+- The check of a sprint's commits (`check cycle-commits`) could say that a commit is not there, or that a branch has none, when git had failed. It now ends with exit 2 and git's reason. It asks for all commits that the log cites at once. An id that names a tree or a file is no longer taken for a commit.
+- The check of carried findings could take a review for one in no repository, or its history for empty, when git had failed, and then demand what does not bind that review. A gate-2 review whose short `reviewed-sha:` git could not look for could go unchecked. Both now end with exit 2 and git's reason.
+- The note written before a compaction said "(not a git repo)" or "(none)" when git had failed. It now says "(git did not answer: ...)" with the reason.
+
+For work on ai-dlc itself: the checks of the backlog at a push, and its rotation, end with git's reason when git fails. They no longer say that a commit does not exist, that a phrase was not touched, or that a script was not there at the base.
+
 ## [0.1540.0] - 2026-12-30
 
 ### Tests can share prepared git repositories, and a check refuses new ones made on the side (BL-1585)

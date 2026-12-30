@@ -3,7 +3,6 @@ package basetest
 import (
 	"fmt"
 	"os"
-	"slices"
 )
 
 // A run of `go test` that neither the push hook nor `release go-test` started is not bounded to two packages at a time.
@@ -18,7 +17,7 @@ func init() {
 
 // outOfTurn is why a test binary with these arguments and that cache does not run, or "".
 func outOfTurn(args []string, cache string) string {
-	if cache != "" || !slices.ContainsFunc(args, func(a string) bool { return a == "-test.paniconexit0" || a == "-test.paniconexit0=true" }) {
+	if cache != "" || !byGoTest(args) {
 		return ""
 	}
 	return "these tests are not started with go test itself: such a run is not bounded to two packages at a time.\n" +

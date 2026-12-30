@@ -129,6 +129,7 @@ func prepare(build func(m *Making) error, cfg config) (p *preparation, err error
 	if m.World, m.Control, err = worldOver(root, away, cfg, exits, free, p.dir); err != nil {
 		return nil, err
 	}
+	defer m.Control.out()
 	err = built(build, m)
 	for _, said := range exits.Run() {
 		err = errors.Join(err, errors.New("panic at exit: "+said))

@@ -42,6 +42,9 @@ func (r Row) atClose() bool { return r.Kind == KindScript && r.Rule == "" }
 type GateRows struct {
 	ID, Type string
 	Rows     []Row
+	// Beside is the core checks that the caller of the gate records itself, at the gate's nonce: they are no rows here,
+	// and their numbers are taken all the same.
+	Beside []string
 }
 
 // The reasons a row may skip for, besides those its rule's own unit names.
@@ -223,6 +226,9 @@ func rowsImplementation3() []Row {
 // GateImplementation3 is implementation gate 3, which the gate transition runs.
 const GateImplementation3 = "implementation-g3"
 
+// checkSpawnLedger is the core check that the transition answers at gate 3 and records beside the gate's rows.
+const checkSpawnLedger = "22"
+
 // GateTable is every gate.
 func GateTable() []GateRows {
 	return []GateRows{
@@ -230,7 +236,7 @@ func GateTable() []GateRows {
 		{ID: "story", Type: "story", Rows: rowsStory()},
 		{ID: "sprint-review", Type: "sprint-review", Rows: rowsSprintReview()},
 		{ID: "retro", Type: "retro", Rows: rowsRetro()},
-		{ID: GateImplementation3, Type: "implementation", Rows: rowsImplementation3()},
+		{ID: GateImplementation3, Type: "implementation", Rows: rowsImplementation3(), Beside: []string{checkSpawnLedger}},
 		{ID: "bug-investigation", Type: "implementation", Rows: rowsBugInvestigation()},
 	}
 }

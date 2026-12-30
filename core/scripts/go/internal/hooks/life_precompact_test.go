@@ -243,6 +243,46 @@ func TestLifePrecompact(t *testing.T) {
 	}
 }
 
+// What git was asked and did not say is written down as that, not as what it says of a project in no repository.
+func TestLifePrecompactGitFails(t *testing.T) {
+	w, _, _ := lifeRoundWorld(t)
+	want := func(name string, w base.World, branch, commit, tree string) {
+		t.Helper()
+		if s := lifeSidecarRead(w, "auto"); s.Branch != branch || s.Commit != commit || s.Tree != tree {
+			t.Errorf("%s: %q %q %q, want %q %q %q", name, s.Branch, s.Commit, s.Tree, branch, commit, tree)
+		}
+	}
+	bad, slow := w, w
+	bad.Run = func(base.Cmd) base.Out { return base.Out{Exit: 128, Stderr: []byte("fatal: bad config line 8\n")} }
+	said := "(git did not answer: fatal: bad config line 8)"
+	want("git fails", bad, said, said, said)
+	slow.Run = func(base.Cmd) base.Out { return base.Out{Err: base.ErrTimeout} }
+	said = "(git did not answer: command timed out)"
+	want("git does not end", slow, said, said, said)
+	part, run := w, w.Run // on a branch with no commit yet
+	part.Run = func(c base.Cmd) base.Out {
+		if a := strings.Join(c.Argv, " "); strings.Contains(a, " log ") || strings.Contains(a, "HEAD^{commit}") {
+			return bad.Run(c)
+		}
+		return run(c)
+	}
+	if s := lifeSidecarRead(part, "auto"); s.Branch != "main" || s.Commit != "(git did not answer: fatal: bad config line 8)" {
+		t.Errorf("git fails for the commit alone: %q %q", s.Branch, s.Commit)
+	}
+	remedGit(t, w.Root, "commit", "-q", "--allow-empty", "-m", "x")
+	file := w.Root + "/.git/refs/heads/main"
+	if err := os.Chmod(file, 0); err != nil {
+		t.Fatal(err)
+	}
+	if s := lifeSidecarRead(w, "auto"); !strings.HasPrefix(s.Commit, "(git did not answer: ") {
+		t.Errorf("a branch that cannot be read: %q", s.Commit)
+	}
+	if err := os.RemoveAll(w.Root + "/.git"); err != nil {
+		t.Fatal(err)
+	}
+	want("no repository", w, "(not a git repo)", "(none)", "(not readable)")
+}
+
 func TestLifePrecompactStandsDown(t *testing.T) {
 	for name, change := range map[string]func(w base.World, p *Payload){
 		"a teammate":        func(w base.World, p *Payload) { p.AgentID = "a-1" },

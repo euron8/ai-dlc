@@ -328,7 +328,7 @@ func TestTerminal(t *testing.T) {
 		// A shell that waits for a child may miss the interrupt key: no row that types it has one.
 		forever = `while :; do sleep 0.1; done`
 		// The command ends and leaves a child in a group of its own, which holds the output until the test's directory
-		// is removed. It says ready when the command was collected, or when the terminal is no longer the command's.
+		// is removed or this test's process, @test, is gone. It says ready when the command was collected, or when the terminal is no longer the command's.
 		leaves    = `set -m; (while `
 		collected = `kill -0 $$ 2>/dev/null`
 		// timeout has made itself a group.
@@ -337,7 +337,7 @@ func TestTerminal(t *testing.T) {
 		// The first of two commands has the terminal. It ends the second when the terminal has stopped that one.
 		first = `: > "$1/first"; until [ -e "$1/cmd.pid" ]; do sleep 0.05; done; p=$(cat "$1/cmd.pid"); ` +
 			`until case $(ps -o state= -p $p) in T*) ;; *) false;; esac; do sleep 0.05; done; kill -KILL $p`
-		holds = `; do sleep 0.05; done; ` + ready + `while [ -e "$1/ready" ]; do sleep 0.1; done) & exit 0`
+		holds = `; do sleep 0.05; done; ` + ready + `while [ -e "$1/ready" ] && kill -0 @test 2>/dev/null; do sleep 0.1; done) & exit 0`
 	)
 	for _, c := range []struct {
 		name       string
@@ -449,7 +449,7 @@ func TestTerminal(t *testing.T) {
 			}
 			cmd := exec.Command(os.Args[0], "-test.run=^$")
 			cmd.Env = append(os.Environ(), "AI_DLC_TERMINAL_CHILD="+dir, "AI_DLC_TERMINAL_PART="+part, "AI_DLC_TERMINAL_STREAMS="+c.streams,
-				"AI_DLC_TERMINAL_SCRIPT="+strings.Replace(pid+c.script, pid+"@", "", 1), "AI_DLC_TERMINAL_ON="+c.on, "AI_DLC_TERMINAL_FIRST="+first,
+				"AI_DLC_TERMINAL_SCRIPT="+strings.ReplaceAll(strings.Replace(pid+c.script, pid+"@", "", 1), "@test", strconv.Itoa(os.Getpid())), "AI_DLC_TERMINAL_ON="+c.on, "AI_DLC_TERMINAL_FIRST="+first,
 				"AI_DLC_TERMINAL_GROUP="+strconv.Itoa(int(c.group)))
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = theirs, theirs, theirs
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
@@ -526,6 +526,11 @@ func TestTerminal(t *testing.T) {
 			}
 			if c.types != "" || c.sig != 0 && !c.stays {
 				await("the command", func() bool { return there("ready") })
+				if at := os.Getenv("AI_DLC_TERMINAL_HOLD"); at != "" { // TestTerminalLeavesNoLoop ends this process here
+					os.WriteFile(at, []byte(dir+"\n"), 0o644)
+					tester, _ := strconv.Atoi(os.Getenv("AI_DLC_TERMINAL_TESTER"))
+					endWithParent(tester)
+				}
 			}
 			if c.sig != 0 {
 				p, _ := strconv.Atoi(read("program.pid"))
@@ -801,7 +806,7 @@ func TestPassOn(t *testing.T) {
 	} {
 		cmd := exec.Command("sleep", "300")
 		if c.name == "its own, stopped" { // one that handles the signal does so only when it is continued
-			cmd = exec.Command("sh", "-c", `trap "trap - TERM; kill -TERM $$" TERM; kill -STOP $$; while :; do sleep 0.1; done`)
+			cmd = exec.Command("sh", "-c", `trap "trap - TERM; kill -TERM $$" TERM; kill -STOP $$; while kill -0 $0 2>/dev/null; do sleep 0.1; done`, strconv.Itoa(os.Getpid()))
 		}
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		if err := cmd.Start(); err != nil {
@@ -975,4 +980,61 @@ func TestInputHeldOnATerminal(t *testing.T) {
 	if !InputHeld(World{Stdin: theirs}) {
 		t.Error("a terminal is taken for an input that ends")
 	}
+}
+
+// A test program that is killed in the middle of a row whose command left a child in a group of its own leaves no loop behind.
+func TestTerminalLeavesNoLoop(t *testing.T) {
+	const row = "TERM to the program, which reads on after the command's end"
+	tmp := t.TempDir()
+	at := filepath.Join(tmp, "held")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestTerminal$/^"+strings.ReplaceAll(row, " ", "_")+"$")
+	cmd.Env = append(os.Environ(), "AI_DLC_TERMINAL_HOLD="+at, "AI_DLC_TERMINAL_TESTER="+strconv.Itoa(os.Getpid()), "TMPDIR="+tmp)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() { cmd.Wait(); close(ended) }()
+	t.Cleanup(func() { cmd.Process.Kill(); <-ended })
+	loops := func(dir string) (n int) {
+		out, err := exec.Command("ps", "-axww", "-o", "command=").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(out), "\n") {
+			if strings.HasSuffix(line, " "+dir) {
+				n++
+			}
+		}
+		return n
+	}
+	var dir string
+	for dir == "" {
+		b, _ := os.ReadFile(at)
+		dir, _ = strings.CutSuffix(string(b), "\n")
+		select {
+		case <-ended:
+			t.Fatalf("the copy ended: %v", cmd.ProcessState)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if loops(dir) == 0 {
+		t.Error("the row has no loop")
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "program.pid"))
+	program, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ = exec.Command("ps", "-o", "ppid=", "-p", strconv.Itoa(program)).Output()
+	shell, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Process.Kill()
+	<-ended
+	for loops(dir) > 0 { // no limit of its own: how long the loop takes to see it depends on the load
+		time.Sleep(20 * time.Millisecond)
+	}
+	awaitGone(program) // both still write to the directory, which this test removes
+	awaitGone(shell)
 }

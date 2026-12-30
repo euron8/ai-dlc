@@ -25,7 +25,7 @@ func (r leadRepo) git(args ...string) base.Out { return r.gitIn(nil, args...) }
 // gitIn is git with standard input. Messages are read in the C locale: what a pattern matches in a file
 // does not hang on the caller's. An object is read as it is (backlogGitEnv): a push sends it.
 func (r leadRepo) gitIn(stdin []byte, args ...string) base.Out {
-	return r.W.Run(base.Cmd{Dir: r.Dir, Argv: append([]string{"git"}, args...), Stdin: stdin, Unset: leadUnset, Env: append([]string{"LC_ALL=C"}, backlogGitEnv...)})
+	return r.W.Run(base.Cmd{Dir: r.Dir, Argv: append([]string{"git"}, args...), Stdin: stdin, Unset: leadUnset, Env: backlogGitEnv})
 }
 
 // leadWhy is why a command failed, in one line.

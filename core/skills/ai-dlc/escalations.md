@@ -330,8 +330,8 @@ gate that does not load the check writes no row, so such a FAIL persists until
 another operator turn, or until a gate that loads the check records it not
 failing. The expired entry stays in `pending.md`: the terminal-entry
 archival rule below covers only `RESOLVED` and `OVERRIDDEN` entries.
-`scripts/ai-dlc/go/ai-dlc retro archive-escalations` moves every entry it is given, whatever its
-status, so the lead gives it no `SUPPRESSED` one. Moving one buys
+`scripts/ai-dlc/go/ai-dlc retro archive-escalations` refuses a list that names a
+`SUPPRESSED` entry, in force or expired, and writes nothing. Moving one by hand buys
 nothing, even when it was the last entry and `pending.md` is left absent or empty
 beside the archive: when a check's latest row is `FAIL_WAIVED` under a `SUPPRESSED` entry
 found only in `pending-archive.md`, Check 2t judges that entry as it judges a live

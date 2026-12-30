@@ -126,33 +126,7 @@ func EndOnSignal(w World, program string, signum int) int {
 func endStopped(w World, program string, signum int, groups []int) int {
 	e := w.exits
 	awaited := e.awaited(signum)
-	for _, g := range groups {
-		if !slices.Contains(awaited, g) {
-			e.signal(g, int(syscall.SIGTERM))
-		}
-	}
-	// Each command's own Run kills what is left of its group and waits until the group is gone before it
-	// counts as ended, so "none is running" below means no process of any of them is left, but for what one in this
-	// process's own group has started.
-	if _, idle := e.waiting(); idle != nil {
-		select {
-		case <-idle:
-		case <-time.After(termGrace()):
-			// Still listed: the Run of each has not finished with it.
-			live, idle := e.waiting()
-			for _, g := range live {
-				if !slices.Contains(awaited, g) {
-					e.signal(g, int(syscall.SIGKILL))
-				}
-			}
-			if idle != nil {
-				select {
-				case <-idle:
-				case <-time.After(groupGoneWait + termGrace()):
-				}
-			}
-		}
-	}
+	e.endCommands(groups, awaited)
 	if len(awaited) > 0 {
 		if _, idle := e.waiting(); idle != nil {
 			<-idle // however long it takes: Cmd.Outlast
@@ -171,6 +145,69 @@ func endStopped(w World, program string, signum int, groups []int) int {
 	return exit
 }
 
+// StopCommands ends the commands that Worlds run, all Worlds side by side, as a signal to their process does: TERM, and KILL after the grace. From
+// its first line no command of any of them starts, and their Run, Lock and Sleep never return. It runs no exit function and releases no
+// lock, also stops a command with Outlast, and takes a World that was stopped before. It is for a process that then ends.
+func StopCommands(worlds []World) {
+	for _, w := range worlds {
+		if w.exits != nil {
+			w.exits.stop()
+		}
+	}
+	var ends sync.WaitGroup
+	for _, w := range worlds {
+		if w.exits != nil {
+			ends.Go(func() {
+				groups, _ := w.exits.waiting()
+				w.exits.endCommands(groups, nil)
+			})
+		}
+	}
+	ends.Wait()
+}
+
+// endCommands sends TERM to the groups, but those awaited, and returns when no command is listed any more, or when the time for it has
+// passed. What is still listed after the grace gets KILL, one with EndsOwn after lateKill.
+func (e *Exits) endCommands(groups, awaited []int) {
+	send := func(sig syscall.Signal, late bool, groups []int) {
+		for _, g := range groups {
+			if !slices.Contains(awaited, g) && (sig == syscall.SIGTERM || e.late(g) == late) {
+				e.signal(g, int(sig))
+			}
+		}
+	}
+	// Each command's own Run kills what is left of its group and waits until the group is gone before it
+	// counts as ended, so "none is running" below means no process of any of them is left, but for what one in this
+	// process's own group has started.
+	over := func(most time.Duration) bool {
+		_, idle := e.waiting()
+		if idle == nil {
+			return true
+		}
+		select {
+		case <-idle:
+			return true
+		case <-time.After(most):
+			return false
+		}
+	}
+	send(syscall.SIGTERM, false, groups)
+	if over(termGrace()) {
+		return
+	}
+	// Still listed: the Run of each has not finished with it.
+	live, _ := e.waiting()
+	send(syscall.SIGKILL, false, live)
+	if slices.ContainsFunc(live, func(g int) bool { return e.late(g) }) {
+		if over(lateKill() - termGrace()) {
+			return
+		}
+		live, _ = e.waiting()
+		send(syscall.SIGKILL, true, live)
+	}
+	over(groupGoneWait + termGrace())
+}
+
 func signalGroup(pgid, sig int) { syscall.Kill(-pgid, syscall.Signal(sig)) }
 
 // groupGoneWait bounds the wait for a killed process group to be gone. KILL cannot be refused, so the bound
@@ -186,7 +223,12 @@ func killGroup(pgid int) {
 	if syscall.Kill(-pgid, syscall.SIGKILL) != nil {
 		return // no such group, or nothing in it that this process can kill
 	}
-	deadline := time.Now().Add(groupGoneWait)
+	awaitGroup(pgid, groupGoneWait)
+}
+
+// awaitGroup waits until a group is gone, or nothing that this process can signal is left of it, and no longer than most.
+func awaitGroup(pgid int, most time.Duration) {
+	deadline := time.Now().Add(most)
 	for pause := 200 * time.Microsecond; time.Now().Before(deadline); {
 		if syscall.Kill(-pgid, 0) != nil {
 			return // gone, or only what this process cannot kill is left (a dead process not yet collected)
@@ -771,9 +813,17 @@ func (f osFS) SameFile(a, b string) (same bool, err error) {
 // atomic.
 var termGraceNanos atomic.Int64
 
-func init() { termGraceNanos.Store(int64(2 * time.Second)) }
+var lateKillNanos atomic.Int64 // from the signal on
+
+func init() {
+	termGraceNanos.Store(int64(2 * time.Second))
+	lateKillNanos.Store(10 * termGraceNanos.Load())
+}
 
 func termGrace() time.Duration { return time.Duration(termGraceNanos.Load()) }
+
+// lateKill is how long after a signal a command with EndsOwn is killed. A command that it ends takes one grace, and the KILL after it.
+func lateKill() time.Duration { return time.Duration(lateKillNanos.Load()) }
 
 // idleNow and idleAfter are the clock and the timer of a command's Idle time. A test sets them, so that no
 // verdict about idle time hangs on how fast a command writes on a busy machine.
@@ -2034,6 +2084,9 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 			if e != nil {
 				for _, n := range groups.live {
 					e.note(n) // start holds the lock
+					if c.EndsOwn {
+						e.endsOwn = append(e.endsOwn, n)
+					}
 				}
 			}
 			return pgid, nil
@@ -2166,6 +2219,9 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 			// the command: a child it left (one started after the TERM, or one that ignores it) must be
 			// gone before the exit functions run.
 			for _, n := range left {
+				if c.EndsOwn {
+					awaitGroup(n, lateKill())
+				}
 				killGroup(n)
 				e.ended(n)
 			}
