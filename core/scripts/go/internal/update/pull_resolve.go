@@ -47,6 +47,11 @@ func pullResolve(w base.World, args []string, declared pullDeclared) base.Result
 		return pullRefuse(w, "resolve dist-clone", 2, err)
 	}
 	d := DistOpen(w, rel.Dir)
+	// The full ids that the clone has just resolved are not asked again.
+	d.known(rel.Theirs)
+	for _, id := range rel.Refs {
+		d.known(id)
+	}
 	f := pullRefFacts{Base: rel.Refs[stamp.Commit.Value], Theirs: rel.Theirs}
 	if f.BaseIsAncestor, err = d.IsAncestor(f.Base, f.Theirs); err != nil {
 		return pullRefuse(w, "resolve base-is-ancestor", 2, err)

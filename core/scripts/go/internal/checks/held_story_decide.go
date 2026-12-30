@@ -11,28 +11,27 @@ import (
 // heldStory is one story of the sprint with the names it answers to.
 type heldStory struct {
 	Key, Status string
-	Dotted      string // `<e>.<i>`, "" when the file is not story-<e>-<i>...
-	Stem        string // `story-<e>-<i>`
+	Dotted      string // the index with dots, "" for an index of one number or none
+	Stem        string // `story-<index>`, "" when the file gives no index
 	Sprint      string // <N> of the stories directory the file is in, "" when it is in none
 }
 
 var (
-	heldStemRE = regexp.MustCompile(`^story-([0-9]+)-([0-9]+)`)
-	heldNameRE = regexp.MustCompile(`^s([0-9]+)-([0-9]+-[0-9]+)$`)
+	heldNameRE = regexp.MustCompile(`^s([0-9]+)-([0-9]+(?:-[0-9]+)*)$`)
 )
 
 func heldStoryOf(s record.SprintStory, place record.StoriesPlace) heldStory {
 	out := heldStory{Key: s.Key, Status: s.Status, Sprint: place.SprintOf(s.File)}
-	if m := heldStemRE.FindStringSubmatch(s.File[strings.LastIndexByte(s.File, '/')+1:]); m != nil {
-		out.Stem, out.Dotted = m[0], m[1]+"."+m[2]
+	if idx := record.StoryIndex(s.File[strings.LastIndexByte(s.File, '/')+1:]); idx != "" {
+		out.Stem, out.Dotted = "story-"+idx, record.StoryDotted(idx)
 	}
 	return out
 }
 
-// dashed is `<e>-<i>`, "" when the file gives none.
+// dashed is the index, "" when the file gives none.
 func (s heldStory) dashed() string { return strings.TrimPrefix(s.Stem, "story-") }
 
-// record is the name of the story's lead record, `s<N>-<e>-<i>`; "" when its file does not give one.
+// record is the name of the story's lead record, `s<N>-<index>`; "" when its file does not give one.
 func (s heldStory) record() string {
 	if s.Sprint == "" || s.Stem == "" {
 		return ""
@@ -41,8 +40,11 @@ func (s heldStory) record() string {
 }
 
 func (s heldStory) label() string {
-	if s.Dotted == "" {
+	if s.Stem == "" {
 		return s.Key + " (-)"
+	}
+	if s.Dotted == "" {
+		return s.Key + " (" + s.dashed() + ")"
 	}
 	return s.Key + " (" + s.Dotted + ")"
 }
@@ -74,12 +76,13 @@ func heldResolve(stories []heldStory, id string) int {
 	return at
 }
 
-// heldOtherKeys is every key but the story's own.
-func heldOtherKeys(stories []heldStory, k int) []string {
+// heldOtherNames is every key and stem but the story's own: a token that only stands inside one of those is not
+// this story's name.
+func heldOtherNames(stories []heldStory, k int) []string {
 	var out []string
 	for i, s := range stories {
 		if i != k {
-			out = append(out, s.Key)
+			out = append(out, s.Key, s.Stem)
 		}
 	}
 	return out
@@ -93,7 +96,7 @@ func heldRowNames(cells []string, stories []heldStory, k int, wide bool) bool {
 		tokens = append(tokens, "story "+s.Dotted)
 	}
 	var longer []string
-	for _, key := range heldOtherKeys(stories, k) {
+	for _, key := range heldOtherNames(stories, k) {
 		longer = append(longer, base.LowerASCII(key))
 	}
 	for _, c := range cells {

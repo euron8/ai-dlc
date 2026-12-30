@@ -436,3 +436,27 @@ func TestSprintEdgesDecide(t *testing.T) {
 		t.Fatalf("an unresolved predecessor: %q", refusal)
 	}
 }
+
+// A story file of one number answers to `story-<M>` and `s<N>-<M>`, never to the bare number.
+func TestSprintEdgesOneNumber(t *testing.T) {
+	t.Parallel()
+	place := StoriesPlace{"plan/s{sprint}/stories", "{sprint}"}
+	entry := func(key, file, needs string) sprintEdgeEntry {
+		p := "plan/s7/stories/" + file
+		text := ""
+		if needs != "" {
+			text = "---\nneeds_tip: " + needs + "\n---\n"
+		}
+		return sprintEdgeEntry{Key: key, Declared: file, Resolved: p, Text: text}
+	}
+	pred := entry("a", "story-1-greet.md", "")
+	for _, name := range []string{"story-1", "s7-1"} {
+		edges, refusal := sprintEdgesDecide([]sprintEdgeEntry{pred, entry("b", "story-2-b.md", "["+name+"]")}, place)
+		if refusal != "" || len(edges) != 1 || edges[0].Branch != "dev/sprint-7/story-1" {
+			t.Errorf("%s: %+v %q", name, edges, refusal)
+		}
+	}
+	if _, refusal := sprintEdgesDecide([]sprintEdgeEntry{pred, entry("b", "story-2-b.md", "[1]")}, place); !strings.Contains(refusal, "resolves to no story") {
+		t.Errorf("a bare number: %q", refusal)
+	}
+}

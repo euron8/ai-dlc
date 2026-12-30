@@ -76,7 +76,7 @@ func heldRulingOf(e record.SuppressEntry) heldRuling {
 // by a name of its own.
 func heldAuthorizes(r heldRuling, stories []heldStory, m heldMember) bool {
 	s := stories[m.Story]
-	longer := heldOtherKeys(stories, m.Story)
+	longer := heldOtherNames(stories, m.Story)
 	for _, l := range r.Auth {
 		for _, token := range []string{m.ID, s.Key, s.Dotted, s.Stem} {
 			if HeldNames(l, token, longer) {

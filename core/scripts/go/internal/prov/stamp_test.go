@@ -295,3 +295,37 @@ func TestStampWriteFailure(t *testing.T) {
 		t.Error("the story that could not be written changed")
 	}
 }
+
+// --strip writes the body a stamp hashes, says which files it wrote, and writes nothing when one of them cannot
+// be stripped.
+func TestStampStrip(t *testing.T) {
+	w, c := distWorld(t)
+	pass := put(t, w.Root, "work/s1-adv-p1.md", passOf(native().block()))
+	stamped := put(t, w.Root, "work/story-1.md", tBody)
+	if res := Stamp(w, []string{"--terminal", pass, stamped}); res.Exit != 0 {
+		t.Fatalf("stamp: %+v %s", res, c.Stderr())
+	}
+	loose := put(t, w.Root, "work/story-2.md", tBody+"\n\n")
+	plain := put(t, w.Root, "work/story-3.md", tBody)
+	open := put(t, w.Root, "work/story-4.md", tBody+tOpen+"\nskill: x\n")
+	before := snapshot(t, w.Root+"/work")
+	if res := Stamp(w, []string{"--strip", stamped, open}); res.Exit != 1 || !same(before, snapshot(t, w.Root+"/work")) {
+		t.Errorf("a block never closed: %+v", res)
+	}
+	if res := Stamp(w, []string{"--strip", stamped, loose, plain}); res.Exit != 0 {
+		t.Fatalf("strip: %+v %s", res, c.Stderr())
+	}
+	for _, p := range []string{stamped, loose, plain} {
+		if got := slurp(t, p); got != tBody {
+			t.Errorf("%s: %q", p, got)
+		}
+	}
+	if said := c.Stdout(); !strings.Contains(said, "stripped 2 of 3 story file(s); 1 already in body form") {
+		t.Errorf("said: %s", said)
+	}
+	for _, args := range [][]string{{"--strip"}, {"--strip", "--check", plain}, {"--strip", "--series", "x", plain}, {"--strip", "--terminal", pass, plain}} {
+		if res := Stamp(w, args); res.Exit != 2 {
+			t.Errorf("%v: %+v", args, res)
+		}
+	}
+}

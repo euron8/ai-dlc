@@ -158,7 +158,8 @@ func reportArgs(w base.World, args []string, n int) (lead []string, r ReportRefs
 		r.Dist = at
 		return words[:n], r, ""
 	}
-	at, there, err := CloneFind(w, w.Root)
+	r.proj, _ = ProjOpen(w, w.Root) // for the opening that follows; one that does not open: cloneFind says why
+	at, there, err := cloneFind(w, r.proj, w.Root)
 	if err != nil {
 		return nil, r, "the project's clone of the distribution: " + err.Error()
 	}

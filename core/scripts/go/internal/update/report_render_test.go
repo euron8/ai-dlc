@@ -230,6 +230,17 @@ func TestReportRenderWhole(t *testing.T) {
 	if after := reportTree(t, project); after != before {
 		t.Errorf("a render changed the project:\n%s\nwas\n%s", after, before)
 	}
+	// With the project's own clone, the project is opened once. The git directory is asked a second time after the hook check, which
+	// ends what was found, for on a release with Go programs it starts one in the project.
+	_, err = CloneFetch(in, CloneSpec{Project: at, Upstream: "file://" + dist})
+	must(t, err)
+	counted, count := startsOf(in)
+	if own := run(counted, reportRenderVerb, one, two); !strings.Contains(own.Values["out"], "_theirs_ `VERSION` `1.1.0`.") {
+		t.Errorf("the project's own clone: %+v", own)
+	}
+	if dirs, shared := count(at+" git rev-parse --absolute-git-dir"), count(at+" git rev-parse --git-common-dir"); dirs != 2 || shared != 1 {
+		t.Errorf("asked in the project: the git directory %d times, want 2, the shared one %d, want 1", dirs, shared)
+	}
 	report := filepath.Join(w.Root, "report.md")
 	must(t, os.WriteFile(report, []byte("# mine\n"+text+"more\n"), 0o644))
 	// What another run records during the render is asked again before the write.

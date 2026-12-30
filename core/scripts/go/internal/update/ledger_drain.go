@@ -18,12 +18,12 @@ const (
 // LedgerDrain returns one row per block of every extension the project offers upstream. On an error nothing
 // may be drained.
 func LedgerDrain(w base.World, dist, theirs string) ([]LedgerBlock, error) {
-	rows, _, err := ledgerDrain(w, dist, theirs)
+	rows, _, err := ledgerDrain(w, DistOpen(w, dist), Proj{}, theirs)
 	return rows, err
 }
 
-func ledgerDrain(w base.World, dist, theirs string) (rows []LedgerBlock, notes []string, err error) {
-	d := DistOpen(w, dist)
+// ledgerDrain reads the release through d. proj is as projShared takes it.
+func ledgerDrain(w base.World, d *Dist, proj Proj, theirs string) (rows []LedgerBlock, notes []string, err error) {
 	id, err := d.Commit(theirs)
 	if err != nil {
 		return nil, nil, fmt.Errorf("theirs does not resolve in the clone: %w", err)
@@ -39,7 +39,7 @@ func ledgerDrain(w base.World, dist, theirs string) (rows []LedgerBlock, notes [
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s at %s: %w", ledgerRefusalRec, base.ShownName(theirs), err)
 	}
-	p, err := ProjOpen(w, w.Root)
+	p, err := projShared(w, proj, w.Root)
 	if err != nil {
 		return nil, nil, err
 	}

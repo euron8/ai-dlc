@@ -129,6 +129,17 @@ func TestPullResolveEmptyRange(t *testing.T) {
 
 	row("the whole verb", u.templates, dests, false) // the clone then holds every release
 	row("documents only", u.docs, dests, true)
+	// What the clone resolved is not asked again by the reader of the releases.
+	counted, count := startsOf(w)
+	if r := pullResolve(counted, []string{u.docs}, dests); r.Exit != 0 || r.Values["outcome"] != "empty-range" {
+		t.Errorf("counted: %+v %s", r, c.Stderr())
+	}
+	for _, id := range []string{u.base, u.docs} {
+		if n := count(" rev-parse -q --verify --end-of-options " + id + "^{commit}"); n != 1 {
+			t.Errorf("the id %s was asked for %d times, want once", id, n)
+		}
+	}
+	placedOnce(t, w.Root, count)
 	opens("a private fixture", u.base, u.private, dests, "")
 	opens("a fixture that ships", u.base, u.ships, dests, "the range changes a fixture that is installed: g")
 	// The changed paths answer before anything dearer is asked.

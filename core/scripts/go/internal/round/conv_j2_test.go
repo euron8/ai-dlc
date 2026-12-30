@@ -9,6 +9,7 @@ import (
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/prov"
+	"ai-dlc/internal/record"
 )
 
 func convJ2TestSha(c string) string { return strings.Repeat(c, 64) }
@@ -676,4 +677,206 @@ func TestConvArmJ2Stamped(t *testing.T) {
 			convHTestWant(t, c.name, seen, "FAIL converge-j2", "no chain of repair records")
 		}
 	}
+}
+
+// A pass that lists its stories with their shas holds each of them as one notarized file, whatever it names as
+// its artifact.
+func TestConvArmJ2List(t *testing.T) {
+	basetest.Beside(t)
+	const dir = convHTestDir + "stories/"
+	const one, two = dir + "story-1.md", dir + "story-2.md"
+	schema, err := os.ReadFile("../../../../schemas/" + prov.SchemaFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := "one\n", "criterion\n"
+	stamped := func(body string) string {
+		return body + "\n<!-- " + prov.Marker + "\nverdict: EXIT_CONDITION_MET\n" + prov.MarkerEnd + " -->\n"
+	}
+	sha := func(s string) string { return convSha([]byte(s)) }
+	was, edited := sha(second), "criterion, edited\n"
+	list := "story-1@" + sha(first) + " story-2=" + was
+	chain := convJ2TestTriple(two, was, sha(edited))
+	// A repair of both stories as the join of two shard records writes it: each part's own entry, the second story's last.
+	part := func(story, before, after string) []byte {
+		return []byte("- artifact: " + story + "\n- artifact_sha_before: " + before + "\n- artifact_sha_after: " + after + "\n" + convHTestGood)
+	}
+	firstEdited := "one, edited\n"
+	joined := string(record.JoinRecordRender(record.JoinRecord{Mode: record.JoinRecordFiles, Artifact: "stories", Sprint: "5", Pass: "1",
+		Parts: []record.JoinRecordPart{{Name: "1.md", Data: part(one, sha(first), sha(firstEdited))}, {Name: "2.md", Data: part(two, was, sha(edited))}}}))
+	old := "2026-05-01T00:00:00Z"
+	for _, c := range []struct {
+		name, one, two, record, list, stamp string
+		want                                []string
+	}{
+		{"unmoved", first, second, "", list, convHTestStamp, nil},
+		{"both stamped", stamped(first), stamped(second), "", list, convHTestStamp, nil},
+		{"the second edited", first, edited, "", list, convHTestStamp, []string{"FAIL converge-j2", "story-2.md", "no chain of repair records"}},
+		{"the second edited below its block", stamped(first), stamped(edited), "", list, convHTestStamp, []string{"FAIL converge-j2", "story-2.md"}},
+		{"a recorded repair", first, edited, chain, list, convHTestStamp, nil},
+		{"both repaired, one joined record", firstEdited, edited, joined, list, convHTestStamp, nil},
+		{"a recorded repair, then stamped", stamped(first), stamped(edited), chain, list, convHTestStamp, nil},
+		{"opened before", first, edited, "", list, old, []string{"UNJUDGED J2\tlegacy"}},
+		{"a story that is gone", first, second, "", list + " story-3@" + was, convHTestStamp, []string{"UNJUDGED J2\tsubject-moved"}},
+		{"a word that is no pair", first, second, "", list + " story-3", convHTestStamp, []string{"UNJUDGED J2\tunreadable"}},
+	} {
+		for _, artifact := range []string{dir, one} {
+			w, _ := basetest.World(t)
+			convTestPut(t, w, "core/schemas/"+prov.SchemaFile, string(schema))
+			rel, _ := base.InLayout(w.Layout, "core/schemas/sprint-status.json")
+			convTestPut(t, w, rel, convSceneSchema(t, "sprint-status.json"))
+			convTestPut(t, w, one, c.one)
+			convTestPut(t, w, two, c.two)
+			if c.record != "" {
+				convTestPut(t, w, convHTestDir+"a-repair-p1.md", c.record)
+			}
+			convJ2TestMet(t, w, artifact, c.list)
+			var asked []string
+			seen, res := convJ2TestRun(t, w, convHTestReader(c.stamp, "ok", &asked))
+			if res != nil || (c.want == nil && seen != "UNJUDGED ") {
+				t.Errorf("%s, %s: %+v %s", c.name, artifact, res, seen)
+			}
+			if len(asked) > 0 && asked[0] != "0.1563.0" {
+				t.Errorf("%s, %s: asked %v", c.name, artifact, asked)
+			}
+			convHTestWant(t, c.name+", "+artifact, seen, c.want...)
+		}
+	}
+	// In a project without the schema that declares where stories lie, a list of stories is not judged and not passed.
+	w, _ := basetest.World(t)
+	convTestPut(t, w, "core/schemas/"+prov.SchemaFile, string(schema))
+	convTestPut(t, w, one, first)
+	convTestPut(t, w, two, second)
+	convJ2TestMet(t, w, dir, list)
+	var asked []string
+	if seen, res := convJ2TestRun(t, w, convHTestReader(convHTestStamp, "ok", &asked)); res == nil || res.Exit != 2 || res.Values["outcome"] != "could-not-run" {
+		t.Errorf("no schema: %+v %s", res, seen)
+	}
+	// The series spelled another way, or reached through a link, looks in the same stories and fails the same.
+	for _, c := range []struct{ name, cwd, series string }{
+		{"plain", "", convHTestDir + "a-adversarial-"},
+		{"a dot segment", "", convHTestDir + "./a-adversarial-"},
+		{"a doubled slash", "", convHTestDir + "/a-adversarial-"},
+		{"from inside the sprint", convHTestDir, "./a-adversarial-"},
+		{"through a link", "", "docs/planning-artifacts/current/a-adversarial-"},
+	} {
+		var opts []basetest.Option
+		if c.cwd != "" {
+			opts = append(opts, basetest.In(strings.TrimSuffix(c.cwd, "/")))
+		}
+		w, _ := basetest.World(t, opts...)
+		convTestPut(t, w, "core/schemas/"+prov.SchemaFile, string(schema))
+		rel, _ := base.InLayout(w.Layout, "core/schemas/sprint-status.json")
+		convTestPut(t, w, rel, convSceneSchema(t, "sprint-status.json"))
+		convTestPut(t, w, one, first)
+		convTestPut(t, w, two, edited)
+		convJ2TestMet(t, w, dir, list)
+		if err := os.Symlink("s5", w.Root+"/docs/planning-artifacts/current"); err != nil {
+			t.Fatal(err)
+		}
+		r := convTestOpen(t, w, convModeFull, "--series", c.series)
+		r.j2.stamp = convHTestReader(convHTestStamp, "ok", nil)
+		if res := r.convArmJ2(); res != nil {
+			t.Errorf("%s: %+v", c.name, res)
+		}
+		convHTestWant(t, c.name, convHTestSeen(r), "FAIL converge-j2", "story-2.md", "no chain of repair records")
+	}
+	// A state directory, a planning directory or a sprint directory that is a link: the story is still found, and a
+	// repair recorded under either spelling holds it.
+	const sprint = record.OutputName + "/planning-artifacts/s5"
+	const at = sprint + "/"
+	const stories = at + "stories/"
+	fails := []string{"FAIL converge-j2", "story-2.md", "no chain of repair records"}
+	for _, c := range []struct {
+		name, link, target, repaired string
+		want                         []string
+	}{
+		{"a linked state directory", record.OutputName, "data/out", stories, nil},
+		{"a linked state directory, repaired by its target's name", record.OutputName, "data/out", "data/out/planning-artifacts/s5/stories/", nil},
+		{"a linked state directory, edited", record.OutputName, "data/out", "", fails},
+		{"a linked planning directory", record.OutputName + "/planning-artifacts", "data/plans", "", fails},
+		{"a sprint directory linked to another name", sprint, "archive/nine", "", fails},
+	} {
+		w, _ := basetest.World(t)
+		for _, d := range []string{c.target, convDir(c.link)} {
+			if err := os.MkdirAll(w.Root+"/"+d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Symlink(w.Root+"/"+c.target, w.Root+"/"+c.link); err != nil {
+			t.Fatal(err)
+		}
+		convTestPut(t, w, "core/schemas/"+prov.SchemaFile, string(schema))
+		rel, _ := base.InLayout(w.Layout, "core/schemas/sprint-status.json")
+		convTestPut(t, w, rel, convSceneSchema(t, "sprint-status.json"))
+		convTestPut(t, w, stories+"story-1.md", first)
+		convTestPut(t, w, stories+"story-2.md", edited)
+		if c.repaired != "" {
+			convTestPut(t, w, at+"a-repair-p1.md", convJ2TestTriple(c.repaired+"story-2.md", was, sha(edited)))
+		}
+		convTestPut(t, w, at+"a-adversarial-p1.md", convTestPass("verdict: EXIT_CONDITION_MET", "findings_critical: 0", "findings_major: 0",
+			"artifact: "+stories, "artifact_sha: "+list, "invoked_at: "+convHTestAfter))
+		r := convTestOpen(t, w, convModeFull, "--series", at+"a-adversarial-")
+		r.j2.stamp = convHTestReader(convHTestStamp, "ok", nil)
+		if res := r.convArmJ2(); res != nil {
+			t.Errorf("%s: %+v", c.name, res)
+		}
+		seen := convHTestSeen(r)
+		if c.want == nil && seen != "UNJUDGED " {
+			t.Errorf("%s: %s", c.name, seen)
+		}
+		convHTestWant(t, c.name, seen, c.want...)
+	}
+}
+
+// A stamped story that is stripped, reviewed and stamped again holds; an edit after that does not.
+func TestConvArmJ2Stripped(t *testing.T) {
+	basetest.Beside(t)
+	const story = convHTestDir + "stories/story-1.md"
+	const pass = convHTestDir + "terminal-p1.md"
+	schema, err := os.ReadFile("../../../../schemas/" + prov.SchemaFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, control := basetest.World(t)
+	convTestPut(t, w, "core/schemas/"+prov.SchemaFile, string(schema))
+	block := func(at string) string {
+		return "<!-- " + prov.Marker + "\nskill: ai-dlc-adversary-review\ninvoked_at: " + at + "\ntool_use_id: toolu_strip0123456789\n" +
+			"mode: subagent\nlead_role: steps/a-step.md\nfindings_critical: 0\nfindings_major: 0\nfindings_minor: 0\n" +
+			"verdict: EXIT_CONDITION_MET\n" + prov.MarkerEnd + " -->\n"
+	}
+	file := convTestPut(t, w, story, "criterion\n")
+	stamp := func(args ...string) {
+		t.Helper()
+		if res := prov.Stamp(w, append(args, file)); res.Exit != 0 {
+			t.Fatalf("%v: %+v %s%s", args, res, control.Stdout(), control.Stderr())
+		}
+	}
+	first := convTestPut(t, w, pass, block(convHTestAfter))
+	stamp("--terminal", first)
+	stamp("--strip")
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "criterion\n" {
+		t.Fatalf("stripped: %q", data)
+	}
+	// The verify pass notarizes the stripped bytes, and the stories are stamped from it.
+	convJ2TestMet(t, w, story, convSha(data))
+	convTestPut(t, w, pass, block("2026-04-03T00:00:00Z"))
+	stamp("--terminal", first)
+	if seen, res := convJ2TestRun(t, w, convHTestReader(convHTestStamp, "ok", nil)); res != nil || seen != "UNJUDGED " {
+		t.Errorf("stamped again: %+v %s", res, seen)
+	}
+	stamped, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	convTestPut(t, w, story, strings.Replace(string(stamped), "criterion", "criterion, edited", 1))
+	seen, res := convJ2TestRun(t, w, convHTestReader(convHTestStamp, "ok", nil))
+	if res != nil {
+		t.Errorf("edited: %+v", res)
+	}
+	convHTestWant(t, "edited", seen, "FAIL converge-j2", "no chain of repair records")
 }

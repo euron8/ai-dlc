@@ -725,7 +725,9 @@ sprint's stories — its passes use the **Adversarial review dispatch** and
   whose value is decided again from its new text. After a repair of a story whose series met, drop the earlier
   `--letters` values and give one for each criterion whose table rows carry case letters: its count of rows
   as the table stands. So the reviewed bytes hold each story's
-  `## Strategy Test IDs` table.
+  `## Strategy Test IDs` table. After the bind and before the pass, the lead runs
+  `scripts/ai-dlc/go/ai-dlc provenance stamp --strip <the series' story files>`, a folded bug-fix story left
+  out, as in the stamp.
 - **adversarial focus:** missing acceptance criteria, untestable criteria, scope
   creep, missing NFRs, and over-engineering (Rule 26: ACs demanding mechanism no
   locked requirement needs — propose removals).

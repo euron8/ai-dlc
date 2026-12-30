@@ -141,12 +141,23 @@ func heldCellNames(cell, token string, longer []string, wide bool) bool {
 	})
 }
 
+// A stem of one number with `-` and another number right behind it is a part of another story's index
+// (record.StoryIndex), whether the sprint holds that story or not.
+var (
+	heldSoleStemRE = regexp.MustCompile(`^story-[0-9]+$`)
+	heldGoesOnRE   = regexp.MustCompile(`^-[0-9]+(?:[^0-9A-Za-z]|$)`)
+)
+
 func heldFind(text, token string, longer []string, bounded func(before, after string) bool) bool {
 	if token == "" {
 		return false
 	}
+	sole := heldSoleStemRE.MatchString(token)
 	for at := 0; at+len(token) <= len(text); at++ {
 		if !strings.HasPrefix(text[at:], token) || !bounded(text[:at], text[at+len(token):]) {
+			continue
+		}
+		if sole && heldGoesOnRE.MatchString(text[at+len(token):]) {
 			continue
 		}
 		if !heldInside(text, at, token, longer) {

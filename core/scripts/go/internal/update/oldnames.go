@@ -60,7 +60,12 @@ func oldNamesRead(w base.World, a oldNamesArgs, rows []base.Replacement, tests [
 	if _, err := p.OwnGit(); err != nil {
 		return stop("%v", err)
 	}
-	ours, err := oldNamesInstalled(w, p, a)
+	// The releases are opened once, for this and for the old tests below.
+	dist, refs, err := oldNamesReleases(w, p, a)
+	var ours map[string]bool
+	if err == nil {
+		ours, err = oldNamesInstalled(dist, refs)
+	}
 	if err != nil {
 		return stop("which files here are ours cannot be told: %v", err)
 	}
@@ -86,7 +91,7 @@ func oldNamesRead(w base.World, a oldNamesArgs, rows []base.Replacement, tests [
 	}
 	asShipped := map[string]bool{} // the files in them that are as we shipped them
 	if len(left) > 0 {
-		if r.Leftovers, r.Look, err = oldNamesLeft(w, p, a, left, asShipped); err != nil {
+		if r.Leftovers, r.Look, err = oldNamesLeft(p, dist, refs, left, asShipped); err != nil {
 			troubles = append(troubles, err.Error())
 		}
 	}
@@ -149,12 +154,8 @@ func oldNamesRead(w base.World, a oldNamesArgs, rows []base.Replacement, tests [
 // oldNamesLeft parts the project's directories under the names of old tests: those that hold nothing but files we shipped at
 // that place in some release up to the ones read, and those that hold anything else. A test that the release to come still has,
 // or the installed one when no other is named, is in use and in neither.
-func oldNamesLeft(w base.World, p Proj, a oldNamesArgs, dirs []string, asShipped map[string]bool) (left []string, look []oldNamesDir, err error) {
+func oldNamesLeft(p Proj, d *Dist, refs []string, dirs []string, asShipped map[string]bool) (left []string, look []oldNamesDir, err error) {
 	inDist := func(rel string) string { return "core/fixtures/" + strings.TrimPrefix(rel, oldNamesTests) }
-	d, refs, err := oldNamesReleases(w, p, a)
-	if err != nil {
-		return nil, nil, err
-	}
 	now, err := d.Files(refs[len(refs)-1])
 	if err != nil {
 		return nil, nil, err
@@ -255,11 +256,7 @@ func oldNamesEntries(p Proj, rel string, all []string) ([]string, error) {
 }
 
 // oldNamesInstalled is the set of paths here that hold files of ours.
-func oldNamesInstalled(w base.World, p Proj, a oldNamesArgs) (map[string]bool, error) {
-	d, refs, err := oldNamesReleases(w, p, a)
-	if err != nil {
-		return nil, err
-	}
+func oldNamesInstalled(d *Dist, refs []string) (map[string]bool, error) {
 	ours := map[string]bool{}
 	for _, ref := range refs {
 		files, err := d.Files(ref)
@@ -286,7 +283,7 @@ func oldNamesReleases(w base.World, p Proj, a oldNamesArgs) (*Dist, []string, er
 	at := a.Dist
 	if at == "" {
 		var there bool
-		if at, there, err = CloneFind(w, p.Root()); err != nil {
+		if at, there, err = cloneFind(w, p, p.Root()); err != nil {
 			return nil, nil, err
 		}
 		if !there {

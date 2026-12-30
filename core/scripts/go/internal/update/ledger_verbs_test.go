@@ -92,6 +92,11 @@ func TestLedgerReverifyVerb(t *testing.T) {
 	if exit, out := run(); exit != 0 || !strings.HasPrefix(out, closes) || !strings.Contains(out, "(v1.1.0)") {
 		t.Errorf("the project's own clone and its newest release: %d %q %s", exit, out, ctl.Stderr())
 	}
+	counted, count := startsOf(w)
+	if got := ledgerReverifyRun(counted, nil); got.Exit != 0 {
+		t.Errorf("counted: %+v %s", got, ctl.Stderr())
+	}
+	placedOnce(t, w.Root, count)
 	if exit, out := run("none", "--base", refs.Base, "--dist", refs.Dist); exit != 2 || !strings.HasPrefix(out, LedgerInputUnresolved+"\t") {
 		t.Errorf("theirs does not resolve: %d %q", exit, out)
 	}

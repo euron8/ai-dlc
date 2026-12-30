@@ -271,6 +271,20 @@ func TestLedgerDrainApplyNamesTheProjectsClone(t *testing.T) {
 			t.Errorf("the drain with %q: %+v\n%s%s", words, r, ctl.Stdout()[was:], ctl.Stderr())
 		}
 	}
+	// Each of the two opens the project once, and the block that is filed reads the release by the one id it resolved.
+	counted, count := startsOf(w)
+	if r := ledgerDrainRun(counted, nil); r.Exit != 0 {
+		t.Errorf("the drain, counted: %+v %s", r, ctl.Stderr())
+	}
+	placedOnce(t, w.Root, count)
+	counted, count = startsOf(w)
+	if r := ledgerDrainApplyRun(counted, []string{refs.Theirs, "--digest", fileTestDigest, "--id", "PC-S2-ONE"}); r.Exit != 0 || r.Values["outcome"] != LedgerFiled {
+		t.Errorf("the block filed, counted: %+v %s", r, ctl.Stderr())
+	}
+	placedOnce(t, w.Root, count)
+	if n := count(" git rev-parse -q --verify --end-of-options " + refs.Theirs + "^{commit}"); n != 1 {
+		t.Errorf("the release's full id was asked for %d times", n)
+	}
 }
 
 // A call that lacks a word it needs, or cannot take the rotation's lock, writes nothing.

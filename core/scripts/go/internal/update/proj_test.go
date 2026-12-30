@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"ai-dlc/internal/base"
@@ -472,4 +473,67 @@ func TestProgramsOfAReleaseEndWhereItIs(t *testing.T) {
 			t.Errorf("after %s: %q %v, asked %d times, want once", x.name, at, err, asks)
 		}
 	}
+}
+
+// startsOf is w with each git that is started through it noted, and how many of them end in the words given: a directory, a space
+// and the command line. The count may be taken after the verb has run.
+func startsOf(w base.World) (base.World, func(end string) int) {
+	var mu sync.Mutex
+	var lines []string
+	run := w.Run
+	w.Run = func(c base.Cmd) base.Out {
+		if c.Argv[0] == "git" {
+			mu.Lock()
+			lines = append(lines, c.Dir+" "+strings.Join(c.Argv, " "))
+			mu.Unlock()
+		}
+		return run(c)
+	}
+	return w, func(end string) (n int) {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, l := range lines {
+			if strings.HasSuffix(l, end) {
+				n++
+			}
+		}
+		return n
+	}
+}
+
+// placedOnce holds a verb that opened the project and the project's clone to one question for each of the project's two git directories.
+func placedOnce(t *testing.T, project string, count func(string) int) {
+	t.Helper()
+	for _, flag := range []string{"--absolute-git-dir", "--git-common-dir"} {
+		if n := count(project + " git rev-parse " + flag); n != 1 {
+			t.Errorf("rev-parse %s was started %d times in the project, want once", flag, n)
+		}
+	}
+}
+
+// The directory that the worktrees share is asked for once, under the rule of the git directory.
+func TestProjAsksTheSharedDirectoryOnce(t *testing.T) {
+	basetest.Beside(t)
+	w, _ := basetest.World(t, basetest.Installed())
+	w, count := startsOf(w)
+	p, err := ProjOpen(w, w.Root)
+	must(t, err)
+	q, err := projShared(w, p, w.Root)
+	must(t, err)
+	asked := func(want int, when string) {
+		t.Helper()
+		for _, holder := range []Proj{p, q, p} {
+			if at, err := holder.CommonDir(); err != nil || at != w.Root+"/.git" {
+				t.Fatalf("%s: %q %v", when, at, err)
+			}
+		}
+		if n := count(" git rev-parse --git-common-dir"); n != want {
+			t.Errorf("%s: asked %d times, want %d", when, n, want)
+		}
+	}
+	asked(1, "at first")
+	q.Run(base.Cmd{Argv: []string{"git", "rev-parse", "HEAD"}})
+	asked(1, "after a read")
+	q.Run(base.Cmd{Argv: []string{"git", "status"}})
+	asked(2, "after a command that may move it")
 }

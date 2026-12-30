@@ -63,6 +63,15 @@ var (
 	storyIntegrateOneStory = basetest.Prepare(func(m *basetest.Making) error {
 		return errors.Join(storyIntegrateFirst(m), storyIntegrateBranch(m.World, "s1", "one.txt", "1\n"))
 	})
+	// storyIntegrateRecordCopied has a branch dev with a record that the sprint branch, checked out, holds a copy of.
+	storyIntegrateRecordCopied = basetest.Prepare(func(m *basetest.Making) error {
+		return errors.Join(storyIntegrateFirst(m),
+			sessionTestCommit(m.World, "story", map[string]string{"s.md": "# Story\n\n| c | d |\n\n" + storyIntegrateCopiedStamp}),
+			sessionTestGits(m.World, []string{"checkout", "-q", "-b", "dev"}),
+			sessionTestCommit(m.World, "dev", map[string]string{"s.md": "# Story\n\n| c | e |\n\n## Smoke\n\nNone.\n\n" + storyIntegrateCopiedRecord + "\n" + storyIntegrateCopiedStamp}),
+			sessionTestGits(m.World, []string{"checkout", "-q", "sprint"}),
+			sessionTestCommit(m.World, "copy", map[string]string{"s.md": storyIntegrateCopiedFile}))
+	})
 	// storyIntegrateTwoStories has s2 beside it, with a file of its own too.
 	storyIntegrateTwoStories = basetest.Prepare(func(m *basetest.Making) error {
 		return errors.Join(storyIntegrateFirst(m), storyIntegrateBranch(m.World, "s1", "one.txt", "1\n"), storyIntegrateBranch(m.World, "s2", "two.txt", "2\n"))
@@ -93,6 +102,13 @@ var (
 			[]string{"-c", "protocol.file.allow=always", "submodule", "add", "-q", "../src", "sub"}, []string{"-C", "sub", "checkout", "-q", "HEAD~2"},
 			[]string{"add", "-A"}, []string{"commit", "-q", "-m", "sub"}, []string{"checkout", "-q", "-B", "sprint"}))
 	})
+)
+
+// The story file of storyIntegrateRecordCopied: the record, and the file on the sprint branch, which holds a copy of it.
+const (
+	storyIntegrateCopiedRecord = storyIntegrateRecordHeading + "\n\n- Summary: s.\n"
+	storyIntegrateCopiedStamp  = storyIntegrateStamp + "\n-->\n" // the block that ends a record
+	storyIntegrateCopiedFile   = "# Story\n\n| c | d |\n\n" + storyIntegrateCopiedRecord + storyIntegrateCopiedStamp
 )
 
 // storyIntegrateBranch makes name off main with one commit, and goes back to sprint.
@@ -2519,5 +2535,133 @@ func TestStoryIntegrateMergeExits(t *testing.T) {
 		if strings.HasPrefix(out, "CONFLICT s1\n") != (exit == 1) || strings.Contains(stderr, "and was undone") != (exit == 2) {
 			t.Errorf("%d: %q %q", ended, out, stderr)
 		}
+	}
+}
+
+// The lead puts a copy of the story branch's record into the sprint branch's story file, and the branch edited a
+// line above it: git merges the two cleanly and holds the record twice.
+func TestStoryIntegrateRecordCopy(t *testing.T) {
+	t.Parallel()
+	const stamp = "<!-- SKILL_INVOCATION_PROVENANCE v1\n-->\n"
+	const record = storyIntegrateRecordHeading + "\n\n- Summary: s.\n"
+	file := func(title, row, more, rec string) string {
+		return title + "\n\n| c | " + row + " |\n\n" + more + rec + stamp
+	}
+	was := file("# Story", "d", "", "")
+	dev := file("# Story", "e", "## Smoke\n\nNone.\n\n", record+"\n")
+	for name, c := range map[string]struct {
+		sprint, out, holds string
+		exit, records      int
+	}{
+		"only the copy":          {file("# Story", "d", "", record), "MERGED dev\nRESULT PASS ", "- Summary: s.", 0, 1},
+		"one more line":          {file("# Story one", "d", "", record), "MERGED dev\nDUP-RECORD s.md 2\n", "# Story one", 1, 2},
+		"a record never held":    {file("# Story", "d", "", strings.Replace(record, "s.", "t.", 1)), "MERGED dev\nDUP-RECORD s.md 2\n", "- Summary: t.", 1, 2},
+		"copy, the branch moved": {file("# Story", "d", "", record), "MERGED dev\nRESULT PASS ", "- Summary: later.", 0, 1},
+	} {
+		f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
+		f.put("s.md", was)
+		f.commit("story")
+		f.branch("dev", "sprint", "s.md", dev)
+		if name == "copy, the branch moved" { // the sprint's copy is of an earlier commit of the branch
+			f.git("checkout", "-q", "dev")
+			f.put("s.md", strings.Replace(dev, "s.", "later.", 1))
+			f.commit("rework")
+			f.git("checkout", "-q", "sprint")
+		}
+		f.put("s.md", c.sprint)
+		f.commit("copy")
+		out, errOut := f.run(c.exit, "--onto", "sprint", "--story-file", "s.md", "dev")
+		if got := f.get("s.md"); !strings.HasPrefix(out, c.out) || strings.Count(got, storyIntegrateRecordHeading) != c.records || !strings.Contains(got, c.holds) || !strings.Contains(got, "| c | e |") {
+			t.Errorf("%s: %q %q\n%s", name, out, errOut, got)
+		}
+		if got := f.git("status", "--porcelain"); got != "" {
+			t.Errorf("%s: the tree is left with %q", name, got)
+		}
+	}
+}
+
+// A branch whose merge is not made leaves HEAD where it was, the sprint branch's copy in it.
+func TestStoryIntegrateRecordCopyNotMerged(t *testing.T) {
+	t.Parallel()
+	f := storyIntegrateToChange(t, storyIntegrateMade, basetest.OnlyThisTest)
+	const record = storyIntegrateRecordHeading + "\n\n- Summary: s.\n"
+	f.put("s.md", "# Story\n")
+	f.commit("story")
+	f.git("checkout", "-q", "-b", "dev")
+	f.put("s.md", "# Story\n\n"+record)
+	f.put("shared.txt", "theirs\n")
+	f.commit("dev")
+	f.git("checkout", "-q", "sprint")
+	f.put("s.md", "# Story\n"+record)
+	f.put("shared.txt", "ours\n")
+	f.commit("copy")
+	head := f.git("rev-parse", "HEAD")
+	out, errOut := f.run(1, "--onto", "sprint", "--story-file", "s.md", "dev")
+	if !strings.HasPrefix(out, "CONFLICT dev shared.txt\n") || f.git("rev-parse", "HEAD") != head || f.git("status", "--porcelain") != "" || f.get("s.md") != "# Story\n"+record {
+		t.Errorf("%q %q %q %q", out, errOut, f.git("log", "--format=%s", "-3"), f.get("s.md"))
+	}
+}
+
+// A run stopped or refused between taking the copy out and the merge puts the sprint branch back; a merge git
+// committed stands; a HEAD that is neither is left and reported.
+func TestStoryIntegrateRecordCopyUndone(t *testing.T) {
+	storySideBySide(t)
+	verb := func(w base.World) { StoryIntegrate(w, []string{"--story-file", "s.md", "--onto", "sprint", "dev"}) }
+	for _, c := range []struct{ name, at string }{
+		{"after the merge commit", "merge"}, {"during the commit", "commit"}, {"during the checkout", "checkout"}, {"HEAD moved", "commit"}, {"another commit", "commit"},
+	} {
+		var f *storyIntegrateWorldT
+		if c.name == "HEAD moved" || c.name == "another commit" {
+			f = storyIntegrateToChange(t, storyIntegrateRecordCopied, basetest.OtherChange("the test commits while the run is under way"))
+		} else {
+			f = storyIntegrateCopy(t, storyIntegrateRecordCopied)
+		}
+		head := f.git("rev-parse", "HEAD")
+		f.signalledIn(verb, c.at, func(git func(base.Cmd) base.Out, k base.Cmd) {
+			if c.name == "another commit" { // somebody else commits what is staged, and the run's own never does
+				f.git("commit", "-q", "-m", "another")
+				return
+			}
+			if out := git(k); out.Exit != 0 {
+				t.Errorf("%s: %+v", c.name, out)
+			}
+			if c.name == "HEAD moved" {
+				f.git("commit", "-q", "--allow-empty", "-m", "another")
+			}
+		})
+		switch c.name {
+		case "after the merge commit":
+			if f.git("rev-parse", "HEAD^2") != f.git("rev-parse", "dev") || f.git("rev-parse", "HEAD~2") != head ||
+				strings.Count(f.get("s.md"), storyIntegrateRecordHeading) != 1 || f.c.Stderr() != "" {
+				t.Errorf("%s: %q %q %q", c.name, f.git("log", "--format=%s", "-3"), f.get("s.md"), f.c.Stderr())
+			}
+		case "HEAD moved", "another commit":
+			if f.git("log", "--format=%s", "-1") != "another" || !strings.Contains(f.c.Stderr(), "put HEAD at "+head+" by hand: HEAD moved") {
+				t.Errorf("%s: %q %q", c.name, f.git("log", "--format=%s", "-3"), f.c.Stderr())
+			}
+		default:
+			if f.git("rev-parse", "HEAD") != head || f.get("s.md") != storyIntegrateCopiedFile || f.c.Stderr() != "" {
+				t.Errorf("%s: %q %q %q", c.name, f.git("log", "--format=%s", "-3"), f.get("s.md"), f.c.Stderr())
+			}
+		}
+		if got := f.git("status", "--porcelain"); got != "" {
+			t.Errorf("%s: the tree is left with %q", c.name, got)
+		}
+	}
+}
+
+// A hook that refuses the commit leaves the copy in, and the merge is the one git makes with it.
+func TestStoryIntegrateRecordCopyHookRefuses(t *testing.T) {
+	t.Parallel()
+	f := storyIntegrateCopy(t, storyIntegrateRecordCopied)
+	head := f.git("rev-parse", "HEAD")
+	f.put(".git/hooks/pre-commit", "#!/bin/sh\nexit 1\n")
+	if err := os.Chmod(f.path(".git/hooks/pre-commit"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut := f.run(1, "--onto", "sprint", "--story-file", "s.md", "dev")
+	if !strings.HasPrefix(out, "MERGED dev\nDUP-RECORD s.md 2\n") || !strings.Contains(errOut, "was not taken out") ||
+		f.git("rev-parse", "HEAD^1") != head || f.git("status", "--porcelain") != "" {
+		t.Errorf("%q %q %q", out, errOut, f.git("log", "--format=%s", "-3"))
 	}
 }

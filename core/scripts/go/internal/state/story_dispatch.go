@@ -202,6 +202,11 @@ func StoryDispatch(w base.World, args []string) base.Result {
 		return storyDispatchRefuse(w, "no snapshot at %s, so the transition could not be recorded; nothing created", base.ShownName(snap))
 	}
 
+	// The transition refuses an id the view does not hold, so it is asked before anything is made.
+	if why := storyTransitionUnknown(w, call.Name); why != "" {
+		return storyDispatchRefuse(w, "%s; nothing created", why)
+	}
+
 	// failed looks at what is really there; the row is this call's own last step, so it is owed.
 	failed := func(format string, a ...any) base.Result {
 		var st storyDispatchState

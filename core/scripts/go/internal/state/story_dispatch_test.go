@@ -518,3 +518,27 @@ func TestStoryDispatchProbeMovesTheRepository(t *testing.T) {
 		t.Errorf("the worktree of the one the caller stands in: %q", got)
 	}
 }
+
+// The id is asked of the implementation view before the worktree is made, so a refused one leaves nothing
+// standing, and the same call goes through once the view is mended.
+func TestStoryDispatchUnknownID(t *testing.T) {
+	f := newStoryDispatchFx(t)
+	view, text := f.view(3, "one", "story-1-1-a.md")
+	f.untouched("an id of no story", 2, "story 's3-9-9' matches no entry", "s3-9-9", "HEAD")
+	f.put(view, "sprint: 3\nstories:\n  - one\n")
+	f.untouched("a view that cannot be read", 2, "the implementation view "+view+" cannot be read", "s3-1-1", "HEAD")
+	f.put(view, text)
+	if res, out, errOut := f.run(StoryDispatch, "s3-1-1", "HEAD"); res.Exit != 0 || !strings.Contains(f.snap(), "Z story s3-1-1 ready-for-dev->in-progress (dev)\n") {
+		t.Errorf("mended: %+v %q %q", res, out, errOut)
+	}
+}
+
+// A dispatch name that is an entry's key is in the view though its story file is nowhere.
+func TestStoryDispatchKeyWithNoFile(t *testing.T) {
+	f := newStoryDispatchFx(t)
+	view, _ := f.view(3, "one", "story-1-1-a.md")
+	f.put(view, "sprint: 3\nstories:\n  s3-1-1:\n    file: story-9-gone.md\n")
+	if res, out, errOut := f.run(StoryDispatch, "s3-1-1", "HEAD"); res.Exit != 0 || !strings.Contains(f.snap(), "Z story s3-1-1 ready-for-dev->in-progress (dev)\n") {
+		t.Errorf("%+v %q %q", res, out, errOut)
+	}
+}

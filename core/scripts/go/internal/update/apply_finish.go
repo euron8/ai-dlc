@@ -251,6 +251,11 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 	if err != nil {
 		return err
 	}
+	unfilled, err := a.unfilled(files, again)
+	if err != nil {
+		return err
+	}
+	say(unfilled...)
 	from, err := a.coreTree(began)
 	if err != nil {
 		return err
@@ -380,6 +385,46 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 		}
 	}
 	return nil
+}
+
+// unfilled is a row for each line of a file that setup fills in which the project still holds as the release has it,
+// token and all. Every finish looks, whether the pull wrote the file or not. A file that is not there is the missing
+// files' row.
+func (a *applyPull) unfilled(files map[string]DistFile, again string) (rows []ApplyRow, err error) {
+	for _, core := range ClassifySited() {
+		if _, has := files[core]; !has {
+			continue
+		}
+		at, _ := base.MapToInstalled(core)
+		cannot := func(err error) error {
+			return fmt.Errorf("whether %s still holds a {token} of setup cannot be told: %w", base.ShownName(at), err)
+		}
+		release, there, err := a.refs.Dist.Show(a.refs.Theirs, core)
+		if err == nil && !there {
+			err = errors.New("the release's copy could not be read")
+		}
+		if err != nil {
+			return nil, cannot(err)
+		}
+		var text []byte
+		info, there, err := a.refs.Proj.Stat(at)
+		if err == nil && there && info.IsRegular {
+			text, _, err = a.refs.Proj.Read(at)
+		}
+		if err != nil {
+			return nil, cannot(err)
+		}
+		hits, err := applyUnfilled(core, release, text)
+		if err != nil {
+			return nil, cannot(err)
+		}
+		for _, h := range hits {
+			rows = append(rows, applyRowOf(ApplyWorklist, "finish-token-unfilled", fmt.Sprintf("%s:%d", at, h.Line),
+				"setup fills in this line, and it still holds %s. Fill it with the project's value: rule 3 of the ai-dlc-setup skill says that template variables must be replaced with actual values. Setup names no value for a project that has none, such as one with no deploy command, so ask the operator for the value. Any value of the project's own in place of the token passes. %s",
+				strings.Join(h.Tokens, " "), again))
+		}
+	}
+	return rows, nil
 }
 
 // filledLeft is a row for each merge of a file with filled values that nobody made. An untouched one can be merged as it is:

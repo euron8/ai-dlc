@@ -81,8 +81,10 @@ func classifyBegin(w base.World, verb string, args []string, valued, plain []str
 		return r, nil, false
 	}
 	dist := set["--dist"]
+	var had Proj // the project as the clone was found in it, for the opening below
 	if dist == "" {
-		at, there, err := CloneFind(w, w.Root)
+		had, _ = ProjOpen(w, w.Root) // one that does not open: cloneFind says why
+		at, there, err := cloneFind(w, had, w.Root)
 		if err != nil {
 			base.Refuse(w, "%s: the project's clone of the releases cannot be used: %v", verb, err)
 			return r, nil, false
@@ -93,7 +95,7 @@ func classifyBegin(w base.World, verb string, args []string, valued, plain []str
 		}
 		dist = at
 	}
-	r, err := ClassifyOpen(w, dist, set["--base"], set["--theirs"], w.Root)
+	r, err := classifyOpen(w, nil, had, dist, set["--base"], set["--theirs"], w.Root)
 	if err == nil {
 		_, err = r.Proj.OwnGit()
 	}

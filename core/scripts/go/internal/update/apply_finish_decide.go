@@ -1,6 +1,8 @@
 package update
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -135,4 +137,34 @@ func applyAway(rel string, unsaved bool) string {
 		return "What stands there now is not the last commit's copy of it, so deleting it could lose work: to give the file up, move it out of the project"
 	}
 	return "Delete it: `rm -- " + nextQuote(rel) + "`"
+}
+
+// applyUnfilled is the lines of a project's copy of core that still are a line of the release's with a token for setup
+// to fill, the white space of either locale at its end aside. The lines are those of the sites in the release's copy: the project's text is
+// not searched for sites, and a token elsewhere in it is no hit. ours is nil where the project has no copy. An error
+// means that it cannot be told.
+func applyUnfilled(core string, theirs, ours []byte) (hits []applyTokenHit, err error) {
+	places, lost := classifySitePlaces(core, theirs)
+	if len(lost) > 0 {
+		return nil, fmt.Errorf("the release's %s: the place setup fills in (%s) cannot be found: %s", base.ShownName(core), lost[0].Site, lost[0].Detail)
+	}
+	if bytes.IndexByte(ours, 0) >= 0 {
+		return nil, errors.New("the project's copy holds a NUL, so its lines cannot be told")
+	}
+	release := classifySiteText(theirs)
+	unfilled := map[string]bool{}
+	for _, p := range places {
+		for _, l := range release[p.first-1 : p.last] {
+			// In a block, a line that opens a comment explains a token.
+			if classifySiteToken.MatchString(l) && (p.line() || !strings.Contains(l, "<!--")) {
+				unfilled[strings.TrimRightFunc(l, base.IsSpaceEither)] = true
+			}
+		}
+	}
+	for i, l := range classifySiteText(ours) {
+		if l = strings.TrimRightFunc(l, base.IsSpaceEither); unfilled[l] {
+			hits = append(hits, applyTokenHit{i + 1, classifySiteToken.FindAllString(l, -1)})
+		}
+	}
+	return hits, nil
 }

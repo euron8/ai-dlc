@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -375,4 +376,324 @@ func TestApplyFinish(t *testing.T) {
 	if rep, err := ApplyFinish(w, request); err == nil || rep.Exit != 2 || rep.Wrote || k.held(t)[StampRel] != before[StampRel] || k.held(t)[applyMarkerRel] == "" {
 		t.Errorf("a release that does not build: %+v, %v", rep, err)
 	}
+}
+
+// unfilledCase is one of the core files that setup fills in: the lines of it that setup writes a value over, each by a
+// text that only that line holds, and what the text becomes.
+type unfilledCase struct {
+	core  string
+	sites [][2]string
+}
+
+var unfilledCases = []unfilledCase{
+	{siteDeploy, [][2]string{
+		{"\n{deploy_command}\n", "\nmake ship\n"},
+		{"\n{smoke_test_command} 2>&1 | tee", "\nmake smoke 2>&1 | tee"},
+	}},
+	{siteImpl, [][2]string{{"({smoke_test_command}) and log output", "(make smoke) and log output"}}},
+	{siteDev, [][2]string{{"\n- {ownership_paths}\n", "\n- `src/`\n"}}},
+	{siteQA, [][2]string{{"\n- {qa_ownership_paths}\n", "\n- `tests/`\n"}}},
+}
+
+// unfilledCore is the core's own copy of each of those files, so that a release that loses a site is seen here.
+func unfilledCore(t testing.TB) classifyFiles {
+	t.Helper()
+	out := classifyFiles{}
+	for _, c := range unfilledCases {
+		text, err := os.ReadFile("../../../../" + strings.TrimPrefix(c.core, "core/"))
+		must(t, err)
+		out[c.core] = string(text)
+	}
+	return out
+}
+
+// unfilledFill is text with the value of each of sites written in.
+func unfilledFill(t testing.TB, text string, sites ...[2]string) string {
+	t.Helper()
+	for _, s := range sites {
+		if strings.Count(text, s[0]) != 1 {
+			t.Fatalf("%q is not once in the text", s[0])
+		}
+		text = strings.Replace(text, s[0], s[1], 1)
+	}
+	return text
+}
+
+// unfilledAt is "line token" of the line of text that a site's text is on.
+func unfilledAt(t testing.TB, text string, site [2]string) (line int, token string) {
+	t.Helper()
+	at := strings.Index(text, site[0])
+	if at < 0 || strings.Count(text, site[0]) != 1 {
+		t.Fatalf("%q is not once in the text", site[0])
+	}
+	at += len(site[0]) - len(strings.TrimPrefix(site[0], "\n"))
+	token = classifySiteToken.FindString(site[0])
+	return strings.Count(text[:at], "\n") + 1, token
+}
+
+func unfilledSaid(hits []applyTokenHit) (out []string) {
+	for _, h := range hits {
+		out = append(out, strconv.Itoa(h.Line)+" "+strings.Join(h.Tokens, " "))
+	}
+	return out
+}
+
+// A line of the project's copy is a hit when it is still a line of the release's site with its token, and no other is:
+// not a token in prose, in a comment or in a value.
+func TestApplyUnfilled(t *testing.T) {
+	basetest.Beside(t)
+	core := unfilledCore(t)
+	for _, c := range unfilledCases {
+		raw := core[c.core]
+		var want []string
+		for _, s := range c.sites {
+			line, token := unfilledAt(t, raw, s)
+			want = append(want, strconv.Itoa(line)+" "+token)
+		}
+		filled := unfilledFill(t, raw, c.sites...)
+		check := func(name, ours string, want []string) {
+			t.Helper()
+			hits, err := applyUnfilled(c.core, []byte(raw), []byte(ours))
+			if got := unfilledSaid(hits); err != nil || !slices.Equal(got, want) {
+				t.Errorf("%s, %s: %q %v, want %q", c.core, name, got, err, want)
+			}
+		}
+		check("raw", raw, want)
+		check("filled", filled, nil)
+		for i := range c.sites {
+			others := slices.Delete(slices.Clone(c.sites), i, i+1)
+			check("all but one site filled", unfilledFill(t, raw, others...), want[i:i+1])
+		}
+		for _, s := range c.sites {
+			named := [2]string{s[0], strings.Replace(s[1], "make", "make {name}", 1)}
+			named[1] = strings.Replace(named[1], "src/", "src/{name}/", 1)
+			named[1] = strings.Replace(named[1], "tests/", "tests/{name}/", 1)
+			if !strings.Contains(named[1], "{name}") {
+				t.Fatalf("no value with a token in braces: %q", named[1])
+			}
+			check("a value that holds braces", unfilledFill(t, filled, [2]string{s[1], named[1]}), nil)
+		}
+		check("raw with CRLF", strings.ReplaceAll(raw, "\n", "\r\n"), want)
+		check("raw with blanks after its lines", strings.ReplaceAll(raw, "\n", " \t\n"), want)
+		check("raw with a no-break space after its lines", strings.ReplaceAll(raw, "\n", "\u00a0\n"), want)
+		// Bytes that are no text on another line hide nothing.
+		var moved []string
+		for _, w := range want {
+			n, rest, _ := strings.Cut(w, " ")
+			line, err := strconv.Atoi(n)
+			must(t, err)
+			moved = append(moved, strconv.Itoa(line+1)+" "+rest)
+		}
+		check("raw after a line that is no UTF-8", "\xff\xfe\n"+raw, moved)
+		check("no copy", "", nil)
+		if _, err := applyUnfilled(c.core, []byte(raw), []byte(filled+"\x00")); err == nil || !strings.Contains(err.Error(), "NUL") {
+			t.Errorf("%s: a copy with a NUL: %v", c.core, err)
+		}
+	}
+
+	// The prose and the comments of the step files hold the tokens still once their sites are filled.
+	deploy := unfilledFill(t, core[siteDeploy], unfilledCases[0].sites...)
+	for _, kept := range []string{"`{deploy_command}` runs", "<!-- {deploy_command}:", "<!-- {smoke_test_command}:"} {
+		if !strings.Contains(deploy, kept) {
+			t.Errorf("the near-miss %q is not in the filled text", kept)
+		}
+	}
+
+	// A release whose site is not there is not judged.
+	lost := strings.Replace(core[siteDev], "\n## Ownership\n", "\n## Owned\n", 1)
+	if _, err := applyUnfilled(siteDev, []byte(lost), []byte(core[siteDev])); lost == core[siteDev] || err == nil || !strings.Contains(err.Error(), "cannot be found") {
+		t.Errorf("a release with no heading: %v", err)
+	}
+	// A block of the release with no token in it has nothing to find.
+	done := unfilledFill(t, core[siteDev], unfilledCases[2].sites...)
+	if hits, err := applyUnfilled(siteDev, []byte(done), []byte(core[siteDev])); err != nil || len(hits) != 0 {
+		t.Errorf("a release with no token in its block: %v %v", hits, err)
+	}
+}
+
+// The finish holds the stamp while a file that setup fills in still has a line of the release's with its token, whether
+// the pull wrote the file or not.
+func TestApplyFinishSitedFiles(t *testing.T) {
+	basetest.Beside(t)
+	core := unfilledCore(t)
+	from, theirs := applyKitFiles(t)
+	maps.Copy(from, core)
+	// Later releases are committed between two runs of the finish.
+	w, _, r := classifyPairOver(t, basetest.BetweenRuns, from, theirs, nil, func() (base.World, *basetest.Control) {
+		return basetest.World(t, basetest.Installed())
+	})
+	k := applyKitOf(w, r, from, theirs)
+	request := ApplyRequest{Dist: k.r.Dist, Base: k.r.Base, Theirs: k.r.Theirs}
+	at := map[string]string{}
+	for _, c := range unfilledCases {
+		at[c.core], _ = base.MapToInstalled(c.core)
+	}
+	// laid is the project as the pull left it, with each of the files as fill makes it.
+	laid := func(t *testing.T, fill func(c unfilledCase) string) {
+		t.Helper()
+		k.lay(t, k.now)
+		k.mark(t, nil)
+		for _, c := range unfilledCases {
+			put(t, k.w.Root, at[c.core], fill(c))
+		}
+	}
+	raw := func(c unfilledCase) string { return core[c.core] }
+	filled := func(c unfilledCase) string { return unfilledFill(t, core[c.core], c.sites...) }
+	// withheld is the rows that hold the stamp, as "subject token".
+	withheld := func(t *testing.T) (out []string) {
+		t.Helper()
+		stamp := k.held(t)[StampRel]
+		rep, err := ApplyFinish(k.w, request)
+		must(t, err)
+		if rep.Outcome != ApplyWithheld || k.held(t)[StampRel] != stamp {
+			t.Errorf("the finish: %s, the stamp %q", rep.Outcome, k.held(t)[StampRel])
+		}
+		for _, row := range rep.Rows {
+			if row.Code != "finish-token-unfilled" || row.Kind != ApplyWorklist {
+				t.Errorf("another row: %+v", row)
+				continue
+			}
+			token := classifySiteToken.FindString(row.Detail)
+			for _, s := range []string{"rule 3 of the ai-dlc-setup skill", "ask the operator", PullFinishVerb} {
+				if !strings.Contains(row.Detail, s) {
+					t.Errorf("%s: no %q in %q", row.Subject, s, row.Detail)
+				}
+			}
+			out = append(out, row.Subject+" "+token)
+		}
+		slices.Sort(out)
+		return out
+	}
+	rows := func(c unfilledCase, sites ...[2]string) (out []string) {
+		for _, s := range sites {
+			line, token := unfilledAt(t, core[c.core], s)
+			out = append(out, at[c.core]+":"+strconv.Itoa(line)+" "+token)
+		}
+		return out
+	}
+	stamps := func(t *testing.T) {
+		t.Helper()
+		rep, err := ApplyFinish(k.w, request)
+		must(t, err)
+		if got := applyRowCodes(rep.Rows); rep.Outcome != ApplyFinished || !slices.Equal(got, []string{"consistent", "restamp"}) {
+			t.Errorf("the finish: %s %q", rep.Outcome, got)
+		}
+		if !strings.Contains(k.held(t)[StampRel], "version: 1.1.0\n") {
+			t.Errorf("the stamp: %q", k.held(t)[StampRel])
+		}
+	}
+
+	t.Run("raw, then filled", func(t *testing.T) {
+		laid(t, raw)
+		var want []string
+		for _, c := range unfilledCases {
+			want = append(want, rows(c, c.sites...)...)
+		}
+		slices.Sort(want)
+		if got := withheld(t); !slices.Equal(got, want) {
+			t.Errorf("%q, want %q", got, want)
+		}
+		for _, c := range unfilledCases {
+			put(t, k.w.Root, at[c.core], filled(c))
+		}
+		stamps(t)
+	})
+	deploy := unfilledCases[0]
+	for i, name := range []string{"the deploy command alone is left", "the smoke command alone is left"} {
+		t.Run(name, func(t *testing.T) {
+			laid(t, func(c unfilledCase) string {
+				if c.core == siteDeploy {
+					return unfilledFill(t, core[c.core], c.sites[1-i])
+				}
+				return filled(c)
+			})
+			if got, want := withheld(t), rows(deploy, deploy.sites[i]); !slices.Equal(got, want) {
+				t.Errorf("%q, want %q", got, want)
+			}
+		})
+	}
+	t.Run("a value that holds braces", func(t *testing.T) {
+		laid(t, func(c unfilledCase) string {
+			return strings.Replace(filled(c), "make ship", "make ship ENV={name}", 1)
+		})
+		stamps(t)
+	})
+	t.Run("a file that is gone is the missing files' row", func(t *testing.T) {
+		laid(t, filled)
+		must(t, os.Remove(filepath.Join(k.w.Root, at[siteDev])))
+		rep, err := ApplyFinish(k.w, request)
+		must(t, err)
+		if got := applyRowCodes(rep.Rows); rep.Outcome != ApplyWithheld || !slices.Equal(got, []string{"finish-declared-missing"}) {
+			t.Errorf("the finish: %s %q", rep.Outcome, got)
+		}
+	})
+	// refused holds that the finish answers an error that says these, with exit 2 and the stamp as it was.
+	refused := func(t *testing.T, request ApplyRequest, says ...string) {
+		t.Helper()
+		stamp := k.held(t)[StampRel]
+		rep, err := ApplyFinish(k.w, request)
+		if err == nil || rep.Exit != 2 {
+			t.Fatalf("no refusal: %+v %v", rep, err)
+		}
+		for _, s := range says {
+			if !strings.Contains(err.Error(), s) {
+				t.Errorf("no %q in %v", s, err)
+			}
+		}
+		if rep.Wrote || k.held(t)[StampRel] != stamp {
+			t.Errorf("it wrote: %q", k.held(t)[StampRel])
+		}
+	}
+	t.Run("a file that cannot be read", func(t *testing.T) {
+		laid(t, filled)
+		file := filepath.Join(k.w.Root, at[siteDev])
+		must(t, os.Chmod(file, 0))
+		defer func() { must(t, os.Chmod(file, 0o644)) }()
+		stamp, err := os.ReadFile(filepath.Join(k.w.Root, StampRel))
+		must(t, err)
+		rep, err := ApplyFinish(k.w, request)
+		if err == nil || rep.Exit != 2 || rep.Wrote || !strings.Contains(err.Error(), "whether "+at[siteDev]+" still holds a {token}") {
+			t.Errorf("no refusal that names it: %+v %v", rep, err)
+		}
+		if now, err := os.ReadFile(filepath.Join(k.w.Root, StampRel)); err != nil || string(now) != string(stamp) {
+			t.Errorf("the stamp moved: %q %v", now, err)
+		}
+	})
+
+	// Each later release stands on the one before it.
+	release := func(t *testing.T, files classifyFiles) (ApplyRequest, classifyFiles) {
+		t.Helper()
+		dist := k.r.Dist.Dir()
+		held := maps.Clone(k.now)
+		for name, text := range files {
+			if text == "-" {
+				must(t, os.Remove(filepath.Join(dist, name)))
+				delete(held, name)
+				continue
+			}
+			put(t, dist, name, text)
+			held[name] = text
+		}
+		git(t, k.w, dist, "add", "-A")
+		classifyCommit(t, k.w, dist, "-q", "-m", "later")
+		later := request
+		later.Theirs = git(t, k.w, dist, "rev-parse", "HEAD")
+		k.lay(t, held)
+		k.mark(t, func(m *applyMarker) { m.Theirs = later.Theirs })
+		return later, held
+	}
+	t.Run("a release whose site cannot be found", func(t *testing.T) {
+		later, _ := release(t, classifyFiles{siteDev: strings.Replace(core[siteDev], "\n## Ownership\n", "\n## Owned\n", 1)})
+		refused(t, later, "whether "+at[siteDev]+" still holds a {token}", "cannot be found")
+	})
+	t.Run("a release whose list of core files names none of its files", func(t *testing.T) {
+		none := classifyFiles{"core/skills/ai-dlc/core-manifest.md": "core_manifest:\n  - nothing-here.md\n", siteDev: core[siteDev]}
+		for name := range k.now {
+			if strings.HasPrefix(name, "core/scripts/") {
+				none[name] = "-"
+			}
+		}
+		later, _ := release(t, none)
+		refused(t, later, "names none of its files")
+	})
 }

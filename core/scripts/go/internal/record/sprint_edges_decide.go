@@ -4,14 +4,12 @@ import (
 	"fmt"
 	"path"
 	"strings"
-
-	regexp "ai-dlc/internal/base/lazyre"
 )
 
 // SprintEdge is one declared edge: Key's story needs the tip of Pred's branch.
 type SprintEdge struct {
 	Key, Pred string
-	Branch    string // dev/sprint-<N>/story-<e>-<i>, from the predecessor's FILE, never from its key
+	Branch    string // dev/sprint-<N>/story-<index>, from the predecessor's FILE, never from its key
 }
 
 // SprintStory is one entry of the implementation view, for the list readers. Resolved is the story file's
@@ -30,11 +28,6 @@ type sprintEdgeEntry struct {
 	Text     string // the story file's text
 }
 
-var (
-	sprintStoryNameRE = regexp.MustCompile(`^story-([0-9]+)-([0-9]+)`)
-	sprintPredNameRE  = regexp.MustCompile(`^story-([0-9]+)-([0-9]+)-.*\.md$`)
-)
-
 // sprintEdgesDecide reads the declared edges, in entry order then list order. Each refusal names its
 // offence: a list that cannot be read, a name that resolves to no story or to several, an entry that names
 // itself, a predecessor whose file gives no branch, a cycle. A malformed list is refused, never read as no
@@ -49,15 +42,18 @@ func sprintEdgesDecide(entries []sprintEdgeEntry, place StoriesPlace) (edges []S
 		}
 		return ""
 	}
-	// The names each entry answers to: its key, and from its file `<e>.<i>`, `story-<e>-<i>`, `s<N>-<e>-<i>`.
+	// The names each entry answers to: its key, and from its file `story-<index>`, `s<N>-<index>` and, for an index
+	// of several numbers, the dotted form.
 	ids := make([]map[string]bool, len(entries))
 	for i, e := range entries {
 		ids[i] = map[string]bool{e.Key: true}
-		if m := sprintStoryNameRE.FindStringSubmatch(baseOf(e)); m != nil {
-			ids[i][m[1]+"."+m[2]] = true
-			ids[i]["story-"+m[1]+"-"+m[2]] = true
+		if idx := StoryIndex(baseOf(e)); idx != "" {
+			if dotted := StoryDotted(idx); dotted != "" {
+				ids[i][dotted] = true
+			}
+			ids[i]["story-"+idx] = true
 			if sprint := place.SprintOf(e.Resolved); sprint != "" {
-				ids[i]["s"+sprint+"-"+m[1]+"-"+m[2]] = true
+				ids[i]["s"+sprint+"-"+idx] = true
 			}
 		}
 	}
@@ -100,16 +96,18 @@ func sprintEdgesDecide(entries []sprintEdgeEntry, place StoriesPlace) (edges []S
 	}
 	for _, p := range pairs {
 		pred := entries[p.b]
-		pm := sprintPredNameRE.FindStringSubmatch(baseOf(pred))
+		name := baseOf(pred)
+		idx := StoryIndex(name)
 		sprint := place.SprintAt(pred.Resolved)
-		if pm == nil || sprint == "" {
+		// The file is story-<index>-<slug>.md: one with no slug is not the shape.
+		if idx == "" || !strings.HasPrefix(name, "story-"+idx+"-") || sprint == "" {
 			resolved := pred.Resolved
 			if resolved == "" {
 				resolved = "none"
 			}
-			return nil, fmt.Sprintf("%s: predecessor %s has no file shaped %s/story-<e>-<i>-*.md (resolved: %s)", entries[p.a].Key, pred.Key, place.Tail("<N>"), resolved)
+			return nil, fmt.Sprintf("%s: predecessor %s has no file shaped %s/story-<index>-*.md (resolved: %s)", entries[p.a].Key, pred.Key, place.Tail("<N>"), resolved)
 		}
-		edges = append(edges, SprintEdge{Key: entries[p.a].Key, Pred: pred.Key, Branch: "dev/sprint-" + sprint + "/story-" + pm[1] + "-" + pm[2]})
+		edges = append(edges, SprintEdge{Key: entries[p.a].Key, Pred: pred.Key, Branch: "dev/sprint-" + sprint + "/story-" + idx})
 	}
 	// A cycle among the declared edges.
 	adj := map[int][]int{}

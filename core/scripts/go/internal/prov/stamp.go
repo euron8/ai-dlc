@@ -13,7 +13,7 @@ import (
 func init() {
 	base.Register(base.Verb{
 		Name:  StampVerb,
-		Usage: "(--terminal <pass-file> | --series <prefix>) [--profile <name>] [--tool-use-id <id>] [--check] <story>...",
+		Usage: "(--terminal <pass-file> | --series <prefix>) [--profile <name>] [--tool-use-id <id>] [--check] <story>... | --strip <story>...",
 		Run:   Stamp,
 	})
 }
@@ -133,6 +133,52 @@ func artifactNameBy(w base.World, phys, story string, by resolve) (string, error
 	return story, nil
 }
 
+// stripStories is `provenance stamp --strip`: each story is left as the bytes a stamp hashes, every block removed
+// and the whitespace at its end replaced by one newline. Everything is read and decided before the first write.
+// Exit 0 done or already so; 1 a story that is not there or holds a block opened and never closed; 2 a story that
+// cannot be read, a write that failed.
+func stripStories(w base.World, s Schema, paths []string) base.Result {
+	type story struct {
+		path, phys, body string
+		mode             uint32
+		current          bool
+	}
+	var stories []story
+	for _, sp := range paths {
+		phys, raw, text, mode, exit, why := subject(w, "story file", sp, false)
+		if exit == 2 {
+			return refuse(w, StampVerb, "%s", why)
+		}
+		if exit != 0 {
+			return base.Result{Exit: 1, Findings: []base.Finding{{Rule: RuleAbsent, Path: sp, Text: why}}}
+		}
+		body := storyBody(s, text)
+		if strings.Contains(body, s.Open) {
+			return base.Result{Exit: 1, Findings: []base.Finding{{Rule: RuleStamp, Path: sp, Text: sp + " opens a provenance block and never closes it, so it cannot be stripped; nothing was written"}}}
+		}
+		stories = append(stories, story{sp, phys, body, mode, string(raw) == body})
+	}
+	var wrote []string
+	for _, st := range stories {
+		if st.current {
+			continue
+		}
+		if err := w.FS.WriteFile(st.phys, []byte(st.body), st.mode); err != nil {
+			done := "nothing was written"
+			if len(wrote) > 0 {
+				done = "already written: " + strings.Join(wrote, ", ")
+			}
+			return refuse(w, StampVerb, "writing %s failed: %v; %s", st.path, err, done)
+		}
+		wrote = append(wrote, st.path)
+	}
+	fmt.Fprintf(w.Stdout, "%s --strip: stripped %d of %d story file(s); %d already in body form.\n", StampVerb, len(wrote), len(stories), len(stories)-len(wrote))
+	for _, p := range wrote {
+		fmt.Fprintf(w.Stdout, "  wrote %s\n", base.ShownName(p))
+	}
+	return base.Result{}
+}
+
 // Stamp is the verb `provenance stamp`: write the terminal pass's block onto each story, or with --check
 // say whether each story carries exactly that block, writing nothing. Everything is read and decided
 // before the first write, so a refusal leaves the pass and every story as they were. Exit 0 wrote or
@@ -150,6 +196,9 @@ func Stamp(w base.World, args []string) base.Result {
 	s, err := LoadSchema(w)
 	if err != nil {
 		return refuse(w, StampVerb, "%v", err)
+	}
+	if a.Strip {
+		return stripStories(w, s, a.Stories)
 	}
 	fail := func(exit int, rule, p, why string) base.Result {
 		if exit == 2 {

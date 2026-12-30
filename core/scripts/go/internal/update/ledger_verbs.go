@@ -46,19 +46,19 @@ func ledgerArgs(args []string, options map[string]*string) (theirs string, err e
 }
 
 // ledgerClone fills in the clone and the release a caller left out: the project's own clone, and the newest
-// release in it. A clone the caller names has no newest release this program could know.
-func ledgerClone(w base.World, dist, theirs string) (string, string, error) {
+// release in it. A clone the caller names has no newest release this program could know. had is as projShared takes it.
+func ledgerClone(w base.World, had Proj, dist, theirs string) (string, string, error) {
 	if dist != "" {
 		if theirs == "" {
 			return "", "", errors.New("--dist needs the release by name too")
 		}
 		return dist, theirs, nil
 	}
-	dir, had, err := CloneFind(w, w.Root)
+	dir, there, err := cloneFind(w, had, w.Root)
 	if err != nil {
 		return "", "", err
 	}
-	if !had {
+	if !there {
 		return "", "", errors.New("the project has no clone of the distribution yet; name one with --dist")
 	}
 	if theirs == "" {
@@ -75,7 +75,7 @@ func ledgerReverifyRun(w base.World, args []string) base.Result {
 	if err == nil {
 		rows, err = ledgerReverify(w, Proj{}, ledger, func(p Proj) (LedgerRefs, error) {
 			var err error
-			if refs.Dist, refs.Theirs, err = ledgerClone(w, refs.Dist, theirs); err != nil || refs.Base != "" {
+			if refs.Dist, refs.Theirs, err = ledgerClone(w, p, refs.Dist, theirs); err != nil || refs.Base != "" {
 				return refs, err
 			}
 			stamp, had, err := StampRead(p)
@@ -108,10 +108,10 @@ func ledgerDrainRun(w base.World, args []string) base.Result {
 	var notes []string
 	theirs, err := ledgerArgs(args, map[string]*string{"--dist": &dist})
 	if err == nil {
-		dist, theirs, err = ledgerClone(w, dist, theirs)
-	}
-	if err == nil {
-		rows, notes, err = ledgerDrain(w, dist, theirs)
+		had, _ := ProjOpen(w, w.Root) // for both openings below; one that does not open: each of them says why
+		if dist, theirs, err = ledgerClone(w, had, dist, theirs); err == nil {
+			rows, notes, err = ledgerDrain(w, DistOpen(w, dist), had, theirs)
+		}
 	}
 	if err != nil {
 		fmt.Fprintf(w.Stderr, "%s: REFUSED: %v. Drain nothing from this run.\n", LedgerDrainVerb, err)

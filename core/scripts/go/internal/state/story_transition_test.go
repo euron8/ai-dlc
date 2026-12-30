@@ -325,12 +325,7 @@ func storyTransitionFirst(m *basetest.Making) error {
 	if err := storyTransitionSnapshot(w); err != nil {
 		return err
 	}
-	text, err := os.ReadFile("../../../../schemas/sprint-status.json")
-	if err != nil {
-		return err
-	}
-	at, _ := record.OursPath(w, "core/schemas/sprint-status.json") // the next question reads it
-	if err := errors.Join(os.MkdirAll(filepath.Dir(at), 0o755), os.WriteFile(at, text, 0o644)); err != nil {
+	if err := storyTransitionSchema(w); err != nil {
 		return err
 	}
 	dir, err := record.SprintStoriesDir(w, 3)
@@ -345,6 +340,16 @@ func storyTransitionFirst(m *basetest.Making) error {
 			"  ten:\n    " + storyTransitionStatus + "in-progress\n    file: story-1-10-b.md\n"
 	}
 	return sessionTestCommit(w, "one", files)
+}
+
+// storyTransitionSchema writes the shipped schema of the sprint views into the project.
+func storyTransitionSchema(w base.World) error {
+	text, err := os.ReadFile("../../../../schemas/sprint-status.json")
+	if err != nil {
+		return err
+	}
+	at, _ := record.OursPath(w, "core/schemas/sprint-status.json") // the next question reads it
+	return errors.Join(os.MkdirAll(filepath.Dir(at), 0o755), os.WriteFile(at, text, 0o644))
 }
 
 // newStoryTransitionTree is a project whose story has a linked worktree of its own.
@@ -880,6 +885,56 @@ func TestStoryTransitionHeld(t *testing.T) {
 		// Only what was asked for is read.
 		if held, err = storyTransitionHeld(w, w.Root, views[:1]); err != nil || len(held) != 1 || held[views[0]] != "first\n" {
 			t.Errorf("%s, the first alone: %q %v", name, held, err)
+		}
+	}
+}
+
+// view puts the schema, one story file and an implementation view of one entry into the project itself.
+func (f *storyTransitionFx) view(sprint int, key, file string) (view, text string) {
+	f.t.Helper()
+	if err := storyTransitionSchema(f.w); err != nil {
+		f.t.Fatal(err)
+	}
+	dir, err := record.SprintStoriesDir(f.w, sprint)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.put(f.w.Root+"/"+dir+"/"+file, "# Story\n")
+	view = record.SprintViewPath(f.w.Root, record.SprintImplementation)
+	text = fmt.Sprintf("sprint: %d\nstories:\n  %s:\n    file: %s\n", sprint, key, file)
+	f.put(view, text)
+	return view, text
+}
+
+// Without --worktree an id is still one the project's implementation view holds, and a view that cannot be read
+// answers for none until it is mended.
+func TestStoryTransitionUnknownID(t *testing.T) {
+	f := newStoryTransitionFx(t)
+	view, text := f.view(8, "story-8-1", "story-1-greet.md")
+	had := f.snap()
+	refused := func(id, want string) {
+		t.Helper()
+		res, out, errOut := f.run(StoryTransition, id, "a", "b", "dev")
+		if res.Exit != 2 || !strings.Contains(errOut, want) || !strings.Contains(errOut, view) || !strings.Contains(errOut, "nothing written") || strings.Contains(out, "SEAM-C") || f.snap() != had {
+			t.Errorf("%s: %+v %q %q, want %q", id, res, out, errOut, want)
+		}
+	}
+	refused("8-1", "story '8-1' matches no entry")
+	refused("s7-1", "is of sprint 7")
+	f.put(view, "sprint: 8\nstories:\n  - story-8-1\n")
+	refused("s8-1", "cannot be read")
+	refused("story-8-1", "Mend that file")
+	// A key whose story file is nowhere is in the view; an id its file's name would give is not.
+	f.put(view, text+"  story-8-9:\n    file: story-9-gone.md\n")
+	refused("s8-9", "matches no entry")
+	if res, out, errOut := f.run(StoryTransition, "story-8-9", "a", "b", "dev"); res.Exit != 0 || !strings.Contains(f.snap(), "Z story story-8-9 a->b (dev)\n") {
+		t.Errorf("a key with no file: %+v %q %q", res, out, errOut)
+	}
+	had = f.snap()
+	f.put(view, text)
+	for _, id := range []string{"s8-1", "story-8-1"} {
+		if res, out, errOut := f.run(StoryTransition, id, "a", "b", "dev"); res.Exit != 0 || !strings.Contains(f.snap(), "Z story "+id+" a->b (dev)\n") {
+			t.Errorf("%s: %+v %q %q", id, res, out, errOut)
 		}
 	}
 }

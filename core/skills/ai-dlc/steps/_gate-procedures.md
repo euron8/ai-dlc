@@ -1032,8 +1032,9 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
 
    **For the stories series**, after the resolution's edit and before `artifact_sha_after` is filled, run
    `scripts/ai-dlc/go/ai-dlc strategy bind --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories`,
-   with the `--letters` of `stories-test-strategy.md` section 5: the next pass's dispatch runs it too, and it
-   must find nothing left to write.
+   with the `--letters` of `stories-test-strategy.md` section 5, and then
+   `scripts/ai-dlc/go/ai-dlc provenance stamp --strip <the series' story files>`, a folded bug-fix story left
+   out: the next pass's dispatch runs both too, and they must find nothing left to write.
 
    **A `CHANGE_APPROACH` or `CUT_SCOPE` record is written BEFORE its repair, with its after fields
    `PENDING`.** Follow this order:
@@ -1141,7 +1142,10 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
       `artifact_sha_after` only after that. For a story that carries its provenance block both shas are the
       block's `artifact_sha`: the same remediator then runs
       `scripts/ai-dlc/go/ai-dlc provenance stamp --series <the stories pass prefix> <story-file>...`, and the
-      after one is the new block's. For an unstamped story both are `shasum -a 256 <file>`.
+      after one is the new block's. For an unstamped story the before sha is
+      `shasum -a 256 <file>` taken before the first edit. After the bind the same remediator runs
+      `scripts/ai-dlc/go/ai-dlc provenance stamp --strip <story-file>...` over it, and the after sha is
+      `shasum -a 256 <file>` then.
    2. A scope change — a later step rewording a capability: append a `(decision)` entry to the
       spec's `.memlog.md` and re-derive `SPEC.md` WHOLE from `.memlog.md` under the instructions Read
       from `.claude/skills/bmad-spec/SKILL.md`; update the `prd.md` sprint-block FR in the same dispatch.
@@ -1151,6 +1155,11 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
       `timed_decision:` like every record; a Tier-2 `DECIDED_AUTONOMOUSLY` entry alone is not authorization.
    4. Run ONE verify pass in the same series citing that record in `resolves_divergence:`. It is
       terminal and notarizes the bytes on disk.
+      For the stories series, after the last edit and before the record of item 3 takes `artifact_sha_after` or `artifact_bytes_after`, run
+      `scripts/ai-dlc/go/ai-dlc provenance stamp --strip <story-file>...` over every story of the series that
+      carries a provenance block. When the verify pass stamps `EXIT_CONDITION_MET`, stamp those stories again
+      from it, with the commands of `stories-test-strategy.md` "Story provenance stamp, the last write to the
+      sprint's stories in this step".
 
    **This clause lives here rather than in Rule 8 because `SKILL.md` has no room.** The
    POST-COMPACT RECOVERY PROTOCOL must end inside Claude Code's ~5000-token re-attach

@@ -84,6 +84,13 @@ func (d *Dist) Commit(ref string) (string, error) {
 	return id, nil
 }
 
+// known keeps the full id of a commit that was just resolved in this repository. Anything else is not kept.
+func (d *Dist) known(id string) {
+	if distIsID(id) {
+		d.commits[id] = id
+	}
+}
+
 // distSaid is why a git call failed, to end a sentence with.
 func distSaid(out base.Out) string { return base.GitSaid(out) }
 

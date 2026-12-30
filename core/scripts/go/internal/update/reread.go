@@ -64,14 +64,14 @@ func rereadRun(w base.World, a rereadArgs) (s rereadShown, wrote int, err error)
 	dist := a.Dist
 	if dist == "" {
 		var there bool
-		if dist, there, err = CloneFind(w, p.Root()); err != nil {
+		if dist, there, err = cloneFind(w, p, p.Root()); err != nil {
 			return s, 0, err
 		}
 		if !there {
 			return s, 0, fmt.Errorf("the project has no clone of the distribution: name a repository that holds both releases with --dist")
 		}
 	}
-	r, err := ClassifyOpen(w, dist, stamp.Commit.Value, a.Theirs, p.Root())
+	r, err := classifyOpen(w, nil, p, dist, stamp.Commit.Value, a.Theirs, p.Root())
 	if err != nil {
 		return s, 0, err
 	}

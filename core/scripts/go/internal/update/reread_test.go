@@ -527,3 +527,28 @@ func TestRereadDroppedFlag(t *testing.T) {
 		}
 	}
 }
+
+// rereadClone is a project's clone of the release that rereadReleased shares. A clone is a shape: it is made once and copied (5.10). A
+// test asks for it after rereadReleased.
+var rereadClone = basetest.Prepare(func(m *basetest.Making) error {
+	places, err := m.ReadOnly(rereadShared.Shared)
+	if err != nil {
+		return err
+	}
+	_, err = CloneFetch(m.World, CloneSpec{Project: m.World.Root, Upstream: "file://" + places[basetest.Project]})
+	return err
+}, basetest.Installed())
+
+// With the project's own clone, the project is opened once.
+func TestRereadOpensTheProjectOnce(t *testing.T) {
+	basetest.Beside(t)
+	w, c, _, r := rereadWorld(t, nil)
+	_, _, places := rereadClone.Copy(t)
+	at := filepath.Join(".git", cloneDir)
+	must(t, os.CopyFS(filepath.Join(w.Cwd, at), os.DirFS(filepath.Join(places[basetest.Project], at))))
+	counted, count := startsOf(w)
+	if got, out, told := rereadCall(counted, c, "--theirs", r.Theirs); got.Exit != 0 || out == "" {
+		t.Errorf("%+v %q %q", got, out, told)
+	}
+	placedOnce(t, w.Cwd, count)
+}

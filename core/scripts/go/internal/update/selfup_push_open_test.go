@@ -3,8 +3,10 @@ package update
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
@@ -244,6 +246,126 @@ func TestSelfupPushOpenedByTheHookOnNoBranch(t *testing.T) {
 			}
 			if got := x.git("status", "--porcelain", "--untracked-files=no"); got != "" {
 				t.Errorf("files were changed: %s", got)
+			}
+		})
+	}
+}
+
+// An operation that begins while a push is at work, in the pre-push file that succeeds or, where git runs none, in the checkout: nothing
+// is pushed, and a run after it was aborted goes on.
+func TestSelfupPushOpenedByAHookThatSucceedsIsNotPushed(t *testing.T) {
+	basetest.Beside(t)
+	for _, c := range []struct {
+		name, hook, text string
+	}{
+		{"in the pre-push file", "pre-push", "#!/bin/sh\ngit rev-parse HEAD >.git/MERGE_HEAD\n"},
+		{"with no pre-push file", "post-checkout", "#!/bin/sh\ncase $(git symbolic-ref --short -q HEAD) in " + selfupBranchHead + "*) git rev-parse HEAD >.git/MERGE_HEAD ;; esac\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			x := selfupPushWorldMake(t)
+			x.passed()
+			if c.hook != "pre-push" {
+				if err := os.Remove(filepath.Join(x.w.Root, ".git/hooks/pre-push")); err != nil && !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+			}
+			x.put(".git/hooks/"+c.hook, c.text)
+			must(t, os.Chmod(filepath.Join(x.w.Root, ".git/hooks", c.hook), 0o755))
+			r, out := x.push()
+			branch := r.Values["branch"]
+			if r.Exit != 2 || !strings.HasPrefix(out, selfupRowUndecided+"\t"+branch+"\t") || !strings.Contains(out, "a merge is in progress in the project") ||
+				!strings.Contains(out, "\nbranch: "+branch+"\n") || strings.Contains(x.c.Stderr(), "git runs no pre-push file here") != (c.hook != "pre-push") {
+				t.Fatalf("%+v\n%s\n%s", r, out, x.c.Stderr())
+			}
+			note, err := selfupNoteParse([]byte(x.read(".git/ai-dlc-pull/" + selfupNoteName)))
+			must(t, err)
+			if x.git("symbolic-ref", "--short", "HEAD") != branch || x.git("rev-parse", "HEAD") != note.Commit || note.Branch != branch || x.remote() != "" {
+				t.Error("the project was moved, or something was pushed")
+			}
+			// What an abort leaves: no mark, and the branch where it was.
+			must(t, os.Remove(filepath.Join(x.w.Root, ".git/MERGE_HEAD")))
+			if c.hook == "pre-push" {
+				x.hook(selfupHookText)
+			}
+			if r, out := x.push(); r.Exit != 0 || !strings.HasPrefix(out, "PUSHED\nbranch: "+branch+"\n") || x.remote() != note.Commit+" refs/heads/"+branch {
+				t.Errorf("after the operation was aborted: %+v\n%s\n%s", r, out, x.c.Stderr())
+			}
+		})
+	}
+}
+
+// A pre-push file can move the git directory: the operation is then looked for where the directory is now.
+func TestSelfupPushOpenedByAHookThatMovesTheGitDirectory(t *testing.T) {
+	basetest.Beside(t)
+	x := selfupPushWorldMake(t)
+	x.passed()
+	x.hook("#!/bin/sh\nmv .git \"$PWD.git\" && echo \"gitdir: $PWD.git\" >.git && git rev-parse HEAD >\"$PWD.git/MERGE_HEAD\"\n")
+	r, out := x.push()
+	if r.Exit != 2 || !strings.HasPrefix(out, selfupRowUndecided+"\t") || !strings.Contains(out, "a merge is in progress in the project") || x.remote() != "" {
+		t.Errorf("%+v\n%s\nremote %q\n%s", r, out, x.remote(), x.c.Stderr())
+	}
+}
+
+// The branch that a stopped push left is named where the call is refused after that push was taken back: the note of it is gone by then.
+func TestSelfupPushNamesTheBranchItLeftWhenRefused(t *testing.T) {
+	basetest.Beside(t)
+	s := selfupStoppedMake(t, "mine/work")
+	s.git("checkout", "-q", "--", s.place(selfupTool))
+	s.git("checkout", "-q", s.old)
+	s.git("branch", "-q", "-f", s.branch, "side")
+	s.git("remote", "set-url", "--add", "--push", "origin", s.bare)
+	s.git("remote", "set-url", "--add", "--push", "origin", "elsewhere")
+	said := len(s.c.Stderr())
+	r, out := s.push()
+	if now := s.c.Stderr()[said:]; r.Exit != 2 || out != "" || !strings.Contains(now, "has 2 push urls") || !strings.Contains(now, "The branch "+s.branch+",") {
+		t.Errorf("%+v %q\n%s", r, out, now)
+	}
+}
+
+// The branch of a stopped push that has moved since is kept when the push is taken back, and is named on a line of its own, apart from
+// the branch of the push that goes on. A branch that is at the push's commit is dropped, and one that the pre-push file deleted is not named.
+func TestSelfupPushNamesTheBranchItLeft(t *testing.T) {
+	basetest.Beside(t)
+	for _, c := range []struct {
+		name                 string
+		moved, taken, unread bool
+	}{
+		{"the branch has moved", true, false, false}, {"the branch is at its commit", false, false, false},
+		{"the hook deletes it", true, true, false}, {"it cannot be looked up again", true, false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := selfupStoppedMake(t, "mine/work")
+			s.git("checkout", "-q", "--", s.place(selfupTool))
+			s.git("checkout", "-q", s.old)
+			if c.moved {
+				s.git("branch", "-q", "-f", s.branch, "side")
+			}
+			if c.taken {
+				s.hook("#!/bin/sh\ngit branch -q -D " + s.branch + "\n")
+			}
+			now := s.w.Now
+			s.w.Now = func() time.Time { return now().Add(time.Hour) } // the next push names a branch of its own
+			if c.unread {
+				run, looked := s.w.Run, 0
+				s.w.Run = func(cmd base.Cmd) base.Out {
+					if slices.Contains(cmd.Argv, "for-each-ref") && slices.Contains(cmd.Argv, "refs/heads/"+s.branch) {
+						if looked++; looked > 1 { // the first look is the one that takes the stopped push back
+							return base.Out{Exit: 128}
+						}
+					}
+					return run(cmd)
+				}
+			}
+			r, out := s.push()
+			left := c.moved && !c.taken
+			if r.Exit != 0 || !strings.HasPrefix(out, "PUSHED\nbranch: "+selfupBranchHead) || r.Values["branch"] == s.branch {
+				t.Fatalf("%+v\n%s\n%s", r, out, s.c.Stderr())
+			}
+			if strings.Contains(out, "\nleft-branch: "+s.branch+"\n") != left || strings.Contains(out, "\nleft-branch: ") != left {
+				t.Errorf("the line of the branch that was left:\n%s", out)
+			}
+			if there := s.git("for-each-ref", "refs/heads/"+s.branch) != ""; there != left {
+				t.Errorf("the branch is there: %v", there)
 			}
 		})
 	}

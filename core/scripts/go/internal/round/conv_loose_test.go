@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
@@ -358,6 +359,8 @@ func TestConvPassOneReading(t *testing.T) {
 		"a wide blank in the artifact":  {convVerdictMet, sha, "a.md\u00a0x", "`artifact`"},
 	} {
 		s := convSceneNew(t)
+		rel, _ := base.InLayout(s.w.Layout, "core/schemas/sprint-status.json")
+		s.put(s.w.Root+"/"+rel, convSceneSchema(t, "sprint-status.json"))
 		s.put(s.passAt(1), string(convCoreBlock("verdict: "+c.verdict, "findings_critical: 0", "findings_major: 0", "invoked_at: 2026-05-01T01:00:00Z", "artifact: "+c.artifact, "artifact_sha: "+c.sha)))
 		state, exit := ConvStateConverged, 0
 		if c.at != "" {
