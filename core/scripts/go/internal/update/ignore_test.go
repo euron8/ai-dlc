@@ -58,7 +58,7 @@ func ignoreGitFails(w base.World, fail func(args string) (base.Out, bool)) base.
 // list was read, was not empty and every other file was judged; any other exit 2 prints no such line.
 func TestIgnoreCheck(t *testing.T) {
 	basetest.Beside(t)
-	w, c := basetest.World(t, basetest.Installed())
+	w, c := basetest.WorldToChange(t, basetest.BetweenRuns, basetest.Installed())
 	r := w.Root
 	contract, rules := ignoreContract(), ".gitignore"
 	all := append([]string{ignoreCross, ignoreSmoke}, ignoreAlways()...)
@@ -72,9 +72,6 @@ func TestIgnoreCheck(t *testing.T) {
 		{"a pattern", "*.txt\n", ignoreHidden, ignoreSmoke},
 		{"a directory above it", "docs/\n", ignoreHidden, docs},
 		{"its exact path", ignoreSmoke + "\n", ignoreClear, ""},
-		{"its exact path after a slash", "/" + ignoreSmoke + "\n", ignoreClear, ""},
-		{"its exact path, then a pattern", ignoreSmoke + "\n*.txt\n", ignoreHidden, ignoreSmoke},
-		{"a pattern, then taken back in", "*.txt\n!" + ignoreSmoke + "\n", ignoreClear, ""},
 	} {
 		put(t, r, rules, x.rules)
 		res, out, unchecked, hidden := ignoreRun(w, c)
@@ -83,11 +80,23 @@ func TestIgnoreCheck(t *testing.T) {
 		}
 	}
 
+	// What the verb makes of each state is held by the whole runs; these ask for the state of one file.
+	state := func(name string, w base.World, want, rule string) {
+		t.Helper()
+		if got, by, err := ignoreState(w, ignoreSmoke); err != nil || got != want || by != rule {
+			t.Errorf("%s: %s, %q, %v; want %s, %q", name, got, by, err, want, rule)
+		}
+	}
+	put(t, r, rules, "/"+ignoreSmoke+"\n")
+	state("its exact path after a slash", w, ignoreExact, rules+":1:/"+ignoreSmoke)
+	put(t, r, rules, ignoreSmoke+"\n*.txt\n")
+	state("its exact path, then a pattern", w, ignoreHidden, rules+":2:*.txt")
+	put(t, r, rules, "*.txt\n!"+ignoreSmoke+"\n")
+	state("a pattern, then taken back in", w, ignoreSeen, "")
+
 	put(t, r, rules, "*.txt\n")
 	git(t, w, r, "add", "-f", ignoreSmoke)
-	if res, out, _, _ := ignoreRun(w, c); res.Exit != 0 || res.Values["outcome"] != ignoreClear {
-		t.Errorf("a file git tracks: exit %d\n%s", res.Exit, out)
-	}
+	state("a file git tracks", w, ignoreSeen, "")
 	git(t, w, r, "rm", "-q", "--cached", ignoreSmoke)
 
 	// One file is not judged; the rest is, the hidden one too.
@@ -104,13 +113,13 @@ func TestIgnoreCheck(t *testing.T) {
 	for _, x := range []struct {
 		name, question string
 		says           base.Out
-	}{{"the first question fails", "-q ", base.Out{Exit: 128}}, {"the second question fails", "-v ", base.Out{Exit: 128}}, {"no pattern named", "-v ", base.Out{}}} {
-		stub := ignoreGitFails(w, func(a string) (base.Out, bool) {
+		why            string
+	}{{"the first question fails", "-q ", base.Out{Exit: 128}, "git check-ignore exited 128"},
+		{"the second question fails", "-v ", base.Out{Exit: 128}, "git ignores it and did not name the pattern (exit 128)"},
+		{"no pattern named", "-v ", base.Out{}, "git ignores it and did not name the pattern (exit 0)"}} {
+		state(x.name, ignoreGitFails(w, func(a string) (base.Out, bool) {
 			return x.says, strings.Contains(a, x.question) && strings.HasSuffix(a, "/"+ignoreSmoke)
-		})
-		if res, out, unchecked, hidden := ignoreRun(stub, c); res.Exit != 2 || unchecked != ignoreSmoke || hidden != "" {
-			t.Errorf("%s: exit %d\n%s", x.name, res.Exit, out)
-		}
+		}), ignoreUnchecked, x.why)
 	}
 	must(t, os.Rename(filepath.Join(r, "docs"), filepath.Join(r, "real")))
 	must(t, os.Symlink("real", filepath.Join(r, "docs")))

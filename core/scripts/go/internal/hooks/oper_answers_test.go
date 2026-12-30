@@ -255,6 +255,15 @@ func TestOperAnswersNoPause(t *testing.T) {
 	if operPauseUp(t, w) || a.Context != "" || !strings.Contains(a.Message, "not known whether an answer asks") || len(operAnswersList(t, w)) != 1 {
 		t.Errorf("no declaration: %+v", a)
 	}
+	// An answer that is only an entry on record asks for nothing under any declaration, so nothing is left unknown.
+	w, _ = operAnswersWorld(t, true)
+	OperAnswers(w, operAnswersCall(`{"q":"go on"}`))
+	entry := strings.TrimPrefix(operPauseGet(t, record.HistoryAnswersPath(w)), record.HistoryAnswersHeader)
+	operPausePut(t, filepath.Join(w.Root, "core", "schemas", operPauseRouting+".json"), "{}")
+	a = OperAnswers(w, operAnswersCall(`{"q":`+tJSON(entry)+`}`))
+	if operPauseUp(t, w) || a.Context != "" || a.Message != "" || len(operAnswersList(t, w)) != 2 {
+		t.Errorf("no declaration, only a quote: %+v", a)
+	}
 }
 
 // A place that cannot be written is told and changes nothing else in the answer.

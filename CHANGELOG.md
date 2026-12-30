@@ -19,6 +19,212 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1555.0] - 2026-12-30
+
+### A release's push checks its hook once more, and a restack names a member that has landed (BL-1391)
+
+For work on ai-dlc itself; nothing changes in a project that uses it.
+
+- The line that `release push` prints looks at the push hook directly before it pushes. When git would run another hook than the release's own, or none, nothing is pushed: the push log says why, the exit file holds 3, and `release verify-push` says how to go on. Run the line as a script of its own, for it ends its shell in that case.
+- `release restack` refuses a release when it finds that one of its members has landed on its own since the stamp. Before, the release's message kept that member. The refusal names the landed members and prints the commands for the others.
+- A member that landed inside a release with a version, or whose lines main changed again afterwards, is not recognised.
+
+### A teammate whose dispatch time is lost keeps its row in the snapshot (BL-1552)
+
+The snapshot check's refusal of a row whose dispatch time nothing tells now names a way out while the teammate is still working.
+
+- **Where the time cannot be told, the row takes `-` and stays in flight.** Where the record cannot be mended and the tool-use id does not help, the refusal prints `snapshot update --row-set <agent> dispatched-at -` for a row that is in the snapshot, and says that a row being added is written with `-` and, while its teammate is still working, the status `in-flight`; once it has ended, `stopped` or `delivered-reachable`. The teammate is not stopped or re-dispatched.
+- **It no longer says to leave the row out** or to commit nothing until the teammate has ended. A row could be written with `-` before; the refusal did not say so.
+- **Resuming such a row.** The resume and the wait instructions say to read the deliverable first, to consume it only where it is finished and the work of this dispatch, and otherwise to wait for it without `--since`.
+- **After a compaction.** The recovery text after a compaction has an arm for such a row: delivered if this dispatch finished its file, else its file counts as absent and the wait is armed without `--since`.
+- **The row hook.** Where the in-flight row hook cannot tell the dispatch time, the row it prints for the lead now holds `-`, with a line that says what it stands for, and no longer the lookup that had just failed.
+- **The limit:** the check cannot tell an honest `-` from one written to avoid a LATE refusal. That was so before.
+- What the check passes and refuses is unchanged.
+
+### A retro reads every log archived between two sprints, and the size check no longer moves the audit anchors (BL-1601)
+
+- The retro now reads the gate log and the compaction log archived between two sprints.
+- It also reads its own sprint's gate entries that were archived before the sprint closed.
+- It also reads an archive without a number after a sprint that had no retro.
+- The size check no longer tells anyone to move `audit-anchors.md`. It says to run `retro anchor` for the sprint that closed, after its close record if it has no entry. When that is not enough, it says which text to move to the archive.
+- The remedy it prints for every rotated log always uses a numbered file name.
+- Limit: when the three entries that `retro anchor` keeps are over budget by themselves, the size check names no remedy for that.
+
+### What an operator typed in a message is no longer read as a record of its own (BL-1397, item 8)
+
+The two files that keep what the operator typed and answered hold each message as it was typed. A message can hold a heading, a hash line, a question or a pasted copy of another entry. Three readers took such a line for the record itself. They now know which lines are the text of a message.
+
+- **Standing rulings (`ai-dlc ruling lookup`).** The hash, the question and the pending decision of an entry are read from the lines above its text alone. A ruling whose message holds such a line is now found sourced, where it was refused before. A row that cites a heading pasted inside a message is refused, where it could pass before.
+- **Damaged entries as the source of a ruling.** An entry with no text, or with a count that does not end where its text does, sources nothing, and the finding says so. Where an entry was cut off in its text while it was written, it takes in the entry after it; a row that cites the one taken in is refused with the heading and the line of the damaged one. Until 0.1413.0 the hooks wrote an entry line by line, so two hooks that ran at the same moment could mix the lines of their entries. An entry with the lines of a second one inside its text is damaged: it sources no ruling now, though it did before. `ai-dlc ruling lookup` names each row that rests on such an entry. The project gives that row another source or takes the row out; setting it to `revoked` is not enough, because the lookup judges every row, a revoked one too.
+- **Quotes in the requirements (`ai-dlc requirements precheck`).** A quote is held to the whole entry that its line number leads to, also past a heading typed in the message.
+- **Sources of held and deferred labels (`ai-dlc retro label-sources`).** An entry cited by its heading is read whole, past a heading typed in it. A typed heading cited by its number is that one line. A hash counts on any line outside the text of a message, and on none inside it.
+
+A project can see these five changes. In the first three, one row of the standing rulings that is refused makes `ai-dlc ruling lookup` exit 2 with the finding, whatever header is asked for. The hook on a question to the operator then lets the question through, and its message says that the record could not be judged, which questions were not held against it, and the finding.
+
+- **A heading with no date.** A row of the standing rulings that cites a heading other than the dated ones the hooks write is refused: such a heading opens no entry.
+- **Lines behind the text.** A hash, a question or a pending decision that stands only after the closing fence of an entry no longer counts, and the row that cites the entry is refused for want of it.
+- **An entry with no `- Bytes:` count.** A row that cites one is refused as resting on a damaged entry. Both capture hooks have written the count since their first version, so only an entry that was damaged or written by hand lacks it.
+- **Bytes that are no text.** A label that cites an entry by its heading now reads as stale when such bytes stand below a heading typed in the message, as it did when they stood above one. `ai-dlc retro label-sources` lists the item as stale and puts it to the operator; it still exits 0.
+- **The hash of an entry that was taken in.** Where an entry was cut off in its text and took in the one after it, a label that cites the hash of the entry taken in now reads as stale. Before, it read as backed.
+
+Three limits stay, and the three readers had them before this release too. No hook alone writes an entry of the second or the third kind; before 0.1413.0 two at once could leave one.
+
+- In a damaged entry, what stands behind the first fence line of its text still counts as outside a message.
+- A wrong count that ends exactly at any closing fence line, one typed in the entry's own text or that of a later entry, reads as sound (BL-1378, item 16).
+- Where a "```text" line stands before the count of an entry, the lines between the two are read as the entry's own field lines. The count can be a typed one, in an entry that has none of its own.
+
+### A review pass with two provenance blocks that disagree is refused (BL-1401)
+
+- **This can newly refuse a project's pass.** A pass file could hold two provenance blocks that say different things. `round converge` read the first and `provenance stamp` the last, and nothing compared them. The blocks are now compared in the schema's fields and in `shard_tool_use_ids`. A key that one block gives and another lacks is a difference too.
+- At the gate, a series whose last pass was written by hand and holds two different blocks is refused by arm A of `round converge`. It owes one more pass, with one provenance block. In an earlier pass the difference is named in a note and refuses nothing. When the schema cannot be read, two blocks in the last pass that are not the same text are exit 2, also where only a comment tells them apart.
+- `provenance stamp` refuses to stamp from such a pass. The way out is the same. For a one-shot review, which has no next pass, the reviewer leaves one block in the file.
+- `round converge` opens a block at any line that holds the marker, a quoted one too. The stamp takes whole blocks only. So a loosely quoted block below the real one is refused by `round converge` and not by the stamp. The next pass, with one block, clears it.
+- Not refused: two blocks that are alike, and text that only mentions the marker, with no line of a block's keys under it. `provenance check` still accepts blocks of different skills in one file.
+- `provenance stamp --tool-use-id` now writes the id into every whole block of the pass. It wrote it into the last one alone. So an earlier release could leave two equal blocks that differ in the id in this way. Such a pass is now refused, and the way out is the same.
+- How often a project's pass holds two blocks is not known.
+
+### The architecture changelog shows each sha of a list (BL-1401)
+
+- `ai-dlc architecture close` cut the whole `artifact_sha` of a pass to 12 characters. Of a list of `<story>@<sha>` pairs that showed little but the first story's name. Each pair is now shown, with its name whole and its sha cut to 12 characters. A comment behind the list is left out.
+- A single sha or a single pair is shown as before, and so is a list with a word that is no pair. A changelog that is already written is not repaired.
+
+### A snapshot and a sprint status that name different variants can be made to agree by command (BL-1404)
+
+For the lead of a sprint. `check fold-architect` refuses when the pipeline snapshot and `sprint-status.yaml` name different variants. It said to make them agree, and no command wrote the variant of a status file that stands.
+
+- **`sprint set --variant <variant>`** writes the variant into each copy of the status file that stands. `none` and a word that is no variant's form are refused with exit 2.
+- **The refusal prints the way out.** It cannot know which record is right, so it gives both commands, each with its condition: `sprint set --variant` if the snapshot's variant is the sprint's, `snapshot update --set pipeline_variant` if the snapshot is wrong or still says `none`. A command is left out when its variant is no row of the route step's table, and none is given when the route step cannot be read. A call that passes `--variant`, `--snapshot` or `--sprint-status` gets no command.
+- **Two steps say when to run it.** `route-fresh-start.md`, when the sprint's variant is changed after `sprint roll` ran for it, by a correction or by a re-plan; `carry-over-evaluation.md`, when a carry-over is re-routed to `bug`.
+
+What `check fold-architect` accepts and refuses is the same, with the same exits.
+
+### A citation no longer takes the operator's older words, quoted in a newer message, for words said then (BL-1378)
+
+`steering cite` answers whether the operator said some words, and when. It looked for them in the whole message. Words that stood only in an older history entry, pasted into a newer message, counted as said at the newer message's time.
+
+What a project can newly see refused:
+
+- A citation dated at the time of such a message, when the words stand in it only inside a whole, unchanged copy of an entry that is on record in the project's histories. The words count at the time they were first said, not at the paste's. The copies that are not known for one are listed below.
+- The same citation with no stated time, when the message with the paste is the only one that holds the words.
+- Words that a message would hold only if the lines above and below a pasted entry were joined.
+- A review record that the convergence gate released on such a citation. The gate knows a quoted entry by the histories of the project the record is in.
+- A RESOLVED or SUPPRESSED escalation entry that cites the operator so, in `check escalation-resolution`.
+- A suppression or a waiver that lifts a failure in `check adjudication` or in the gate-remediation hook.
+- The authorization that lifts a gate-remediation stop.
+
+Remedy: cite the time of the original message, or have the operator say it in their own words. Words of the operator's own beside the paste count as before. How often a project has such a citation is not measured.
+
+When an operator history is there and cannot be read, and the only message that can match may be quoting it, `steering cite` answers exit 2 and names each such file. The convergence gate then refuses the record and says which file cannot be read; its other commands take the record as it stands and say it was not checked. `check escalation-resolution` and `check adjudication` say that the citation could not be checked and name the file. The gate-remediation hook lifts nothing and gives no reason. Remedy: make the named file readable and run the command again.
+
+A history that is a pipe or a device now counts as one that cannot be read. Neither `steering cite` nor `steering timed` opens it; before, both could wait on it for ever.
+
+A review record that cites the operator, and whose project directory cannot be looked at, now makes the convergence commands end as could-not-run, whether or not a message quotes anything. A record that names a timed decision already did.
+
+Still accepted as the operator's own text:
+
+- a quote that is altered, indented, cut short or pasted with other line ends;
+- a quoted entry that opens a later text block or a later picked answer of one message, or ends one that another follows;
+- a quote of an entry that a cut-off entry before it has swallowed;
+- a quote of an entry whose words hold a NUL or bytes that are not UTF-8;
+- a copy of a damaged entry, one with no byte count or a wrong one;
+- a copy of an entry from another project's history;
+- a copy of an entry whose words hold a system-reminder block;
+- a copy of an entry whose words hold a double quote mark, when it is pasted into a picked answer.
+
+### A handoff request quoted from the operator's history is no longer taken as a new one (BL-1378)
+
+When a session stops, a check asks whether the operator's newest message asks for a handoff. It read the whole message, a pasted older entry of the operator's history included.
+
+- A pasted entry that asks for a handoff no longer counts as a request. Before, the lead was held and told to finish a handoff that nobody had asked for.
+- A request typed above or below a pasted entry is now seen. Before, it was missed when the request was the one word `handoff`, or when the entry held `/ai-dlc`. Words above an entry and words below it are judged apart, never as one text.
+- A message that is only a pasted entry asks for nothing; the message before it decides.
+- A pasted entry that opens a second text block of a typed message still counts as the operator's own words.
+- When a history cannot be read, the whole message counts as the operator's own words, as before, and a note now says so.
+- A carriage return or a NUL in the message counts as a space when a request is looked for, as it already did for an answer.
+- The same holds for an answer typed to a question. A pasted entry is known there only when the question box keeps its line ends, and that has not been checked. The flow log's row for such an answer now shows the words that asked; the history keeps the whole answer.
+
+One thing changes in the hook that records typed messages: when a history cannot be read, its note about quoted entries no longer appears for a message with no line that starts with `## `. Such a message can hold no quote, and what is recorded stays the same. A pipe in the place of a history is no longer opened to read it; it counts as one that cannot be read. Recording to it is unchanged.
+
+### The readers of repair parts and repair records follow code fences by the one rule (BL-1608)
+
+- Four readers ask the shared rule now: the reader of the files a repair part's `edit:` lines cite, the reader of the files an escalated entry names, the seat check of a party round's `source:` lines, and the reader of the later entries of a repair record in arm J2 of the convergence check.
+- An `edit:` line quoted in a code fence is no citation any more. A quoted heading or `disposition:` line no longer ends or changes an entry when a part's cited files are read.
+- **A repair part with a code fence that nothing closes is refused**, by the join over parts and by the check of one part. The refusal names the line that opened the fence. The part check does not refuse a finished record for an open fence; arm J2 can refuse one whose needed later entry stands below a fence that never closes.
+- **Arm J2 can refuse a repair record that passed before**, where the chain needs a later entry. It refuses when that entry stands below a fence that the shared rule does not close, such as one followed by ```` ``` done ````. Mend the record with Edit or Write, not through a shell: where the record has a seal row, an edit that the write hook did not record is refused when the record is marked again, or is checked by `round join-escalations` or `round join-sources`. To mend it, close the fence with a line that holds nothing but the same marks, at least as many, so that the entry stands outside it. It also refuses, naming the line, when a record holds a fence mark behind a blank that is neither a space nor a tab, such as a vertical tab; put a plain space or nothing ahead of the mark. After either edit, a record that carries a `repair-complete:` line with `sha=` is marked again with `round mark --repair <record> <pass>`, because that hash covers every line above the line.
+- In arm J2, a later entry below a line such as ```` ```x``` text ```` is read now. An entry quoted three backticks in four is no link any more, so a chain that rested on one is refused. An entry below a fence left open completes no chain, and a fork it makes is refused, also where the arm did not see that fork before.
+- An update that compares the verdicts of two releases may show an old series as a row `PREDICATE-RECLASSIFIES` because of this; the row does not stop the pull. It happens for a series of an earlier sprint only where the current sprint cannot be read, where it is sprint 1 or lower, or where the passes stand under no `s<N>` directory.
+- A closing line that ends in two carriage returns, or in one and a blank, closes no fence for the seat check any more.
+- A part that quotes the taught record block word for word, its `derived` fence inside a three-backtick fence, is refused: the first bare fence line of the block closes the outer fence, and the last one opens a fence that nothing closes. A longer outer fence quotes it whole.
+
+### The hook that refuses a sprint in a file's name gives the place where the path migration puts the file (BL-1425)
+
+When a file under a declared scan root carries its sprint in its name, the hook refuses the Write, or names the file after a Bash call, and says where the file belongs. That place came from code of its own and could be one that `check artifact-paths` refuses. The hook now asks the function that `sync artifact-paths` moves files by.
+
+- **Other places than before.** The sprint directory goes directly below the declared area, not beside the file:
+  - deeper than its area: `docs/reviews/new/deep/s312-x.md` goes to `docs/reviews/s312/new/deep/x.md`;
+  - directly in `_bmad-output`: `_bmad-output/s312-log.md` goes to `_bmad-output/implementation-artifacts/s312/log.md`;
+  - a name that was only the sprint takes the name of what holds it: `docs/reviews/s312.md` goes to `docs/reviews/s312/reviews.md`, not to `artifact.md`;
+  - leading zeros go: `s007-x.md` goes to `s7/x.md`;
+  - a directory above that carries the same sprint gives it up: `docs/reviews/s312-dir/s312-x.md` goes to `docs/reviews/s312/dir/x.md`.
+- **A reason where there is no place.** Where the migration has no place for the file, the Write is still refused and the reason is said. That is so for `s7/s007-x.md` (one sprint in two spellings), for a file in a sprint directory directly under a scan root that is no area, for a name that still reads as a sprint once the sprint is out, and when the declared areas or ids cannot be read. After a Bash call the file is named with the reason and no command.
+- **A story's own `**Sprint:**` line counts** where its name opens with two numbers, as it does in the migration.
+- **No `mv` onto a file.** Where a file is at the destination already, or two untracked misnamed files need the same one, the hook says so and prints no `mv`. The printed command also looks for itself: it moves nothing and fails when something is at the destination by the time it is run. So two names that differ only in the case of a letter outside ASCII, `é` and `É`, each get a command, and on a disk that ignores letter case the second one moves nothing.
+- **No `mv` for a symbolic link.** The migration moves none, and a link that is moved can lose what it leads to. The hook gives the migration's reason.
+- **A story that cannot be read** is named by each Bash call that names it, until it can be read. Then it is reported once with its place. A story that is a symbolic link is reported once, with that reason.
+- **A Write whose place is taken** is told by what: a file, a link, or a directory, for which the file needs another name.
+- Two scan roots on one line, and blanks round a root, are read as the migration reads them. A line is also a root as it is written: under `docs/my reviews` a misnamed file is still refused and reported, with the reason that no area holds it.
+- A path that names two different sprints, and a file that git ignores, are left alone as before.
+
+### `sync artifact-paths` no longer makes a hidden file of `s312.tar.gz`
+
+A file whose name was only the sprint and that had two extensions became `s312/.tar.gz`. It now takes the name of what holds it, as with one extension: `docs/reviews/s312.tar.gz` goes to `docs/reviews/s312/reviews.tar.gz`. A dot file keeps its own name, `.x-s312` too, which the migration refused.
+
+### An agent definition is no longer called stale for ever
+
+The dispatch hook read some settings of a role otherwise than `sync agents` does when it writes the role's definition: an effort with a line end behind it, and a model key that is a whole number or `true`, holds a backslash, or names a model that is not text. It then called the definition stale at every dispatch, and rendering it again changed nothing. The hook now compares the definition with what a render writes, and its notes name those values. Where a render writes no definition for the role, the note says that. Where the settings file is there and cannot be read, the note says to mend that file first. For the four odd model keys the hook still says that the role's pin could not be told, because the spawn check at the gate cannot read it either: write the key and the model as plain text.
+
+### What twelve test packages at once do to a push is written down (BL-1591)
+
+For work on ai-dlc itself; nothing changes in a project that uses it, and no program changes.
+
+- The entry holds the readings of the six pushes from 0.1549.0 to 0.1554.0. Those that ran 26 to 30 of 30 packages left the box 9 to 23% idle on average, four of the five 9 or 10%. The two pushes of that size at eight had left 6 and 9%, the two before at twelve 18 and 38%. The one that ran 6 packages left 60%.
+- Tests spend 14 to 16% of their processor time in user code in those five pushes; the rest is system time.
+- In each of the last ten pushes the slowest package took 1 to 12 s less than the whole test stage. It was `update` or `state` in nine of them.
+
+### More of the pull tests of an update share what they begin from (BL-1585)
+
+For work on ai-dlc itself; nothing changes in a project that uses it. Only tests change.
+
+- The tests of `pull_deliver` begin from one finished update that is made once and copied, and git no longer makes a repository in them. Files that are each in a state of their own go through one delivery together, and the test holds the whole set of notes that it prints.
+- A release that spells file names another way is delivered with all its renames at once, with the update's records and without them.
+- Two refusals that several commands share are asked in one project each, and its files are compared before and after.
+- Rows whose starting state could not be shown to equal another's stay whole.
+
+### More tests of an update start git less often (BL-1585)
+
+- For work on ai-dlc itself; nothing changes in a project that uses it. Only tests change.
+- 33 more test files of package `update` changed. Most copy a prepared project or release, or read one shared release. Rows that differ only in a text ask the function that decides about it, beside whole runs of the command.
+- The check that a printed command changes nothing beside its own work asks git four questions in place of eight, and compares the same facts.
+- One row could not fail, by reading: a commit on a HEAD that had moved was tried with a refusing hook in its way. The hook is taken out before that row now.
+
+### The tests of the typed ways after an update start git less often (BL-1585)
+
+- For work on ai-dlc itself; nothing changes in a project that uses it.
+- One test file of package `update` makes a starting project once and copies it where several rows begin from the same state.
+- Four deliveries with nothing to commit are no longer run, and git's status is asserted unchanged there; a fifth stays.
+- Two rows of the override ways no longer run an apply; they ask what would stop it, before and after the stamp.
+- A few clean merges no longer run the finish; they ask the finish's question about the rows. Other rows with the same result keep the finish.
+- One row that took the same steps as a row of another test is gone; a fault put into the program by hand fails both the same way.
+- One check is new: where no decision about an override may be left, the test now looks after the apply too, before the finish can drop one.
+
+### A command that is continued while it is just stopping no longer stays stopped for good (BL-1607)
+
+- On macOS a command counts as stopped a moment before the system suspends it. A continue that comes in that moment is lost: the command stays suspended, but no longer counts as stopped, so the program waited for it for ever.
+- The program now looks at each change of one of its own commands. When it had sent a continue and the command reads as neither stopped, nor continued, nor ended, it sends the continue again. It does the same for the helper process that watches the command's group, also while it waits for that helper's end.
+- The continue that is sent again reaches that one process. Another process of its group that was stopped on purpose stays stopped.
+- Not covered: a process that the command itself started, a command that blocks the continue signal, and possibly a second stop that comes before the continue is sent again. Nor is a continue sent again once a time limit or an idle limit has stopped the command: the KILL after the grace ends it.
+- The fault was found by reading the kernel's published source, and was never observed in the program. A probe on this machine shows it in a scratch program: without the repair 20 of 842 child processes hung; with it none of 3000 did, and 83 continues were sent again.
+
 ## [0.1554.0] - 2026-12-30
 
 ### The architecture changelog takes a pass's verdict from its provenance block only (BL-1401)

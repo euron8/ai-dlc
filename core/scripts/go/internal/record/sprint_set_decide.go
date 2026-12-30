@@ -28,6 +28,11 @@ func SprintTimeOK(s string) bool {
 	return mo >= 1 && mo <= 12 && dd >= 1 && dd <= 31 && hh <= 23 && mi <= 59 && ss <= 59
 }
 
+// SprintVariantOK says whether s is a variant `sprint set` writes: one word of letters, digits, `.`, `_` and `-` that
+// begins with a letter or a digit, so that it is read back whole with no quotes and can stand in a command as it is.
+// `none` is what a snapshot holds before it has a variant, and is no variant.
+func SprintVariantOK(s string) bool { return sprintSetKeyRE.MatchString(s) && s != "none" }
+
 // sprintSetAsk is what the caller of `sprint set` asked for, and what was read of the story it names.
 type sprintSetAsk struct {
 	Tree      string
@@ -36,6 +41,7 @@ type sprintSetAsk struct {
 	HasSprint bool // --sprint was given: a printed command repeats it
 
 	Planned string
+	Variant string
 	Story   string // the --story argument, "" for none
 	Add     bool
 	Key     string
@@ -95,6 +101,9 @@ func (a sprintSetAsk) command(change func(*sprintSetAsk)) string {
 	}
 	if a.Planned != "" {
 		add("--planned-close", a.Planned)
+	}
+	if a.Variant != "" {
+		add("--variant", a.Variant)
 	}
 	if a.Name != "" {
 		add("--story", a.Name)
@@ -211,9 +220,10 @@ func sprintSetComment(value string) (blanks, comment string) {
 	return "", ""
 }
 
-// sprintSetPlanned writes the planned close: over the one line at column 0, or directly after the top status line.
-func sprintSetPlanned(s *SprintSchema, x *sprintSetText, planned string) (note, refusal string) {
-	const field = "planned_close:"
+// sprintSetTop writes a top-level field, the planned close or the variant: over the one line at column 0, or directly
+// after the top status line.
+func sprintSetTop(s *SprintSchema, x *sprintSetText, name, value string) (note, refusal string) {
+	field := name + ":"
 	at, status := -1, -1
 	for i, ln := range x.lines {
 		if x.ends[i] == "\r" {
@@ -229,13 +239,13 @@ func sprintSetPlanned(s *SprintSchema, x *sprintSetText, planned string) (note, 
 			status = i
 		}
 	}
-	line := field + " " + planned
+	line := field + " " + value
 	if at < 0 {
 		if status < 0 {
 			return "", "there is no top-level `status:` line to write `" + field + "` after"
 		}
 		x.insert(status+1, line)
-		return "planned_close: (absent) -> " + planned, ""
+		return field + " (absent) -> " + value, ""
 	}
 	old := x.lines[at]
 	rest, same := strings.CutPrefix(old, line)
@@ -246,7 +256,7 @@ func sprintSetPlanned(s *SprintSchema, x *sprintSetText, planned string) (note, 
 		line += " " + comment
 	}
 	x.lines[at] = line
-	return "planned_close: was `" + base.TrimBlank(old[len(field):]) + "`, now " + planned, ""
+	return field + " was `" + base.TrimBlank(old[len(field):]) + "`, now " + value, ""
 }
 
 // sprintSetBody is one entry's lines as the reader takes them, by line number from 0.
@@ -448,6 +458,7 @@ func sprintSetUnder(lines []string) bool {
 // sprintSetWant is what the guard holds the new text of a view against.
 type sprintSetWant struct {
 	Planned string            // "" for as before
+	Variant string            // "" for as before
 	Key     string            // the entry written, "" for none
 	Fields  map[string]string // its fields
 	Acs     []string          // its list, when the list was written
@@ -463,7 +474,7 @@ func sprintSetGuard(s *SprintSchema, was, now SprintFile, want sprintSetWant) st
 	}
 	top := func(f SprintFile) (lines []string) {
 		for _, ln := range strings.Split(f.Text, "\n") {
-			if ln != "" && !base.IsBlank(ln[0]) && (want.Planned == "" || !strings.HasPrefix(ln, "planned_close:")) && !(want.Stories && strings.HasPrefix(ln, "stories:")) {
+			if ln != "" && !base.IsBlank(ln[0]) && (want.Planned == "" || !strings.HasPrefix(ln, "planned_close:")) && (want.Variant == "" || !strings.HasPrefix(ln, "variant:")) && !(want.Stories && strings.HasPrefix(ln, "stories:")) {
 				lines = append(lines, ln)
 			}
 		}
@@ -473,7 +484,11 @@ func sprintSetGuard(s *SprintSchema, was, now SprintFile, want sprintSetWant) st
 	if want.Planned != "" {
 		planned = want.Planned
 	}
-	if !slices.Equal(top(was), top(now)) || now.PlannedClose != planned {
+	variant := was.Variant
+	if want.Variant != "" {
+		variant = want.Variant
+	}
+	if !slices.Equal(top(was), top(now)) || now.PlannedClose != planned || now.Variant != variant {
 		return "a top-level line would read otherwise"
 	}
 	if !slices.EqualFunc(was.Housekeeping, now.Housekeeping, func(a, b SprintHousekeeping) bool {
@@ -622,7 +637,7 @@ func sprintSetTaken(s *SprintSchema, all, views []sprintStoryView, ask sprintSet
 	if one == "" {
 		whole, alone := ask, ask
 		whole.Refile, alone.Refile = true, true
-		alone.Planned, alone.HasAcs, alone.Acs = "", false, nil
+		alone.Planned, alone.Variant, alone.HasAcs, alone.Acs = "", "", false, nil
 		if p := sprintSetDecide(s, all, alone, resolve); p.Refusal == nil && sprintSetDecide(s, all, whole, resolve).Refusal == nil {
 			out = append(out, "If that entry is this story's, give it this story's file:", whole.command(func(*sprintSetAsk) {}))
 		} else if p.Refusal == nil {
@@ -756,11 +771,11 @@ func sprintSetDecide(s *SprintSchema, all []sprintStoryView, ask sprintSetAsk, r
 		}
 		if slices.ContainsFunc(now, func(h held) bool { return h.refile }) {
 			// An id is cleared in the entry that leads to the story, so the entry gets its file first.
-			out = append(out, ask.command(func(a *sprintSetAsk) { a.Planned, a.HasAcs = "", false }))
+			out = append(out, ask.command(func(a *sprintSetAsk) { a.Planned, a.Variant, a.HasAcs = "", "", false }))
 		}
 		for _, id := range dropped {
 			out = append(out, ask.command(func(a *sprintSetAsk) {
-				a.Planned, a.Add, a.Key, a.Refile, a.HasAcs, a.Clear, a.Listed = "", false, "", false, false, id, true
+				a.Planned, a.Variant, a.Add, a.Key, a.Refile, a.HasAcs, a.Clear, a.Listed = "", "", false, "", false, false, id, true
 			}))
 		}
 		out = append(out, ask.command(func(*sprintSetAsk) {}))
@@ -782,7 +797,7 @@ func sprintSetDecide(s *SprintSchema, all []sprintStoryView, ask sprintSetAsk, r
 		raw := string(v.File.Raw)
 		x := &sprintSetText{}
 		x.lines, x.ends = sprintSplit(raw)
-		want := sprintSetWant{Planned: ask.Planned, Key: key}
+		want := sprintSetWant{Planned: ask.Planned, Variant: ask.Variant, Key: key}
 		h := now[i]
 		var notes []string
 		if key != "" && h.there {
@@ -822,7 +837,7 @@ func sprintSetDecide(s *SprintSchema, all []sprintStoryView, ask sprintSetAsk, r
 				if !write && len(o.ids) > 0 {
 					notes = append(notes, "the other view defers ACs of this story, and this entry does not yet. To write the list here too:",
 						ask.command(func(a *sprintSetAsk) {
-							a.Planned, a.Add, a.Key, a.Refile, a.HasAcs, a.Acs = "", false, "", false, true, o.ids
+							a.Planned, a.Variant, a.Add, a.Key, a.Refile, a.HasAcs, a.Acs = "", "", false, "", false, true, o.ids
 						}))
 				}
 			}
@@ -858,11 +873,14 @@ func sprintSetDecide(s *SprintSchema, all []sprintStoryView, ask sprintSetAsk, r
 				notes = append(notes, key+": now deferred_acs: "+list)
 			}
 		}
-		if ask.Planned != "" {
-			note, refusal := sprintSetPlanned(s, x, ask.Planned)
+		for _, f := range []struct{ name, value, was string }{{"planned_close", ask.Planned, v.File.PlannedClose}, {"variant", ask.Variant, v.File.Variant}} {
+			if f.value == "" {
+				continue
+			}
+			note, refusal := sprintSetTop(s, x, f.name, f.value)
 			if refusal != "" {
 				out := []string{v.Path + ": " + refusal + "."}
-				if !v.File.HasStatus && v.File.PlannedClose == "" {
+				if !v.File.HasStatus && f.was == "" {
 					out = append(out, sprintNoStatusLine(v.Path)...)
 				}
 				return sprintSetRefuse(out...)

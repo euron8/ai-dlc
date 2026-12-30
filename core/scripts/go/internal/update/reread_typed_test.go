@@ -11,7 +11,7 @@ import (
 // goes through.
 func TestRereadTyped(t *testing.T) {
 	basetest.Beside(t)
-	w, c, dist, r := rereadWorld(t, nil)
+	w, c, dist, r := rereadWorldToChange(t, basetest.BetweenRuns)
 	const rel = classifyLayerOverrides + "/it's a b.md"
 	put(t, w.Cwd, rel, "---\nshadows: steps/parts.md#1. Only names\nbase_sha: "+r.Base+"\n---\n## 1. Only names\n"+rereadOwn+"\n")
 	res, out, told := rereadCall(w, c, "--record", "--dist", dist, "--theirs", r.Theirs)

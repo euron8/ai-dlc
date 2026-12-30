@@ -212,6 +212,7 @@ func TestJoinRecordSources(t *testing.T) {
 		{"parts for sources", joinRecTestEntry("F-1", "repaired", "- source: 1.md#F-1\n"), "names only part tokens"},
 		{"no entry", "### F-1\ntext\n", "carries no entry with a 'disposition:' line; nothing is attributed"},
 		{"a seat and a part", joinRecTestEntry("F-1", "repaired", "- source: p-tea.md#F-1, 1.md#F-1\n"), "source 1.md#F-1 names no seat file"},
+		{"a finished record with a fence nothing closes", joinRecTestEntry("F-1", "repaired", "- source: p-tea.md#F-1\n") + "```\n", ""},
 	} {
 		s := at(t, row.body)
 		res, out, errs := joinRecTestRun(s.w, s.c, JoinRecordSources, "--sprint", "7", s.rec)

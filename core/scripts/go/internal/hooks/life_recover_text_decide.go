@@ -97,6 +97,7 @@ func lifeRecoverText(f lifeRecoverFacts, p lifeRecoverParts) string {
 		"`TaskOutput` joins a `task_id`, which only `TaskCreate` gives; `TaskOutput(<agent name>)` always answers `No task found with ID`: a wrong-API error, not a death.\n\n" +
 		"**The deliverable file IS the handle** (Rules 20 and 29). For each row of the snapshot's `" + record.SnapshotSectionInflight + "` section, the first arm that fits:\n\n" +
 		"- **Status `" + record.SnapshotStatusStopped + "`** -> SKIP the row. Take this arm FIRST: it also fits the absent arm, and an operator ended that work.\n" +
+		"- **`dispatched-at` is `-`** -> DELIVERED if finished by this dispatch; else absent, no `" + round.WaitSinceFlag + "`.\n" +
 		"- **Deliverable exists, is non-empty, and is NEWER than the row's `dispatched-at`** -> DELIVERED. Consume the file and strike the row. Never re-dispatch.\n" +
 		"- **Deliverable exists but PREDATES `dispatched-at`** -> an earlier sprint's file at a reused path, not delivery. Treat it as absent and re-arm, as below.\n" +
 		"- **Deliverable absent or empty** -> not yet delivered, not dead. Your wait-beat did NOT survive: resume Rule 29's join by ARMING A FRESH beat (`" +

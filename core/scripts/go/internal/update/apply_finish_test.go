@@ -1,6 +1,7 @@
 package update
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,11 +38,112 @@ type applyKit struct {
 	from, now classifyFiles
 }
 
+// newApplyKit has a release of the test's own, which it may commit to.
 func newApplyKit(t *testing.T, opts ...basetest.Option) *applyKit {
+	t.Helper()
+	from, theirs := applyKitFiles(t)
+	w, _, r := classifyPair(t, from, theirs, nil, opts...)
+	return applyKitOf(w, r, from, theirs)
+}
+
+// newApplyKitCopy is that kit with a copy of the prepared release and an empty project: an apply and a finish write into the git directory of
+// the release.
+func newApplyKitCopy(t *testing.T) *applyKit {
+	t.Helper()
+	w, _, places := applyReleased.Copy(t)
+	return applyKitCopied(t, w, places, applyReleasedIDs)
+}
+
+func applyKitCopied(t *testing.T, w base.World, places basetest.Places, ids []string) *applyKit {
+	t.Helper()
+	from, theirs := applyKitFiles(t)
+	return applyKitOf(w, releaseRefs(t, w, places["release"], ids), from, theirs)
+}
+
+func applyKitOf(w base.World, r ClassifyRefs, from, theirs classifyFiles) *applyKit {
+	now := maps.Clone(from)
+	maps.Copy(now, theirs)
+	return &applyKit{w: w, r: r, from: from, now: now}
+}
+
+// applyReleasedIDs is the commits of applyReleased: base, theirs, and the later one, where its HEAD is.
+var applyReleasedIDs []string
+
+// applyReleased is an empty project, and beside it the release of applyKit with the later one of applyOpenKit.
+var applyReleased = basetest.Prepare(func(m *basetest.Making) error {
+	applyReleasedIDs = applyReleaseBeside(m)
+	return nil
+}, basetest.Installed())
+
+func applyReleaseBeside(m *basetest.Making) (ids []string) {
+	t, dir := preparing{}, m.Place("release")
+	must(t, os.Mkdir(dir, 0o755))
+	gitMade(m.World, dir, "init", "-q", "-b", "main")
+	from, theirs := applyKitFiles(t)
+	return releaseCommits(m.World, dir, []classifyFiles{from, theirs, applyOpenLater()})
+}
+
+// releaseCommits makes a commit in dir for each of changes, which says what it changes in the one before, and returns their ids. The first two
+// have the ids that classifyPair gives them. It is for a preparation, which has no test.
+func releaseCommits(w base.World, dir string, changes []classifyFiles) (ids []string) {
+	const day = "2026-01-02T03:04:05Z"
+	t := preparing{}
+	w = inheriting(w, "GIT_AUTHOR_DATE="+day, "GIT_COMMITTER_DATE="+day)
+	for i, change := range changes {
+		for name, text := range change {
+			if text == "-" {
+				must(t, os.Remove(filepath.Join(dir, name)))
+				continue
+			}
+			put(t, dir, name, text)
+			if name == incomingGo+"/launch" {
+				must(t, os.Chmod(filepath.Join(dir, name), 0o755))
+			}
+		}
+		gitMade(w, dir, "add", "-A")
+		gitMade(w, dir, "commit", "-q", "--allow-empty", "-m", []string{"base", "theirs", "later"}[min(i, 2)])
+		ids = append(ids, gitMade(w, dir, "rev-parse", "HEAD"))
+	}
+	return ids
+}
+
+// releaseRefs opens the project of w, and the release at dist for it, from the first of ids to the second.
+func releaseRefs(t *testing.T, w base.World, dist string, ids []string) ClassifyRefs {
+	t.Helper()
+	p, err := ProjOpen(w, w.Root)
+	must(t, err)
+	return ClassifyRefs{Dist: DistOpen(w, dist), Proj: p, Base: ids[0], Theirs: ids[1]}
+}
+
+// sharedRelease is one release repository that tests read and none can write (docs/go-unit-standards.md 5.10, degree 2).
+type sharedRelease struct {
+	*basetest.Shared
+	ids []string // of its commits, the oldest first
+}
+
+// shareRelease makes the commits of releaseCommits.
+func shareRelease(files func() []classifyFiles) *sharedRelease {
+	s := &sharedRelease{}
+	s.Shared = basetest.Share(func(m *basetest.Making) error {
+		s.ids = releaseCommits(m.World, m.World.Root, files())
+		return nil
+	})
+	return s
+}
+
+// over lays files in the project of w, and opens that project and the release for it, from the first commit to the second.
+func (s *sharedRelease) over(t *testing.T, w base.World, files classifyFiles) ClassifyRefs {
+	t.Helper()
+	_, _, places := s.ReadOnly(t)
+	files.lay(t, w.Root)
+	return releaseRefs(t, w, places[basetest.Project], s.ids)
+}
+
+func applyKitFiles(t testing.TB) (from, theirs classifyFiles) {
 	t.Helper()
 	list, err := os.ReadFile("../../../../skills/ai-dlc/core-manifest.md")
 	must(t, err)
-	k := &applyKit{from: classifyFiles{
+	from = classifyFiles{
 		"VERSION":                             "1.0.0\n",
 		incomingGo + "/launch":                applyKitLaunch,
 		incomingGo + "/a.go":                  "package a\n",
@@ -51,8 +153,8 @@ func newApplyKit(t *testing.T, opts ...basetest.Option) *applyKit {
 		"core/skills/ai-dlc/core-manifest.md": string(list),
 		"core/skills/ai-dlc/steps/both.md":    "a\nb\nc\nd\ne\nf\ng\n",
 		"core/skills/ai-dlc/steps/plain.md":   "plain 1\n",
-	}}
-	theirs := classifyFiles{
+	}
+	theirs = classifyFiles{
 		"VERSION":                           "1.1.0\n",
 		incomingGo + "/a.go":                "package a // two\n",
 		"core/scripts/one.sh":               "one 2\n",
@@ -60,18 +162,11 @@ func newApplyKit(t *testing.T, opts ...basetest.Option) *applyKit {
 		"core/skills/ai-dlc/steps/plain.md": "plain 2\n",
 		"core/skills/ai-dlc/steps/new.md":   "new\n## 7. A gate\n",
 	}
-	k.w, _, k.r = classifyPair(t, k.from, theirs, nil, opts...)
-	k.now = classifyFiles{}
-	for _, side := range []classifyFiles{k.from, theirs} {
-		for name, text := range side {
-			k.now[name] = text
-		}
-	}
-	return k
+	return from, theirs
 }
 
 // lay makes the project what the release's files make it, with the stamp still at base.
-func (k *applyKit) lay(t *testing.T, release classifyFiles) {
+func (k *applyKit) lay(t testing.TB, release classifyFiles) {
 	t.Helper()
 	for _, dir := range []string{".claude", "scripts", "_bmad-output"} {
 		must(t, os.RemoveAll(filepath.Join(k.w.Root, dir)))
@@ -134,7 +229,7 @@ func applyRowCodes(rows []ApplyRow) (codes []string) {
 
 func TestApplyFinish(t *testing.T) {
 	basetest.Beside(t)
-	k := newApplyKit(t)
+	k := newApplyKitCopy(t)
 	both := ".claude/skills/ai-dlc/steps/both.md"
 	schema, _ := base.MapToInstalled(applySkillSchema)
 	request := ApplyRequest{Dist: k.r.Dist, Base: k.r.Base, Theirs: k.r.Theirs}

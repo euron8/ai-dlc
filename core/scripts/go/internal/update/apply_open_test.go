@@ -45,17 +45,35 @@ type applyOpenKit struct {
 	first, next ApplyRequest
 }
 
+func applyOpenLater() classifyFiles {
+	return classifyFiles{"core/skills/ai-dlc/steps/both.md": "a\nb\nc\nd later\ne\nf\ng 2\n", "core/skills/ai-dlc/steps/plain.md": "-"}
+}
+
+// newApplyOpenKit is over a copy that its test changes in its files alone.
 func newApplyOpenKit(t *testing.T) applyOpenKit {
 	t.Helper()
-	k := newApplyKit(t)
-	dist := k.r.Dist.Dir()
-	put(t, dist, "core/skills/ai-dlc/steps/both.md", "a\nb\nc\nd later\ne\nf\ng 2\n")
-	git(t, k.w, dist, "rm", "-q", "core/skills/ai-dlc/steps/plain.md")
-	git(t, k.w, dist, "commit", "-qam", "later")
-	later, err := ClassifyOpen(k.w, dist, k.r.Base, "HEAD", k.w.Root)
-	must(t, err)
+	w, _, places := applyReleased.Copy(t)
+	return applyOpenKitOf(t, w, places)
+}
+
+// newApplyOpenKitToChange is that kit for a test that commits in the project or in the release.
+func newApplyOpenKitToChange(t *testing.T, why basetest.WhyChange) applyOpenKit {
+	t.Helper()
+	w, _, places := applyReleased.CopyToChange(t, why)
+	return applyOpenKitOf(t, w, places)
+}
+
+// applyOpenKitOf has a reader of the release for each of its two pulls.
+func applyOpenKitOf(t *testing.T, w base.World, places basetest.Places) applyOpenKit {
+	t.Helper()
+	k := applyKitCopied(t, w, places, applyReleasedIDs)
 	k.lay(t, k.from)
-	return applyOpenKit{k, t, ApplyRequest{Dist: k.r.Dist, Base: k.r.Base, Theirs: k.r.Theirs}, ApplyRequest{Dist: later.Dist, Base: later.Base, Theirs: later.Theirs}}
+	return applyOpenKitOver(t, k, applyReleasedIDs[2])
+}
+
+func applyOpenKitOver(t *testing.T, k *applyKit, later string) applyOpenKit {
+	return applyOpenKit{k, t, ApplyRequest{Dist: k.r.Dist, Base: k.r.Base, Theirs: k.r.Theirs},
+		ApplyRequest{Dist: DistOpen(k.w, k.r.Dist.Dir()), Base: k.r.Base, Theirs: later}}
 }
 
 func (k applyOpenKit) at(rel string) string { return filepath.Join(k.w.Root, rel) }
@@ -97,7 +115,7 @@ func (k applyOpenKit) unmark(line string) {
 // A dropped file that git would not remove stays, and the stamp does not wait for it. The row removes it only where a commit holds it.
 func TestApplyOpenDeletion(t *testing.T) {
 	basetest.Beside(t)
-	k := newApplyOpenKit(t)
+	k := newApplyOpenKitToChange(t, basetest.BetweenRuns)
 	// A dropped file that git will not remove, for nobody committed it: kept as the project's own, or deleted.
 	if rep, err := k.bring(k.w, k.next); err != nil || rep.Outcome != ApplyWithheld || !slices.Contains(applyRowCodes(rep.Rows), "deletion") {
 		t.Fatalf("the apply: %q %v %v", rep.Outcome, applyRowCodes(rep.Rows), err)
@@ -290,9 +308,10 @@ func TestApplyOpenRecords(t *testing.T) {
 }
 
 // The answer that an earlier engine was given to its question about a dropped file: Delete holds the stamp until the file is gone, and nothing else does.
+// What each answer says is TestApplyAnswerVerb's.
 func TestApplyOpenKept(t *testing.T) {
 	basetest.Beside(t)
-	k := newApplyOpenKit(t)
+	k := newApplyOpenKitToChange(t, basetest.BetweenRuns)
 	_, err := k.bring(k.w, k.next)
 	must(t, err)
 	asks, err := ApplyDroppedAsks(k.w, k.next)
@@ -315,19 +334,9 @@ func TestApplyOpenKept(t *testing.T) {
 		goes       bool
 	}{
 		{"keep", entry(want, "Keep it as ours"), false},
-		{"the literal, with its badge", entry(want, "PULL Keep "+want+" (Recommended)"), false},
 		{"delete, then keep", entry(want, "Delete") + entry(want, "Keep"), false},
 		{"keep, then delete", entry(want, "Keep") + entry(want, "Delete"), true},
-		{"delete, and it stands", entry(want, "Delete it"), true},
-		{"a word that only begins so", entry(want, "Keeping it is wrong"), false},
 		{"keep, then one that is damaged", entry(want, "Keep") + strings.Replace(entry(want, "Delete it"), "Delete it", "Delete it now", 1), false},
-		{"one that is damaged, then keep", strings.Replace(entry(want, "Delete it"), "Delete it", "Delete it now", 1) + entry(want, "Keep"), false},
-		{"keep, then one with a heading inside it", entry(want, "Keep") + entry(want+"\n## x", "Delete it"), false},
-		{"keep, then a blank one", entry(want, "Keep") + entry(want, " "), false},
-		{"keep, then one with a NUL", entry(want, "Keep") + entry(want, "Delete\x00it"), false},
-		{"keep, then a damaged one to another ask", entry(want, "Keep") + entry(answersDigest+"\n## x", "Delete it"), false},
-		{"keep, then a typed message that quotes the ask", entry(want, "Keep") + answersEntry(answersWhen+" -- USER_PAUSE", "- Question 1: "+want, "Delete it"), false},
-		{"keep, to another ask", entry(answersDigest, "Keep"), false},
 	} {
 		put(t, k.w.Root, applyMarkerRel, stamp[applyMarkerRel])
 		put(t, k.w.Root, StampRel, stamp[StampRel])

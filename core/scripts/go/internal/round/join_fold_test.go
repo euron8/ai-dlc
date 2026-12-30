@@ -3,6 +3,7 @@ package round
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -70,11 +71,11 @@ func TestJoinPartZeroByteLine(t *testing.T) {
 	w, _ := basetest.World(t)
 	for _, row := range []struct {
 		label, closer string
-		refused       bool
+		refused, open bool
 	}{
-		{"a fence closed on a plain line", "```", true},
-		{"a fence closed before a zero byte", "```\x00x", true},
-		{"a fence not closed", "```x", false},
+		{"a fence closed on a plain line", "```", true, false},
+		{"a fence closed before a zero byte", "```\x00x", true, false},
+		{"a fence not closed", "```x", false, true},
 	} {
 		body := entry("F-1", "repaired") + "```\nan example\n" + row.closer + "\n" + entry("F-2", "done") + tail
 		a := JoinCheckPart(w, w.Root+"/1.md", []byte(body))
@@ -82,7 +83,8 @@ func TestJoinPartZeroByteLine(t *testing.T) {
 		for _, r := range a.Refusals {
 			got = got || strings.Contains(r, "F-2")
 		}
-		if a.Fault != "" || got != row.refused {
+		open := slices.Contains(a.Refusals, "1.md: line 6 opens a code fence that nothing closes, so every line below it is read as quoted text; close the fence")
+		if a.Fault != "" || got != row.refused || open != row.open {
 			t.Errorf("%s: %+v", row.label, a)
 		}
 	}

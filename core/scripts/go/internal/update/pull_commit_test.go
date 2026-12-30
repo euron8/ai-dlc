@@ -3,6 +3,7 @@ package update
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,7 +21,7 @@ type pullRig struct {
 
 func openPullRig(t *testing.T) pullRig {
 	t.Helper()
-	w, _ := basetest.World(t, basetest.Installed())
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest, basetest.Installed())
 	run := w.Run
 	env := []string{"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid",
 		"GIT_CONFIG_COUNT=3", "GIT_CONFIG_KEY_0=filter.up.clean", "GIT_CONFIG_VALUE_0=tr a-z A-Z",
@@ -361,8 +362,9 @@ func TestPullMergeRefuses(t *testing.T) {
 	}
 	// A file that joined after the pull's last write is refused, but not when it is as it was at the snapshot.
 	in.Whole, in.State, in.Writes = nil, []string{"state"}, &pullWrites{Theirs: "t"}
-	if m, err = pullMerge(g.p, in); err != nil || len(m.Entries) != 0 {
-		t.Errorf("joined later: %v %v", m.Entries, err)
+	in.Take = slices.DeleteFunc(slices.Clone(in.Take), func(r pullStatusRow) bool { return r.Path != "beside" })
+	if m, err = pullMerge(g.p, in); err != nil || len(m.Entries) != 0 || !slices.Equal(m.Refused, []pullApartNot{{"beside", "unrecorded"}}) {
+		t.Errorf("joined later: %v %v %v", m.Entries, m.Refused, err)
 	}
 	g.lay("beside", x("O"))
 	if m, err = pullMerge(g.p, in); err != nil || len(m.Entries) != 1 || !m.Same["beside"] {
@@ -399,11 +401,14 @@ func TestPullCommitAndHooks(t *testing.T) {
 	put(t, g.r, "n", "new")
 	index, err := pullIndex(g.p)
 	must(t, err)
-	for name, body := range map[string]string{"fails": "echo 'lint says no' >&2\nexit 1", "breaks the index": "echo junk > \"$GIT_INDEX_FILE\""} {
+	// One staging serves the three: a commit that a hook refuses leaves it as it was, one on a HEAD that moved is refused before git has it,
+	// and the hook that breaks it comes last.
+	s, _ := g.stage(g.ask(snap))
+	refused := func(name, body, says, said string) {
+		t.Helper()
 		hook(body)
-		s, _ := g.stage(g.ask(snap))
 		done, err := pullCommit(g.p, s, []byte("m\n"))
-		if err == nil || done.Commit != "" || (name == "fails" && (!strings.Contains(err.Error(), "lint says no") || done.Said != "lint says no\n")) {
+		if err == nil || done.Commit != "" || !strings.Contains(err.Error(), says) || said != "" && done.Said != said {
 			t.Errorf("a hook that %s: %+v %v", name, done, err)
 		}
 		after, ierr := pullIndex(g.p)
@@ -411,13 +416,16 @@ func TestPullCommitAndHooks(t *testing.T) {
 			t.Errorf("a hook that %s: HEAD or the index moved", name)
 		}
 	}
-	// HEAD moved after the staging: what was made on the old one would take the other commit back.
-	s, _ := g.stage(g.ask(snap))
+	refused("fails", "echo 'lint says no' >&2\nexit 1", "lint says no", "lint says no\n")
+	// HEAD moved after the staging: what was made on the old one would take the other commit back. No hook stands in its way.
+	must(t, os.Remove(g.r+"/.git/hooks/pre-commit"))
 	two := g.git("commit-tree", "-p", one, "-m", "other", one+"^{tree}")
 	g.git("update-ref", "HEAD", two)
 	if done, err := pullCommit(g.p, s, []byte("m\n")); err == nil || done.Commit != "" || g.git("rev-parse", "HEAD") != two {
 		t.Errorf("on a HEAD that moved: %+v %v", done, err)
 	}
+	g.git("update-ref", "HEAD", one)
+	refused("breaks the index", "echo junk > \"$GIT_INDEX_FILE\"", "git did not commit", "")
 	// What a hook puts in the commit is named. The index of a file taken apart gets the pull's change beside what was staged, not the hook's.
 	hook("echo h > hooked; git add hooked f; echo done >&2")
 	s, _ = g.stage(g.ask(snap))

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -49,7 +50,7 @@ func (f writesFS) Rename(from, to string) error {
 	return f.FS.Rename(from, to)
 }
 
-// goKit is one World and one repository of releases. Each case has a project directory of its own.
+// goKit is one World of the test's own, over the shared repository of releases. Each case has a project directory of its own.
 type goKit struct {
 	w                      base.World
 	d                      *Dist
@@ -59,16 +60,35 @@ type goKit struct {
 	made                   int
 }
 
+// goKitTrees is the Go tree of each release, in the order of their commits.
+func goKitTrees() []map[string]string {
+	next := goTree("a/f.go", "package a // moved\n", "b/new.go", "package b\n")
+	delete(next, "a/empty")
+	return []map[string]string{{}, goTree(), next, goTree("a/f.go", "package a // later\n"),
+		{"launch": "1", "a/f.go": "1"}, {"launch": "2", "a/g.go": "2"}}
+}
+
+var goKitReleased = shareRelease(func() (changes []classifyFiles) {
+	was := map[string]string{}
+	for i, tree := range goKitTrees() {
+		change := classifyFiles{"VERSION": "1.0." + strconv.Itoa(i) + "\n", "core/other": "not Go"}
+		for name := range was {
+			change[incomingGo+"/"+name] = "-"
+		}
+		for name, text := range tree {
+			change[incomingGo+"/"+name] = text
+		}
+		changes, was = append(changes, change), tree
+	}
+	return changes
+})
+
 func newGoKit(t *testing.T) *goKit {
 	t.Helper()
 	w, _ := basetest.World(t)
-	dir := filepath.Join(filepath.Dir(w.Root), "dist")
-	next := goTree("a/f.go", "package a // moved\n", "b/new.go", "package b\n")
-	delete(next, "a/empty")
-	trees := []map[string]string{{}, goTree(), next, goTree("a/f.go", "package a // later\n"),
-		{"launch": "1", "a/f.go": "1"}, {"launch": "2", "a/g.go": "2"}}
-	id := releases(t, w, dir, trees...)
-	k := &goKit{w: w, d: DistOpen(w, dir), none: id[0], old: id[1], next: id[2], later: id[3], small: id[4], small2: id[5], trees: map[string]map[string]string{}}
+	_, _, places := goKitReleased.ReadOnly(t)
+	trees, id := goKitTrees(), goKitReleased.ids
+	k := &goKit{w: w, d: DistOpen(w, places[basetest.Project]), none: id[0], old: id[1], next: id[2], later: id[3], small: id[4], small2: id[5], trees: map[string]map[string]string{}}
 	for i := range id {
 		k.trees[id[i]] = trees[i]
 	}

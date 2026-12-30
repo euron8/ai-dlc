@@ -60,7 +60,7 @@ func (k pullKit) read(at string) string {
 
 func TestPullFinishStep(t *testing.T) {
 	basetest.Beside(t)
-	k := newPullKit(t)
+	k := newNewerKit(t) // changed with git between two runs of the finish: degree 4
 	finish := func(args ...string) (base.Result, string, string) {
 		t.Helper()
 		return k.run(func(w base.World) base.Result { return pullFinish(w, args, SelfupArtifacts) })
@@ -75,6 +75,16 @@ func TestPullFinishStep(t *testing.T) {
 			put(t, k.w.Root, ReportRel, "# r\n<!-- "+reportBegin+" -->\n_base_ `"+k.r.Base+"` → _theirs_ `"+k.r.Theirs[:9]+"`.\n<!-- "+reportEnd+" -->\n"+blocks)
 		}
 	}
+	rules, err := os.ReadFile("../../../../skills/ai-dlc/escalations.md")
+	must(t, err)
+	// escalate leaves an entry that the next gate will fail, and has the finish started below the root.
+	escalate := func() {
+		put(t, k.w.Root, pullEscRel, string(rules))
+		put(t, k.w.Root, "docs/escalations/pending.md", "## 2026-12-01 a thing\n\nno status\n")
+		k.w.Cwd = at(".claude/skills")
+	}
+	const escalated = "WORKLIST pre-gate-repair docs/escalations/pending.md:1 "
+	cwd := k.w.Cwd
 	for _, c := range []struct {
 		name    string
 		before  bool // the project is still at base
@@ -85,23 +95,28 @@ func TestPullFinishStep(t *testing.T) {
 		last    string
 		errOut  string
 		stamped bool
-		decided string
+		blocks  []string // every line on a block of the report
+		decided []string // each in the decisions
+		repair  bool     // an entry stands there that the next gate will fail: told by the run that stamps, never by one that withholds
 	}{
 		{name: "nothing owed", stamped: true, last: "SKIP pre-gate-repair the escalation file could not be judged\n"},
-		{name: "a file is missing", change: func() { must(t, os.Remove(at(plain))) }, exit: 1, out: []string{"DECIDE finish-declared-missing " + plain + " withheld\n"}, last: "PENDING finish withheld\n", errOut: "pull: 1 declared core file(s) missing; the full text"},
+		{name: "a file is missing", change: func() { escalate(); must(t, os.Remove(at(plain))) }, repair: true, exit: 1, out: []string{"DECIDE finish-declared-missing " + plain + " withheld\n"}, last: "PENDING finish withheld\n", errOut: "pull: 1 declared core file(s) missing; the full text"},
 		{name: "nothing was applied", before: true, exit: 1, out: []string{"DECIDE finish-unapplied " + plain + " withheld\n"}, last: "PENDING finish withheld\n", errOut: "/finish.out\n"},
 		{name: "another pull is in flight", theirs: k.r.Base, exit: 1, out: []string{"DECIDE restamp-identity-mismatch " + StampRel + " withheld\n"}, last: "PENDING finish withheld\n", errOut: "the project was written from"},
 		{name: "a block that names no side", change: report("FILE: core/skills/ai-dlc/steps/plain.md\n  - id: b1\n    bucket: conflict\n"), exit: 1, last: "REFUSED finish-side-unnamed rc=1\n", errOut: "the block b1 of core/skills/ai-dlc/steps/plain.md"},
-		{name: "a block that leaves it to another", change: report("FILE: core/skills/ai-dlc/steps/plain.md\n  - id: b1\n    confirmation_kind: blend\n    action: adjudicate\n"), exit: 1, last: "REFUSED finish-side-unnamed rc=1\n", errOut: "the block b1 of "},
-		{name: "a conflict that is decided", change: report("FILE: core/skills/ai-dlc/steps/plain.md\n  - id: b1\n    bucket: conflict\n    action: keep-ours\n    note: ours is stricter\n"), stamped: true, out: []string{"DECIDE classify-conflict " + plain + " keep-ours\n"}, decided: "\tmodel\tkeep-ours\tclassify block b1. The file before this update: `git show "},
-		{name: "a word that is no side", change: report("FILE: core/skills/ai-dlc/steps/plain.md\n  - id: b1\n    bucket: conflict\n    action: ask\n"), exit: 1, last: "REFUSED finish-side-unnamed rc=1\n", errOut: "the block b1 of "},
-		{name: "a decision of the session's", change: report("FILE: core/skills/ai-dlc/steps/plain.md\n  - id: b1\n    confirmation_kind: judgment\n"), stamped: true, out: []string{"DECIDE judgment " + plain + " decided\n"}, decided: "judgment\t" + plain + "\t-\tmodel\tdecided\tclassify block b1. "},
+		{name: "a conflict that is decided, and a decision of the session's", change: func() {
+			report("FILE: core/skills/ai-dlc/steps/plain.md\n  - id: b1\n    bucket: conflict\n    action: keep-ours\n    note: ours is stricter\n  - id: b2\n    confirmation_kind: judgment\n")()
+			escalate()
+		}, repair: true, stamped: true, blocks: []string{"DECIDE classify-conflict " + plain + " keep-ours", "DECIDE judgment " + plain + " decided"},
+			decided: []string{"\tmodel\tkeep-ours\tclassify block b1. The file before this update: `git show ", "judgment\t" + plain + "\t-\tmodel\tdecided\tclassify block b2. "}},
 		{name: "a report cut short", change: report("<!-- " + reportBegin + " -->\n"), exit: 2, last: "REFUSED finish records rc=2\n", errOut: "does not end"},
 		{name: "a damaged marker", change: func() { put(t, k.w.Root, applyMarkerRel, "junk\n") }, exit: 2, last: "REFUSED apply-finish rc=2\n", errOut: "marker"},
 	} {
 		if err := os.RemoveAll(filepath.Join(k.gitDir, "ai-dlc-pull/asks.tsv")); err != nil {
 			t.Fatal(err)
 		}
+		must(t, os.RemoveAll(at("docs/escalations")))
+		k.w.Cwd = cwd
 		k.lay(t, k.now)
 		if c.before {
 			k.lay(t, k.from)
@@ -125,9 +140,24 @@ func TestPullFinishStep(t *testing.T) {
 				t.Errorf("%s: %q is not in %q", c.name, l, out)
 			}
 		}
+		var blocks []string
+		for _, l := range strings.Split(out, "\n") {
+			if strings.HasPrefix(l, "DECIDE classify-conflict ") || strings.HasPrefix(l, "DECIDE judgment ") {
+				blocks = append(blocks, l)
+			}
+		}
+		if !slices.Equal(blocks, c.blocks) {
+			t.Errorf("%s: of the blocks %q, not %q", c.name, blocks, c.blocks)
+		}
 		now := k.held(t)
-		if got := now[KeyDecisionsRel]; c.decided != "" && (!strings.HasPrefix(got, ApplyDecisionHead+"\n") || !strings.Contains(got, c.decided)) {
-			t.Errorf("%s: decided %q", c.name, now[KeyDecisionsRel])
+		for _, d := range c.decided {
+			if got := now[KeyDecisionsRel]; !strings.HasPrefix(got, ApplyDecisionHead+"\n") || !strings.Contains(got, d) {
+				t.Errorf("%s: %q is not in the decisions %q", c.name, d, got)
+			}
+		}
+		kept := strings.Contains(now[KeyDecisionsRel], "pre-gate-repair\tdocs/escalations/pending.md:1\t-\tscript\tworklist\t")
+		if want := c.repair && c.stamped; strings.Contains(out, escalated) != want || kept != want {
+			t.Errorf("%s: the entry that the next gate will fail: %q %q, kept %v", c.name, out, errOut, kept)
 		}
 		if moved := now[StampRel] != was[StampRel]; moved != c.stamped {
 			t.Errorf("%s: stamped %v", c.name, moved)
@@ -142,6 +172,9 @@ func TestPullFinishStep(t *testing.T) {
 		}
 	}
 
+	must(t, os.RemoveAll(at("docs/escalations")))
+	k.w.Cwd = cwd
+
 	// A stamp that cannot be written: what was decided is kept.
 	k.lay(t, k.now)
 	k.mark(t, nil)
@@ -153,27 +186,6 @@ func TestPullFinishStep(t *testing.T) {
 	k.w = w
 	if got := k.read(at(KeyDecisionsRel)); r.Exit != 2 || !strings.HasSuffix(out, "REFUSED apply-finish rc=2\n") || !strings.Contains(got, "classify block b2. ") {
 		t.Errorf("a stamp that cannot be written: %+v %q %q %q", r, out, errOut, got)
-	}
-
-	// What the next gate will fail is told by the run that stamps, never by one that withholds.
-	rules, err := os.ReadFile("../../../../skills/ai-dlc/escalations.md")
-	must(t, err)
-	entry := "## 2026-12-01 a thing\n\nno status\n"
-	for _, withheld := range []bool{true, false} {
-		k.lay(t, k.now)
-		k.mark(t, nil)
-		report("")()
-		put(t, k.w.Root, pullEscRel, string(rules))
-		put(t, k.w.Root, "docs/escalations/pending.md", entry)
-		if withheld {
-			must(t, os.Remove(at(plain)))
-		}
-		k.w.Cwd = at(".claude/skills")
-		_, out, errOut := finish(k.r.Base, k.r.Theirs)
-		row := "WORKLIST pre-gate-repair docs/escalations/pending.md:1 "
-		if strings.Contains(out, row) == withheld || strings.Contains(k.read(at(KeyDecisionsRel)), "pre-gate-repair\tdocs/escalations/pending.md:1\t-\tscript\tworklist\t") == withheld {
-			t.Errorf("withheld %v: %q %q %q", withheld, out, errOut, k.read(at(KeyDecisionsRel)))
-		}
 	}
 
 	// The release the project holds, asked for again: over only when every file the release declares is there.
@@ -216,5 +228,19 @@ func TestPullBlocks(t *testing.T) {
 	// The digest is the shell's: an answer given to the shell's question still answers it.
 	if got[0].row() != "classify\tcore/a\tone two\tclassify-conflict" {
 		t.Errorf("%q", got[0].row())
+	}
+	// Whether a block leaves its side open, which the finish refuses.
+	for text, open := range map[string]bool{
+		"bucket: conflict":                                 true,
+		"bucket: conflict\n    action: ask":                true,
+		"bucket: conflict\n    action: keep-ours":          false,
+		"confirmation_kind: blend\n    action: adjudicate": true,
+		"confirmation_kind: blend\n    action: blend":      false,
+		"confirmation_kind: judgment":                      false,
+	} {
+		all, err := pullBlocks([]byte("FILE: core/a\n  - id: b1\n    " + text + "\n"))
+		if err != nil || len(all) != 1 || all[0].unnamed() != open {
+			t.Errorf("%q: %+v %v, open %v wanted", text, all, err, open)
+		}
 	}
 }

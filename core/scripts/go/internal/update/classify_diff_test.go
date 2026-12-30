@@ -40,18 +40,82 @@ type classifyPulled struct {
 	first string // the project's commit with the base release
 }
 
-func newClassifyPulled(t *testing.T, more classifyFiles) classifyPulled {
+// classifyPulledState is that project and its release, prepared once for the tests that begin from them.
+type classifyPulledState struct {
+	made  *basetest.Prepared
+	first string // written while it is made
+}
+
+func classifyPulledMade(more classifyFiles) *classifyPulledState {
+	s := &classifyPulledState{}
+	s.made = basetest.Prepare(func(m *basetest.Making) error {
+		dist := m.Place("release")
+		must(preparing{}, os.Mkdir(dist, 0o755))
+		gitMade(m.World, dist, "init", "-q", "-b", "main")
+		s.first = classifyPulledLay(preparing{}, m.World, dist, classifyLiveSchema(preparing{}), more)
+		return nil
+	}, basetest.Installed())
+	return s
+}
+
+var (
+	classifyPulledPlain = classifyPulledMade(nil)
+	classifyPulledGit   = classifyPulledMade(classifyFiles{classifyOut + "git.md": classifyFence("git grep -c alpha -- "+classifyRulePath, classifyRulePath+":2\n")}) // one record asks git
+)
+
+// copied is a copy for a test that changes no repository with git.
+func (s *classifyPulledState) copied(t *testing.T) classifyPulled {
+	t.Helper()
+	w, c, places := s.made.Copy(t)
+	return classifyPulled{w, c, classifyPulledRefs(t, w, places["release"]), s.first}
+}
+
+// copiedToChange is a copy for a test that does.
+func (s *classifyPulledState) copiedToChange(t *testing.T, why basetest.WhyChange) classifyPulled {
+	t.Helper()
+	w, c, places := s.made.CopyToChange(t, why)
+	return classifyPulled{w, c, classifyPulledRefs(t, w, places["release"]), s.first}
+}
+
+func classifyPulledRefs(t *testing.T, w base.World, dist string) ClassifyRefs {
+	t.Helper()
+	r, err := ClassifyOpen(w, dist, "HEAD~1", "HEAD", w.Root)
+	must(t, err)
+	return r
+}
+
+func classifyLiveSchema(t testing.TB) string {
 	t.Helper()
 	schema, err := os.ReadFile("../../../../schemas/sprint-status.json")
 	must(t, err)
-	return newClassifyPulledOf(t, string(schema), more)
+	return string(schema)
 }
 
-// newClassifyPulledOf is that project with a text for the schema of the sprint's file.
+// newClassifyPulled is that project with files of the test's own beside the records; with none it is a copy.
+func newClassifyPulled(t *testing.T, more classifyFiles) classifyPulled {
+	t.Helper()
+	if len(more) == 0 {
+		return classifyPulledPlain.copied(t)
+	}
+	return newClassifyPulledOf(t, classifyLiveSchema(t), more)
+}
+
+// newClassifyPulledOf is that project with a text for the schema of the sprint's file, for the one test that begins from it.
 func newClassifyPulledOf(t *testing.T, schema string, more classifyFiles) classifyPulled {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, basetest.OnlyThisTest, basetest.Installed())
+	dist := basetest.EmptyAtToChange(t, w, filepath.Join(t.TempDir(), "release"), basetest.OnlyThisTest)
+	first := classifyPulledLay(t, w, dist, schema, more)
+	return classifyPulled{w, c, classifyPulledRefs(t, w, dist), first}
+}
+
+// classifyPulledLay lays the two releases in dist and the project in w's root, both empty repositories. It is the one maker of the state, for a preparation
+// and for a test, and gives the project's commit. The days are fixed: the ids are the same in every run.
+func classifyPulledLay(t testing.TB, w base.World, dist, schema string, more classifyFiles) (first string) {
 	t.Helper()
 	// The shell asks these two of the release for the scope of a record; the real ones start python3.
 	const scope = "#!/bin/bash\n# SHIFTED\nif [ \"$1\" = --scope ]; then echo LIVING; else sed 's/^/LIVING\t/'; fi\n"
+	const pulled = "gamma\none\nalpha\nnew\nbeta\n"
 	from := classifyFiles{
 		"core/rules/x.md": "one\nalpha\nalpha two\nbeta\n", "core/rules/y.md": "same\n",
 		"core/scripts/check-owed-derivations.sh": scope, "core/scripts/sprint-status.sh": "exit 1\n", "core/schemas/sprint-status.json": schema,
@@ -74,19 +138,34 @@ func newClassifyPulledOf(t *testing.T, schema string, more classifyFiles) classi
 		),
 		classifyOut + "none.md": "no block\n",
 	}
-	for name, text := range more {
-		project[name] = text
+	maps.Copy(project, more)
+	run := func(dir string, args ...string) string {
+		t.Helper()
+		const day = "2026-01-02T03:04:05Z"
+		out := w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"}, args...),
+			Env: []string{"GIT_AUTHOR_DATE=" + day, "GIT_COMMITTER_DATE=" + day}})
+		if out.Err != nil || out.Exit != 0 {
+			t.Fatalf("git %v: exit %d %v\n%s", args, out.Exit, out.Err, out.Stderr)
+		}
+		return strings.TrimSuffix(string(out.Stdout), "\n")
 	}
-	w, c, r := classifyPair(t, from, classifyFiles{"core/rules/x.md": "gamma\none\nalpha\nnew\nbeta\n"}, project)
-	put(t, w.Root, StampRel, "version: 1.0.0\ncommit: "+r.Base+"\n")
-	git(t, w, w.Root, "add", "-A")
-	classifyCommit(t, w, w.Root, "-qm", "the base release")
-	p := classifyPulled{w, c, r, git(t, w, w.Root, "rev-parse", "HEAD")}
-	put(t, w.Root, classifyRulePath, "gamma\none\nalpha\nnew\nbeta\n")
-	put(t, w.Root, "data/b.log", "alpha\n")
-	put(t, w.Root, "mixed/b.log", "alpha\n")
-	put(t, w.Root, "docs/note.txt", "x")
-	return p
+	commit := func(dir, message string, files classifyFiles) string {
+		t.Helper()
+		for name, text := range files {
+			put(t, dir, name, text)
+		}
+		run(dir, "add", "-A")
+		run(dir, "commit", "-qm", message)
+		return run(dir, "rev-parse", "HEAD")
+	}
+	stamped := commit(dist, "base", from)
+	commit(dist, "theirs", classifyFiles{"core/rules/x.md": pulled})
+	project[StampRel] = "version: 1.0.0\ncommit: " + stamped + "\n"
+	first = commit(w.Root, "the base release", project)
+	for name, text := range map[string]string{classifyRulePath: pulled, "data/b.log": "alpha\n", "mixed/b.log": "alpha\n", "docs/note.txt": "x"} {
+		put(t, w.Root, name, text)
+	}
+	return first
 }
 
 func classifyDiffLines(rep ClassifyDiffReport) (rows []string) {
@@ -190,7 +269,7 @@ func TestClassifyDifferentialAgainstRecordedAnswers(t *testing.T) {
 
 func TestClassifyDifferentialTrees(t *testing.T) {
 	basetest.Beside(t)
-	p := newClassifyPulled(t, nil)
+	p := classifyPulledPlain.copiedToChange(t, basetest.BetweenRuns)
 	r := p.r
 	owed := record.OwedPath(p.w)
 
@@ -314,7 +393,7 @@ func TestClassifyDifferentialTrees(t *testing.T) {
 // no command that takes it away, whether its files are here or not.
 func TestClassifyDifferentialStopped(t *testing.T) {
 	basetest.Beside(t)
-	p := newClassifyPulled(t, nil)
+	p := classifyPulledPlain.copiedToChange(t, basetest.OnlyThisTest) // with two worktrees of other runs
 	theirs := filepath.Join(filepath.Dir(p.w.Root), "ai-dlc-classify.999999.1", "base")
 	git(t, p.w, p.w.Root, "worktree", "add", "-q", "--detach", theirs, p.first)
 	gone := filepath.Join(filepath.Dir(p.w.Root), "ai-dlc-classify.999998.1", "ai-dlc-classify.1f") // as in another container: git lists it, and its files are not here
@@ -550,7 +629,7 @@ func TestClassifyDifferentialSamePath(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			basetest.Beside(t)
-			p := newClassifyPulled(t, classifyFiles{classifyOut + "git.md": classifyFence("git grep -c alpha -- "+classifyRulePath, classifyRulePath+":2\n")})
+			p := classifyPulledGit.copied(t)
 			s := classifySame{Root: p.w.Root, Dist: p.r.Dist.Dir(), Base: p.r.Base, Theirs: p.r.Theirs, Tmp: filepath.Join(t.TempDir(), "tmp"), Results: t.TempDir(), Shared: c.shared, Drawn: c.drawn}
 			must(t, os.Mkdir(s.Tmp, 0o700))
 			s.start(t)

@@ -105,7 +105,7 @@ which fires when a log has grown past budget with no close in reach — the log
 re-fills from hook activity after a retro closes, and a session that reads §4b as
 the only sanctioned rotation concludes it cannot start the sprint and cannot
 close it either. Step 1a's remedy is a rotation site; see it for which `s<N>`
-an inter-sprint epoch takes and why the ordinal is mandatory there.
+an inter-sprint epoch takes and the numbered file name it gets there.
 
 A log bound by no rotation
 step is unbounded: every log is named here explicitly, and (d) is what

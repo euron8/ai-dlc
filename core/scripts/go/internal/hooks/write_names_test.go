@@ -54,13 +54,17 @@ func TestWriteNamesOneLine(t *testing.T) {
 		out["derivation, section copies"] = writeDerivDoomed("n.md", n, "", false, hit)
 		out["derivation, document"] = writeDerivDoomed("n.md", "s", n, true, hit)
 		out["derivation, part"] = writeDerivDoomed(n, "s", "d", false, hit)
-		out["path, refused"] = writeArtpathDeny(n, "d")
-		out["path, suggested"] = writeArtpathDeny("n", n)
+		out["path, refused"] = writeArtpathDeny(n, writeArtpathPlace{Dest: "d"})
+		out["path, suggested"] = writeArtpathDeny("n", writeArtpathPlace{Dest: n})
+		out["path, no place"] = writeArtpathDeny("n", writeArtpathPlace{Why: n})
+		out["path, a place taken"] = writeArtpathDeny("n", writeArtpathPlace{Dest: n, Why: n})
 		out["path, unread"] = writeArtpathUnread(n, "why")
 		out["path, unread, why"] = writeArtpathUnread("n", n)
 		out["path, unchecked"] = writeArtpathUnchecked(n)
-		out["path, report"] = writeArtpathLine("d/"+n, "e/f")
-		out["path, report, suggested"] = writeArtpathLine("d/f", "e/"+n)
+		out["path, report"] = writeArtpathLine("d/"+n, writeArtpathPlace{Dest: "e/f"})
+		out["path, report, suggested"] = writeArtpathLine("d/f", writeArtpathPlace{Dest: "e/" + n})
+		out["path, report, no place"] = writeArtpathLine("d/"+n, writeArtpathPlace{Why: n})
+		out["path, report, a place taken"] = writeArtpathLine("d/f", writeArtpathPlace{Dest: "e/" + n, Why: n})
 		reason, _ := writeCoreRoute(".claude/skills/"+n, writeCoreHomesOf(""))
 		out["core"] = reason
 		reason, _ = writeCoreRoute(".claude/hooks/"+n, writeCoreHomesOf(""))
@@ -113,11 +117,11 @@ func writeNamesContext(_, b string) string { return b }
 
 // The command that moves a file is given only for a name it would act on.
 func TestWriteNamesRemedy(t *testing.T) {
-	if got := writeArtpathLine("d/s3-a b.md", "d/s3/a b.md"); !strings.Contains(got, "&& mv 'd/s3-a b.md' 'd/s3/a b.md'\n") {
+	if got := writeArtpathLine("d/s3-a b.md", writeArtpathPlace{Dest: "d/s3/a b.md"}); !strings.Contains(got, "&& mv -n 'd/s3-a b.md' 'd/s3/a b.md'\n") {
 		t.Errorf("a plain name: %q", got)
 	}
 	for _, odd := range writeNamesOdd {
-		got := writeArtpathLine("d"+odd+"/s3-a.md", "d"+odd+"/s3/a.md")
+		got := writeArtpathLine("d"+odd+"/s3-a.md", writeArtpathPlace{Dest: "d" + odd + "/s3/a.md"})
 		if strings.Contains(got, "mkdir") || strings.Contains(got, "mv ") || !strings.Contains(got, "move it by hand") || strings.Count(got, "\n") != 1 {
 			t.Errorf("%q: %q", odd, got)
 		}

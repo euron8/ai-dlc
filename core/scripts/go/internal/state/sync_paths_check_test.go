@@ -25,7 +25,7 @@ func syncPathsAnswers(t *testing.T, ids ...string) {
 	class := func(p string) string {
 		return checks.ArtpathClassify(checks.ArtpathInput{Paths: []string{p}, Areas: r.Areas, ScanRoots: r.Roots, NotSprintIDs: ids})[0].Class
 	}
-	headers := map[string]syncPathsHeader{"no line": {}, "unread": {Unread: true}, "no number": {Spoke: true},
+	headers := map[string]SyncPathsHeader{"no line": {}, "unread": {Unread: true}, "no number": {Spoke: true},
 		"7": {Spoke: true, Sprint: "7"}, "9": {Spoke: true, Sprint: "9"}}
 	dirs := []string{"", "s7/", "s8/", "s007/", "S7/", "s7-notes/", "stories/", "epics/"}
 	moved, named := 0, 0
@@ -41,7 +41,7 @@ func syncPathsAnswers(t *testing.T, ids ...string) {
 							if said != "no line" && !checks.ArtpathLegacyStory(p) {
 								continue
 							}
-							s := syncPathsDecide(r, p, h)
+							s := SyncPathsDecide(r, p, h)
 							if class(p) == checks.ArtpathNonconforming {
 								switch {
 								case s.Dest != "":
@@ -58,7 +58,7 @@ func syncPathsAnswers(t *testing.T, ids ...string) {
 							if got := class(s.Dest); got == checks.ArtpathNonconforming || got == checks.ArtpathAmbiguous {
 								t.Errorf("%s (%s) is moved to %s, which is %s", p, said, s.Dest, got)
 							}
-							if again := syncPathsDecide(r, s.Dest, h); again != (syncPathsAnswer{}) {
+							if again := SyncPathsDecide(r, s.Dest, h); again != (SyncPathsAnswer{}) {
 								t.Errorf("%s (%s) is moved to %s, and then %+v", p, said, s.Dest, again)
 							}
 						}

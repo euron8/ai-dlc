@@ -63658,3 +63658,128 @@ Provenance: batch 286, cluster DRAINROWS; found by reading; id allocated by the 
 **LANDED (v0.1554.0).** Batch 286, cluster DRAINROWS. Items 1 to 4 are built.
 
 verify: sh cd core/scripts/go || exit 9; grep -qF '"longer by an empty line, with one behind it"' internal/update/ledger_rotate_decide_test.go || exit 1; n="$(go test -count=1 -v -run "^(TestLedgerArchiveTwice|TestLedgerDrainApply|TestLedgerDrainApplyAfterFailedRotation|TestLedgerDrainApplyNoDirectory|TestLedgerDrainApplyNamesTheProjectsClone|TestLedgerDrainApplyCannotRun)$" ./internal/update | grep -cE "^--- PASS: (TestLedgerArchiveTwice|TestLedgerDrainApply|TestLedgerDrainApplyAfterFailedRotation|TestLedgerDrainApplyNoDirectory|TestLedgerDrainApplyNamesTheProjectsClone|TestLedgerDrainApplyCannotRun) ")"; [ "$n" = 6 ] || exit 3
+## BL-1425 — agent definitions, the ignore block, taught examples and artifact paths kept in step, in Go
+
+**PARTIAL (v0.1437.0).** Batch 286, Go unit T6. Items 1 to 6 are built. The old scripts are deleted and nothing calls them. The entry stays open for item 9, `verify: manual`.
+
+**PARTIAL (v0.1548.0).** Batch 286, cluster HOOKGATEOWNERS. Item 9 is built but for three parts, which the item names: the place that the path hook and `sync artifact-paths` give a misnamed file, the hook's own comparison of a definition with the settings, and the tests of package `update` for a generated definition. The tests of what is built are `TestArtpathSprints` in `internal/checks/artpath_test.go`, `TestSyncIgnoreRemove` in `internal/state/sync_ignore_test.go` and a row of `TestAgentDispatch` in `internal/hooks/agent_dispatch_test.go`.
+
+**PARTIAL (v0.1551.0).** Batch 286, cluster UPDATEAGENTMARK. Of the three parts of item 9 the tests of package `update` for a generated definition are built; two parts stay open. The tests are `TestPullAgentMark` in `internal/update/pull_agent_mark_test.go` and the rows for `SyncAgentsMarked` in `internal/state/sync_agents_test.go`.
+
+**LANDED (v0.1555.0).** Batch 286, cluster PATHNAME. The last two parts of item 9 are built: the path hook and `sync artifact-paths` ask one function where a misnamed file belongs, and the dispatch hook judges a definition by the model key and the effort that a render writes. The tests are `TestWriteArtpathPlace`, `TestWriteArtpathCollision` and `TestWriteArtpathRulesUnread` in `internal/hooks/write_artpath_place_test.go`, the rows of `TestAgentDispatch` that open with "rendered" and "settings no render takes", and rows of `TestSyncPathsDecidePath` in `internal/state/sync_paths_decide_test.go`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/state/` (the `sync_*` files, `replaced_t6.go`, `testdata/sync_agents/` and `testdata/sync_taught/`) and `core/scripts/go/internal/record/effort_levels.go`.
+
+Goal, one done condition: every render and check of the agent definitions, of the transient-state block in `.gitignore`, of the taught schema examples and of the artifact path layout goes through the `sync` verbs of package `state`, and `render-agent-definitions.sh`, `sync-taught-schema.sh`, `sync-transient-ignore.sh` and `migrate-artifact-paths.sh` have no caller.
+
+Work list:
+
+1. BUILT. `sync agents [--check] [--role <r>] | --prefix`. A write renders `.claude/agents/<role>.md` for every role of `aiDlcRoles` whose model key resolves in `aiDlcModels`, with the role file embedded between the role-contract lines, and for an escalated role the base role's file after it when the role's own file carries the sentence that asks for it. It removes the generated definitions of roles that render none (not under `--role`), leaves a file with no marker line alone unless it stands at a pinned role's name (there a write replaces it and says so), does not rewrite a definition that is already current, and makes the directory only with the first file. The settings, every role file and every existing definition are read, and every place a definition will be written is resolved, before the first write: a refusal found there writes nothing. A write or removal that then fails on the disk is exit 2 and names the file; definitions written before it stay written. The check names each definition that is missing, not generated, differs from its settings entry, embeds a role file that has since changed, belongs to a role that left, or belongs to a role that renders none; `--check --role <r>` is exit 1 for a role with no current definition. No settings file or no `aiDlcRoles` is exit 0 SKIP `empty`. The rendered bytes are pinned: 20 definitions recorded once from the shell program on a made-up project (plain, effort, each `omitClaudeMd` and `disallowedTools` form, a role file with no final line feed, escalated roles with and without the sentence, an empty and a missing base) are held as test data with their sha256.
+2. BUILT. `sync ignore [--check | --remove]`. The block is rendered from the declaration of state paths that package `record` reads: its two marker lines and every ignore pattern in file order. A write replaces the first block where it stands, removes any later one, appends the block after one empty line when there is none, keeps every other byte, writes through a `.gitignore` that is a link, and does not write a current file. After a write, each pattern git still tracks a path under is named with its count; nothing is untracked or staged, and outside a repository nothing is said; a git that cannot answer then is exit 2, with the block in place and the message saying so. The check is exit 1 for a missing block, a stale one, more than one, or a begin line with no end line before the next begin line or the end of the file; a write over such a begin line is refused, exit 2, with the file untouched. `--remove` takes every block out by the two marker lines alone and prints `removed=yes`, or `removed=no` where there is no file or no block; a block that is not closed, or a NUL byte in a file that has a block, is exit 1 with the file untouched, and a declaration that does not give two marker lines is exit 2.
+3. BUILT. `sync taught-schema [--check]`. Every generated region in the `.md` files under the layout's `skills` and `team-roles` directories is rendered from the provenance schema (the profile's fields in order, a pinned value before the placeholder, the comment from column 45) or from the adjudication verdict schema's example (two spaces a level, the file's key order, every character outside printable ASCII as `\uXXXX`). A file is written only when one of its regions is stale, and outside its regions the only bytes that change are line ends: a file is read with a carriage return and line feed, or a carriage return alone, as one line feed, and is written with line feeds. A fenced example that carries a schema's marker outside every region is reported, exit 1, in both modes. No agent-read directory is exit 0 SKIP `empty`.
+4. BUILT. `sync artifact-paths [--apply] [--grammar <file>]`. A dry run plans, for every tracked file under the artifact roots, the path its sprint and area give it, and hands the count and the pairs back in `Result.Values` (`outcome`, `planned`, `refused`, and `sources` and `destinations` in plan order; an apply gives `moved`). An apply moves each file, verifies each move by sha256, stages each rename with the source's own mode and blob, a batch of 256 at a time, and reads the index back after each batch. On a failure or a signal it moves back, last first, every file the index does not hold as moved, gives each one its index entry back where the index lost it, never moves a file back onto a path that is there again, names any file it could not move back, and removes only the empty directories it made; batches already staged stay moved and staged. A file that cannot be placed is a finding with its reason: `sync-paths-ambiguous`, `-no-area`, `-story-no-sprint`, `-collision`, `-dest-exists`, `-unsafe-name`.
+5. BUILT. The names other units read: `state.SyncAgentsPrefix` and `state.SyncAgentsMarker` (the marker line of a generated definition), `state.SyncAgentsGenerated` and `state.SyncAgentsMarked` (whether a file is one, in the words of the releases so far or of any release), `state.SyncRoleContractBegin`, `state.SyncRoleContractEnd` and `state.SyncRoleContractLine` (the lines the spawn guard and the brief writer key on), `state.SyncAgentsPin` (the model key and the effort a render writes for one role), `state.SyncPathsDeclared`, `state.SyncPathsDecide` and `state.SyncPathsBlocked` with their types (what a project declares, the place of one file, and which of several moves cannot be made), `state.SyncPathsReadHeader` and `state.SyncPathsHeaderOf` (a story's own header), and `record.EffortLevels` (the five effort levels, in one place for this package and for the checks).
+6. BUILT. The rows of what replaces each form of the four scripts, in the package's own `replaced_t6.go`, with a test that each row names a verb the package registers by its constant.
+7. BUILT by BL-1478 (0.1475.0): the callers.
+8. BUILT, in `state/sync_brief_test.go`: the test that runs the brief writer's real function into the real `sync agents --check --role`, and the test that the two verb strings the brief writer holds (`sync agents --check --role` and `sync taught-schema`) equal this package's constants.
+9. BUILT (batch 286, clusters HOOKGATEOWNERS, UPDATEAGENTMARK and PATHNAME). The dispatch hook asks `state.SyncAgentsGenerated` whether a definition is a generated one; the path hook and `check artifact-paths` read the sprint numbers of a path by one reader (`checks.ArtpathSprints` for the hook); `uninstall.sh` calls `sync ignore --remove`. The path hook asks only whether the file's name is to blame; where the file belongs, or why it has no place, `state.SyncPathsDecide` says for the hook and the migration alike. A blamed Write with no place is refused with that reason, and so is one whose areas or ids cannot be read; after a Bash call the file is named with the reason and no `mv`. No `mv` is printed onto a file that is there, for two untracked misnamed files that need one place, or for a symbolic link, and the printed command itself moves nothing and fails when something is at the place. A story whose header cannot be read is reported by each call that names it, with no marker; one that is a symbolic link is reported once, as a link. Two names that differ only in the case of a letter outside ASCII each get a command, and on a disk that ignores case the second one moves nothing. A file is under a scan root by the line as it is written and by its words, as the migration lists files. The dispatch hook compares a definition's model and effort with what `state.SyncAgentsPin` says a render writes, and the notes name those values; the model put on a call is still the one `checks.SpawnPinKey` reads, so a role whose pin that reader cannot tell can run on its definition with no pin in the ledger row, and the hook says that the pin could not be told. Settings that a render refuses whole are compared as the hook itself reads them, and for those that cannot be read the note says to mend the file first. A file whose name was only the sprint keeps all its extensions in both: `s312.tar.gz` takes the name of what holds it and is no hidden file. In package `update`, `pull_writes.go` and `pull_deliver_commit.go` ask `state.SyncAgentsMarked`, which takes the marker at the start of a line only, whatever words follow it, for an update can meet a definition that a later release rendered; `oldnames_decide.go` asks `state.SyncAgentsGenerated`.
+
+What the Go answers where a careful reader might expect otherwise. `sync agents`: settings that do not parse, are not one JSON object, hold a `\u` escape that is the first half of a pair with no second half, or whose `aiDlcRoles` is not an object are exit 2 with nothing written or removed; a model key that holds a control character, a number that is not a plain integer, a list or an object resolves nowhere and is reported under `sync-agents-model-key` while the other definitions are still written; an effort outside the five levels, an `omitClaudeMd` that is neither a boolean nor `true` or `false` as a string, and a `disallowedTools` outside its grammar are left out of the frontmatter and named, a value with a line feed after it included; a file counts as generated only when one of its lines starts with the prefix; a key of `aiDlcRoles` outside the role-name grammar (a lower-case ASCII letter, then lower-case ASCII letters or hyphens; an upper-case letter or a letter outside ASCII is outside it) never becomes a file, and when it pins a model a check and a write are both exit 1 and name it, since no definition can stand for it (a write still writes every other definition); one that pins no model is only named; a directory at a definition's name, or a link there that leads where no file can be made, refuses the whole write, and a link to a file is written through; on a volume that takes two letter cases as one name, a definition listed under a pinned role's name in another letter case is that role's; a generated file under any other name is a departed role's, a link to a role's own definition included. `sync ignore`: the marker lines are matched as exact whole lines (the last line of the file may lack its line feed); a declaration that is missing, has an empty marker, keeps no path out of git, holds one of its keys in another letter case, or gives a key twice in one object is exit 2. `sync taught-schema`: a schema outside the project root, a missing verdict schema, a file that is not UTF-8 or cannot be read, and a number in the verdict example that is not a plain integer are exit 2; a region whose profile no schema declares, or that is not closed before the next region of either schema opens or the file ends, is exit 1 and no file is rewritten in that run; a finding's line is the line in the file as it stands. `sync artifact-paths`: a legacy story file whose header names a sprint that cannot be read, or whose `**Sprint:**` line is not UTF-8, is refused and its name is not used; a story that is a link is not read through: unless its path carries a sprint token and its name does not open with `story-<A>-<B>`, it is refused and the number in its name is not used; a story's leading number counts as it is spelled, so `007` in the name beside `7` elsewhere in the path is two sprints and the file is refused; a destination in which a name would be empty, `.` or `..` is refused; a destination that exists, is tracked, lies below another destination, or differs from one only in ASCII case on a volume that ignores case is refused; an apply needs a clean work tree. All four take no `--root`: they work on the root the program resolves, and an argument they do not know is exit 2.
+
+Limits: the pipeline runs on these since 0.1475.0 (BL-1478). The taught examples are pinned to the four regions committed in this repository and the two schemas they render from, held as test data with their sha256 (a write on a copy of the tree changes no file, and puts back a changed line); no profile without a committed region was compared with anything but the rule. A dry run can still plan a move that the apply then fails and puts back, and one such file stops its whole batch: a tracked symbolic link with a relative target or one that leads nowhere, a submodule entry, a file marked skip-worktree, a name git refuses to stage, a source directory that cannot be written, and two destinations that differ only in non-ASCII case or in Unicode form. A signal that arrives after a batch is staged leaves that batch moved and staged and says nothing more, and one that arrives while the made directories are being removed leaves the tree and the index right with no closing line. The recorded definitions were taken on one machine (bash 3.2, jq 1.7.1).
+
+Step: n/a
+
+Provenance: batch 286, Go unit T6, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1601 — the context-mode protection log written between two sprints is archived and read by no step
+
+**DEFECT.** OPEN. Filed 2026-12-30 (batch 286). Owner: `core/skills/ai-dlc/steps/retro.md` and `core/skills/ai-dlc/steps/route-fresh-start.md`.
+
+Goal, one done condition: what a log that `route-fresh-start.md` Step 1a rotates between two sprints records, the context-mode protection log first, is read by the next sprint's retro, or a step says why it need not be.
+
+Work list:
+
+1. BUILT. `check artifact-budget` names `context-mode-protection-log.md` for rotation. When it is over budget at the start of a sprint, `route-fresh-start.md` Step 1a moves it to `context-mode-protection-log-archive-<k>.md` in the folder of the sprint that closed. `retro.md` section 3 now reads those archives beside the live log, and `route-fresh-start.md` and `artifact-path-grammar.md` say so. Section 4b now names the `damaged lines` line of `steering audit` and what a retro does with it.
+2. BUILT. `retro.md` section 3 now reads the compaction log's and the gate log's ordinal archives of the sprint before, and this sprint's own gate entries archived before its close. After a sprint with no retro it reads `<log>-archive.md` too. Step 1a and the printed remedy now always give an archive a number. Finding: `audit-anchors.md` must not be moved at all. `check prior-anchor` and `check audit-close` read the live file, so after the printed `rotate` remedy the next sprint's prior anchor did not resolve. Its remedy is now `prune`: the close record of the closed sprint when it has no entry, then `retro anchor`. Package `jointest` now takes its logs from the size check's own table, and a test of package `state` types the printed `prune` commands.
+
+**PARTIAL (v0.1554.0).** Batch 286, cluster LOGARCHIVE. Item 1 is built; item 2 is open. Limit: the test of package `jointest` holds that the path of the archives and the label of the audit's line are named in `retro.md`, not that a lead reads the file.
+
+**LANDED (v0.1555.0).** Batch 286, cluster LOGARCHIVE2. Item 2 is built; item 1 shipped in 0.1554.0. Limit: the test holds that the paths are named in sections 3 and 4b of `retro.md`, not that a lead reads the files.
+
+Not known: how often a log is over budget at the start of a sprint.
+
+Step: n/a
+
+Provenance: batch 286, found by LEFTTEXT (BL-1600); id allocated by the lead.
+
+verify: manual
+
+## BL-1607 — a continue can be lost on a command that is just stopping itself
+
+**DEFECT.** Filed 2026-12-30 (batch 286). Owner: `core/scripts/go/internal/base/world_os.go`.
+
+Found by reading only, from the published kernel source. It has never been observed in the program. The probe of BL-1603 saw a continue lost this way in a scratch program, with `isStopped` answering no.
+
+The kernel marks a process as stopped, and lets go of its signal lock, before it suspends it. A SIGCONT sent in that gap comes before the suspend, and the command then stays suspended.
+
+These places of the program can send one there:
+
+- `lentTerminal.passOn`, when the watcher dies while the command is stopping itself.
+- `follow`, `resume` and `goOn`, when `follow` is woken by the end of another child and `stopped()` already says yes of a command that is still on its way.
+- `resume`, called when the program itself is continued. In front it calls `goOn` without asking `stopped()`.
+- `brought`, when the program comes to the front, which calls `resume`, and so `goOn` in the same way.
+- `unwatch`, which continues the watcher once after the command has ended, and then waits for its end.
+
+The command's own SIGCHLD does not repair it, for `isStopped` then answers no.
+
+What would show it: a command that stops itself, is continued in that gap, and whose process stays suspended though `isStopped` says no.
+
+Work list:
+
+1. BUILT. `isLost` asks the system, in one `waitid` that takes nothing from any other wait, whether a child is neither stopped, nor continued since it last stopped, nor ended. An error of that call is no.
+2. BUILT. `lentTerminal` notes that a continue was sent: in `goOn`, and in `passOn` when its SIGCONT reached a group.
+3. BUILT. `sendAgain`: once a continue was sent, a command or a watcher that reads as lost and not as stopped gets another SIGCONT, that process alone and through its process handle. The system sends the SIGCHLD of a stop after it has suspended the process, so the look at each SIGCHLD comes late enough. `follow` calls it when nothing is stopped, `resume` does in the background, and `Run` does itself for a command that is lent no terminal.
+4. BUILT. `unwatch` listens for SIGCHLD on a channel of its own until the watcher was waited for, and continues a watcher that reads as lost or as stopped.
+
+No clock is used, and nothing is sent again without such a reading.
+
+What the evidence is: the kernel source, by reading, and a probe on this machine in a scratch program. Without the repair 20 of 842 children hung, and all 20 read as lost; with it none of 3000 hung, and 83 continues were sent again. The loss was never observed in the program. The tests make the state that is read, not the moment itself, which cannot be forced.
+
+Not covered:
+
+- A process that the command started, in the command's group. It is no child of this process, so this process can neither ask about it nor hear of it.
+- A command that blocks SIGCONT: after the lost one the kernel only holds the next (`kern_sig.c` 2253).
+- A second stop between the lost continue and the one sent again, if the kernel counts suspends. That is not settled: the task code was not read.
+- A command that a time limit or an idle limit has stopped: from then on no continue is sent again. The KILL after the grace ends the command.
+
+Step: n/a
+
+Provenance: batch 286, found beside BL-1603; id allocated by the lead.
+
+**LANDED (v0.1555.0).** Batch 286, cluster PASSONPROG.
+
+verify: sh cd core/scripts/go || exit 9; grep -q "^func TestIsStopped(" internal/base/terminal_darwin_test.go || exit 9; n="$(go test -count=1 -timeout=60s -v -run "^(TestIsLost|TestLostContinue|TestLostContinueNoTerminal|TestUnwatchSendsAgain)$" ./internal/base | grep -cE "^--- PASS: (TestIsLost|TestLostContinue|TestLostContinueNoTerminal|TestUnwatchSendsAgain) ")" || n=0; [ "$n" -eq 4 ] || exit 1
+
+## BL-1608 — the readers of repair parts and repair records follow code fences by the one rule
+
+**LANDED (v0.1555.0).** Batch 286, cluster REPAIRFENCE, owner ai-dlc-77.
+
+Filed 2026-12-30 (batch 286). Owner: `core/scripts/go/internal/round/join_cites_decide.go`, `join_seats_decide.go`, `conv_j2_decide.go`, `conv_j2.go` and `join_part_decide.go`; the rule is `core/scripts/go/internal/record/fence_decide.go`.
+
+Goal, one done condition: the four readers of repair parts and repair records, `joinCiteParts`, `joinCiteEscalated`, `joinSeatCited` and `convJ2Entries` with own set, ask the one rule in package `record`, and a repair part with a fence that nothing closes is refused by the join over parts and the check of one part, with the line that opened it.
+
+1. BUILT. `joinCiteParts` reads no `edit:` line that stands in a code fence; `joinCiteEscalated` follows the shared rule.
+2. BUILT. `joinSeatCited` follows the shared rule and holds no fence rule of its own.
+3. BUILT. `convJ2Entries` with own set asks the shared rule with the plain line. In arm J2 a fence mark behind a blank other than a space or a tab stops the reading of later entries, and the arm refuses, naming the line. An entry below a fence left open never completes a chain and still makes a fork.
+4. BUILT. `joinPartFields` refuses a part with a fence that nothing closes, a lane part with no entry too. Finished records are not judged by it.
+
+Limits: a record's first entry read by `ConvRepairValue`, a requirements subject (own unset) and the test for the three labels in `joinPartFields` still read quoted lines. One gap of arm J2 is left: below a fence left open, a line `artifact:`, `artifact_sha_before:` or `artifact_sha_after:` inside a further quoted block can break up or change an entry, and a fork by that entry is not seen.
+
+Step: n/a
+
+Provenance: batch 286; id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go || exit 9; grep -qF '{"a record block quoted whole", part, ' internal/round/join_part_decide_test.go || exit 1; grep -qF '{"a later entry only quoted, three backticks in four", spec, ' internal/round/conv_j2_test.go || exit 1; n="$(go test -count=1 -v -run "^(TestJoinCiteParts|TestJoinCiteEscalated|TestJoinSeatCited|TestConvJ2Entries|TestConvJ2FenceReaders|TestConvArmJ2One|TestJoinPartFields|TestJoinPartZeroByteLine|TestJoinRecordSources)$" ./internal/round | grep -cE "^--- PASS: (TestJoinCiteParts|TestJoinCiteEscalated|TestJoinSeatCited|TestConvJ2Entries|TestConvJ2FenceReaders|TestConvArmJ2One|TestJoinPartFields|TestJoinPartZeroByteLine|TestJoinRecordSources) ")"; [ "$n" = 9 ] || exit 3

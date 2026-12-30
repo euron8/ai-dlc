@@ -43,27 +43,18 @@ func pullUpBuild(t testing.TB, dir string, git func(args ...string) string, more
 var pullUpHeld pullUp
 
 var pullUpMade = basetest.Prepare(func(m *basetest.Making) error {
-	dir := m.Place("release")
-	must(preparing{}, os.Mkdir(dir, 0o755))
-	gitMade(m.World, dir, "init", "-q", "-b", "main")
+	dir := m.World.Root
 	pullUpHeld = pullUpBuild(preparing{}, dir, func(args ...string) string { return gitMade(m.World, dir, args...) })
 	return nil
-})
+}, basetest.Named("release"))
 
-// newPullUp is the releases for one test, which only reads them: a copy of the prepared ones, or, with more files in them, its own beside
-// w's project.
-func newPullUp(t *testing.T, w base.World, more ...string) pullUp {
+// newPullUp is the releases for one test, which only reads them: a copy of the prepared ones.
+func newPullUp(t *testing.T, _ base.World) pullUp {
 	t.Helper()
-	if len(more) == 0 {
-		_, _, places := pullUpMade.Copy(t)
-		u := pullUpHeld
-		u.dir = places["release"]
-		return u
-	}
-	dir := filepath.Join(filepath.Dir(w.Root), "release")
-	must(t, os.MkdirAll(dir, 0o755))
-	git(t, w, dir, "init", "-q", "-b", "main")
-	return pullUpBuild(t, dir, func(args ...string) string { return git(t, w, dir, args...) }, more...)
+	_, _, places := pullUpMade.Copy(t)
+	u := pullUpHeld
+	u.dir = places[basetest.Project]
+	return u
 }
 
 // newPullUpToChange is a copy of the prepared releases for a test that then changes them with git.
@@ -71,7 +62,7 @@ func newPullUpToChange(t *testing.T, why basetest.WhyChange) pullUp {
 	t.Helper()
 	_, _, places := pullUpMade.CopyToChange(t, why)
 	u := pullUpHeld
-	u.dir = places["release"]
+	u.dir = places[basetest.Project]
 	return u
 }
 

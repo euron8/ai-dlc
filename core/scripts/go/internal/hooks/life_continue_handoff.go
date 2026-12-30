@@ -179,19 +179,29 @@ func (c *lifeStop) handoff(recs []lifeRec, opened bool) (by string, asked bool) 
 		return "", false
 	}
 	zone := steer.LocalZone(w)
-	text, stamp := lifeHandoffAsk(recs, func(r lifeRec) string {
-		if t := steer.OperatorCitable(o, r.Line, nil, zone); t != "" {
-			return t
+	split, noted := steer.OwnLines(w, "", ""), false
+	// An entry of the operator's history that a message quotes asks for nothing: only the lines beside it are read.
+	own := func(text string) []string {
+		runs, err := operPauseOwnRuns(split, text)
+		if err != nil && !noted {
+			noted = true
+			c.note(operPauseQuoteCounts, err)
+		}
+		return runs
+	}
+	runs, stamp := lifeHandoffAsk(recs, func(r lifeRec) []string {
+		if runs := own(steer.OperatorCitable(o, r.Line, nil, zone)); len(runs) > 0 {
+			return runs
 		}
 		// Whose words stand beside a tool's result is not known: they count only when they ask for the handoff.
-		beside := lifeBesideResult(r)
-		if asks, ok := record.HandoffRequest(w, beside); beside != "" && ok && asks {
+		beside := own(lifeBesideResult(r))
+		if _, asks, _ := operPauseAsks(w, beside); asks {
 			return beside
 		}
-		return ""
+		return nil
 	})
-	wants, ok := record.HandoffRequest(w, text)
-	if text != "" && !ok {
+	_, wants, known := operPauseAsks(w, runs)
+	if len(runs) > 0 && !known {
 		c.note("the pause-routing declaration could not be read, so whether a handoff was asked for is not known", nil)
 	}
 	done, ok := record.HandoffStampRead(w)

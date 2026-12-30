@@ -94,7 +94,7 @@ func TestClassifyDifferentialSignalAtRemove(t *testing.T) {
 		{"git's directory was a link by then", `own="$(cd "$2" && sed "s/^gitdir: //" .git)"; mv "$own" "$own.x"; rm "$own.x/gitdir"; ln -s "$own.x" "$own"` + waits, []string{".x"}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			p := newClassifyPulled(t, nil)
+			p := classifyPulledPlain.copiedToChange(t, basetest.OtherChange("a row sets how git writes the paths of worktrees, and the removals put into the place of git's make worktrees of their own"))
 			p.c.SetEnv("TMPDIR", t.TempDir())
 			ready, outside := filepath.Join(t.TempDir(), "ready"), ""
 			if c.relative {

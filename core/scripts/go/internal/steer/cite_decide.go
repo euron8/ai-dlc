@@ -239,19 +239,35 @@ var (
 // carrier decides whether one candidate carries a normalised quote. A quote shaped as a disposition (strike,
 // reword or confirm of one residue id) names a choice among options the lead wrote: it is carried only by
 // one whole answer equal to it, the recommended badge aside. Any other quote is carried by a candidate whose
-// text holds it.
-func carrier(needle string) func(c candidate) bool {
+// text holds it in one unbroken run of the operator's own lines: words that stand only in a quoted history entry, or
+// only on two sides of one, are not carried. An error says the text holds the quote and a history that would tell
+// whose words they are cannot be read. split is asked only about a text that holds the quote.
+func carrier(needle string, split ownSplit) func(c candidate) (bool, error) {
 	plain := strings.TrimSuffix(needle, badgeSuffix)
 	if !dispositionRe.MatchString(plain) {
-		return func(c candidate) bool { return strings.Contains(c.text, needle) }
+		return func(c candidate) (bool, error) {
+			if !strings.Contains(c.text, needle) {
+				return false, nil
+			}
+			lines, err := split(c.raw)
+			if err != nil {
+				return false, err
+			}
+			for _, run := range OwnRuns(lines) {
+				if strings.Contains(QuoteNormal(run), needle) {
+					return true, nil
+				}
+			}
+			return false, nil
+		}
 	}
-	return func(c candidate) bool {
+	return func(c candidate) (bool, error) {
 		for _, a := range c.answers {
 			if strings.TrimSuffix(QuoteNormal(a), badgeSuffix) == plain {
-				return true
+				return true, nil
 			}
 		}
-		return false
+		return false, nil
 	}
 }
 
@@ -261,10 +277,18 @@ type bound struct {
 	set bool
 }
 
-// firstCarrier is the first candidate, at or after since and inside the window around at, that carries the
-// quote, and how many carried it outside the window. A candidate whose time cannot be read carries nothing.
-func firstCarrier(cands []candidate, needle string, since, at bound) (hit *candidate, outside int) {
-	carries := carrier(needle)
+// carriers is what a set of candidates says of one quote.
+type carriers struct {
+	hit     *candidate // the first that carries it, at or after since and inside the window around at
+	outside int        // how many carried it outside the window, before the hit
+	open    *candidate // the first, there too, that would carry it but for a history that cannot be read
+	unread  error      // that history, nil with no open
+}
+
+// firstCarrier looks for the quote among the candidates. A candidate whose time cannot be read carries nothing.
+func firstCarrier(cands []candidate, needle string, split ownSplit, since, at bound) carriers {
+	var found carriers
+	carries := carrier(needle, split)
 	const tol = int64(CiteToleranceSeconds) * 1000
 	for i := range cands {
 		c := &cands[i]
@@ -272,16 +296,21 @@ func firstCarrier(cands []candidate, needle string, since, at bound) (hit *candi
 			continue
 		}
 		if at.set && (c.ms-at.ms > tol || at.ms-c.ms > tol) {
-			if carries(*c) {
-				outside++
+			if yes, _ := carries(*c); yes {
+				found.outside++
 			}
 			continue
 		}
-		if carries(*c) {
-			return c, outside
+		yes, err := carries(*c)
+		if yes {
+			found.hit = c
+			return found
+		}
+		if err != nil && found.open == nil {
+			found.open, found.unread = c, err
 		}
 	}
-	return nil, outside
+	return found
 }
 
 var (

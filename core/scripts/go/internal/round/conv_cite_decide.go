@@ -18,6 +18,7 @@ type convReleased struct {
 	Open      bool   // released unverified: nothing could check it, and the verb is not the gate
 	Unbounded bool   // the words were verified with no time of their own
 	Odd       bool   // with Why: a looser reading releases it, as convRecordAnswer.Odd
+	Unread    bool   // with Why: an operator history that would tell whose words it quotes cannot be read
 }
 
 // convCiteHow is what an answer about a citation or a timer means.

@@ -8,8 +8,8 @@ import (
 	"ai-dlc/internal/base"
 )
 
-func syncPathsTestRules(ids ...string) syncPathsRules {
-	return syncPathsRules{
+func syncPathsTestRules(ids ...string) SyncPathsRules {
+	return SyncPathsRules{
 		Roots:     []string{syncPathsHome, "docs/retro", "docs/reviews"},
 		Areas:     []string{syncPathsHome + "/planning-artifacts", syncPathsArchive, "docs/retro", "docs/reviews"},
 		NotSprint: ids,
@@ -42,6 +42,13 @@ func TestSyncPathsDecidePath(t *testing.T) {
 		{"a directory keeps the rest of its name", plan + "/archive/s300-cycle-1/bar.md", plan + "/s300/archive/cycle-1/bar.md"},
 		{"a nameless file takes the area's name", "docs/retro/sprint-299.md", "docs/retro/s299/retro.md"},
 		{"a nameless file takes its directory's name", plan + "/sprint-status/sprint-187.yaml", plan + "/s187/sprint-status.yaml"},
+		{"a nameless file keeps all its extensions", "docs/reviews/s312.tar.gz", "docs/reviews/s312/reviews.tar.gz"},
+		{"and in a directory of its own", "docs/reviews/builds/s312.tar.gz", "docs/reviews/s312/builds.tar.gz"},
+		{"near miss: a name before two extensions", "docs/reviews/x-s312.tar.gz", "docs/reviews/s312/x.tar.gz"},
+		{"a dot file with an extension keeps its name", "docs/reviews/.x-s312.md", "docs/reviews/s312/.x.md"},
+		{"a dot file keeps its name", "docs/reviews/.x-s312", "docs/reviews/s312/.x"},
+		{"a dot directory of one word goes with its token", "docs/reviews/.x-s312/foo.md", "docs/reviews/s312/foo.md"},
+		{"a dot directory of two words stays", "docs/reviews/.x-s312.d/foo.md", "docs/reviews/s312/.x.d/foo.md"},
 		{"a tokenless dot file keeps its name", plan + "/s3-x/.manifest", plan + "/s3/x/.manifest"},
 		{"a tokenless name is not tidied", plan + "/s3-x/a--b-.md", plan + "/s3/x/a--b-.md"},
 		{"conforming", plan + "/s3/stories/story-1-foo.md", ""},
@@ -60,7 +67,7 @@ func TestSyncPathsDecidePath(t *testing.T) {
 		{"near miss: a slug of letters", syncPathsHome + "/stories/story-1-1-login.md", syncPathsHome + "/stories/s1/story-1-login.md"},
 		{"a token before a story's two numbers", syncPathsHome + "/stories/story-s8-8-1.md", syncPathsRefused},
 	} {
-		a := syncPathsDecide(syncPathsTestRules(), c.src, syncPathsHeader{})
+		a := SyncPathsDecide(syncPathsTestRules(), c.src, SyncPathsHeader{})
 		if got := a.Rule + a.Dest; got != c.want {
 			t.Errorf("%s: %q -> %q, want %q", c.label, c.src, got, c.want)
 		}
@@ -77,7 +84,7 @@ func TestSyncPathsDeclaredIDIsNoToken(t *testing.T) {
 		{"the id in its sprint directory", "docs/reviews/s9/adr-s162-foo.md", ""},
 		{"near miss: another number", "docs/reviews/adr-s163-foo.md", "docs/reviews/s163/adr-foo.md"},
 	} {
-		a := syncPathsDecide(syncPathsTestRules("adr-s162"), c.src, syncPathsHeader{})
+		a := SyncPathsDecide(syncPathsTestRules("adr-s162"), c.src, SyncPathsHeader{})
 		if got := a.Rule + a.Dest; got != c.want {
 			t.Errorf("%s: %q, want %q", c.label, got, c.want)
 		}
@@ -88,33 +95,33 @@ func TestSyncPathsReadHeader(t *testing.T) {
 	const s = "**Sprint:**"
 	for _, c := range []struct {
 		label, text string
-		want        syncPathsHeader
+		want        SyncPathsHeader
 	}{
-		{"none", "# Title\n", syncPathsHeader{}},
-		{"empty file", "", syncPathsHeader{}},
-		{"a number", "x\n" + s + " 53\n", syncPathsHeader{Spoke: true, Sprint: "53"}},
-		{"no final newline", s + " 53", syncPathsHeader{Spoke: true, Sprint: "53"}},
-		{"an S, and words after", s + " S270 (carry-over)\n", syncPathsHeader{Spoke: true, Sprint: "270"}},
-		{"the colon outside", "**Sprint** 8\n", syncPathsHeader{Spoke: true, Sprint: "8"}},
-		{"leading zeros", s + " 007\n", syncPathsHeader{Spoke: true, Sprint: "7"}},
-		{"zero", s + " 0\n", syncPathsHeader{Spoke: true}},
-		{"seven digits", s + " 2024010\n", syncPathsHeader{Spoke: true}},
-		{"a suffix", s + " 131b\n", syncPathsHeader{Spoke: true}},
-		{"a range", s + " 53-54\n", syncPathsHeader{Spoke: true}},
-		{"a word", s + " TBD\n", syncPathsHeader{Spoke: true}},
-		{"a no-break space", s + "\u00a053\n", syncPathsHeader{Spoke: true}},
-		{"a carriage return", s + " 53\r\n", syncPathsHeader{Spoke: true, Sprint: "53"}},
-		{"two carriage returns", s + " 53\r\r\n", syncPathsHeader{Spoke: true}},
-		{"a NUL inside the number", s + " 4\x009\n", syncPathsHeader{Spoke: true, Sprint: "49"}},
-		{"a byte that is no text after it", s + " 53 \xff\n", syncPathsHeader{Spoke: true}},
-		{"a line that is no text, then one that is", s + " 53 \xff\n" + s + " 54\n", syncPathsHeader{Spoke: true, Sprint: "54"}},
-		{"a later line reads", s + " TBD\n" + s + " 5\n", syncPathsHeader{Spoke: true, Sprint: "5"}},
-		{"another field", "**Epic:** Sprint 131\n", syncPathsHeader{}},
-		{"not at the line's start", " " + s + " 53\n", syncPathsHeader{}},
-		{"line 40", strings.Repeat("\n", 39) + s + " 53\n", syncPathsHeader{Spoke: true, Sprint: "53"}},
-		{"line 41", strings.Repeat("\n", 40) + s + " 53\n", syncPathsHeader{}},
+		{"none", "# Title\n", SyncPathsHeader{}},
+		{"empty file", "", SyncPathsHeader{}},
+		{"a number", "x\n" + s + " 53\n", SyncPathsHeader{Spoke: true, Sprint: "53"}},
+		{"no final newline", s + " 53", SyncPathsHeader{Spoke: true, Sprint: "53"}},
+		{"an S, and words after", s + " S270 (carry-over)\n", SyncPathsHeader{Spoke: true, Sprint: "270"}},
+		{"the colon outside", "**Sprint** 8\n", SyncPathsHeader{Spoke: true, Sprint: "8"}},
+		{"leading zeros", s + " 007\n", SyncPathsHeader{Spoke: true, Sprint: "7"}},
+		{"zero", s + " 0\n", SyncPathsHeader{Spoke: true}},
+		{"seven digits", s + " 2024010\n", SyncPathsHeader{Spoke: true}},
+		{"a suffix", s + " 131b\n", SyncPathsHeader{Spoke: true}},
+		{"a range", s + " 53-54\n", SyncPathsHeader{Spoke: true}},
+		{"a word", s + " TBD\n", SyncPathsHeader{Spoke: true}},
+		{"a no-break space", s + "\u00a053\n", SyncPathsHeader{Spoke: true}},
+		{"a carriage return", s + " 53\r\n", SyncPathsHeader{Spoke: true, Sprint: "53"}},
+		{"two carriage returns", s + " 53\r\r\n", SyncPathsHeader{Spoke: true}},
+		{"a NUL inside the number", s + " 4\x009\n", SyncPathsHeader{Spoke: true, Sprint: "49"}},
+		{"a byte that is no text after it", s + " 53 \xff\n", SyncPathsHeader{Spoke: true}},
+		{"a line that is no text, then one that is", s + " 53 \xff\n" + s + " 54\n", SyncPathsHeader{Spoke: true, Sprint: "54"}},
+		{"a later line reads", s + " TBD\n" + s + " 5\n", SyncPathsHeader{Spoke: true, Sprint: "5"}},
+		{"another field", "**Epic:** Sprint 131\n", SyncPathsHeader{}},
+		{"not at the line's start", " " + s + " 53\n", SyncPathsHeader{}},
+		{"line 40", strings.Repeat("\n", 39) + s + " 53\n", SyncPathsHeader{Spoke: true, Sprint: "53"}},
+		{"line 41", strings.Repeat("\n", 40) + s + " 53\n", SyncPathsHeader{}},
 	} {
-		if got := syncPathsReadHeader([]byte(c.text)); got != c.want {
+		if got := SyncPathsReadHeader([]byte(c.text)); got != c.want {
 			t.Errorf("%s: %+v, want %+v", c.label, got, c.want)
 		}
 	}
@@ -123,11 +130,11 @@ func TestSyncPathsReadHeader(t *testing.T) {
 // Whose sprint a story under no sprint directory is: its header's, then its name's, and never a guess.
 func TestSyncPathsLegacyStory(t *testing.T) {
 	const dir, to = syncPathsHome + "/planning-artifacts/stories/", syncPathsHome + "/planning-artifacts/"
-	says := func(n string) syncPathsHeader { return syncPathsHeader{Spoke: true, Sprint: n} }
-	spoke, unread, silent := syncPathsHeader{Spoke: true}, syncPathsHeader{Unread: true}, syncPathsHeader{}
+	says := func(n string) SyncPathsHeader { return SyncPathsHeader{Spoke: true, Sprint: n} }
+	spoke, unread, silent := SyncPathsHeader{Spoke: true}, SyncPathsHeader{Unread: true}, SyncPathsHeader{}
 	for _, c := range []struct {
 		label, name   string
-		h             syncPathsHeader
+		h             SyncPathsHeader
 		want, channel string
 	}{
 		{"two numbers, no header", "story-297-1-slug.md", silent, "s297/stories/story-1-slug.md", ""},
@@ -148,27 +155,27 @@ func TestSyncPathsLegacyStory(t *testing.T) {
 		{"no number at all", "notes.md", silent, syncPathsNoSprint, ""},
 		{"an unsafe name", "bug-124-a\tb.md", silent, syncPathsUnsafeName, ""},
 	} {
-		a := syncPathsDecide(syncPathsTestRules(), dir+c.name, c.h)
+		a := SyncPathsDecide(syncPathsTestRules(), dir+c.name, c.h)
 		if got := a.Rule + strings.TrimPrefix(a.Dest, to); got != c.want || (a.Rule == "" && a.Channel != c.channel) {
 			t.Errorf("%s: %q by %q, want %q by %q", c.label, got, a.Channel, c.want, c.channel)
 		}
 	}
 	// Under a sprint directory the header decides nothing.
-	if a := syncPathsDecide(syncPathsTestRules(), to+"s9/stories/story-297-1-slug.md", says("53")); a != (syncPathsAnswer{}) {
+	if a := SyncPathsDecide(syncPathsTestRules(), to+"s9/stories/story-297-1-slug.md", says("53")); a != (SyncPathsAnswer{}) {
 		t.Errorf("a story in its sprint directory: %+v", a)
 	}
 }
 
 func TestSyncPathsCollide(t *testing.T) {
-	mv := func(pairs ...string) (out []syncPathsMove) {
+	mv := func(pairs ...string) (out []SyncPathsMove) {
 		for i := 0; i < len(pairs); i += 2 {
-			out = append(out, syncPathsMove{Src: pairs[i], Dest: pairs[i+1]})
+			out = append(out, SyncPathsMove{Src: pairs[i], Dest: pairs[i+1]})
 		}
 		return out
 	}
 	for _, c := range []struct {
 		label string
-		in    []syncPathsMove
+		in    []SyncPathsMove
 		folds bool
 		kept  string
 	}{
@@ -177,6 +184,7 @@ func TestSyncPathsCollide(t *testing.T) {
 		{"a file where a directory is needed", mv("1", "a/x", "2", "a/x/y", "3", "a/xy"), false, "3"},
 		{"letter case, a volume that ignores it", mv("1", "a/X", "2", "a/x"), true, ""},
 		{"letter case, a volume that keeps it", mv("1", "a/X", "2", "a/x"), false, "1 2"},
+		{"letters outside ASCII are the disk's to tell", mv("1", "a/\u00e9", "2", "a/\u00c9"), true, "1 2"},
 	} {
 		kept, refused := syncPathsCollide(c.in, c.folds)
 		var got []string
@@ -196,10 +204,10 @@ func TestSyncPathsCollide(t *testing.T) {
 
 // What is declared can leave a file no place the check takes: it is named, whether it would move or stay.
 func TestSyncPathsStillRefused(t *testing.T) {
-	home := syncPathsRules{Roots: []string{syncPathsHome}, Areas: []string{syncPathsHome}}
-	token := syncPathsRules{Roots: []string{"docs/s7-root", "docs/root"}, Areas: []string{"docs/retro"}}
+	home := SyncPathsRules{Roots: []string{syncPathsHome}, Areas: []string{syncPathsHome}}
+	token := SyncPathsRules{Roots: []string{"docs/s7-root", "docs/root"}, Areas: []string{"docs/retro"}}
 	for _, c := range []struct {
-		r         syncPathsRules
+		r         SyncPathsRules
 		src, want string
 	}{
 		{home, syncPathsHome + "/s4-x.md", syncPathsRefused},
@@ -209,7 +217,7 @@ func TestSyncPathsStillRefused(t *testing.T) {
 		{token, "docs/root/s7/a.md", ""},
 		{token, "docs/root/s7-a.md", "docs/root/s7/a.md"},
 	} {
-		if a := syncPathsDecide(c.r, c.src, syncPathsHeader{}); a.Rule+a.Dest != c.want || (a.Rule == "") != (a.Text == "") {
+		if a := SyncPathsDecide(c.r, c.src, SyncPathsHeader{}); a.Rule+a.Dest != c.want || (a.Rule == "") != (a.Text == "") {
 			t.Errorf("%s: %+v, want %q", c.src, a, c.want)
 		}
 	}
@@ -247,7 +255,7 @@ func TestSyncPathsIndex(t *testing.T) {
 	if _, err := syncPathsEntries([]byte("nonsense\x00")); err == nil {
 		t.Error("a line that is no entry was read")
 	}
-	m := syncPathsMoved{syncPathsMove: syncPathsMove{Src: "x", Dest: "y"}, Entry: syncPathsEntry{"100755", "abcd"}}
+	m := syncPathsMoved{SyncPathsMove: SyncPathsMove{Src: "x", Dest: "y"}, Entry: syncPathsEntry{"100755", "abcd"}}
 	if got := string(syncPathsIndexInfo("sub/", []syncPathsMoved{m})); got != "0 0000\tsub/x\x00100755 abcd 0\tsub/y\x00" {
 		t.Errorf("%q", got)
 	}
@@ -298,7 +306,7 @@ func TestSyncPathsNameLeadsElsewhere(t *testing.T) {
 		{"near miss: a directory that was the sprint and an extension", "docs/reviews/s1.x/foo.md", "docs/reviews/s1/foo.md"},
 		{"near miss: a name that opens with two dots", "docs/reviews/s1..x/foo.md", "docs/reviews/s1/..x/foo.md"},
 	} {
-		a := syncPathsDecide(syncPathsTestRules(), c.src, syncPathsHeader{})
+		a := SyncPathsDecide(syncPathsTestRules(), c.src, SyncPathsHeader{})
 		if got := a.Rule + a.Dest; got != c.want {
 			t.Errorf("%s: %q -> %q, want %q", c.label, c.src, got, c.want)
 		}
@@ -319,7 +327,7 @@ func TestSyncPathsStoryNumberAsSpelled(t *testing.T) {
 		{"near miss: 000 alone, a header", "stories/story-000-1-a.md", "60", "s60/stories/story-1-a.md", "header>name"},
 		{"near miss: another number alone, a header", "stories/story-102-1-x.md", "53", "s53/stories/story-1-x.md", "header>name"},
 	} {
-		a := syncPathsDecide(syncPathsTestRules(), plan+c.src, syncPathsHeader{Spoke: c.header != "", Sprint: c.header})
+		a := SyncPathsDecide(syncPathsTestRules(), plan+c.src, SyncPathsHeader{Spoke: c.header != "", Sprint: c.header})
 		if got := a.Rule + strings.TrimPrefix(a.Dest, plan); got != c.want || (a.Rule == "" && a.Channel != c.channel) {
 			t.Errorf("%s: %q by %q, want %q by %q", c.label, got, a.Channel, c.want, c.channel)
 		}
@@ -329,11 +337,11 @@ func TestSyncPathsStoryNumberAsSpelled(t *testing.T) {
 // Of two declared areas that hold a file the longer one is its area, whichever is declared first.
 func TestSyncPathsLongestArea(t *testing.T) {
 	for _, areas := range [][]string{{"docs", "docs/reviews"}, {"docs/reviews", "docs"}} {
-		r := syncPathsRules{Roots: []string{"docs"}, Areas: areas}
-		if a := syncPathsDecide(r, "docs/reviews/sprint-3-x.md", syncPathsHeader{}); a.Dest != "docs/reviews/s3/x.md" || a.Area != "docs/reviews" {
+		r := SyncPathsRules{Roots: []string{"docs"}, Areas: areas}
+		if a := SyncPathsDecide(r, "docs/reviews/sprint-3-x.md", SyncPathsHeader{}); a.Dest != "docs/reviews/s3/x.md" || a.Area != "docs/reviews" {
 			t.Errorf("%v: %+v", areas, a)
 		}
-		if a := syncPathsDecide(r, "docs/other/sprint-3-x.md", syncPathsHeader{}); a.Dest != "docs/s3/other/x.md" {
+		if a := SyncPathsDecide(r, "docs/other/sprint-3-x.md", SyncPathsHeader{}); a.Dest != "docs/s3/other/x.md" {
 			t.Errorf("%v, beside the longer one: %+v", areas, a)
 		}
 	}

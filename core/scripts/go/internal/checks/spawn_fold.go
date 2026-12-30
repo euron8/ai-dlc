@@ -49,18 +49,22 @@ func SpawnFold(w base.World, args []string) base.Result {
 	}
 	variant, from, err := spawnFoldVariant(w, vals)
 	if err != nil {
-		return refuse(err)
+		res := refuse(err)
+		var differ *spawnVariantsDiffer
+		if errors.As(err, &differ) && differ.files {
+			// Each line is printed by itself: one text with line ends in it would be printed quoted, as one line.
+			if _, text, err := spawnRouteText(w, vals["--route"]); err != nil {
+				checksSay(w.Stderr, "%s: no command is given: %v", SpawnFoldVerb, err)
+			} else {
+				for _, line := range spawnVariantWay(string(text), differ.snapshot, differ.status) {
+					checksSay(w.Stderr, "%s", line)
+				}
+			}
+		}
+		return res
 	}
 	if variant != "" {
-		route := vals["--route"]
-		if route == "" {
-			rel, ok := base.InLayout(w.Layout, spawnRouteStep)
-			if !ok {
-				return refuse(errors.New("the layout places no route step; give --route"))
-			}
-			route = w.Root + "/" + rel
-		}
-		text, err := spawnMust(w, route, "the route step")
+		route, text, err := spawnRouteText(w, vals["--route"])
 		if err != nil {
 			return refuse(err)
 		}
@@ -77,6 +81,27 @@ func SpawnFold(w base.World, args []string) base.Result {
 		}
 	}
 	return spawnFoldJudge(w, words[0], words[1], vals["--ledger"], variant, refuse)
+}
+
+// spawnRouteText reads the route step that holds the variant table: the file named, else the layout's own.
+func spawnRouteText(w base.World, named string) (route string, text []byte, err error) {
+	route = named
+	if route == "" {
+		rel, ok := base.InLayout(w.Layout, spawnRouteStep)
+		if !ok {
+			return "", nil, errors.New("the layout places no route step; give --route")
+		}
+		route = w.Root + "/" + rel
+	}
+	text, err = spawnMust(w, route, "the route step")
+	return route, text, err
+}
+
+// spawnVariantsDiffer is the refusal of a sprint status that names another variant than the record read before it.
+type spawnVariantsDiffer struct {
+	error
+	snapshot, status string // the two variants
+	files            bool   // no flag named either, so both are from the files a call reads by itself
 }
 
 // spawnMust reads a file that has to be there.
@@ -196,7 +221,11 @@ func spawnFoldVariant(w base.World, vals map[string]string) (variant, from strin
 	case variant == "":
 		return f.Variant, at, nil
 	case variant != f.Variant:
-		return "", "", checksErrorf("%s says variant %s and %s says %s: make the two records agree", from, spawnShown(variant), at, spawnShown(f.Variant))
+		return "", "", &spawnVariantsDiffer{
+			error:    checksErrorf("%s says variant %s and %s says %s: make the two records agree", from, spawnShown(variant), at, spawnShown(f.Variant)),
+			snapshot: variant, status: f.Variant,
+			files: vals["--variant"] == "" && vals["--snapshot"] == "" && vals["--sprint-status"] == "",
+		}
 	}
 	return variant, from, nil
 }

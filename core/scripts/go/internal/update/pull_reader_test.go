@@ -10,31 +10,46 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
-// One apply and one finish each read the release through one reader: no whole commit, tree or file of it is asked for twice.
+// A dry run, an apply and a finish each read the release through one reader: no whole commit, tree or file of it is asked for twice. A step
+// opens the project once through pullProject before its first write. A step that leaves a record opens it once more at its end. The dry run
+// has a project of its own: its report is a change that was there before the apply, and for one of those the end asks the release again.
 func TestPullReadsTheReleaseOnce(t *testing.T) {
 	basetest.Beside(t)
-	k := newNewerKit(t)
-	k.at(k.from, k.b)
-	asked := map[string]int{}
-	run := k.w.Run
-	k.w.Run = func(c base.Cmd) base.Out {
-		line := strings.Join(c.Argv, " ")
-		for _, kind := range []string{"git cat-file blob ", "git ls-tree -r -t -l -z --full-tree ", "git rev-parse -q --verify --end-of-options " + k.b, "git rev-parse -q --verify --end-of-options " + k.th} {
-			if strings.HasPrefix(line, kind) && strings.Contains(c.Dir, cloneDir) {
-				asked[line]++
-			}
-		}
-		return run(c)
+	type step struct {
+		verb  string
+		looks int
 	}
-	for _, verb := range []string{PullApplyVerb, PullFinishVerb} {
-		clear(asked)
-		k.types(verb, []string{verb, k.b, k.th}, 0)
-		if len(asked) < 5 {
-			t.Errorf("%s: only %d questions about the release were seen: %v", verb, len(asked), asked)
+	for _, steps := range [][]step{{{PullDryRunVerb, 1}}, {{PullApplyVerb, 2}, {PullFinishVerb, 2}}} {
+		k := newNewerKit(t)
+		k.at(k.from, k.b)
+		asked := map[string]int{}
+		looks, run := 0, k.w.Run
+		k.w.Run = func(c base.Cmd) base.Out {
+			if c.Dir == k.w.Root && slices.Equal(c.Argv, []string{"git", "rev-parse", "--show-prefix"}) {
+				looks++
+			}
+			line := strings.Join(c.Argv, " ")
+			for _, kind := range []string{"git cat-file blob ", "git ls-tree -r -t -l -z --full-tree ", "git rev-parse -q --verify --end-of-options " + k.b, "git rev-parse -q --verify --end-of-options " + k.th} {
+				if strings.HasPrefix(line, kind) && strings.Contains(c.Dir, cloneDir) {
+					asked[line]++
+				}
+			}
+			return run(c)
 		}
-		for line, n := range asked {
-			if n != 1 {
-				t.Errorf("%s: %d times: %s", verb, n, line)
+		for _, s := range steps {
+			looks = 0
+			clear(asked)
+			k.types(s.verb, []string{s.verb, k.b, k.th}, 0)
+			if looks != s.looks {
+				t.Errorf("%s looks at the project %d times, not %d", s.verb, looks, s.looks)
+			}
+			if len(asked) < 5 {
+				t.Errorf("%s: only %d questions about the release were seen: %v", s.verb, len(asked), asked)
+			}
+			for line, n := range asked {
+				if n != 1 {
+					t.Errorf("%s: %d times: %s", s.verb, n, line)
+				}
 			}
 		}
 	}
@@ -71,30 +86,6 @@ func TestDeliverReadsTheReleaseOnce(t *testing.T) {
 		}
 		if n != want {
 			t.Errorf("%d times: %s", n, line)
-		}
-	}
-}
-
-// A step opens the project once through pullProject before its first write. A step that leaves a record opens it once more at its end.
-func TestPullLooksAtTheProjectOnce(t *testing.T) {
-	basetest.Beside(t)
-	k := newNewerKit(t)
-	k.at(k.from, k.b)
-	looks, run := 0, k.w.Run
-	k.w.Run = func(c base.Cmd) base.Out {
-		if c.Dir == k.w.Root && slices.Equal(c.Argv, []string{"git", "rev-parse", "--show-prefix"}) {
-			looks++
-		}
-		return run(c)
-	}
-	for _, c := range []struct {
-		verb string
-		want int
-	}{{PullDryRunVerb, 1}, {PullApplyVerb, 2}, {PullFinishVerb, 2}} {
-		looks = 0
-		k.types(c.verb, []string{c.verb, k.b, k.th}, 0)
-		if looks != c.want {
-			t.Errorf("%s looks %d times, not %d", c.verb, looks, c.want)
 		}
 	}
 }

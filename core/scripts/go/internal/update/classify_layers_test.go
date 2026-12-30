@@ -306,38 +306,49 @@ var classifyLayerEscapes = map[string]string{
 	"plain":         `steps/core.md#2. Second gate`,
 }
 
+// The project is one for both locales: its bytes are the same in each, and so is the Go's answer. The shell's differ.
 func TestClassifyLayerEscapesAgainstRecordedAnswers(t *testing.T) {
 	from, theirs := classifyLayerReleaseThen(t)
 	answers := classifyRecorded(t, 2)
-	classifyBoth(t, func(t *testing.T, env []string) {
-		w, _, r := classifyPair(t, from, theirs, nil)
-		for name, value := range classifyLayerEscapes {
-			put(t, w.Root, classifyLayerOverrides+"/"+name+".md", "---\nid: "+name+"\nshadows: "+value+"\nbase_sha: "+r.Base+"\n---\n## 2. Second gate\nmine\n### deeper\nx\n## Else here\n"+classifyLayerMine+"\n")
-			put(t, w.Root, classifyLayerExtensions+"/"+name+".md", "---\nid: "+name+"\nkind: check\nhooks: steps/core.md\nextends: '"+value+"'\n---\n## Zulu of ours\n"+classifyLayerMine+"\n")
-		}
-		for name, sign := range map[string]string{"brand-kelvin": "\u212a", "brand-dotted": "\u0130"} { // one of core's titles that this pull brings
-			put(t, w.Root, classifyLayerExtensions+"/"+name+".md", "---\nid: "+name+"\nkind: check\nhooks: steps/core.md\n---\n## 9. Brand"+sign+"new thing\n"+classifyLayerMine+"\n")
-			put(t, w.Root, classifyLayerExtensions+"/"+strings.Replace(name, "brand", "prose", 1)+".md", "---\nid: prose\nkind: check\nhooks: steps/core.md\n---\n## Alpha"+sign+"section\n"+classifyLayerMine+"\n")
-		}
-		var lines string // a line of a section behind an escaped line end clears what is drifted there; one of another file, or of a part after a NUL, clears nothing
-		rows := ClassifyLayers(w, r).Rows
-		for _, v := range []struct{ entry, clause, core string }{
-			{classifyLayerExtensions + "/next-part.md", "LC-E14", classifyLayerCores},
-			{classifyLayerOverrides + "/next-retire.md", "LC-O15", "The snapshot has a set of sections."},
-			{classifyLayerExtensions + "/zero-part.md", "LC-E14", "The third gate keeps every one of its words."},
-		} {
-			for _, l := range rows {
-				if l.Entry == v.entry && l.Status == ClassifyVerdictMissing {
-					lines += fmt.Sprintf(`{"entry":%q,"clause":%q,"subject_digest":%q,"verdict":%q,"reason":"r","recorded_utc":"2030-01-01T00:00:00Z","read":{"entry_line":%q,"core_line":%q}}`+"\n",
-						v.entry, v.clause, l.Digest, ClassifyKeepVerdict, classifyLayerMine, v.core)
-				}
+	w, _, r := classifyPair(t, from, theirs, nil)
+	for name, value := range classifyLayerEscapes {
+		put(t, w.Root, classifyLayerOverrides+"/"+name+".md", "---\nid: "+name+"\nshadows: "+value+"\nbase_sha: "+r.Base+"\n---\n## 2. Second gate\nmine\n### deeper\nx\n## Else here\n"+classifyLayerMine+"\n")
+		put(t, w.Root, classifyLayerExtensions+"/"+name+".md", "---\nid: "+name+"\nkind: check\nhooks: steps/core.md\nextends: '"+value+"'\n---\n## Zulu of ours\n"+classifyLayerMine+"\n")
+	}
+	for name, sign := range map[string]string{"brand-kelvin": "\u212a", "brand-dotted": "\u0130"} { // one of core's titles that this pull brings
+		put(t, w.Root, classifyLayerExtensions+"/"+name+".md", "---\nid: "+name+"\nkind: check\nhooks: steps/core.md\n---\n## 9. Brand"+sign+"new thing\n"+classifyLayerMine+"\n")
+		put(t, w.Root, classifyLayerExtensions+"/"+strings.Replace(name, "brand", "prose", 1)+".md", "---\nid: prose\nkind: check\nhooks: steps/core.md\n---\n## Alpha"+sign+"section\n"+classifyLayerMine+"\n")
+	}
+	var lines string // a line of a section behind an escaped line end clears what is drifted there; one of another file, or of a part after a NUL, clears nothing
+	rows := ClassifyLayers(w, r).Rows
+	for _, v := range []struct{ entry, clause, core string }{
+		{classifyLayerExtensions + "/next-part.md", "LC-E14", classifyLayerCores},
+		{classifyLayerOverrides + "/next-retire.md", "LC-O15", "The snapshot has a set of sections."},
+		{classifyLayerExtensions + "/zero-part.md", "LC-E14", "The third gate keeps every one of its words."},
+	} {
+		for _, l := range rows {
+			if l.Entry == v.entry && l.Status == ClassifyVerdictMissing {
+				lines += fmt.Sprintf(`{"entry":%q,"clause":%q,"subject_digest":%q,"verdict":%q,"reason":"r","recorded_utc":"2030-01-01T00:00:00Z","read":{"entry_line":%q,"core_line":%q}}`+"\n",
+					v.entry, v.clause, l.Digest, ClassifyKeepVerdict, classifyLayerMine, v.core)
 			}
 		}
-		put(t, w.Root, KeyRegisterRel, lines)
-		a := ClassifyLayers(w, r)
-		if err := a.Err(); err != nil {
-			t.Fatal(err)
+	}
+	put(t, w.Root, KeyRegisterRel, lines)
+	a := ClassifyLayers(w, r)
+	if err := a.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for name, hard := range map[string]string{"next-part": classifyLayerSectionDrift, "next-words": "", "next-row": "", "twice-next": classifyLayerSectionDrift} {
+		for _, l := range a.Rows {
+			if l.Entry == classifyLayerOverrides+"/"+name+".md" && (l.Status == classifyLayerOverrideOK || l.Hard != (l.Status == hard)) {
+				t.Errorf("%s: %+v", name, l)
+			}
 		}
+	}
+	if n := strings.Count(lines, "\n"); n != 3 || classifyLayerCount(a.Rows, ClassifyVerdictMissing) != classifyLayerCount(rows, ClassifyVerdictMissing)-1 {
+		t.Errorf("%d verdicts written, and they do not clear one row", n)
+	}
+	classifyBoth(t, func(t *testing.T, env []string) {
 		want := classifyLayerShell(t, answers.of(t, r.Dist.Dir(), w.Root), r, env[0])
 		if len(want) < 2*len(classifyLayerEscapes) {
 			t.Fatalf("only %d rows from the shell", len(want))
@@ -351,16 +362,6 @@ func TestClassifyLayerEscapesAgainstRecordedAnswers(t *testing.T) {
 				continue
 			}
 			t.Errorf("only the go: %q", s)
-		}
-		for name, hard := range map[string]string{"next-part": classifyLayerSectionDrift, "next-words": "", "next-row": "", "twice-next": classifyLayerSectionDrift} {
-			for _, l := range a.Rows {
-				if l.Entry == classifyLayerOverrides+"/"+name+".md" && (l.Status == classifyLayerOverrideOK || l.Hard != (l.Status == hard)) {
-					t.Errorf("%s: %+v", name, l)
-				}
-			}
-		}
-		if n := strings.Count(lines, "\n"); n != 3 || classifyLayerCount(a.Rows, ClassifyVerdictMissing) != classifyLayerCount(rows, ClassifyVerdictMissing)-1 {
-			t.Errorf("%d verdicts written, and they do not clear one row", n)
 		}
 	})
 }
@@ -537,27 +538,23 @@ var classifyLayerVerdictsOf = []struct {
 	}},
 }
 
-// classifyLayerRecorded lays the entries of the register test, below v/, and the register. The digests are git's.
+// classifyLayerRecorded lays the entries of the register test, below v/, and the register. The digests are git's: it is asked once for the
+// ids of the entries, once for those of what they stand on, and once for the ids of the pairs.
 func classifyLayerRecorded(t *testing.T, w base.World, r ClassifyRefs) (digest map[string]string) {
 	t.Helper()
-	digest = map[string]string{}
-	var lines []string
+	type entry struct {
+		name, at, clause, core string
+		change                 func(m map[string]any)
+	}
+	var entries []entry
+	var ats, cores []string
 	lay := func(name, dir, front, body, clause, core string, change func(m map[string]any)) {
 		at := dir + "/v/" + name + ".md"
 		put(t, w.Root, at, "---\nid: "+name+"\nkind: check\n"+front+"\n---\n"+body+"\n"+classifyLayerMine+"\n")
 		file, _, _ := strings.Cut(strings.SplitN(front, " ", 3)[1], "\n")
 		file, _, _ = strings.Cut(file, "#")
-		put(t, w.Root, "two-ids", git(t, w, w.Root, "hash-object", "--no-filters", at)+"\n"+git(t, w, r.Dist.Dir(), "rev-parse", r.Theirs+":core/skills/ai-dlc/"+file)+"\n")
-		digest[name] = git(t, w, w.Root, "hash-object", "--no-filters", "two-ids")
-		if change == nil {
-			return
-		}
-		m := map[string]any{"entry": at, "clause": clause, "subject_digest": digest[name], "verdict": ClassifyKeepVerdict, "reason": "r",
-			"recorded_utc": "2030-01-01T00:00:00Z", "read": map[string]any{"entry_line": classifyLayerMine, "core_line": core}}
-		change(m)
-		b, err := json.Marshal(m)
-		must(t, err)
-		lines = append(lines, string(b))
+		entries = append(entries, entry{name, at, clause, core, change})
+		ats, cores = append(ats, at), append(cores, r.Theirs+":core/skills/ai-dlc/"+file)
 	}
 	same := func(map[string]any) {}
 	for _, v := range classifyLayerVerdictsOf {
@@ -568,6 +565,40 @@ func classifyLayerRecorded(t *testing.T, w base.World, r ClassifyRefs) (digest m
 	lay("title", classifyLayerExtensions, "hooks: steps/core.md", "## Alpha section", "LC-E19", classifyLayerAlpha, same)
 	lay("super", classifyLayerOverrides, "shadows: steps/gate-validation.md#14. Update pipeline snapshot.\nbase_sha: "+r.Base, "## 14. Update pipeline snapshot.",
 		"LC-O15", "The snapshot has a set of sections.", same)
+
+	ids := func(dir string, args ...string) []string { // git answers in the order it is asked
+		t.Helper()
+		out := strings.Split(git(t, w, dir, args...), "\n")
+		if len(out) != len(entries) {
+			t.Fatalf("git %s gave %d ids for %d entries", args[0], len(out), len(entries))
+		}
+		return out
+	}
+	mine := ids(w.Root, append([]string{"hash-object", "--no-filters", "--"}, ats...)...)
+	theirs := ids(r.Dist.Dir(), append([]string{"rev-parse"}, cores...)...)
+	pairs, names := t.TempDir(), []string{}
+	for i := range entries {
+		pair, name := mine[i]+"\n"+theirs[i]+"\n", fmt.Sprint(i)
+		put(t, pairs, name, pair)
+		names = append(names, filepath.Join(pairs, name))
+		if i == len(entries)-1 {
+			put(t, w.Root, "two-ids", pair) // the recorded answers were given beside this file
+		}
+	}
+	digest = map[string]string{}
+	var lines []string
+	for i, id := range ids(w.Root, append([]string{"hash-object", "--no-filters", "--"}, names...)...) {
+		e := entries[i]
+		if digest[e.name] = id; e.change == nil {
+			continue
+		}
+		m := map[string]any{"entry": e.at, "clause": e.clause, "subject_digest": id, "verdict": ClassifyKeepVerdict, "reason": "r",
+			"recorded_utc": "2030-01-01T00:00:00Z", "read": map[string]any{"entry_line": classifyLayerMine, "core_line": e.core}}
+		e.change(m)
+		b, err := json.Marshal(m)
+		must(t, err)
+		lines = append(lines, string(b))
+	}
 	for _, l := range lines { // a second verdict that does not say what it overturns
 		if strings.Contains(l, "/twice.md") {
 			lines = append(lines, strings.Replace(l, ClassifyKeepVerdict, "retire", 1))

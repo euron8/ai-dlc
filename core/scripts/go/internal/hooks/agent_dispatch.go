@@ -139,6 +139,12 @@ func (g *agentGuard) skip(what string, err error) {
 func (g *agentGuard) read(rel, what string) []byte { return g.readAt(g.w.Root+rel, what) }
 
 func (g *agentGuard) readAt(path, what string) []byte {
+	data, _ := g.readWhy(path, what)
+	return data
+}
+
+// readWhy is readAt with the error of a file that is there, or may be, and cannot be read.
+func (g *agentGuard) readWhy(path, what string) ([]byte, error) {
 	st, err := g.w.FS.Stat(path)
 	if err == nil && !st.IsRegular {
 		err = errAgentNoFile
@@ -148,15 +154,16 @@ func (g *agentGuard) readAt(path, what string) []byte {
 		data, err = g.w.FS.ReadFile(path)
 	}
 	if err != nil {
-		if !base.NothingThere(err) {
-			g.skip(what, err)
+		if base.NothingThere(err) {
+			return nil, nil
 		}
-		return nil
+		g.skip(what, err)
+		return nil, err
 	}
 	if data == nil {
 		data = []byte{}
 	}
-	return data
+	return data, nil
 }
 
 // installed says whether the project is stamped and has role files.
@@ -245,9 +252,9 @@ func (g *agentGuard) snapshot() []byte {
 }
 
 func (g *agentGuard) pins(role string) agentPins {
-	data := g.read(agentSettingsFile, "the project's settings")
+	data, err := g.readWhy(g.w.Root+agentSettingsFile, "the project's settings")
 	if data == nil {
-		return agentPins{}
+		return agentPins{Refused: err}
 	}
 	p := agentPinsOf(data, role)
 	if !p.Read {

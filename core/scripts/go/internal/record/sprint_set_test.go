@@ -51,6 +51,8 @@ func TestSprintSetArgs(t *testing.T) {
 		"--clear-ac x": false, "--key k --story a --deferred-acs x": false, "--story a --add --clear-ac x": false,
 		"--story a --deferred-acs x --clear-ac y": false, "--story a --clear-ac x --clear-ac y": false, "--story a --add --add": false,
 		"--planned-close x --sprint 3x": false, "--planned-close": false, "word --planned-close x": false,
+		"--variant x": true, "--variant x --planned-close y --sprint 3 --root d": true, "--story a --add --variant x": true,
+		"--story a --variant x": false, "--variant": false, "--variant x --variant y": false,
 	} {
 		if _, ok := sprintSetArgs(strings.Fields(line)); ok != want {
 			t.Errorf("%q: %v", line, ok)
@@ -127,6 +129,7 @@ func setClear(id string) sprintSetAsk {
 // Each row is one view's text and either its exact bytes afterwards or a part of the refusal.
 func TestSprintSetOneView(t *testing.T) {
 	planned := sprintSetAsk{Planned: setTime}
+	routed := sprintSetAsk{Variant: "bug"}
 	line := "planned_close: " + setTime + "\n"
 	with := func(more string) string { return setHead + setOne + more + setTwo }
 	refile := setAdd(sprintSetAsk{Refile: true})
@@ -155,6 +158,18 @@ func TestSprintSetOneView(t *testing.T) {
 		{name: "no status line, but the field", was: "sprint: 3\nplanned_close: x\n", ask: planned, want: "sprint: 3\n" + line},
 		{name: "a carriage return alone", was: "sprint: 3\rstatus: active\r", ask: planned, refused: "carriage return alone"},
 		{name: "carriage returns and line feeds", was: "sprint: 3\r\nstatus: active\r\nx: 1\n", ask: planned, want: "sprint: 3\r\nstatus: active\r\nplanned_close: " + setTime + "\r\nx: 1\n"},
+
+		// The variant.
+		{name: "variant added after the status", was: setTop + "stories:\n", ask: routed, want: setTop + "variant: bug\nstories:\n"},
+		{name: "variant replaced, the comment stays", was: setTop + "variant: carry-over   # routed\nname: x\n", ask: routed, want: setTop + "variant: bug # routed\nname: x\n"},
+		{name: "variant there already, with a comment", was: setTop + "variant: bug  # x\n", ask: routed, want: setTop + "variant: bug  # x\n"},
+		{name: "variant twice", was: setTop + "variant: full\nvariant: bug\n", ask: routed, refused: "`variant:` stands at column 0 on lines 3 and 4"},
+		{name: "an indented variant is another key", was: setTop + "x:\n  variant: full\n", ask: routed, want: setTop + "variant: bug\nx:\n  variant: full\n"},
+		{name: "variant, no status line", was: "sprint: 3\n", ask: routed, refused: "no top-level `status:` line to write `variant:` after"},
+		{name: "variant, no status line, but the field", was: "sprint: 3\nvariant: full\n", ask: routed, want: "sprint: 3\nvariant: bug\n"},
+		{name: "variant added in CRLF", was: "sprint: 3\r\nstatus: active\r\nx: 1\r\n", ask: routed, want: "sprint: 3\r\nstatus: active\r\nvariant: bug\r\nx: 1\r\n"},
+		{name: "variant replaced in CRLF", was: "sprint: 3\r\nstatus: active\r\nvariant: full\r\n", ask: routed, want: "sprint: 3\r\nstatus: active\r\nvariant: bug\r\n"},
+		{name: "variant and the planned close", was: setTop + "name: x\n", ask: sprintSetAsk{Planned: setTime, Variant: "bug"}, want: setTop + "variant: bug\n" + line + "name: x\n"},
 
 		// A new entry.
 		{name: "under the comments that roll writes", was: sprintEnvelope(3, "n", "", ""), ask: setAdd(sprintSetAsk{}), want: sprintEnvelope(3, "n", "", "") + setAdded},
@@ -309,6 +324,8 @@ func TestSprintSetTwoViews(t *testing.T) {
 		{name: "a refusal in the second view alone", impl: setHead, plan: setHead + "  - id: x\n", ask: setAdd(sprintSetAsk{}), refused: "planning.yaml: the block under `stories:`"},
 		{name: "no stories key in the second view alone", impl: setHead, plan: setTop, ask: setAdd(sprintSetAsk{}), wantImpl: setHead + setAdded, wantPlan: setHead + setAdded},
 		{name: "a second view of another sprint", impl: setTop, plan: "sprint: 4\nstatus: active\n", ask: sprintSetAsk{Planned: setTime}, refused: "planning.yaml holds sprint 4"},
+		{name: "the variant of views that differ", impl: setTop + "variant: bug\n", plan: setTop + "variant: full\n", ask: sprintSetAsk{Variant: "bug"}, wantImpl: setTop + "variant: bug\n", wantPlan: setTop + "variant: bug\n"},
+		{name: "two variant lines in the second view alone", impl: setTop, plan: setTop + "variant: full\nvariant: bug\n", ask: sprintSetAsk{Variant: "bug"}, refused: "planning.yaml: `variant:` stands at column 0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := setPlan(t, tc.impl, tc.plan, tc.ask)
@@ -971,5 +988,85 @@ func TestSprintCheckListCommandIsFollowed(t *testing.T) {
 		if r, out, errOut := x.run(SprintCheckVerb); r.Exit != 0 {
 			t.Fatalf("%s: after the command: %s%s", name, out, errOut)
 		}
+	}
+}
+
+// The variant alone, on the views a roll with none makes.
+func TestSprintSetVariant(t *testing.T) {
+	x := setTree(t)
+	rolled := x.get(implView)
+	top := func(lines string) string {
+		return strings.Replace(rolled, "status: in_progress\n", "status: in_progress\n"+lines, 1)
+	}
+	out, _ := x.set(0, "--variant", "bug")
+	wantHas(t, "stdout", out, "variant: (absent) -> bug")
+	x.both(top("variant: bug\n"))
+	out, _ = x.set(0, "--variant", "bug")
+	wantHas(t, "stdout", out, "PASS: nothing to write")
+	out, _ = x.set(0, "--variant", "carry-over")
+	wantHas(t, "stdout", out, "variant: was `bug`, now carry-over")
+	x.both(top("variant: carry-over\n"))
+	for _, v := range []string{"none", "a b", "-x", ".x", "a:b", "'bug'", "bug\n", "bug\u00e9", "bug\x00"} {
+		_, errOut := x.set(2, "--variant", v)
+		wantHas(t, v, errOut, "is not one word")
+	}
+	_, errOut := x.set(2, "--variant", "")
+	wantHas(t, "stderr", errOut, "usage: sprint set")
+	x.both(top("variant: carry-over\n"))
+	x.set(0, "--variant", "bug", "--planned-close", setTime)
+	x.both(top("planned_close: " + setTime + "\nvariant: bug\n"))
+	// One view alone.
+	y := newWorld(t)
+	y.put(planView, setTop)
+	out, _ = y.set(0, "--variant", "bug")
+	wantHas(t, "stdout", out, "implementation: no status file on disk")
+	if y.exists(implView) || y.get(planView) != setTop+"variant: bug\n" {
+		t.Fatalf("%q", y.get(planView))
+	}
+}
+
+// With the planned close and the variant both asked for, a printed command carries both or neither: the commands that
+// do one thing first leave both to the call that is made again.
+func TestSprintSetVariantInPrintedCommands(t *testing.T) {
+	list := func(ids string) string {
+		return setHead + strings.Replace(setAdded, "draft\n", "draft\n    deferred_acs: "+ids+"\n", 1)
+	}
+	gone := func(key string) string {
+		return setHead + "  " + key + ":\n    status: draft\n    deferred_acs: [AC5]\n    file: gone.md\n"
+	}
+	for _, c := range []struct {
+		name, impl, plan string
+		more             string // a second story file of the sprint
+		args             []string
+		exit, all, both  int
+	}{
+		{"the other view defers", setHead + setOne + "    deferred_acs: [AC5]\n", setHead, "", nil, 0, 1, 0},
+		{"ids cleared first", list("[AC5]"), list("[AC5, AC8]"), "", []string{"--deferred-acs", "AC6"}, 1, 4, 2},
+		{"the file first, then an id cleared", gone("story-3-1"), gone("story-3-1"), "story-1-b.md", []string{"--refile", "--deferred-acs", "AC6"}, 1, 4, 2},
+		{"the file first, for a taken key", gone("login"), gone("login"), "", []string{"--key", "login", "--deferred-acs", "AC6"}, 1, 3, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			x := setTree(t)
+			x.put(implView, c.impl)
+			x.put(planView, c.plan)
+			if c.more != "" {
+				x.put(x.storyRel(3, c.more), storyText("done"))
+			}
+			args := append([]string{"--story", setFile, "--add", "--planned-close", setTime, "--variant", "bug"}, c.args...)
+			out, errOut := x.set(c.exit, args...)
+			cmds := typed(t, out+errOut, "story-3-fresh")
+			both := 0
+			for _, cmd := range cmds {
+				if sprintIn(cmd, "--variant") != sprintIn(cmd, "--planned-close") {
+					t.Errorf("one of the two without the other: %q", cmd)
+				}
+				if sprintIn(cmd, "--variant") {
+					both++
+				}
+			}
+			if len(cmds) != c.all || both != c.both {
+				t.Fatalf("%d commands, %d with both, want %d and %d: %q", len(cmds), both, c.all, c.both, cmds)
+			}
+		})
 	}
 }

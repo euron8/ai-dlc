@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/basetest/share"
 )
 
@@ -36,7 +37,7 @@ func TestMain(m *testing.M) {
 		}
 		fmt.Printf("package update leaves out %d tests, %s; the packages below internal/update run them\n", out, share.Skip())
 	}
-	code := m.Run()
+	code := basetest.RunShared(m)
 	settledGone()
 	os.Exit(code)
 }

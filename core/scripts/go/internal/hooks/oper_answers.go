@@ -3,13 +3,15 @@ package hooks
 import (
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/steer"
 )
 
 func init() { Attach("answer-capture", evPost, 1, OperAnswers) }
 
 // OperAnswers records what the operator answered to each question of one call, one entry an answer, in the
-// call's order, and raises the pause when an answer asks for a handoff while a pipeline is live. It never
-// refuses and gives no feedback: what could not be written or known is told to the operator.
+// call's order, and raises the pause when an answer asks for a handoff while a pipeline is live. An
+// entry of a history that an answer quotes asks for nothing. It never refuses and gives no feedback: what could
+// not be written or known is told to the operator.
 func OperAnswers(w base.World, p Payload) Answer {
 	if p.ToolName != operAnswersTool {
 		return Answer{}
@@ -22,7 +24,8 @@ func OperAnswers(w base.World, p Payload) Answer {
 	}
 	var asked *operAnswersPair
 	unknown := false
-	for i, a := range pairs {
+	split, noted := steer.OwnLines(w, "", ""), false
+	for _, a := range pairs {
 		if a.Null {
 			notes = append(notes, "the harness gave no answer (null) to "+operAnswersNamed(a)+", so none is recorded")
 		}
@@ -35,10 +38,15 @@ func OperAnswers(w base.World, p Payload) Answer {
 		if err := record.HistoryAnswersAppend(w, record.DecHistFormat(operAnswersEntry(at, p.SessionID, p.ToolUseID, a))); err != nil {
 			notes = append(notes, "the answer to "+operAnswersNamed(a)+" could not be recorded: "+err.Error())
 		}
-		request, ok := record.HandoffRequest(w, operAnswersFlat(a))
-		unknown = unknown || !ok
-		if ok && request && asked == nil {
-			asked = &pairs[i]
+		runs, err := operPauseOwnRuns(split, a.Text)
+		if err != nil && !noted {
+			noted = true
+			notes = append(notes, operPauseQuoteCounts+": "+err.Error())
+		}
+		run, asks, known := operPauseAsks(w, runs)
+		unknown = unknown || !known
+		if asks && asked == nil {
+			asked = &operAnswersPair{Question: a.Question, Text: run}
 		}
 	}
 	if unknown {

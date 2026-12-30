@@ -1,6 +1,7 @@
 package update
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,7 +55,7 @@ func aside(t *testing.T, at string, f func()) {
 // Two releases: what the reader says of them is compared with git's own answers.
 func TestDistReadsARelease(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	r := w.Root
 	put(t, r, "a/b/f", "x\n")
 	put(t, r, "a/none", "")
@@ -69,7 +70,6 @@ func TestDistReadsARelease(t *testing.T) {
 	must(t, os.Symlink("a/none", filepath.Join(r, "link")))
 	git(t, w, r, "add", "-A")
 	git(t, w, r, "commit", "-qm", "one")
-	one := git(t, w, r, "rev-parse", "HEAD")
 	put(t, r, "a/open", "moved")
 	put(t, r, "a-b", "beside a/")
 	must(t, os.Chmod(filepath.Join(r, "a/none"), 0o755))
@@ -80,7 +80,7 @@ func TestDistReadsARelease(t *testing.T) {
 	put(t, r, "part/f", "now a directory")
 	git(t, w, r, "add", "-A")
 	git(t, w, r, "commit", "-qm", "two")
-	two := git(t, w, r, "rev-parse", "HEAD")
+	one, two, _ := strings.Cut(git(t, w, r, "rev-parse", "HEAD~1", "HEAD"), "\n")
 
 	d := DistOpen(w, r)
 	for path, want := range map[string]string{"a/b/f": "x\n", "a/none": "", "a/open": "no line end", "a/three": "x\n\n\n",
@@ -93,13 +93,11 @@ func TestDistReadsARelease(t *testing.T) {
 	// The spellings git takes for a path of the tree are present, and every other one is absent.
 	for _, path := range []string{"a", "a/", "a/b/", "a/b/f", "part", "part/", "a/none/", "a//b/f", "a/./b/f", "a/b/../b/f", "../x",
 		"/etc/passwd", r + "/a/none", ":(glob)a/**", "A/none", "a/b/", "nope", "a/two", "link/", "gone"} {
-		want := base.Git(w, r, "cat-file", "-e", one+":"+path).Exit == 0
-		got, err := d.Has(one, path)
-		if err != nil || got != want {
-			t.Errorf("Has %q: %v, %v; git says %v", path, got, err, want)
+		out := base.Git(w, r, "rev-parse", "-q", "--verify", one+":"+path)
+		if got, err := d.Has(one, path); err != nil || got != (out.Exit == 0) {
+			t.Errorf("Has %q: %v, %v; git says %q", path, got, err, out.Stdout)
 		}
 		id, present, err := d.Blob(one, path)
-		out := base.Git(w, r, "rev-parse", "-q", "--verify", one+":"+path)
 		if err != nil || present != (out.Exit == 0) || present && id != strings.TrimSpace(string(out.Stdout)) {
 			t.Errorf("Blob %q: %s %v %v; git says %q", path, id, present, err, out.Stdout)
 		}
@@ -152,13 +150,14 @@ func TestDistReadsARelease(t *testing.T) {
 // An object that is not there is an error, is not remembered, and never reads as an absent path.
 func TestDistAMissingObjectIsNoAnswer(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	r := w.Root
 	put(t, r, "a/b/f", "x\n")
 	put(t, r, "g", "y\n")
 	git(t, w, r, "add", "-A")
 	git(t, w, r, "commit", "-qm", "one")
-	id := func(what string) string { return git(t, w, r, "rev-parse", what) }
+	names := []string{"HEAD:a/b/f", "HEAD:a/b", "HEAD:a", "HEAD^{tree}", "HEAD", "HEAD:g"}
+	ids := strings.Split(git(t, w, r, append([]string{"rev-parse"}, names...)...), "\n")
 	ask := func(d *Dist) (string, bool) {
 		_, e1 := d.Has("HEAD", "a/b/f")
 		_, _, e2 := d.Show("HEAD", "a/b/f")
@@ -171,9 +170,9 @@ func TestDistAMissingObjectIsNoAnswer(t *testing.T) {
 		}
 		return e1.Error(), false
 	}
-	for _, what := range []string{"HEAD:a/b/f", "HEAD:a/b", "HEAD:a", "HEAD^{tree}", "HEAD"} {
+	for i, what := range names[:5] {
 		d := DistOpen(w, r)
-		aside(t, object(r, id(what)), func() {
+		aside(t, object(r, ids[i]), func() {
 			if _, ok := ask(d); ok {
 				t.Errorf("%s is not there and the file was answered for", what)
 			}
@@ -187,7 +186,7 @@ func TestDistAMissingObjectIsNoAnswer(t *testing.T) {
 		}
 	}
 	// Its neighbour: another file's missing object does not matter to this one.
-	aside(t, object(r, id("HEAD:g")), func() {
+	aside(t, object(r, ids[5]), func() {
 		if why, ok := ask(DistOpen(w, r)); !ok {
 			t.Errorf("another file's object is not there: %s", why)
 		}
@@ -197,7 +196,7 @@ func TestDistAMissingObjectIsNoAnswer(t *testing.T) {
 // Git never looks above the directory it was given, and an inherited GIT_DIR points it nowhere else.
 func TestDistStaysInItsRepository(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	put(t, w.Root, "f", "the project")
 	git(t, w, w.Root, "add", "-A")
 	git(t, w, w.Root, "commit", "-qm", "project")
@@ -209,8 +208,10 @@ func TestDistStaysInItsRepository(t *testing.T) {
 	if got, err := DistOpen(w, broken).Commit("HEAD"); err == nil {
 		t.Errorf("a broken clone answered with the project's commit %s", got)
 	}
-	bare := filepath.Join(w.Root, ".git/good")
-	git(t, w, w.Root, "clone", "-q", "--bare", w.Root, bare)
+	bare := basetest.EmptyBareAt(t, w, filepath.Join(w.Root, ".git/good"))
+	for _, held := range []string{"objects", "refs"} {
+		layTree(t, filepath.Join(bare, held), keptTree(t, filepath.Join(w.Root, ".git", held)))
+	}
 	if _, err := DistOpen(w, bare).Commit("HEAD"); err != nil {
 		t.Errorf("a whole clone in the same place: %v", err)
 	}
@@ -218,7 +219,7 @@ func TestDistStaysInItsRepository(t *testing.T) {
 		t.Error("a repository with no name ran git")
 	}
 
-	decoy, _ := basetest.World(t)
+	decoy, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	put(t, decoy.Root, "f", "the decoy")
 	git(t, decoy, decoy.Root, "add", "-A")
 	git(t, decoy, decoy.Root, "commit", "-qm", "decoy")
@@ -273,16 +274,24 @@ func TestDistListingThatCannotBeRead(t *testing.T) {
 	}
 }
 
+// distLine writes a commit for each text, which a/f and f then hold, each over the one before, on a branch of w's empty repository. It gives their ids.
+// So few objects git leaves loose.
+func distLine(t *testing.T, w base.World, branch string, texts ...string) []string {
+	t.Helper()
+	var h ledgerTestHistory
+	ask := []string{"rev-parse"}
+	for i, text := range texts {
+		h.commit(branch, "", "", text, "a/f", text, "f", text)
+		ask = append(ask, fmt.Sprintf("%s~%d", branch, len(texts)-1-i))
+	}
+	h.write(t, w, w.Root)
+	return strings.Split(git(t, w, w.Root, ask...), "\n")
+}
+
 func TestDistOddQuestions(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
-	var id []string
-	for _, text := range []string{"1", "2", "3", "4"} {
-		put(t, w.Root, "a/f", text)
-		git(t, w, w.Root, "add", "-A")
-		git(t, w, w.Root, "commit", "-qm", text)
-		id = append(id, git(t, w, w.Root, "rev-parse", "HEAD"))
-	}
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
+	id := distLine(t, w, "main", "1", "2", "3", "4")
 	// With a commit between them gone, whether one is older cannot be told.
 	aside(t, object(w.Root, id[1]), func() {
 		if older, err := DistOpen(w, w.Root).IsAncestor(id[0], id[3]); err == nil {
@@ -311,8 +320,7 @@ func TestDistOddQuestions(t *testing.T) {
 // A file's text is read once, what a caller does to it stays with that caller, and a read that failed is not kept.
 func TestDistShowReadsOnce(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
-	git(t, w, w.Root, "init", "-q", "-b", "main")
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	put(t, w.Root, "f", "text\n")
 	git(t, w, w.Root, "add", "-A")
 	git(t, w, w.Root, "commit", "-qm", "one")
@@ -343,13 +351,9 @@ func TestDistShowReadsOnce(t *testing.T) {
 // A name that can move is asked for every time, so one reader never answers with the commit it named before; a whole id is asked for once.
 func TestDistANameThatMoves(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
-	commit := func(text string) string {
-		put(t, w.Root, "f", text)
-		git(t, w, w.Root, "add", "-A")
-		git(t, w, w.Root, "commit", "-qm", text)
-		return git(t, w, w.Root, "rev-parse", "HEAD")
-	}
+	w, _ := basetest.WorldToChange(t, basetest.BetweenRuns)
+	texts := []string{"one", "two", "three"}
+	ids := distLine(t, w, "made", texts...)
 	var asked []string
 	run := w.Run
 	w.Run = func(c base.Cmd) base.Out {
@@ -357,8 +361,9 @@ func TestDistANameThatMoves(t *testing.T) {
 		return run(c)
 	}
 	d := DistOpen(w, w.Root)
-	for _, text := range []string{"one", "two", "three"} {
-		id := commit(text)
+	for i, text := range texts {
+		id := ids[i]
+		git(t, w, w.Root, "update-ref", "refs/heads/main", id)
 		for _, ref := range []string{"HEAD", "main", id} {
 			got, err := d.Commit(ref)
 			data, there, serr := d.Show(ref, "f")
@@ -367,7 +372,7 @@ func TestDistANameThatMoves(t *testing.T) {
 			}
 		}
 	}
-	first := git(t, w, w.Root, "rev-parse", "HEAD~2")
+	first := ids[0]
 	asked = nil
 	if data, _, err := d.Show(first, "f"); err != nil || string(data) != "one" || len(asked) != 0 {
 		t.Errorf("a whole id read before: %q %v, and git was asked %q", data, err, asked)

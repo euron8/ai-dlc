@@ -152,11 +152,12 @@ func TestSeriesPrefixEndingInADirectory(t *testing.T) {
 	}
 }
 
-// Must-not 36: the pass is backfilled once, in the block that was read, and the next check needs no override.
+// Must-not 36: the pass is backfilled once, in each of its two blocks that are alike, and the next check needs no
+// override. An id written into one of them alone would make them differ.
 func TestStampBackfillsThePass(t *testing.T) {
 	w, c := distWorld(t)
-	earlier := native().with("tool_use_id", "toolu_earlier_block").with("verdict", "CONTINUE")
-	raw := strings.ReplaceAll(passOf(earlier.block(), native().with("tool_use_id", "toolu_placeholder").block()), "\n", "\r\n")
+	block := native().with("tool_use_id", "toolu_placeholder").block()
+	raw := strings.ReplaceAll(passOf(block, block), "\n", "\r\n")
 	pass := put(t, w.Root, "work/pass.md", raw)
 	if err := os.Chmod(pass, 0o640); err != nil {
 		t.Fatal(err)
@@ -168,8 +169,8 @@ func TestStampBackfillsThePass(t *testing.T) {
 		t.Fatal("a check backfilled the pass")
 	}
 	wantExit(t, "stamp with the override", Stamp(w, []string{"--terminal", "work/pass.md", "--tool-use-id", "toolu_real_id_42", "work/one.md"}), 0)
-	want := strings.Replace(raw, "tool_use_id: toolu_placeholder", "tool_use_id: toolu_real_id_42", 1)
-	if slurp(t, pass) != want || modeOf(t, pass).Perm() != 0o640 {
+	want := strings.ReplaceAll(raw, "tool_use_id: toolu_placeholder", "tool_use_id: toolu_real_id_42")
+	if strings.Count(want, "toolu_real_id_42") != 2 || slurp(t, pass) != want || modeOf(t, pass).Perm() != 0o640 {
 		t.Errorf("the pass after the backfill (mode %v):\n%q\nwant\n%q", modeOf(t, pass), slurp(t, pass), want)
 	}
 	if !strings.Contains(c.Stdout(), "backfilled tool_use_id in the terminal pass: work/pass.md") {

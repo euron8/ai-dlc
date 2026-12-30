@@ -195,9 +195,32 @@ func TestAgentFlightRefused(t *testing.T) {
 			return base.Result{Exit: 1, Values: map[string]string{record.SnapshotRefusedKey: word}}
 		})
 		got := agentFlightRun(w, c.payload(t, w.Root)).Feedback
-		if !strings.HasSuffix(got, want) || !strings.Contains(got, "was refused: one two three\n") {
+		if !strings.HasSuffix(got, want) || !strings.Contains(got, "was refused: one two three\n") || strings.Contains(got, "could not be told") {
 			t.Errorf("%s: %s", word, got)
 		}
+	}
+}
+
+// With no time the row carries `-`, and the operation that is printed is taken as it stands: the row is in flight.
+func TestAgentFlightNoTime(t *testing.T) {
+	shared, _ := basetest.World(t, basetest.Installed())
+	w := agentTestOwn(t, shared)
+	tree := agentFlightTree()
+	ledger := agentTestState + "spawn-ledger.jsonl"
+	tree[ledger] = strings.Replace(tree[ledger], "}\n", "\n", 1)
+	tree[agentTestState+record.SnapshotName] = agentTestSnapshot("a.md") + agentTestTable
+	agentTestPlant(t, w.Root, tree)
+	const row = "a1 toolu_new | qa | out/x.md | - | in-flight"
+	got := agentFlightRun(w, agentFlightCases()[0].payload(t, w.Root)).Feedback
+	if !strings.HasSuffix(got, "--row-add '"+row+"'") || !strings.Contains(got, "\nThe `-` in the row stands for a dispatch time that could not be told.\n") {
+		t.Fatalf("said %s", got)
+	}
+	if res := base.Call(w, record.SnapshotUpdateVerb, "--row-add", row); res.Exit != 0 {
+		t.Fatalf("exit %d %s%s", res.Exit, res.Printed, res.PrintedErr)
+	}
+	data, err := os.ReadFile(filepath.Join(w.Root, agentTestState+record.SnapshotName))
+	if err != nil || len(record.InflightParse(data).InFlightRows()) != 1 || !strings.Contains(string(data), "| "+row+" |") {
+		t.Errorf("want the row in flight: %v\n%s", err, data)
 	}
 }
 

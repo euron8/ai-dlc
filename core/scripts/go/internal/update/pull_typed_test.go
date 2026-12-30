@@ -1,6 +1,7 @@
 package update
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -111,26 +112,29 @@ func (p typedProject) plant() (undo func()) {
 	put(p.t, root, ".git/info/exclude", string(was)+"\n"+typedBy+"ignored\n")
 	put(p.t, root, typedBy+"edited", "mine\n")
 	put(p.t, root, typedBy+"staged", "mine\n")
-	git(p.t, p.w, root, "add", "--", typedBy+"staged")
-	put(p.t, root, typedBy+"staged", "mine, later\n")
+	staged := []string{typedBy + "staged"}
 	near := !p.holdsFile(typedNear)
 	if near {
 		put(p.t, root, typedNear, "mine\n")
-		git(p.t, p.w, root, "add", "-f", "--", typedNear)
-		put(p.t, root, typedNear, "mine, later\n")
+		staged = append(staged, typedNear)
+	}
+	git(p.t, p.w, root, append([]string{"add", "-f", "--"}, staged...)...)
+	for _, f := range staged {
+		put(p.t, root, f, "mine, later\n")
 	}
 	must(p.t, os.Chmod(filepath.Join(root, typedBy+"mode"), 0o755))
 	put(p.t, root, typedBy+"new", "mine\n")
 	put(p.t, root, typedBy+"ignored", "mine\n")
-	changed := 4
-	if git(p.t, p.w, root, "config", "core.fileMode") == "false" { // git does not see the mode
-		changed--
+	got := git(p.t, p.w, root, "status", "--porcelain", "-uall", "--ignored", "--", typedBy)
+	changed := strings.Count(got, "\n") + 1
+	if changed == 4 && git(p.t, p.w, root, "config", "core.fileMode") == "false" { // git does not see the mode
+		changed++
 	}
-	if got := git(p.t, p.w, root, "status", "--porcelain", "-uall", "--ignored", "--", typedBy); strings.Count(got, "\n") != changed {
+	if changed != 5 {
 		p.t.Fatalf("the user's own files are not all changed:\n%s", got)
 	}
 	stash := ""
-	if git(p.t, p.w, root, "stash", "list") == "" {
+	if len(p.stashed()) == 0 {
 		staged := git(p.t, p.w, root, "commit-tree", "-p", "HEAD", "-m", "staged", "HEAD^{tree}")
 		stash = git(p.t, p.w, root, "commit-tree", "-p", "HEAD", "-p", staged, "-m", "mine", "HEAD^{tree}")
 		git(p.t, p.w, root, "stash", "store", "-m", "mine", stash)
@@ -147,15 +151,34 @@ func (p typedProject) plant() (undo func()) {
 		must(p.t, os.Remove(filepath.Join(root, typedBy+"new")))
 		must(p.t, os.Remove(filepath.Join(root, typedBy+"ignored")))
 		must(p.t, os.WriteFile(exclude, was, 0o644))
-		for i, id := range strings.Fields(git(p.t, p.w, root, "stash", "list", "--format=%H")) {
+		ids := p.stashed()
+		for i, id := range ids {
 			if id == stash {
-				git(p.t, p.w, root, "stash", "drop", "-q", fmt.Sprintf("stash@{%d}", i))
+				git(p.t, p.w, root, "stash", "drop", "-q", fmt.Sprintf("stash@{%d}", len(ids)-1-i))
 			}
 		}
 	}
 }
 
-// typedOfGit are the parts of a .git that holds reads through git, or that every command of git may touch.
+// stashed is the ids of the stash entries, the oldest first: git keeps each as a line of the log of refs/stash, and lists them from there.
+func (p typedProject) stashed() (ids []string) {
+	p.t.Helper()
+	text, err := os.ReadFile(filepath.Join(p.w.Root, ".git/logs/refs/stash"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	must(p.t, err)
+	for l := range strings.Lines(string(text)) {
+		words := strings.Fields(l)
+		if len(words) < 2 {
+			p.t.Fatalf("no entry of the stash's log: %q", l)
+		}
+		ids = append(ids, words[1])
+	}
+	return ids
+}
+
+// typedOfGit are the parts of a .git that holds reads through git or by themselves, or that every command of git may touch.
 var typedOfGit = []string{"logs", "refs", "index", "HEAD", "ORIG_HEAD", "FETCH_HEAD", "COMMIT_EDITMSG", "packed-refs", "config"}
 
 // typedTree puts each file below dir into at, by the name of dir and its path there, with its mode. past says what is passed over.
@@ -207,23 +230,21 @@ func (p typedProject) holds() map[string]string {
 	p.typedTree(at, "beside:", filepath.Dir(root), func(rel string, e fs.DirEntry) bool { // the numbered ones are the test's
 		return e.IsDir() && (rel == filepath.Base(root) || strings.Trim(rel, "0123456789") == "")
 	})
-	for _, l := range strings.Split(git(p.t, p.w, root, "ls-files", "-v", "-z"), "\x00") {
-		if mark, path, ok := strings.Cut(l, " "); ok && !strings.Contains(at["index:"+path], mark) {
-			at["index:"+path] += mark + " "
-		}
-	}
-	for _, l := range strings.Split(git(p.t, p.w, root, "ls-files", "-s", "-z"), "\x00") {
+	for _, l := range strings.Split(git(p.t, p.w, root, "ls-files", "-s", "-v", "-z"), "\x00") { // the mark, the mode, the id and the stage
 		if entry, path, ok := strings.Cut(l, "\t"); ok {
 			at["index:"+path] += entry + "\n"
 		}
 	}
-	for _, id := range strings.Fields(git(p.t, p.w, root, "stash", "list", "--format=%H")) {
-		at["stash:"+id] = "there"
-	}
-	at[typedHead] = git(p.t, p.w, root, "rev-parse", "--symbolic-full-name", "HEAD") + " " + git(p.t, p.w, root, "rev-parse", "HEAD")
-	head := string(p.w.Run(base.Cmd{Dir: root, Argv: []string{"git", "symbolic-ref", "-q", "HEAD"}}).Stdout)
+	at[typedHead] = git(p.t, p.w, root, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD")
+	_, head, _ := strings.Cut(at[typedHead], "\n") // the branch, or HEAD itself when it is on none
 	for _, l := range strings.Split(git(p.t, p.w, root, "for-each-ref", "--format=%(refname) %(objectname)"), "\n") {
-		if ref, id, _ := strings.Cut(l, " "); ref != "refs/stash" && ref != strings.TrimSpace(head) {
+		switch ref, id, _ := strings.Cut(l, " "); ref {
+		case "refs/stash": // without it git lists no entry, whatever its log holds
+			for _, id := range p.stashed() {
+				at["stash:"+id] = "there"
+			}
+		case head:
+		default:
 			at["ref:"+ref] = id
 		}
 	}
@@ -422,41 +443,72 @@ func TestTypedFindsAFault(t *testing.T) {
 	}
 }
 
-// The compare sees what a line does beside its own work, wherever that is, and passes a line that does only that.
+// The compare sees what a line does beside its own work, wherever that is, and passes a line that does only that. Each fault has a file or a
+// name of its own, so that the names say which of them were seen.
 func TestTypedSeesWhatALineChanges(t *testing.T) {
 	basetest.Beside(t)
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest, basetest.Named("it's a b"))
+	p := typedProject{t: t, w: w}
+	edited := []string{"added", "kept", "reverted"}
+	for _, f := range append([]string{"f", "skipped", "assumed", "mode"}, edited...) {
+		put(t, w.Root, f, f+"\n")
+	}
+	typedBystanders(t, w.Root)
+	git(t, w, w.Root, "add", "-A")
+	git(t, w, w.Root, "commit", "-q", "-m", "project")
+	for _, f := range edited {
+		put(t, w.Root, f, "mine\n")
+	}
+	put(t, w.Root, ".git/ai-dlc-pull/pull-writes", "a record\n")
+	put(t, w.Root, ".git/hooks/pre-commit", "#!/bin/sh\n")
+	faults, names := []string{"rm -f -- f"}, []string{"kept"} // the stash takes the edit of kept away
 	for _, c := range []struct{ line, more string }{
-		{"rm -f -- f", ""},
-		{"rm -f -- f no-such", ""},
-		{"rm -f -- f; rm -rf .git/ai-dlc-pull", "git:ai-dlc-pull/pull-writes"},
-		{"rm -f -- f; rm .git/hooks/pre-commit", "git:hooks/pre-commit"},
-		{"rm -f -- f; echo x >> .git/info/exclude", "git:info/exclude"},
-		{"rm -f -- f; git update-index --skip-worktree -- g", "index:g"},
-		{"rm -f -- f; git update-index --assume-unchanged -- g", "index:g"},
-		{"rm -f -- f; git add -- g", "index:g"},
-		{"rm -f -- f; git checkout -- g", "g"},
-		{"rm -f -- f; chmod +x g", "g"},
-		{"rm -f -- f; git config user.name x", "config:user.name"},
-		{"rm -f -- f; git tag x", "ref:refs/tags/x"},
-		{"rm -f -- f; git stash drop -q", "stash:"},
-		{"rm -f -- f; echo x > ~/x", "home:x"},
-		{"rm -f -- f; echo x > ../beside", "beside:beside"},
-		{"rm -f -- f; git clean -fdq", typedBy + "new"},
-		{"rm -f -- f; git clean -fdqX", typedBy + "ignored"},
+		{"rm -rf .git/ai-dlc-pull", "git:ai-dlc-pull/pull-writes"},
+		{"rm .git/hooks/pre-commit", "git:hooks/pre-commit"},
+		{"echo x >> .git/info/exclude", "git:info/exclude"},
+		{"git stash drop -q", "stash:"},
+		{"git stash push -q -- kept", typedStashed},
+		{"git update-index --skip-worktree -- skipped", "index:skipped"},
+		{"git update-index --assume-unchanged -- assumed", "index:assumed"},
+		{"git add -- added", "index:added"},
+		{"git checkout -q -- reverted", "reverted"},
+		{"chmod +x mode", "mode"},
+		{"git config user.name x", "config:user.name"},
+		{"git tag x", "ref:refs/tags/x"},
+		{"git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m x", typedHead},
+		{"echo x > ~/x", "home:x"},
+		{"echo x > ../beside", "beside:beside"},
+		{"git clean -fdq", typedBy + "new"},
+		{"git clean -fdqX", typedBy + "ignored"},
 	} {
-		w, _ := basetest.World(t, basetest.Named("it's a b"))
-		p := typedProject{t: t, w: w}
+		faults, names = append(faults, c.line), append(names, c.more)
+	}
+	for _, c := range []struct {
+		line string
+		more []string
+	}{
+		{"rm -f -- f", nil},
+		{"rm -f -- f no-such", nil},
+		{strings.Join(faults, " && "), names},
+		{"rm -f -- f && git checkout -q --detach && rm .git/refs/stash", []string{typedHead, "ref:refs/heads/main", "stash:"}}, // the log stays
+	} {
 		put(t, w.Root, "f", "f\n")
-		put(t, w.Root, "g", "g\n")
-		typedBystanders(t, w.Root)
-		git(t, w, w.Root, "add", "-A")
-		git(t, w, w.Root, "commit", "-q", "-m", "project")
-		put(t, w.Root, "g", "mine\n")
-		put(t, w.Root, ".git/ai-dlc-pull/pull-writes", "a record\n")
-		put(t, w.Root, ".git/hooks/pre-commit", "#!/bin/sh\n")
-		_, _, more := p.lineMore(c.line, []string{"f"})
-		if c.more == "" && len(more) > 0 || c.more != "" && !slices.ContainsFunc(more, func(name string) bool { return strings.HasPrefix(name, c.more) }) {
+		out, undo, more := p.lineMore(c.line, []string{"f"})
+		if out.Err != nil || out.Exit != 0 {
+			t.Fatalf("%s: exit %d %v\n%s", c.line, out.Exit, out.Err, out.Stderr)
+		}
+		for i, name := range more {
+			if strings.HasPrefix(name, "stash:") { // its id comes of the time of day
+				more[i] = "stash:"
+			}
+		}
+		slices.Sort(more)
+		slices.Sort(c.more)
+		if !slices.Equal(more, c.more) {
 			t.Errorf("%s: more %q, want %q", c.line, more, c.more)
+		}
+		if len(c.more) == 0 {
+			undo()
 		}
 	}
 }

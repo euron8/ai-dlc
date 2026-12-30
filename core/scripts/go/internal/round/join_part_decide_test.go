@@ -2,6 +2,7 @@ package round
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -83,6 +84,30 @@ func TestJoinPartFields(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("check fields: got %q, want %q", got, want)
+	}
+
+	// A fence that nothing closes is refused first, with the line that opened it, a lane part with no entry too.
+	open := func(line string) []string {
+		return []string{"P.md: line " + line + " opens a code fence that nothing closes, so every line below it is read as quoted text; close the fence"}
+	}
+	quoted := "- derivation:\n\n```derived\n$ cmd\nout\n```\n\n- claim now asserted: x\n"
+	all3 := has("disposition", "edit", "derivation")
+	for _, c := range []struct {
+		name, filed, data string
+		has               func(string, []byte) bool
+		fence             []string
+	}{
+		{"an open fence", part, "# Part\n\n```\ntext\n", all3, open("3")},
+		{"the same fence closed", part, "# Part\n\n```\ntext\n```\n", all3, nil},
+		{"a lane part with no entry and an open fence", lane, "# Lane 1\n\n```\nNothing in this lane needed a change.\n", has(), open("3")},
+		{"a record block quoted whole", part, "```\n" + quoted + "```\n", all3, open("10")},
+		{"the record block standing alone", part, quoted, all3, nil},
+	} {
+		got := joinPartFields("P.md", c.filed, []byte(c.data), true, c.has)
+		want := append(slices.Clone(c.fence), JoinChecksField([]byte(c.data), false, true).Refusals("P.md")...)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, want)
+		}
 	}
 }
 

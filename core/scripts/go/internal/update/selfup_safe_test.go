@@ -36,7 +36,7 @@ func (r *selfupRepo) goLay(at string, tree map[string]string) {
 // comes, the project's Go tree is neither the rulebook's release nor the incoming one, and nobody edited it.
 func TestSelfupGateAfterAnAbandonedApply(t *testing.T) {
 	basetest.Beside(t)
-	x := selfupWorldMake(t)
+	x := selfupWorldToChange(t, selfupFirstMade, &selfupFirstHeld, basetest.OnlyThisTest)
 	x.ask.safe = IncomingSafe
 	trees := []map[string]string{goTree(), goTree("a/f.go", "package a // 1\n"), goTree("a/f.go", "package a // 2\n", "b/new.go", "package b\n")}
 	var v, ids []string

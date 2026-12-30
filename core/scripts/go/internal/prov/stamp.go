@@ -240,7 +240,7 @@ func Stamp(w base.World, args []string) base.Result {
 		return refuse(w, StampVerb, "writing %s failed: %v; %s", p, err, done)
 	}
 	if plan.Backfill {
-		if data, changed := backfill(passRaw, passText, plan.Block, plan.ToolUseID); changed {
+		if data, changed := backfill(passRaw, plan.Blocks, plan.ToolUseID); changed {
 			if err := w.FS.WriteFile(passPhys, data, passMode); err != nil {
 				return failed(pass, err)
 			}

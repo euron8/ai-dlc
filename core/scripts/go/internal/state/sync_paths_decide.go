@@ -53,8 +53,8 @@ func syncPathsParseArgs(args []string) (a syncPathsArgs, ok bool) {
 	return a, true
 }
 
-// syncPathsRules is what the grammar and the project declare.
-type syncPathsRules struct {
+// SyncPathsRules is what the grammar and the project declare: Roots is each scan root by itself, NotSprint the names that are no sprint.
+type SyncPathsRules struct {
 	Roots, Areas, NotSprint []string
 	Asked                   []string // what git lists: each scan root line as it is written, and its words
 }
@@ -71,8 +71,8 @@ func syncPathsWords(lines []string) []string {
 	return out
 }
 
-// syncPathsHeader is what a story says about its own sprint.
-type syncPathsHeader struct {
+// SyncPathsHeader is what a story says about its own sprint.
+type SyncPathsHeader struct {
 	Unread bool   // the file could not be read, so what it says is unknown
 	Spoke  bool   // a **Sprint:** line is among the first 40
 	Sprint string // the sprint it names, canonical; "" when no such line gives one
@@ -83,9 +83,9 @@ var (
 	syncPathsHeaderValue = regexp.MustCompile(`^\*\*Sprint:?\*\*[ \t]*[Ss]?([0-9]+)([ \t]|$)`)
 )
 
-// syncPathsReadHeader reads the first 40 lines: NUL bytes are dropped, and one carriage return at a line's
+// SyncPathsReadHeader reads a story's own header from the first 40 lines: NUL bytes are dropped, and one carriage return at a line's
 // end. The first line whose value reads as a number decides.
-func syncPathsReadHeader(data []byte) (h syncPathsHeader) {
+func SyncPathsReadHeader(data []byte) (h SyncPathsHeader) {
 	rest := strings.ReplaceAll(string(data), "\x00", "")
 	for n := 0; n < 40 && rest != ""; n++ {
 		var line string
@@ -186,8 +186,14 @@ func syncPathsSprints(ids []string, p string) []string {
 
 var syncPathsBareExt = regexp.MustCompile(`^(\.[A-Za-z0-9]*)?$`)
 
-// syncPathsNameless: nothing but an extension is left of a component, so the component was the sprint.
+// syncPathsNameless: nothing but an extension is left of a directory's name, so the directory was the sprint.
 func syncPathsNameless(stripped string) bool { return syncPathsBareExt.MatchString(stripped) }
+
+// syncPathsNamelessFile: nothing but its extensions is left of a file's name, so the name was the sprint. A name that
+// opened with a dot is a dot file's and stays. What opens with two dots is no extension.
+func syncPathsNamelessFile(name, stripped string) bool {
+	return stripped == "" || stripped[0] == '.' && name[0] != '.' && !strings.HasPrefix(stripped, "..")
+}
 
 var (
 	syncPathsStoryNumbers = regexp.MustCompile(`^story-([0-9]+)-[0-9]+`)
@@ -205,32 +211,34 @@ func syncPathsSubject(name string) string {
 	return ""
 }
 
-// syncPathsMove is one planned move, both paths from the root.
-type syncPathsMove struct {
+// SyncPathsMove is one move, both paths from the root.
+type SyncPathsMove struct {
 	Src, Dest string
 }
 
-// syncPathsAnswer is what becomes of one tracked file: Rule set, it is refused; Dest set, it moves; neither,
-// it conforms.
-type syncPathsAnswer struct {
+// SyncPathsAnswer is the place of one file: Rule set, it has none and Text says why; Dest set, it belongs there;
+// neither, it is where it belongs.
+type SyncPathsAnswer struct {
 	Rule, Text string
 	Dest, Area string
 	Inferred   bool   // no declared area holds the file
 	Sprint     string // with Channel: the sprint was read from the file or its bare number, not from a token
 	Channel    string
+	Unread     bool // with Rule: only because the story's own header could not be read
 }
 
-// syncPathsDecide decides one tracked file. h is read only where the path is a legacy story's.
-func syncPathsDecide(r syncPathsRules, src string, h syncPathsHeader) syncPathsAnswer {
+// SyncPathsDecide gives a file its place, from its path and what is declared. h is read only where the path is a
+// legacy story's. It is the one answer to where a file belongs: the migration and the path hook both ask it.
+func SyncPathsDecide(r SyncPathsRules, src string, h SyncPathsHeader) SyncPathsAnswer {
 	a := syncPathsDecidePath(r, src, h)
 	if (a.Rule != "" || a.Dest != "") && strings.ContainsAny(src, "\t\n") {
-		return syncPathsAnswer{Rule: syncPathsUnsafeName,
-			Text: "the path holds a tab or a newline, and planned moves are handed on as lines; rename it without one and run again"}
+		return SyncPathsAnswer{Rule: syncPathsUnsafeName,
+			Text: "the path holds a tab or a newline, and planned moves are handed on as lines; rename it without one"}
 	}
 	for _, c := range strings.Split(a.Dest, "/") {
 		if a.Dest != "" && (c == "" || c == "." || c == "..") {
-			return syncPathsAnswer{Rule: syncPathsUnsafeName,
-				Text: "with its sprint taken out, a name in the path is empty, `.` or `..`, and a destination is never one the system would resolve to another place; rename it and run again"}
+			return SyncPathsAnswer{Rule: syncPathsUnsafeName,
+				Text: "with its sprint taken out, a name in the path is empty, `.` or `..`, and a destination is never one the system would resolve to another place; rename it"}
 		}
 	}
 	if a.Rule != "" {
@@ -238,11 +246,11 @@ func syncPathsDecide(r syncPathsRules, src string, h syncPathsHeader) syncPathsA
 	}
 	if a.Dest == "" {
 		if why := syncPathsStillRefused(r, src); why != "" {
-			return syncPathsAnswer{Rule: syncPathsRefused, Text: "there is no other place to move it to, and " + why + "; rename it, or the scan root or area above it, and run again"}
+			return SyncPathsAnswer{Rule: syncPathsRefused, Text: "there is no other place to move it to, and " + why + "; rename it, or the scan root or area above it"}
 		}
 	} else if why := syncPathsStillRefused(r, a.Dest); why != "" {
-		return syncPathsAnswer{Rule: syncPathsRefused, Text: "with its sprint taken out it would be " + base.ShownName(a.Dest) + ", where " + why +
-			"; rename the file so that what is left of its name reads as no sprint, or declare the area it belongs in, and run again"}
+		return SyncPathsAnswer{Rule: syncPathsRefused, Text: "with its sprint taken out it would be " + base.ShownName(a.Dest) + ", where " + why +
+			"; rename the file so that what is left of its name reads as no sprint, or declare the area it belongs in"}
 	}
 	return a
 }
@@ -250,7 +258,7 @@ func syncPathsDecide(r syncPathsRules, src string, h syncPathsHeader) syncPathsA
 // syncPathsStillRefused is why the artifact-path check would not leave a file at p, "" where it would. It
 // leaves one it calls a story with no sprint: the check looks for a sprint directory above stories/, and the
 // migration may make it below.
-func syncPathsStillRefused(r syncPathsRules, p string) string {
+func syncPathsStillRefused(r SyncPathsRules, p string) string {
 	row := checks.ArtpathClassify(checks.ArtpathInput{Paths: []string{p}, Areas: r.Areas, ScanRoots: r.Roots, NotSprintIDs: r.NotSprint})[0]
 	if row.Class == checks.ArtpathConforming || row.Class == checks.ArtpathStoryNoSprint {
 		return ""
@@ -258,17 +266,19 @@ func syncPathsStillRefused(r syncPathsRules, p string) string {
 	return "`" + checks.ArtpathVerb + "` answers " + row.Class + ": " + base.ShownName(row.Detail)
 }
 
-func syncPathsDecidePath(r syncPathsRules, src string, h syncPathsHeader) (a syncPathsAnswer) {
-	refuse := func(rule, format string, v ...any) syncPathsAnswer {
-		return syncPathsAnswer{Rule: rule, Text: fmt.Sprintf(format, v...)}
+func syncPathsDecidePath(r SyncPathsRules, src string, h SyncPathsHeader) (a SyncPathsAnswer) {
+	refuse := func(rule, format string, v ...any) SyncPathsAnswer {
+		return SyncPathsAnswer{Rule: rule, Text: fmt.Sprintf(format, v...)}
 	}
-	unread := func() (syncPathsAnswer, bool) {
+	unread := func() (SyncPathsAnswer, bool) {
 		if h.Unread {
-			return refuse(syncPathsNoSprint, "a story under no sprint directory whose file could not be read, so the sprint its own header names is unknown"), true
+			no := refuse(syncPathsNoSprint, "a story under no sprint directory whose file could not be read, so the sprint its own header names is unknown")
+			no.Unread = true
+			return no, true
 		}
 		if h.Spoke && h.Sprint == "" {
 			return refuse(syncPathsNoSprint, "a story under no sprint directory whose `**Sprint:**` line does not read as a sprint number. "+
-				"Its name is not used instead: the number there can be an item's. Write the line as `**Sprint:** <N>` and run again"), true
+				"Its name is not used instead: the number there can be an item's. Write the line as `**Sprint:** <N>`"), true
 		}
 		return a, false
 	}
@@ -292,14 +302,14 @@ func syncPathsDecidePath(r syncPathsRules, src string, h syncPathsHeader) (a syn
 			}
 			n, a.Sprint, a.Channel = h.Sprint, h.Sprint, "header>name"
 		case canon == "":
-			return refuse(syncPathsNoSprint, "a story under no sprint directory whose leading number, %s, is no sprint number, and which has no `**Sprint:** <N>` line. Add one and run again", m[1])
+			return refuse(syncPathsNoSprint, "a story under no sprint directory whose leading number, %s, is no sprint number, and which has no `**Sprint:** <N>` line. Add one", m[1])
 		}
 		scan = dir + "story-s" + n + strings.TrimPrefix(name, "story-"+m[1])
 	}
 	hits := syncPathsSprints(r.NotSprint, scan)
 	if len(hits) == 0 {
 		if !legacy {
-			return syncPathsAnswer{}
+			return SyncPathsAnswer{}
 		}
 		scan = src
 		if no, bad := unread(); bad {
@@ -310,7 +320,7 @@ func syncPathsDecidePath(r syncPathsRules, src string, h syncPathsHeader) (a syn
 			a.Sprint, a.Channel = syncPathsSubject(name), "basename"
 		}
 		if a.Sprint == "" {
-			return refuse(syncPathsNoSprint, "a story under no sprint directory: neither its name nor a `**Sprint:** <N>` line gives a sprint number. Add the line, or rename it `story-<sprint>-<index>-<slug>.md`, and run again")
+			return refuse(syncPathsNoSprint, "a story under no sprint directory: neither its name nor a `**Sprint:** <N>` line gives a sprint number. Add the line, or rename it `story-<sprint>-<index>-<slug>.md`")
 		}
 		hits = []string{a.Sprint}
 	}
@@ -363,7 +373,7 @@ func syncPathsDecidePath(r syncPathsRules, src string, h syncPathsHeader) (a syn
 	a.Area = area
 	a.Dest = area + "/s" + n + "/" + syncPathsRebuild(r.NotSprint, area[strings.LastIndex(area, "/")+1:], rel)
 	if a.Dest == src {
-		return syncPathsAnswer{}
+		return SyncPathsAnswer{}
 	}
 	return a
 }
@@ -382,11 +392,8 @@ func syncPathsRebuild(ids []string, holder, rel string) string {
 	}
 	last := parts[len(parts)-1]
 	s, found := syncPathsStrip(ids, last)
-	if found && syncPathsNameless(s) {
-		s = holder
-		if at := strings.LastIndex(last, "."); at >= 0 {
-			s += last[at:]
-		}
+	if found && syncPathsNamelessFile(last, s) {
+		s = holder + s
 		out = strings.TrimSuffix(out, holder+"/")
 	}
 	return out + s
@@ -394,7 +401,7 @@ func syncPathsRebuild(ids []string, holder, rel string) string {
 
 // syncPathsCollide takes out every move whose destination another move needs too: the same path, or a path
 // below it. folds: the volume takes two names that differ in letter case as one.
-func syncPathsCollide(moves []syncPathsMove, folds bool) (kept []syncPathsMove, refused []base.Finding) {
+func syncPathsCollide(moves []SyncPathsMove, folds bool) (kept []SyncPathsMove, refused []base.Finding) {
 	key := func(p string) string {
 		if folds {
 			return syncPathsLower(p)
@@ -419,12 +426,17 @@ func syncPathsCollide(moves []syncPathsMove, folds bool) (kept []syncPathsMove, 
 		k := key(m.Dest)
 		if with := append(append([]string(nil), at[k]...), crossed[k]...); len(with) > 1 {
 			refused = append(refused, base.Finding{Rule: syncPathsCollision, Path: base.ShownName(m.Src),
-				Text: fmt.Sprintf("its destination %s is wanted by more than one file: %s; decide which is the artifact and run again", m.Dest, strings.Join(with, " "))})
+				Text: fmt.Sprintf("its destination %s is wanted by more than one file: %s; decide which is the artifact", m.Dest, strings.Join(with, " "))})
 			continue
 		}
 		kept = append(kept, m)
 	}
 	return kept, refused
+}
+
+// syncPathsNotAFile is said of a source that is no regular file and has the place dest.
+func syncPathsNotAFile(dest string) string {
+	return "no regular file is there (a link, a submodule or nothing), and only a file is moved; move it by hand to " + base.ShownName(dest) + ", a link with its target put right"
 }
 
 // syncPathsParent is the path above p, "" at the top.
@@ -505,7 +517,7 @@ func syncPathsEntries(out []byte) (map[string]syncPathsEntry, error) {
 
 // syncPathsMoved is a file that was renamed, with the index entry its source had.
 type syncPathsMoved struct {
-	syncPathsMove
+	SyncPathsMove
 	Entry    syncPathsEntry
 	CaseOnly bool // both names lead to the one file
 }

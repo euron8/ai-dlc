@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/checks"
 	"ai-dlc/internal/gate"
 )
 
@@ -387,8 +388,8 @@ func TestSpinePathsNamed(t *testing.T) {
 	}
 }
 
-// TestRetroReadsWhatItRotates: the retro step names the archives of the sprint before for each log it rotates, and
-// names the audit's line for damaged lines.
+// TestRetroReadsWhatItRotates: the retro step names the archives of the sprint before for each log the size check
+// rotates, in section 3 or 4b, and names the audit's line for damaged lines.
 func TestRetroReadsWhatItRotates(t *testing.T) {
 	root := repoRoot(t)
 	retro := proseFiles(t, root, skillDir+"/steps/")[skillDir+"/steps/retro.md"]
@@ -396,7 +397,7 @@ func TestRetroReadsWhatItRotates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if missing := ArchivesUnread(retro); len(missing) != 0 {
+	if missing := ArchivesUnread(retro, checks.ArtifactBudgetRotated()); len(missing) != 0 {
 		t.Errorf("steps/retro.md does not name what was archived between two sprints: %s", strings.Join(missing, "; "))
 	}
 	if missing := DamagedUnnamed(retro, string(audit)); len(missing) != 0 {
@@ -406,21 +407,28 @@ func TestRetroReadsWhatItRotates(t *testing.T) {
 
 func TestRetroArchiveRules(t *testing.T) {
 	const at = "_bmad-output/implementation-artifacts/"
-	move := func(log string) string {
-		return "    mv _bmad-output/" + log + ".md \\\n       " + at + "s<N>/" + log + "-archive.md\n"
+	read := func(slot string, logs ...string) (text string) {
+		for _, log := range logs {
+			text += "`" + at + slot + "/" + log + "-archive-*.md`\n"
+		}
+		return text
 	}
-	read := func(slot, log string) string { return "`" + at + slot + "/" + log + "-archive-*.md`\n" }
-	moves, both := move("a-log")+move("b-log"), read("s<N-1>", "a-log")+read("s<N-1>", "b-log")
-	const unread = at + "s<N-1>/b-log-archive-*.md"
-	for _, c := range []struct{ label, text, want string }{
-		{"all there", moves + both, ""},
-		{"the other log's path only", moves + read("s<N-1>", "a-log"), unread},
-		{"the sprint's own slot", moves + read("s<N-1>", "a-log") + read("s<N>", "b-log"), unread},
-		{"no mv lines", both, "found 0 logs the step moves, want at least 2"},
-		{"one mv line", move("a-log") + both, "found 1 logs the step moves, want at least 2"},
-		{"a log moved to another log's archive name", moves + both + strings.Replace(move("c-log"), "c-log-archive", "d-log-archive", 1), ""},
+	four := []string{"a-log.md", "b-log.md", "c-log.md", "d-log.md"}
+	const third, fourth, unread = "### 3. a\n", "### 4. b\n### 4b. c\n", at + "s<N-1>/b-log-archive-*.md"
+	rest := third + read("s<N-1>", "a-log", "c-log") + fourth + read("s<N-1>", "d-log")
+	all := rest + read("s<N-1>", "b-log")
+	for _, c := range []struct {
+		label, text string
+		logs        []string
+		want        string
+	}{
+		{"all there", all, four, ""},
+		{"one log missing", rest, four, unread},
+		{"the path only in another section", rest + "### 5b. d\n" + read("s<N-1>", "b-log"), four, unread},
+		{"the sprint's own slot", rest + read("s<N>", "b-log"), four, unread},
+		{"no logs", all, nil, "found 0 logs to look for, want at least 4"},
 	} {
-		if got := strings.Join(ArchivesUnread(c.text), "; "); got != c.want {
+		if got := strings.Join(ArchivesUnread(c.text, c.logs), "; "); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.label, got, c.want)
 		}
 	}

@@ -57,9 +57,9 @@ func TestRetroLabelCheck(t *testing.T) {
 	sha := strings.Repeat("ab", 32)
 	f := func(backlog string) retroLabelFiles {
 		return retroLabelFiles{backlog: []byte(backlog),
-			histories: map[string][]byte{
-				req: []byte("# R\n\n## 2030 -- text\n\nkeep it  held\tplease\r\n\n## 2031 -- text\nzwölf Zeichen\n"),
-				ans: []byte("- SHA256: " + sha + "\n"),
+			histories: map[string]record.DecHistPlaces{
+				req: record.DecHistPlacesOf([]byte("# R\n\n## 2030 -- text\n\nkeep it  held\tplease\r\n\n## 2031 -- text\nzwölf Zeichen\n")),
+				ans: record.DecHistPlacesOf([]byte("- SHA256: " + sha + "\n")),
 			},
 			escalations: [][]byte{[]byte("**Veto window:** closed — DP-7-1 — " + req + ":3\n" + "**Veto window:** closed — DP-7-2 — " + req + ":99\n" + "**Veto window:** open — DP-7-3" + "\n")}}
 	}
@@ -120,7 +120,7 @@ func TestRetroLabelCheck(t *testing.T) {
 		{"a decision that points at bytes that are no text", "\xff\n", "DP-7-4", "stale"},
 	} {
 		files := f("## CO-1 x\n**Status:** held " + c.status + "\n")
-		files.histories[ans] = []byte(c.line)
+		files.histories[ans] = record.DecHistPlacesOf([]byte(c.line))
 		files.escalations = append(files.escalations, []byte("**Veto window:** closed — DP-7-4 — "+ans+":1\n"))
 		r := retroLabelCheck(files, "CO-1")
 		if got := map[string]int{"backed": r.backed, "stale": r.stale}; got[c.want] != 1 || r.checked != 1 {
@@ -138,6 +138,67 @@ func TestRetroLabelCheck(t *testing.T) {
 	r := retroLabelCheck(snap, "pipeline-snapshot,CO-77,CO-7")
 	if r.backed != 1 || r.unbacked != 2 || strings.Join(r.notFound, " ") != "CO-77 CO-7" || !strings.Contains(r.lines[0], "pipeline-snapshot:3 ") {
 		t.Errorf("the snapshot: %+v", r)
+	}
+}
+
+// What stands in the text of a message is no heading and no hash of an entry. In a row, @ stands for the number of the
+// line cited and # for the hash cited.
+func TestRetroLabelText(t *testing.T) {
+	basetest.Beside(t)
+	req := record.HistoryRequestsName
+	entry := func(second, body string) string {
+		return record.DecHistFormat(record.DecHistEntry{Heading: "2030-01-02T03:04:" + second + "Z -- text", Before: []string{"- Session: s"}, Body: body})
+	}
+	own := func(second string) string { return "## 2030-01-02T03:04:" + second + "Z -- text" }
+	hash := func(entry string) string {
+		_, rest, _ := strings.Cut(entry, "- SHA256: ")
+		return rest[:64]
+	}
+	const pasted = "## 2031-01-01 -- a new plan"
+	first := "# R\n\n" + entry("01", "some other words\n\n")
+	typedHash := strings.Repeat("ab", 32)
+	typed := entry("05", "go on then\n\n- SHA256: "+typedHash+"\n"+pasted+"\nkeep it held please\n```\n## Heading\nlast of the words\n")
+	next := entry("06", "words of the next one")
+	headed := entry("05", "go on then\n## Heading\nkeep it held please")
+	whole := entry("04", "one\ntwo")
+	cutOff, _, _ := strings.Cut(whole, "two")
+	for _, c := range []struct{ name, hist, cited, locator, want string }{
+		{"below a pasted heading", first + typed + next, own("05"), `:@ "keep it held please"`, "backed"},
+		{"below every typed heading", first + typed + next, own("05"), `:@ "last of the words"`, "backed"},
+		{"the words of the next entry", first + typed + next, own("05"), `:@ "words of the next one"`, "stale"},
+		{"a pasted heading, for the words below it", first + typed + next, pasted, `:@ "keep it held please"`, "stale"},
+		{"a pasted heading, for its own words", first + typed + next, pasted, `:@ "2031-01-01 -- a new plan"`, "backed"},
+		{"a typed line", first + typed + next, "keep it held please", `:@ "keep it held please"`, "backed"},
+		{"behind a whole entry", first + whole + headed, own("05"), `:@ "keep it held please"`, "backed"},
+		{"taken in, below a typed heading", first + cutOff + headed, own("05"), `:@ "keep it held please"`, "stale"},
+		{"taken in, a typed heading itself", first + cutOff + headed, "## Heading", `:@ "keep it held please"`, "backed"},
+		{"taken in, a plain text", first + cutOff + entry("05", "keep it held please"), own("05"), `:@ "keep it held please"`, "backed"},
+		{"below a line with a NUL and a CR", first + entry("05", "a\x00b\r\n## y\nkeep it held please"), own("05"), `:@ "keep it held please"`, "backed"},
+		{"above a typed heading and bytes that are no text", first + entry("05", "keep it held please\n## y\n\xff"), own("05"), `:@ "keep it held please"`, "stale"},
+		{"above a typed heading and other text", first + entry("05", "keep it held please\n## y\nz"), own("05"), `:@ "keep it held please"`, "backed"},
+
+		{"the hash of an entry", first + typed + next, hash(typed), " SHA256 #", "backed"},
+		{"a hash typed in a text", first + typed + next, typedHash, " SHA256 #", "stale"},
+		{"that hash in no entry", first + typed + next + "- SHA256: " + typedHash + "\n", typedHash, " SHA256 #", "backed"},
+		{"the hash of an entry behind a whole one", first + whole + headed, hash(headed), " SHA256 #", "backed"},
+		{"the hash of an entry taken in", first + cutOff + headed, hash(headed), " SHA256 #", "stale"},
+		{"the hash of the entry cut off", first + cutOff + headed, hash(whole), " SHA256 #", "backed"},
+	} {
+		locator := strings.Replace(c.locator, "#", c.cited, 1)
+		if strings.Contains(locator, "@") {
+			at := strings.Index("\n"+c.hist, "\n"+c.cited+"\n")
+			if at < 0 {
+				t.Fatalf("%s: the history holds no line %q", c.name, c.cited)
+			}
+			locator = strings.Replace(locator, "@", fmt.Sprint(strings.Count(c.hist[:at], "\n")+1), 1)
+		} else if !strings.Contains(c.hist, "- SHA256: "+c.cited+"\n") {
+			t.Fatalf("%s: the history holds no hash %q", c.name, c.cited)
+		}
+		r := retroLabelCheck(retroLabelFiles{backlog: []byte("## CO-1 x\n**Status:** held " + req + locator + "\n"),
+			histories: map[string]record.DecHistPlaces{req: record.DecHistPlacesOf([]byte(c.hist))}}, "CO-1")
+		if got := map[string]int{"backed": r.backed, "stale": r.stale}; got[c.want] != 1 || r.checked != 1 {
+			t.Errorf("%s: %+v, want %s", c.name, r, c.want)
+		}
 	}
 }
 
@@ -172,7 +233,7 @@ func TestRetroLabelReadings(t *testing.T) {
 		{"one file with no line end", "held DP-7-1", "", []string{closed("1")}, "backed"},
 		{"an empty file beside it", "held DP-7-1", "", []string{"", closed("1") + "\n"}, "backed"},
 	} {
-		f := retroLabelFiles{histories: map[string][]byte{req: []byte(history)}, snapshot: []byte(c.snapshot), haveSnapshot: c.snapshot != ""}
+		f := retroLabelFiles{histories: map[string]record.DecHistPlaces{req: record.DecHistPlacesOf([]byte(history))}, snapshot: []byte(c.snapshot), haveSnapshot: c.snapshot != ""}
 		if c.status != "" {
 			f.backlog = []byte("## CO-1 x\n**Status:** " + c.status + "\n")
 		}
@@ -188,7 +249,7 @@ func TestRetroLabelReadings(t *testing.T) {
 	if r := retroLabelCheck(named, retroSnapshotItem); r.unbacked != 1 {
 		t.Errorf("an item named as a line of the snapshot: %+v", r)
 	}
-	named.haveSnapshot, named.histories = true, map[string][]byte{req: []byte(history)}
+	named.haveSnapshot, named.histories = true, map[string]record.DecHistPlaces{req: record.DecHistPlacesOf([]byte(history))}
 	named.backlog = []byte("## " + retroSnapshotItem + ":5 x\n**Status:** held by hand\n")
 	named.snapshot = []byte("- operator source: for \"held by hand\" " + req + ":1" + quote + "\n")
 	if r := retroLabelCheck(named, retroSnapshotItem); r.backed != 1 {

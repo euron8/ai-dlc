@@ -118,9 +118,15 @@ func TestClassifyWithoutACloneIsFollowed(t *testing.T) {
 	}
 }
 
+// overriddenKept is a project whose override changes the section that theirs changes, not merged. It says the ids of its pair.
+var overriddenKept = settled(func(k *newerKit) (remote, said string) {
+	k.overridden(carriedShadows, carriedClean)
+	return "", k.b + " " + k.th + " "
+})
+
 // The ways on for an override whose core section moved. Until one is followed the apply is refused; after it the apply goes through.
+// Degree 4: no prepared copy has the state that a row begins from, and the row commits it; two rows begin from one kept copy.
 func TestOverrideWaysAreFollowed(t *testing.T) {
-	const ours = "\n## One\n\nalpha, ours\nbeta\ngamma\ndelta\n"
 	at := func(k *newerKit) string { return filepath.Join(k.w.Root, typedOverride) }
 	apply := func(k *newerKit, name string, exit int) {
 		k.t.Helper()
@@ -141,10 +147,23 @@ func TestOverrideWaysAreFollowed(t *testing.T) {
 		k.t.Fatalf("no row: %+v", layers.Rows)
 		return nil
 	}
+	// held is the entries of the layers' blocking rows: an apply stops while there is one.
+	held := func(k *newerKit) (entries []string) {
+		k.t.Helper()
+		r, err := ClassifyOpen(k.w, k.clone(), k.b, k.th, k.w.Root)
+		must(k.t, err)
+		layers := ClassifyLayers(k.w, r)
+		must(k.t, layers.Err())
+		for _, x := range layers.Rows {
+			if x.Hard {
+				entries = append(entries, x.Entry)
+			}
+		}
+		return entries
+	}
 	t.Run("merged, then stamped", func(t *testing.T) {
 		basetest.Beside(t)
-		k := newOverrideKit(t, "steps/a.md#One", ours)
-		k.t = t
+		k, _ := carriedKit(t, overriddenKept)
 		apply(k, "refused", 1)
 		c := row(k)
 		k.types("the merge", c[0], 0)
@@ -201,6 +220,9 @@ func TestOverrideWaysAreFollowed(t *testing.T) {
 		basetest.Beside(t)
 		k := newOverrideKit(t, "steps/a.md#One, steps/a.md#Two", "ours\n")
 		k.t = t
+		if got := held(k); !slices.Contains(got, typedOverride) {
+			t.Fatalf("before the stamp nothing holds the apply about the override: %q", got)
+		}
 		keep := k.printed("the merge", k.types("the merge", row(k)[0], 1), k.stamps(k.short(k.th), "reaffirm", "--note", applyReadoptWhy))[0]
 		k.types("the reason is not filled in", keep, 1)
 		keep[len(keep)-1] = "it's ours"
@@ -208,12 +230,16 @@ func TestOverrideWaysAreFollowed(t *testing.T) {
 		if !strings.Contains(k.read(at(k)), "it's ours") {
 			t.Error(k.read(at(k)))
 		}
-		apply(k, "stamped", 0)
+		if got := held(k); len(got) != 0 {
+			t.Errorf("stamped, and the apply is still held: %q", got)
+		}
 	})
 	t.Run("the dossier", func(t *testing.T) {
 		basetest.Beside(t)
-		k := newOverrideKit(t, "steps/a.md#One", ours)
-		k.t = t
+		k, _ := carriedKit(t, overriddenKept)
+		if got := held(k); !slices.Contains(got, typedOverride) {
+			t.Fatalf("before the stamp nothing holds the apply about the override: %q", got)
+		}
 		see := k.printed("the detector", k.types("the detector", []string{ClassifyVerb, "--only", "layers", "--base", k.b, "--theirs", k.th}, 0),
 			[]string{ApplyReadoptVerb, "--theirs", k.th, typedOverride, "--dist", k.clone()})[0]
 		stamp := func(how string, more ...string) []string {
@@ -221,7 +247,9 @@ func TestOverrideWaysAreFollowed(t *testing.T) {
 		}
 		c := k.printed("the dossier", k.types("the dossier", see, 0), stamp("retire"), stamp("readopt"), stamp("reaffirm", "--note", applyReadoptWhy))
 		k.types("the stamp", c[1], 0)
-		apply(k, "stamped", 0)
+		if got := held(k); len(got) != 0 {
+			t.Errorf("stamped, and the apply is still held: %q", got)
+		}
 	})
 }
 
@@ -275,24 +303,36 @@ func TestRegisterIsFollowed(t *testing.T) {
 	k.types("moved away", c[0], 0)
 }
 
+// retiredKept is a project with one test of core's and one of its own under a release that has core's, and two releases after it: one that
+// deletes the test, and one that marks it as not shipped. It says the ids of the three.
+var retiredKept = settled(func(k *newerKit) (remote, said string) {
+	const run, mark = classifyTestsCore + "it's m[a]rk/run.sh", classifyTestsCore + "it's m[a]rk/.dist-only"
+	files := k.typedRelease(classifyFiles{run: "one\n"}, classifyFiles{run: ""})
+	deleted, dist := k.th, k.r.Dist.dir
+	put(k.t, dist, run, "one\n")
+	put(k.t, dist, mark, "not shipped\n")
+	git(k.t, k.w, dist, "add", "-A")
+	git(k.t, k.w, dist, "commit", "-qm", "release")
+	marked := git(k.t, k.w, dist, "rev-parse", "HEAD")
+	_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: dist})
+	must(k.t, err)
+	k.at(files, k.b)
+	put(k.t, k.w.Root, "tests/fixtures/it's mark/run.sh", "another\n")
+	k.commit()
+	return "", k.b + " " + deleted + " " + marked
+})
+
 // A test that core no longer ships is taken away by the printed line, and an edit of the user's in it that is not committed stops it.
+// Degree 4: a copy of a kept project that the user's edits and the printed line then change.
 func TestRetiredTestIsFollowed(t *testing.T) {
 	for _, how := range []string{"deleted", "marked"} {
 		t.Run(how, func(t *testing.T) {
 			basetest.Beside(t)
-			const name = "it's m[a]rk"
-			run, mark := classifyTestsCore+name+"/run.sh", classifyTestsCore+name+"/.dist-only"
-			k := newNewerKit(t)
-			theirs := classifyFiles{run: ""}
+			k, marked := carriedKit(t, retiredKept)
 			if how == "marked" {
-				theirs = classifyFiles{mark: "not shipped\n"}
+				k.th = marked
 			}
-			files := k.typedRelease(classifyFiles{run: "one\n"}, theirs)
-			k.at(files, k.b)
-			at, _ := strings.CutSuffix(run, "/run.sh")
-			at = "tests/fixtures/" + strings.TrimPrefix(at, classifyTestsCore)
-			put(t, k.w.Root, "tests/fixtures/it's mark/run.sh", "another\n")
-			k.commit()
+			at := "tests/fixtures/it's m[a]rk"
 			ask := []string{ClassifyVerb, "--only", "retired-tests", "--base", k.b, "--theirs", k.th}
 			text := k.types("the detector", ask, 0)
 			line := lineOf(t, text, "git ")
@@ -334,19 +374,25 @@ func TestCloneOriginIsFollowed(t *testing.T) {
 	}
 }
 
+// ignoredKept is a project whose .gitignore hides two patterns, and whose git does not list the files that it does not track.
+var ignoredKept = settled(func(k *newerKit) (remote, said string) {
+	k.at(k.from, k.b)
+	put(k.t, k.w.Root, ".gitignore", "*.ig\nhid/\n")
+	k.commit()
+	git(k.t, k.w, k.w.Root, "config", "status.showUntrackedFiles", "no")
+	return "", ""
+})
+
 // The two lines about a file that git ignores: the file is committed by them, whatever its name, and no other file is.
+// Degree 4: a copy of a kept project, in which the printed lines then stage a file.
 func TestIgnoredFileIsFollowed(t *testing.T) {
 	for _, rel := range []string{"docs/it's x.ig", ":(top)x.ig", "docs/a*b.ig", "hid/a*b"} {
 		t.Run(rel, func(t *testing.T) {
 			basetest.Beside(t)
-			k := newNewerKit(t)
-			k.at(k.from, k.b)
-			put(t, k.w.Root, ".gitignore", "*.ig\nhid/\n")
-			k.commit()
+			k, _, _ := ignoredKept.kit(t)
 			put(t, k.w.Root, rel, "x\n")
 			put(t, k.w.Root, "docs/axb.ig", "mine\n")
 			put(t, k.w.Root, "hid/axb", "mine\n")
-			git(t, k.w, k.w.Root, "config", "status.showUntrackedFiles", "no")
 			state, rule, err := ignoreState(k.w, rel)
 			must(t, err)
 			text := ignoreRemedy(rel, rule)
@@ -444,6 +490,7 @@ func TestRestoredTokensAreFollowed(t *testing.T) {
 }
 
 // Each way on of the checks after a pull is typed on a finished one; the pull is then told of the change, and delivered with it.
+// Degree 4: git and the program write the project between the runs.
 func TestAfterWriteWaysAreFollowed(t *testing.T) {
 	basetest.Beside(t)
 	const entry, unshipped = applyHooksDir + base.FrameHookFile, applyHooksDir + "ai-dlc-it's old.sh"
@@ -496,6 +543,8 @@ func TestAfterWriteWaysAreFollowed(t *testing.T) {
 		harm       func(t *testing.T, k *newerKit)
 		follow     func(t *testing.T, k *newerKit, row string)
 		record     string // the file that the pull is told of
+		clean      bool   // git has nothing to commit once the way on is followed
+		delivers   bool
 	}{
 		{"an event that is not registered", "settings-merge", func(t *testing.T, k *newerKit) {
 			put(t, k.w.Root, settingsPath, strings.Replace(settings, `"`+base.FrameEvents[0]+`":`, `"Other":`, 1))
@@ -506,23 +555,23 @@ func TestAfterWriteWaysAreFollowed(t *testing.T) {
 				t.Error(out)
 			}
 			k.types("the merge", c[1], 0)
-		}, settingsPath},
+		}, settingsPath, false, true},
 		{"no entry file", "hook-entry", func(t *testing.T, k *newerKit) { must(t, os.Remove(filepath.Join(k.w.Root, entry))) },
 			func(t *testing.T, k *newerKit, row string) {
 				k.line("the row", row, lineOf(t, row, "mkdir -p "), entry)
-			}, entry},
+			}, entry, true, true},
 		{"an old hook file", "hook-unshipped", func(t *testing.T, k *newerKit) { put(t, k.w.Root, unshipped, "x") },
-			func(t *testing.T, k *newerKit, row string) { k.line("the row", row, lineOf(t, row, "rm "), unshipped) }, ""},
+			func(t *testing.T, k *newerKit, row string) { k.line("the row", row, lineOf(t, row, "rm "), unshipped) }, "", true, false},
 		{"no ignore block", "transient-ignore", func(t *testing.T, k *newerKit) { must(t, os.Remove(filepath.Join(k.w.Root, applyIgnoreAt))) },
 			func(t *testing.T, k *newerKit, row string) {
 				k.types("the block", k.printed("the row", typedNoPaths(t, row), []string{state.SyncIgnoreVerb}, []string{"pull record", k.b, k.th},
 					[]string{state.SyncIgnoreVerb})[2], 0) // the finding behind the row prints it once more
-			}, applyIgnoreAt},
+			}, applyIgnoreAt, true, false},
 		{"an ignore block of another release", "transient-ignore", func(t *testing.T, k *newerKit) { ignoreCut(t, k, true) },
 			func(t *testing.T, k *newerKit, row string) {
 				k.types("the block", k.printed("the row", typedNoPaths(t, row), []string{state.SyncIgnoreVerb}, []string{"pull record", k.b, k.th},
 					[]string{state.SyncIgnoreVerb})[2], 0)
-			}, applyIgnoreAt},
+			}, applyIgnoreAt, true, false},
 		{"an ignore block that is not closed", "transient-ignore", func(t *testing.T, k *newerKit) { ignoreCut(t, k, false) },
 			func(t *testing.T, k *newerKit, row string) {
 				c := k.printed("the row", typedNoPaths(t, row), []string{state.SyncIgnoreVerb}, []string{"pull record", k.b, k.th}, []string{state.SyncIgnoreVerb})[2]
@@ -532,7 +581,7 @@ func TestAfterWriteWaysAreFollowed(t *testing.T) {
 				at := filepath.Join(k.w.Root, applyIgnoreAt)
 				put(t, k.w.Root, applyIgnoreAt, k.read(at)+ignoreEnd+"\n") // closed by hand; a pattern is still missing
 				k.types("the block", c, 0)
-			}, applyIgnoreAt},
+			}, applyIgnoreAt, true, false},
 		{"state that git tracks", "transient-ignore-tracked", func(t *testing.T, k *newerKit) {
 			const at = "_bmad-output/.driver/x"
 			put(t, k.w.Root, at, "one\n")
@@ -546,10 +595,10 @@ func TestAfterWriteWaysAreFollowed(t *testing.T) {
 			if got := k.read(filepath.Join(k.w.Root, "_bmad-output/.driver/x")); got != "three\n" {
 				t.Errorf("the file holds %q", got)
 			}
-		}, ""},
+		}, "", false, true},
 	} {
-		// One row after another in the one project: each ends with its row gone and the update committed, so all but the
-		// first start from a committed one.
+		// One row after another in the one project. No row needs an earlier one: a clean row compares the paths git has to commit
+		// with those before its harm, which are the update's own where no earlier row delivered it.
 		going := t.Run(c.name, func(t *testing.T) {
 			k.t = t
 			ask := func() string {
@@ -560,6 +609,10 @@ func TestAfterWriteWaysAreFollowed(t *testing.T) {
 			}
 			if out := ask(); strings.Contains(out, "\t"+c.code+"\t") {
 				t.Fatalf("before it: %s", out)
+			}
+			was := ""
+			if c.clean {
+				was = git(t, k.w, k.w.Root, "status", "--porcelain")
 			}
 			c.harm(t, k)
 			row := rowOf(t, ask(), c.code)
@@ -575,7 +628,14 @@ func TestAfterWriteWaysAreFollowed(t *testing.T) {
 				}
 				k.types("the record", append([]string{"pull record"}, words[2:]...), 0)
 			}
-			k.delivers("then", []string{k.b, k.th})
+			if c.clean {
+				if left := git(t, k.w, k.w.Root, "status", "--porcelain"); left != was {
+					t.Errorf("there is something more to commit: %q, where %q stood before", left, was)
+				}
+			}
+			if c.delivers {
+				k.delivers("then", []string{k.b, k.th})
+			}
 		})
 		if !going {
 			return
@@ -1054,6 +1114,7 @@ func TestReportLedgerIsFollowed(t *testing.T) {
 }
 
 // An override that core has since taken in goes by the command of the detector and by the one of the apply's row.
+// Degree 4: no prepared copy has the state, and the test commits it.
 func TestSupersededOverrideIsFollowed(t *testing.T) {
 	basetest.Beside(t)
 	contract, err := os.ReadFile("../../../../skills/ai-dlc/layer-contract.yaml")
@@ -1061,34 +1122,36 @@ func TestSupersededOverrideIsFollowed(t *testing.T) {
 	const register = "core/schemas/layer-adjudication-register.json"
 	verdicts, err := os.ReadFile("../../../../schemas/layer-adjudication-register.json")
 	must(t, err)
-	for _, by := range []string{"the detector", "the row"} {
-		k := newNewerKit(t)
-		k.at(k.typedRelease(classifyFiles{typedSections: applyMergeCore[0]}, classifyFiles{register: string(verdicts), classifyLayerContractRel: strings.Replace(string(contract),
-			"\noverride_supersessions:\n", "\noverride_supersessions:\n  - shadows: steps/a.md#One\n    since_core_version: \"2.0.0\"\n", 1)}), k.b)
-		put(t, k.w.Root, typedOverride, applyMergeHead(ClassifyRefs{Base: k.b}, "steps/a.md#One")+"\n## One\n\nalpha, ours\n")
-		k.commit()
-		var c []string
-		if by == "the detector" {
-			ask := []string{ClassifyVerb, "--only", "layers", "--base", k.b, "--theirs", k.th}
-			c = k.printed(by, k.types(by, ask, 0), append(k.stamps(k.th, "retire"), "--dist", k.clone()))[0]
-		} else {
-			r, err := ClassifyOpen(k.w, k.clone(), k.b, k.th, k.w.Root)
-			must(t, err)
-			for _, x := range applyLayerRows(ClassifyLayers(k.w, r).Rows, applyForms{Base: k.b, Theirs: k.th}) {
-				if x.Code == "override-retire" {
-					c = k.printed(by, x.Detail, k.stamps(k.th, "retire"), append(k.stamps(k.th, "retire"), "--dist", k.clone()))[0]
-				}
-			}
+	k := newNewerKit(t)
+	k.at(k.typedRelease(classifyFiles{typedSections: applyMergeCore[0]}, classifyFiles{register: string(verdicts), classifyLayerContractRel: strings.Replace(string(contract),
+		"\noverride_supersessions:\n", "\noverride_supersessions:\n  - shadows: steps/a.md#One\n    since_core_version: \"2.0.0\"\n", 1)}), k.b)
+	override := applyMergeHead(ClassifyRefs{Base: k.b}, "steps/a.md#One") + "\n## One\n\nalpha, ours\n"
+	put(t, k.w.Root, typedOverride, override)
+	k.commit()
+	// Both commands are read while the override is there, and it is put back between them.
+	ask := []string{ClassifyVerb, "--only", "layers", "--base", k.b, "--theirs", k.th}
+	detector := k.printed("the detector", k.types("the detector", ask, 0), append(k.stamps(k.th, "retire"), "--dist", k.clone()))[0]
+	r, err := ClassifyOpen(k.w, k.clone(), k.b, k.th, k.w.Root)
+	must(t, err)
+	var row []string
+	for _, x := range applyLayerRows(ClassifyLayers(k.w, r).Rows, applyForms{Base: k.b, Theirs: k.th}) {
+		if x.Code == "override-retire" {
+			row = k.printed("the row", x.Detail, k.stamps(k.th, "retire"), append(k.stamps(k.th, "retire"), "--dist", k.clone()))[0]
 		}
-		if c == nil {
-			t.Fatalf("%s: no command", by)
+	}
+	if row == nil {
+		t.Fatal("the row: no command")
+	}
+	for i, c := range [][]string{detector, row} {
+		if i > 0 {
+			put(t, k.w.Root, typedOverride, override)
 		}
 		k.types("the stamp", c, 0)
 		if k.read(filepath.Join(k.w.Root, typedOverride)) != "" {
-			t.Errorf("%s: the override stands", by)
+			t.Errorf("%q: the override stands", c)
 		}
-		k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
 	}
+	k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
 }
 
 // The rows of an apply about a file of core's that is gone and one with another mode: their lines put both right.
@@ -1113,16 +1176,21 @@ func TestApplyPlacedIsFollowed(t *testing.T) {
 	k.delivers("then", finish[1:])
 }
 
+// leftLaidKept is a project with an edit of its own in one.sh, after its apply.
+var leftLaidKept = settled(func(k *newerKit) (remote, said string) {
+	k.at(k.from, k.b)
+	put(k.t, k.w.Root, pullScripts+"one.sh", "one mine\n")
+	k.commit()
+	k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+	return "", ""
+})
+
 // What an apply leaves to be done by hand, and what it did not get to: each row's commands end it, after the step that it names.
+// Degree 4: a copy of a kept project that the program and git then write between two runs of it.
 func TestLeftOpenIsFollowed(t *testing.T) {
 	const own = "one 2 and mine\n"
-	// laid is a project with an edit of its own in one.sh, after its apply.
 	laid := func(t *testing.T) (k *newerKit, finish []string) {
-		k = newNewerKit(t)
-		k.at(k.from, k.b)
-		put(t, k.w.Root, pullScripts+"one.sh", "one mine\n")
-		k.commit()
-		k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+		k, _, _ = leftLaidKept.kit(t)
 		return k, []string{PullFinishVerb, k.b, k.th}
 	}
 	t.Run("a merge that is not made", func(t *testing.T) {
@@ -1350,74 +1418,125 @@ func TestSelfupWithoutACloneIsFollowed(t *testing.T) {
 	}
 }
 
+// releasedAgain commits a release newer than theirs that holds these files, fetches it into the project's clone, and gives its id.
+func (k *newerKit) releasedAgain(files classifyFiles) string {
+	k.t.Helper()
+	dist := k.r.Dist.dir
+	for name, text := range files {
+		put(k.t, dist, name, text)
+	}
+	git(k.t, k.w, dist, "commit", "-qam", "a newer release")
+	_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: dist})
+	must(k.t, err)
+	return git(k.t, k.w, dist, "rev-parse", "HEAD")
+}
+
+// movedRelease is a newer release by its number, and by core's section where section is not "".
+func movedRelease(section string) classifyFiles {
+	files := classifyFiles{"VERSION": "9.0.0\n"}
+	if section != "" {
+		files[typedSections] = section
+	}
+	return files
+}
+
+// finishRows asks of the rows about the override what a finish for theirs asks of them. It is for a clean merge that has its row after
+// the apply: with no row it would say nothing.
+func (k *newerKit) finishRows(theirs string) {
+	k.t.Helper()
+	if rows := k.overrideRows(); !strings.Contains(rows, "override-drift") {
+		k.t.Fatalf("no row of a clean merge after the apply: %q", rows)
+	}
+	must(k.t, pullDecisionsCarried(k.r.Proj, theirs))
+}
+
+// movedKept is a project whose override of the section was merged for theirs and not stamped, with a release newer than theirs, whose
+// section is as releasedAgain has it. It says the ids of its three releases.
+func movedKept(body, section string, exit int) *settledKept {
+	return settled(func(k *newerKit) (remote, said string) {
+		k.overridden(carriedShadows, body)
+		newer := k.releasedAgain(movedRelease(section))
+		k.types("the merge", []string{PullMergeVerb, k.b, k.th, typedOverride}, exit)
+		return "", k.b + " " + k.th + " " + newer
+	})
+}
+
+var (
+	movedMarked = movedKept(carriedBoth, "", 1)                // the conflict marks still stand
+	movedMerged = movedKept(carriedClean, "", 0)               // a clean merge
+	movedBack   = movedKept(carriedBoth, applyMergeCore[0], 1) // the newer release has not the change
+)
+
 // What became of an override that was merged before the apply is in the decisions, whichever release the update ends at. An
 // update that was delivered, or a merge that was put back, leaves no row to the next one.
+// Degree 4: each row's project is changed by git and by the program before the apply.
 func TestOverrideDecisionOutlastsAMove(t *testing.T) {
-	const both, clean, hard = "\n## One\n\nalpha\nbeta\ngamma\ndelta, ours\n", "\n## One\n\nalpha, ours\nbeta\ngamma\ndelta\n", ".claude/skills/ai-dlc/steps/both.md"
+	const hard = ".claude/skills/ai-dlc/steps/both.md"
+	held := func(k *newerKit, theirs string) {
+		k.t.Helper()
+		k.types("the apply is held", []string{PullApplyVerb, k.b, theirs}, 1)
+	}
+	back := func(k *newerKit) {
+		git(k.t, k.w, k.w.Root, "checkout", "--", typedOverride)
+	}
+	commit := func(k *newerKit) {
+		git(k.t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
+	}
 	for _, x := range []struct {
-		name, body, row string
-		moves           bool                                                       // on to a newer release
-		between         func(k *newerKit, a, b string, settle func(theirs string)) // after the merge for a
+		name, row         string
+		moves             bool         // on to a newer release
+		from              *settledKept // nil: the row's own clean merge, with a newer release without the change
+		applied, noFinish bool         // the state has had the apply; the finish's question about the rows is asked in its place
+		between           func(k *newerKit, a, b string, settle func(theirs string))
 	}{
-		{"one release, a conflict", both, "conflict-hunk", false, func(_ *newerKit, a, _ string, settle func(string)) { settle(a) }},
-		{"one release, a clean merge", clean, "override-drift", false, func(k *newerKit, a, _ string, _ func(string)) { k.types("the stamp", k.stamps(a, "readopt"), 0) }},
-		{"a clean merge, then a newer one", clean, "override-drift", true, func(k *newerKit, a, _ string, _ func(string)) { k.types("the stamp", k.stamps(a, "readopt"), 0) }},
-		{"settled, then a newer one", both, "conflict-hunk", true, func(_ *newerKit, a, _ string, settle func(string)) { settle(a) }},
-		{"settled, the apply held, then a newer one", both, "conflict-hunk", true, func(k *newerKit, a, _ string, settle func(string)) {
+		{"one release, a conflict", "conflict-hunk", false, carriedSetApplied, true, false, nil},
+		{"one release, a clean merge", "override-drift", false, carriedApplied, true, true, nil},
+		{"a clean merge, then a newer one", "override-drift", true, carriedMerged, false, false, nil},
+		{"settled, then a newer one", "conflict-hunk", true, carriedSettled, false, false, nil},
+		{"settled, the apply held, then a newer one", "conflict-hunk", true, carriedSettled, false, false, func(k *newerKit, a, _ string, _ func(string)) {
 			at := filepath.Join(k.w.Root, hard)
-			settle(a)
 			was := k.read(at)
 			put(k.t, k.w.Root, hard, was+"mine\n")
 			git(k.t, k.w, k.w.Root, "commit", "-qm", "mine", "--", hard)
-			k.types("the apply is held", []string{PullApplyVerb, k.b, a}, 1)
+			held(k, a)
 			put(k.t, k.w.Root, hard, was)
 		}},
-		{"settled for the newer one", both, "conflict-hunk", true, func(_ *newerKit, _, b string, settle func(string)) { settle(b) }},
-		{"settled after the newer one's apply is held", both, "conflict-hunk", true, func(k *newerKit, _, b string, settle func(string)) {
-			k.types("the apply is held", []string{PullApplyVerb, k.b, b}, 1)
+		{"settled for the newer one", "conflict-hunk", true, movedMarked, false, false, func(_ *newerKit, _, b string, settle func(string)) { settle(b) }},
+		{"settled after the newer one's apply is held", "conflict-hunk", true, movedMarked, false, false, func(k *newerKit, _, b string, settle func(string)) {
+			held(k, b)
 			settle(b)
 		}},
-		{"a clean merge taken back", clean, "", true, func(k *newerKit, _, b string, _ func(string)) {
-			git(k.t, k.w, k.w.Root, "checkout", "--", typedOverride)
+		{"a clean merge taken back", "", true, movedMerged, false, false, func(k *newerKit, _, b string, _ func(string)) {
+			back(k)
 			k.types("the stamp", k.stamps(b, "readopt"), 0)
-			git(k.t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
+			commit(k)
 		}},
-		{"a conflict put back, and a newer one without the change", both, "", true, func(k *newerKit, _, _ string, _ func(string)) {
-			git(k.t, k.w, k.w.Root, "checkout", "--", typedOverride)
+		{"a conflict put back, and a newer one without the change", "", true, movedBack, false, false, func(k *newerKit, _, _ string, _ func(string)) { back(k) }},
+		{"a clean merge put back, and a newer one without the change", "", true, nil, false, false, func(k *newerKit, _, _ string, _ func(string)) { back(k) }},
+		{"a conflict, the apply held, put back, and a newer one without the change", "", true, movedBack, false, false, func(k *newerKit, a, _ string, _ func(string)) {
+			held(k, a)
+			back(k)
 		}},
-		{"a clean merge put back, and a newer one without the change", clean, "", true, func(k *newerKit, _, _ string, _ func(string)) {
-			git(k.t, k.w, k.w.Root, "checkout", "--", typedOverride)
-		}},
-		{"a conflict, the apply held, put back, and a newer one without the change", both, "", true, func(k *newerKit, a, _ string, _ func(string)) {
-			k.types("the apply is held", []string{PullApplyVerb, k.b, a}, 1)
-			git(k.t, k.w, k.w.Root, "checkout", "--", typedOverride)
-		}},
-		{"settled and committed by hand", both, "conflict-hunk", false, func(k *newerKit, a, _ string, settle func(string)) {
-			settle(a)
-			git(k.t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
-		}},
-		{"settled, committed by hand, stamped again", both, "conflict-hunk", false, func(k *newerKit, a, _ string, settle func(string)) {
-			settle(a)
-			git(k.t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
+		{"settled and committed by hand", "conflict-hunk", false, carriedSettled, false, false, func(k *newerKit, _, _ string, _ func(string)) { commit(k) }},
+		{"settled, committed by hand, stamped again", "conflict-hunk", false, carriedSettled, false, false, func(k *newerKit, a, _ string, _ func(string)) {
+			commit(k)
 			k.types("the same stamp", k.stamps(a, "readopt"), 0)
 		}},
-		{"the apply held, settled and committed by hand", both, "conflict-hunk", false, func(k *newerKit, a, _ string, settle func(string)) {
-			k.types("the apply is held", []string{PullApplyVerb, k.b, a}, 1)
+		{"the apply held, settled and committed by hand", "conflict-hunk", false, movedMarked, false, false, func(k *newerKit, a, _ string, settle func(string)) {
+			held(k, a)
 			settle(a)
-			git(k.t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
+			commit(k)
 		}},
-		{"one release, a conflict taken back and stamped, as if settled with the own side", both, "conflict-hunk", false, func(k *newerKit, a, _ string, _ func(string)) { k.takenBack(a) }},
-		{"one release, the apply held, a clean merge taken back and stamped", clean, "", false, func(k *newerKit, a, _ string, _ func(string)) {
-			k.types("the apply is held", []string{PullApplyVerb, k.b, a}, 1)
+		{"one release, a conflict taken back and stamped, as if settled with the own side", "conflict-hunk", false, movedMarked, false, false, func(k *newerKit, a, _ string, _ func(string)) { k.takenBack(a) }},
+		{"one release, the apply held, a clean merge taken back and stamped", "", false, movedMerged, false, false, func(k *newerKit, a, _ string, _ func(string)) {
+			held(k, a)
 			k.takenBack(a)
 		}},
-		{"one release, the apply held, a clean merge, then retired", clean, "", false, func(k *newerKit, a, _ string, _ func(string)) {
-			k.types("the apply is held", []string{PullApplyVerb, k.b, a}, 1)
+		{"one release, the apply held, a clean merge, then retired", "", false, movedMerged, false, false, func(k *newerKit, a, _ string, _ func(string)) {
+			held(k, a)
 			k.types("the way out", k.stamps(a, "retire"), 0)
 		}},
-		{"delivered, then a newer one", both, "", true, func(k *newerKit, a, _ string, settle func(string)) {
-			settle(a)
-			k.types("its apply", []string{PullApplyVerb, k.b, a}, 0)
+		{"delivered, then a newer one", "", true, carriedSetApplied, false, false, func(k *newerKit, a, _ string, _ func(string)) {
 			k.types("its finish", []string{PullFinishVerb, k.b, a}, 0)
 			k.commit()
 			put(k.t, k.gitDir, "ai-dlc-pull/pull-writes.delivered", a+"\n")
@@ -1426,32 +1545,37 @@ func TestOverrideDecisionOutlastsAMove(t *testing.T) {
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			basetest.Beside(t)
-			k := newOverrideKit(t, "steps/a.md#One", x.body)
-			k.t = t
-			a, dist := k.th, k.r.Dist.dir
-			put(t, dist, "VERSION", "9.0.0\n")
-			if strings.HasSuffix(x.name, "without the change") {
-				put(t, dist, typedSections, applyMergeCore[0])
+			var k *newerKit
+			var b string
+			if x.from != nil {
+				k, b = carriedKit(t, x.from)
+			} else {
+				k = newOverrideKit(t, carriedShadows, carriedClean)
+				b = k.releasedAgain(movedRelease(applyMergeCore[0]))
+				k.types("the merge", []string{PullMergeVerb, k.b, k.th, typedOverride}, 0)
 			}
-			git(t, k.w, dist, "commit", "-qam", "a newer release")
-			b := git(t, k.w, dist, "rev-parse", "HEAD")
-			_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: dist})
-			must(t, err)
-			exit := 0
-			if x.body == both {
-				exit = 1
+			a, from := k.th, k.b
+			if x.between != nil {
+				x.between(k, a, b, func(theirs string) {
+					put(t, k.w.Root, typedOverride, applyMergeHead(ClassifyRefs{Base: from}, carriedShadows)+"\n## One\n\nalpha\nbeta\ngamma\n"+carriedLine+"\n")
+					k.types("the stamp", k.stamps(theirs, "readopt"), 0)
+				})
 			}
-			base := k.b
-			k.types("the merge", []string{PullMergeVerb, k.b, a, typedOverride}, exit)
-			x.between(k, a, b, func(theirs string) {
-				put(t, k.w.Root, typedOverride, applyMergeHead(ClassifyRefs{Base: base}, "steps/a.md#One")+"\n## One\n\nalpha\nbeta\ngamma\ndelta, ours and more\n")
-				k.types("the stamp", k.stamps(theirs, "readopt"), 0)
-			})
 			if x.moves {
 				a = b
 			}
-			k.types("the apply", []string{PullApplyVerb, k.b, a}, 0)
-			k.types("the finish", []string{PullFinishVerb, k.b, a}, 0)
+			if !x.applied {
+				k.types("the apply", []string{PullApplyVerb, k.b, a}, 0)
+			}
+			// The finish drops a clean merge's row that the apply should not have left, and would hide it.
+			if got := k.overrideRows(); x.row == "" && got != "" {
+				t.Errorf("after the apply the rows about the override are %q", got)
+			}
+			if x.noFinish {
+				k.finishRows(a)
+			} else {
+				k.types("the finish", []string{PullFinishVerb, k.b, a}, 0)
+			}
 			if got := k.overrideRows(); got != x.row {
 				t.Errorf("the rows about the override are %q, not %q", got, x.row)
 			}
@@ -1459,42 +1583,71 @@ func TestOverrideDecisionOutlastsAMove(t *testing.T) {
 	}
 }
 
+// changedAgain is a newer release that changes the section once more.
+var changedAgain = classifyFiles{typedSections: strings.Replace(applyMergeCore[1], "delta, now more", "delta, now more again", 1)}
+
+// changedKept is a project whose override of the section was merged and stamped for theirs, with a release newer than theirs that
+// changes the section again; where finished is true the update to theirs is applied and finished. It says the ids of its three releases.
+func changedKept(body, line string, finished bool) *settledKept {
+	return settled(func(k *newerKit) (remote, said string) {
+		k.overridden(carriedShadows, body)
+		newer := k.releasedAgain(changedAgain)
+		k.overrideMerged(k.th, line)
+		if finished {
+			k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+			k.types("the finish", []string{PullFinishVerb, k.b, k.th}, 0)
+		}
+		return "", k.b + " " + k.th + " " + newer
+	})
+}
+
+var (
+	changedMerged   = changedKept(carriedClean, "", false)
+	changedSettled  = changedKept(carriedBoth, carriedLine, false)
+	changedFinished = changedKept(carriedClean, "", true)
+)
+
 // An override that is merged for one release and again for the next has the rows of the merges that are not committed yet, and no
 // other: not those of an update that was committed, nor of a merge that was taken back or whose override is gone.
+// Degree 4: each row's project is changed by git and by the program between runs of the program.
 func TestOverrideMergedTwice(t *testing.T) {
 	const both, clean = "\n## One\n\nalpha\nbeta\ngamma\ndelta, ours\n", "\n## One\n\nalpha, ours\nbeta\ngamma\ndelta\n"
 	const hunk, drift = "conflict-hunk", "override-drift"
-	for _, x := range []struct{ name, body, way, rows string }{
-		{"merged, committed, merged", clean, "committed", drift},
-		{"settled, committed, settled", both, "committed", hunk},
-		{"merged, committed, edited, settled", clean, "edited", hunk},
-		{"merged twice, nothing committed", clean, "open", drift + " " + drift},
-		{"settled twice, nothing committed", both, "open", hunk + " " + hunk},
-		{"merged and committed by hand, twice", clean, "open, by hand", drift + " " + drift},
-		{"settled and committed by hand, twice", both, "open, by hand", hunk + " " + hunk},
-		{"merged, put back, merged", clean, "put back", drift},
-		{"merged, then retired", clean, "retired", ""},
-		{"the apply held, merged, then retired and committed by hand", clean, "retired, by hand", ""},
-		{"settled, put back, edited, settled", both, "put back, edited", hunk},
-		{"the apply held, then merged", clean, "held", drift},
-		{"the apply held, then merged and committed by hand", clean, "held, by hand", drift},
-		{"never committed, merged", clean, "own", ""},
-		{"never committed, the apply held, merged", clean, "own, held", ""},
-		{"settled, committed, put back, the same release again", both, "again", ""},
-		{"the override of a registered edit, merged", clean, "registered", drift},
-		{"retired, with a row of the session's own", clean, "noted", drift},
-		{"the marks committed, then settled", both, "marks", hunk},
+	for _, x := range []struct {
+		name, body, way, rows string
+		from                  *settledKept // nil: the row makes its project
+		noFinish              bool         // the finish's question about the rows is asked in its place
+	}{
+		{"merged, committed, merged", clean, "committed", drift, changedFinished, false},
+		{"settled, committed, settled", both, "committed", hunk, changedSettled, false},
+		{"merged, committed, edited, settled", clean, "edited", hunk, changedFinished, false},
+		{"merged twice, nothing committed", clean, "open", drift + " " + drift, changedMerged, false},
+		{"settled twice, nothing committed", both, "open", hunk + " " + hunk, changedSettled, false},
+		{"merged and committed by hand, twice", clean, "open, by hand", drift + " " + drift, changedMerged, true},
+		{"settled and committed by hand, twice", both, "open, by hand", hunk + " " + hunk, changedSettled, false},
+		{"merged, put back, merged", clean, "put back", drift, carriedMerged, true},
+		{"merged, then retired", clean, "retired", "", carriedMerged, false},
+		{"the apply held, merged, then retired and committed by hand", clean, "retired, by hand", "", carriedHeld, false},
+		{"settled, put back, edited, settled", both, "put back, edited", hunk, carriedSettled, false},
+		{"the apply held, then merged", clean, "held", drift, carriedHeld, true},
+		{"the apply held, then merged and committed by hand", clean, "held, by hand", drift, carriedHeld, true},
+		{"never committed, merged", clean, "own", "", overriddenKept, false},
+		{"never committed, the apply held, merged", clean, "own, held", "", overriddenKept, false},
+		{"the override of a registered edit, merged", clean, "registered", drift, overriddenKept, false},
+		{"retired, with a row of the session's own", clean, "noted", drift, overriddenKept, false},
+		{"the marks committed, then settled", both, "marks", hunk, nil, false},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			basetest.Beside(t)
-			k := newOverrideKit(t, "steps/a.md#One", x.body)
-			k.t = t
-			a, first, dist, at := k.th, k.b, k.r.Dist.dir, filepath.Join(k.w.Root, typedOverride)
-			put(t, dist, typedSections, strings.Replace(applyMergeCore[1], "delta, now more", "delta, now more again", 1))
-			git(t, k.w, dist, "commit", "-qam", "a newer release")
-			b := git(t, k.w, dist, "rev-parse", "HEAD")
-			_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: dist})
-			must(t, err)
+			var k *newerKit
+			var b string
+			if x.from != nil {
+				k, b = carriedKit(t, x.from)
+			} else {
+				k = newOverrideKit(t, carriedShadows, x.body)
+				b = k.releasedAgain(changedAgain)
+			}
+			a, first, at := k.th, k.b, filepath.Join(k.w.Root, typedOverride)
 			merge := func(from, theirs, line string) {
 				t.Helper()
 				r, _, _ := k.run(k.verb([]string{PullMergeVerb, from, theirs, typedOverride}))
@@ -1510,7 +1663,11 @@ func TestOverrideMergedTwice(t *testing.T) {
 			ends := func(from, theirs string) {
 				t.Helper()
 				k.types("the apply", []string{PullApplyVerb, from, theirs}, 0)
-				k.types("the finish", []string{PullFinishVerb, from, theirs}, 0)
+				if x.noFinish {
+					k.finishRows(theirs)
+				} else {
+					k.types("the finish", []string{PullFinishVerb, from, theirs}, 0)
+				}
 			}
 			switch x.way {
 			case "marks":
@@ -1521,30 +1678,12 @@ func TestOverrideMergedTwice(t *testing.T) {
 				k.types("the stamp", k.stamps(b, "readopt"), 0)
 				ends(first, b)
 			case "retired", "retired, by hand":
-				if x.way != "retired" {
-					k.types("the apply is held", []string{PullApplyVerb, first, a}, 1)
-				}
-				merge(first, a, "delta, ours and more")
 				k.types("the way out", k.stamps(a, "retire"), 0)
 				if x.way != "retired" {
 					git(t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
 				}
 				ends(first, a)
-			case "again":
-				was, stamp := k.read(at), k.read(filepath.Join(k.w.Root, StampRel))
-				merge(first, a, "delta, ours and more")
-				ends(first, a)
-				k.commit()
-				put(t, k.gitDir, "ai-dlc-pull/pull-writes.delivered", a+"\n")
-				git(t, k.w, k.w.Root, "checkout", "-q", "-b", "next")
-				put(t, k.w.Root, typedOverride, was)
-				put(t, k.w.Root, StampRel, stamp)
-				k.types("the stamp", k.stamps(a, "reaffirm", "--note", "it stands"), 0)
-				k.commit()
-				ends(first, a)
 			case "held", "held, by hand":
-				k.types("the apply is held", []string{PullApplyVerb, first, a}, 1)
-				merge(first, a, "delta, ours and more")
 				if x.way != "held" {
 					git(t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
 				}
@@ -1583,7 +1722,6 @@ func TestOverrideMergedTwice(t *testing.T) {
 				merge(first, a, "delta, ours and more")
 				ends(first, a)
 			case "put back", "put back, edited":
-				merge(first, a, "delta, ours and more")
 				git(t, k.w, k.w.Root, "checkout", "--", typedOverride)
 				if x.way != "put back" {
 					put(t, k.w.Root, typedOverride, strings.Replace(k.read(at), "delta, ours", "delta, ours anew", 1))
@@ -1592,7 +1730,6 @@ func TestOverrideMergedTwice(t *testing.T) {
 				merge(first, a, "delta, ours and more")
 				ends(first, a)
 			case "open", "open, by hand":
-				merge(first, a, "delta, ours and more")
 				if x.way != "open" {
 					git(t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
 				}
@@ -1601,9 +1738,10 @@ func TestOverrideMergedTwice(t *testing.T) {
 					git(t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
 				}
 				ends(first, b)
-			default:
-				merge(first, a, "delta, ours and more")
-				ends(first, a)
+			default: // the merge for theirs is in the kept project
+				if x.from != changedFinished {
+					ends(first, a)
+				}
 				if x.way == "edited" {
 					put(t, k.w.Root, typedOverride, strings.Replace(k.read(at), "delta, now more", "delta, mine", 1))
 				}
@@ -1639,8 +1777,18 @@ func (k *newerKit) overrideRows() string {
 	return strings.Join(rows, " ")
 }
 
+// finishedBareKept is a project with the update applied and finished, and no remote. It says the mark that the finish took away.
+var finishedBareKept = settled(func(k *newerKit) (remote, said string) {
+	k.at(k.from, k.b)
+	k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+	said = k.read(filepath.Join(k.w.Root, applyMarkerRel))
+	k.types("the finish", []string{PullFinishVerb, k.b, k.th}, 0)
+	return "", said
+})
+
 // A finish was stopped after it had stamped, so the mark stands, and something of the update is not done. Every command that is printed
 // names the base of the mark, a row that names an apply says how the stamp comes back first, and the way on ends with the update whole.
+// Degree 4: a copy of a kept project that git and the program change between runs of the program.
 func TestFinishStampedAndMarkedIsFollowed(t *testing.T) {
 	const plain, goFile = ".claude/skills/ai-dlc/steps/plain.md", "scripts/ai-dlc/go/a.go"
 	for _, c := range []struct{ name, code, file, old, now string }{
@@ -1652,11 +1800,10 @@ func TestFinishStampedAndMarkedIsFollowed(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			basetest.Beside(t)
-			k := newAppliedKit(t)
+			k, _, mark := finishedBareKept.kit(t)
 			dist := k.r.Dist.dir
-			pair, mark := []string{k.b, k.th}, k.read(filepath.Join(k.w.Root, applyMarkerRel))
+			pair := []string{k.b, k.th}
 			apply, finish := append([]string{PullApplyVerb}, pair...), append([]string{PullFinishVerb}, pair...)
-			k.types("the finish", finish, 0)
 			back := "git checkout HEAD -- " + StampRel
 			switch c.name {
 			case "committed":

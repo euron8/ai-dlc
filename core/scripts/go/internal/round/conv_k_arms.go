@@ -1,6 +1,7 @@
 package round
 
 import (
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -17,8 +18,9 @@ func (r *convRun) convKLast() convPass { return r.passes[len(r.passes)-1] }
 // convKReopen clears a pass whose directory holds no sound map record.
 const convKReopen = "open the next pass with `ai-dlc " + shard.PartDirVerb + "`, which writes the record, review the artifact again and write it as the next pass number."
 
-// convArmTwice: the last pass gives no key two values. An earlier pass that does is named and refuses nothing: to
-// correct it can move a count that the pass after it was judged by.
+// convArmTwice: the last pass gives no key two values, neither in one provenance block nor in two that differ. An
+// earlier pass that does is named and refuses nothing: to correct it can move a count that the pass after it was
+// judged by.
 func (r *convRun) convArmTwice() *base.Result {
 	for i, p := range r.passes {
 		twice, err := convTwice(r.w, p.Data)
@@ -36,8 +38,29 @@ func (r *convRun) convArmTwice() *base.Result {
 			}
 			r.fail("A", p.File, "in the last pass "+c.String()+". Fix: write the next pass, and give the key once in it.")
 		}
+		keys, err := convDiffering(r.w, p.Data, twice)
+		switch {
+		case err != nil && i < len(r.passes)-1:
+			r.say("NOTE (A): %s holds provenance blocks that differ, and which keys count cannot be told: %v. A later pass stands after it, so it refuses nothing.", convBase(p.File), err)
+		case err != nil:
+			return r.convHFault("%s holds provenance blocks that differ, and which keys count cannot be told: %v", convBase(p.File), err)
+		case len(keys) == 0:
+		case i < len(r.passes)-1:
+			r.say("NOTE (A): %s: %s. The series reads the first value of each key. A later pass stands after it, so it refuses nothing.", convBase(p.File), prov.DifferingText(keys))
+		default:
+			r.fail("A", p.File, "in the last pass "+prov.DifferingText(keys)+". A line that only quotes the opening of a block opens one too. Fix: write the next pass, with one provenance block.")
+		}
 	}
 	return nil
+}
+
+// convDiffering is the keys in which the provenance blocks of a file differ, without those that one block gives twice:
+// they are told already.
+func convDiffering(w base.World, data []byte, twice []prov.Clash) ([]string, error) {
+	keys, err := prov.DifferingIn(mergeAdvLines(data), func() (prov.Schema, error) { return prov.LoadSchema(w) })
+	return slices.DeleteFunc(keys, func(key string) bool {
+		return slices.ContainsFunc(twice, func(c prov.Clash) bool { return c.Key == key })
+	}), err
 }
 
 // convTwice is the keys that a block of a file gives with two different values.

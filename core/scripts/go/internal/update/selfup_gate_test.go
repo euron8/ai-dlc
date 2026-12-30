@@ -32,10 +32,55 @@ func selfupAnchorText(ids ...string) string {
 	return text
 }
 
-// selfupWorldMake lays down release 1.0.0 with one tool file at "one", in both.
-func selfupWorldMake(t *testing.T) *selfupWorld {
+// selfupHeld is what a prepared world knows of itself beside its files.
+type selfupHeld struct {
+	v                       []string
+	head, on, release, line string
+}
+
+// The two prepared worlds: at release 1.0.0 with one tool file at "one", in both repositories; and the same with a release 1.1.0 that has it at "two".
+var (
+	selfupFirstHeld, selfupNextHeld selfupHeld
+
+	selfupFirstMade = selfupPrepared(&selfupFirstHeld, func(*selfupWorld) {})
+	selfupNextMade  = selfupPrepared(&selfupNextHeld, func(x *selfupWorld) { x.release("1.1.0", map[string]string{selfupTool: "two\n"}) })
+)
+
+// selfupPrepared is a world made once in this process, the project and, in the place "releases", the releases.
+func selfupPrepared(h *selfupHeld, more func(*selfupWorld)) *basetest.Prepared {
+	return basetest.Prepare(func(m *basetest.Making) error {
+		releases := m.World
+		releases.Root = m.Place("releases")
+		t := preparing{}
+		mine, dist := selfupRepoOver(t, m.World, m.Control), selfupRepoOver(t, releases, m.Control)
+		mine.git("init", "-q", "-b", "main", releases.Root)
+		x := selfupWorldFill(mine, dist)
+		more(x)
+		*h = selfupHeld{slices.Clone(x.v), x.head, x.on, x.dist.head, x.dist.on}
+		return nil
+	}, basetest.Installed())
+}
+
+// selfupWorldCopy is a copy of the world with release 1.1.0, for a test in which git changes neither repository.
+func selfupWorldCopy(t *testing.T) *selfupWorld {
 	t.Helper()
-	return selfupWorldFill(selfupRepoOn(t), selfupRepoOn(t))
+	w, c, places := selfupNextMade.Copy(t)
+	return selfupWorldOver(t, w, c, places, &selfupNextHeld)
+}
+
+// selfupWorldToChange is a copy of a prepared world for a test that then adds releases with git.
+func selfupWorldToChange(t *testing.T, made *basetest.Prepared, h *selfupHeld, why basetest.WhyChange) *selfupWorld {
+	t.Helper()
+	w, c, places := made.CopyToChange(t, why)
+	return selfupWorldOver(t, w, c, places, h)
+}
+
+func selfupWorldOver(t *testing.T, w base.World, c *basetest.Control, places basetest.Places, h *selfupHeld) *selfupWorld {
+	releases := w
+	releases.Root = places["releases"]
+	mine, dist := selfupRepoOver(t, w, c), selfupRepoOver(t, releases, c)
+	mine.head, mine.on, dist.head, dist.on = h.head, h.on, h.release, h.line
+	return selfupWorldOn(mine, dist, slices.Clone(h.v))
 }
 
 func selfupWorldFill(mine, releases *selfupRepo) *selfupWorld {
@@ -135,8 +180,8 @@ func (x *selfupWorld) place(core string) string {
 
 func TestSelfupGateClean(t *testing.T) {
 	basetest.Beside(t)
-	x := selfupWorldMake(t)
-	theirs := x.release("1.1.0", map[string]string{selfupTool: "two\n"})
+	x := selfupWorldCopy(t)
+	theirs := x.v[1]
 	a := x.gate()
 	if a.Outcome != SelfupOK || len(a.Rows) != 1 || a.SafeStop != "" || a.Carried != nil {
 		t.Fatalf("%+v", a)
@@ -171,7 +216,7 @@ func TestSelfupGateClean(t *testing.T) {
 
 func TestSelfupGateCarries(t *testing.T) {
 	basetest.Beside(t)
-	x := selfupWorldMake(t)
+	x := selfupWorldToChange(t, selfupFirstMade, &selfupFirstHeld, basetest.OnlyThisTest)
 	x.put(x.place(selfupTool), "mine\n")
 	x.release("1.1.0", map[string]string{selfupTool: "two\n", selfupHookFile: "#!/bin/sh\n:\n"})
 	a := x.gate()
@@ -187,8 +232,7 @@ func TestSelfupGateCarries(t *testing.T) {
 func TestSelfupGateUndecided(t *testing.T) {
 	basetest.Beside(t)
 	bad := errors.New("broken")
-	x := selfupWorldMake(t)
-	x.release("1.1.0", map[string]string{selfupTool: "two\n"})
+	x := selfupWorldCopy(t)
 	again := x.keep(x.w.Root)
 	for name, k := range map[string]struct {
 		spoil func(*selfupWorld)
@@ -245,8 +289,7 @@ func TestSelfupGateUndecided(t *testing.T) {
 
 func TestSelfupGateLayout(t *testing.T) {
 	basetest.Beside(t)
-	x := selfupWorldMake(t)
-	x.release("1.1.0", map[string]string{selfupTool: "two\n"})
+	x := selfupWorldCopy(t)
 	x.put("inner/file", "x")
 	a, err := selfupGate(x.w, x.ask, SelfupRange{Base: x.v[0], Theirs: x.v[1], Consumer: filepath.Join(x.w.Root, "inner")})
 	if err != nil || a.Outcome != SelfupUndecided || !strings.Contains(selfupShown(a), "UNSUPPORTED LAYOUT") {
@@ -256,8 +299,8 @@ func TestSelfupGateLayout(t *testing.T) {
 
 func TestSelfupGateDefers(t *testing.T) {
 	basetest.Beside(t)
-	x := selfupWorldMake(t)
-	clean := x.release("1.1.0", map[string]string{selfupTool: "two\n"})
+	x := selfupWorldToChange(t, selfupNextMade, &selfupNextHeld, basetest.OnlyThisTest)
+	clean := x.v[1]
 	x.release("1.2.0", map[string]string{selfupGateFile: selfupAnchorText("a", "b")})
 	x.release("1.3.0", nil)
 	x.safe[x.v[3]] = IncomingVerdict{Outcome: IncomingEdited, Paths: []string{"scripts/ai-dlc/go/x.go"}, Detail: "put it back"}
@@ -291,7 +334,7 @@ func TestSelfupGateDefers(t *testing.T) {
 
 func TestSelfupSafeStop(t *testing.T) {
 	basetest.Beside(t)
-	x := selfupWorldMake(t)
+	x := selfupWorldToChange(t, selfupNextMade, &selfupNextHeld, basetest.BetweenRuns)
 	run := func() (string, error) {
 		d, stopped := selfupOpen(x.w, x.ask, SelfupRange{Dist: x.dist.w.Root, Base: x.v[0], Theirs: x.v[len(x.v)-1], Consumer: x.w.Root}, (*selfupDesk).cutShort)
 		if stopped != nil {
@@ -303,7 +346,6 @@ func TestSelfupSafeStop(t *testing.T) {
 		}
 		return d.safeStop()
 	}
-	x.release("1.1.0", map[string]string{selfupTool: "two\n"})
 	if stop, err := run(); stop != "" || err != nil {
 		t.Errorf("no release between: %q %v", stop, err)
 	}
@@ -353,8 +395,7 @@ func TestSelfupSafeStop(t *testing.T) {
 
 func TestSelfupGateVerbExits(t *testing.T) {
 	basetest.Beside(t)
-	x := selfupWorldMake(t)
-	x.release("1.1.0", map[string]string{selfupTool: "two\n"})
+	x := selfupWorldCopy(t)
 	args := []string{x.v[0], x.v[1], x.w.Root}
 	r := selfupGateWith(x.w, x.ask, args)
 	if r.Exit != 0 || r.Values["outcome"] != SelfupOK || r.Values["record"] == "" || !strings.HasPrefix(x.c.Stdout(), selfupRowOK+"\t-\t") {

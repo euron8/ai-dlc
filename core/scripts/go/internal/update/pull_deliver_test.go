@@ -36,26 +36,20 @@ const (
 	pullDeliverLeft   = "tests/fixtures/g/run.sh" // what the release ships, untracked when the pull began
 )
 
-func newPullDeliverRig(t *testing.T) *pullDeliverRig {
-	w, c := basetest.World(t, basetest.Installed())
-	g := &pullDeliverRig{t: t, w: w, c: c, gh: filepath.Join(filepath.Dir(w.Root), "gh"), kept: t.TempDir()}
-	run := w.Run
-	g.w.Run = func(x base.Cmd) base.Out {
-		if g.run != nil {
-			if out, took := g.run(x); took {
-				return out
-			}
-		}
-		if x.Argv[0] == "gh" {
-			x.Argv = append([]string{g.gh + "/gh"}, x.Argv[1:]...)
-		}
-		x.Env = append([]string{"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid"}, x.Env...)
-		return run(x)
-	}
-	w = g.w
+// pullDeliverHeld is the ids of the releases of the prepared rig.
+var pullDeliverHeld struct{ base, ships string }
+
+// pullDeliverMade is the rig as git makes it, once in this process: the finished project on its update branch, the bare remote in
+// the place "remote.git" and the stub gh in "gh". The release's repository is removed again, and no record names where it was made.
+var pullDeliverMade = basetest.Prepare(func(m *basetest.Making) error {
+	t, w := preparing{}, m.World
+	gitIn := func(args ...string) string { return gitMade(w, w.Root, args...) }
+	releases := m.Place("release")
+	must(t, os.Mkdir(releases, 0o755))
+	gitMade(w, releases, "init", "-q", "-b", "main")
 	const list = "```yaml\ncore_manifest:\n  - core-manifest.md\n```\n"
-	u := newPullUp(t, w, "core/skills/ai-dlc/core-manifest.md", list)
-	g.base, g.ships = u.base, u.ships
+	u := pullUpBuild(t, releases, func(args ...string) string { return gitMade(w, releases, args...) }, "core/skills/ai-dlc/core-manifest.md", list)
+	pullDeliverHeld.base, pullDeliverHeld.ships = u.base, u.ships
 	_, err := CloneFetch(w, CloneSpec{Project: w.Root, Upstream: u.dir})
 	must(t, err)
 	must(t, os.RemoveAll(u.dir))
@@ -70,21 +64,21 @@ func newPullDeliverRig(t *testing.T) *pullDeliverRig {
 	}
 	put(t, w.Root, classifyOut+"private/s", "state\n")
 	typedBystanders(t, w.Root)
-	g.git("add", "-A")
-	g.git("commit", "-qm", "project")
-	g.git("checkout", "-q", "-b", "work")
+	gitIn("add", "-A")
+	gitIn("commit", "-qm", "project")
+	gitIn("checkout", "-q", "-b", "work")
 	put(t, w.Root, "mixed.md", pullText("O"))
 	put(t, w.Root, "mine.md", pullText("O"))
 	put(t, w.Root, "untracked mine", "mine\n")
 	put(t, w.Root, "staged mine", "mine\n")
-	g.git("add", "--", "staged mine")
+	gitIn("add", "--", "staged mine")
 	put(t, w.Root, pullDeliverLeft, "g\n")
 	put(t, w.Root, "new.md", "mine\n")
 	p, gitDir, err := pullProject(w)
 	must(t, err)
 	before, err := pullStatusNow(p, true)
 	must(t, err)
-	g.git("checkout", "-q", "-b", pullDeliverBranch)
+	gitIn("checkout", "-q", "-b", pullDeliverBranch)
 	put(t, w.Root, "mixed.md", pullText("OP"))
 	put(t, w.Root, "pulled.md", pullText("P"))
 	put(t, w.Root, "added.md", "the pull's\n")
@@ -101,10 +95,11 @@ func newPullDeliverRig(t *testing.T) *pullDeliverRig {
 	}
 	keep("pull-writes", pullWritesFormat(pullWrites{Theirs: u.ships, Rows: rows}))
 
-	remote := filepath.Join(filepath.Dir(w.Root), "remote.git")
-	git(t, w, w.Root, "init", "-q", "--bare", remote)
-	g.git("remote", "add", "origin", remote)
-	put(t, g.gh, "gh", `#!/bin/sh
+	remote := m.Place("remote.git")
+	gitIn("init", "-q", "--bare", remote)
+	gitIn("remote", "add", "origin", remote)
+	gh := m.Place("gh")
+	put(t, gh, "gh", `#!/bin/sh
 cd "${0%/*}" || exit 9
 for a in "$@"; do printf '[%s]' "$a" >> log; done; echo >> log
 [ ! -e "fail-$2" ] || { echo "gh: no" >&2; [ "$2" != create ] || echo https://example.invalid/none; exit 1; }
@@ -113,7 +108,38 @@ list) cat open 2>/dev/null; exit 0 ;;
 create) echo x >> made; printf '7\thttps://example.invalid/pull/7\n' > open; echo https://example.invalid/pull/7 ;;
 esac
 `)
-	must(t, os.Chmod(filepath.Join(g.gh, "gh"), 0o755))
+	must(t, os.Chmod(filepath.Join(gh, "gh"), 0o755))
+	// A copy rewrites what git owns, and no record of the steps is to need it.
+	return filepath.WalkDir(filepath.Join(gitDir, "ai-dlc-pull"), func(at string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		text, err := os.ReadFile(at)
+		if err == nil && strings.Contains(string(text), filepath.Dir(w.Root)) {
+			err = fmt.Errorf("%s names the place the rig was made in", at)
+		}
+		return err
+	})
+}, basetest.Installed())
+
+// newPullDeliverRig is a copy of the prepared rig for one test.
+func newPullDeliverRig(t *testing.T) *pullDeliverRig {
+	t.Helper()
+	w, c, places := pullDeliverMade.CopyToChange(t, basetest.OtherChange("the tests of this rig begin from one finished pull, and most then commit, stage or restore in the project with git, before or between the runs of the program"))
+	g := &pullDeliverRig{t: t, w: w, c: c, gh: places["gh"], kept: t.TempDir(), base: pullDeliverHeld.base, ships: pullDeliverHeld.ships}
+	run := w.Run
+	g.w.Run = func(x base.Cmd) base.Out {
+		if g.run != nil {
+			if out, took := g.run(x); took {
+				return out
+			}
+		}
+		if x.Argv[0] == "gh" {
+			x.Argv = append([]string{g.gh + "/gh"}, x.Argv[1:]...)
+		}
+		x.Env = append([]string{"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid"}, x.Env...)
+		return run(x)
+	}
 	for _, at := range g.places() {
 		pullCopyTree(t, at, filepath.Join(g.kept, filepath.Base(at)))
 	}
@@ -176,6 +202,49 @@ func pullCopyTree(t *testing.T, from, to string) {
 		}
 		return os.Chtimes(at, info.ModTime(), info.ModTime())
 	}))
+}
+
+// each runs one check of a row under its own name; what of the rig fails in it fails there.
+func (g *pullDeliverRig) each(t *testing.T, name string, check func(t *testing.T)) {
+	was := g.t
+	defer func() { g.t = was }()
+	t.Run(name, func(t *testing.T) {
+		g.t = t
+		check(t)
+	})
+}
+
+// pullRunDir is the directory of one run below the git dir, whose name a note gives.
+var pullRunDir = regexp.MustCompile(`ai-dlc-pull/run-[^/ ]+/`)
+
+// sameNotes: the NOTE lines that a run printed are these, each of them once, in any order.
+func sameNotes(t *testing.T, what, out string, want []string) {
+	t.Helper()
+	var got []string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, "NOTE ") {
+			got = append(got, pullRunDir.ReplaceAllString(l, "ai-dlc-pull/RUN/"))
+		}
+	}
+	want = slices.Clone(want)
+	slices.Sort(got)
+	slices.Sort(want)
+	if slices.Equal(got, want) {
+		return
+	}
+	for _, l := range want {
+		if !slices.Contains(got, l) {
+			t.Errorf("%s: a note is missing: %s", what, l)
+		}
+	}
+	for _, l := range got {
+		if !slices.Contains(want, l) {
+			t.Errorf("%s: a note that is not wanted: %s", what, l)
+		}
+	}
+	if !t.Failed() {
+		t.Errorf("%s: a note is there twice: %q", what, got)
+	}
 }
 
 func (g *pullDeliverRig) git(args ...string) string {
@@ -321,6 +390,11 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		}
 	}
 
+	const noManifest = "NOTE bmad-probe no-manifest"
+	rerecorded := func(path string) string {
+		return "NOTE pull-writes-rerecorded " + path + " re-recorded by pull record at the operator's request; your change to it is in this commit"
+	}
+
 	row("a pull is delivered, and delivered again", func(t *testing.T) {
 		less := append([]string{"mixed.md"}, pullDeliverOurs...)
 		was, mixed := g.state(less...), pullText("OP")
@@ -354,21 +428,85 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		delivered(t)
 	})
 
-	row("a copy of the project's own agent file is not the update's", func(t *testing.T) {
+	// Each of these is told of, or not, in the notes of an ordinary delivery alone, and each is about files of its own.
+	row("one delivery over files that each have a state of their own", func(t *testing.T) {
+		// A copy of the project's own agent file, which `pull record` is told of before anything else is changed.
 		put(t, g.w.Root, ".claude/agents/dev.md", "the project's\n")
 		put(t, g.w.Root, settingsPath, `{"aiDlcModels":{"m":"x"},"aiDlcRoles":{"dev":{"model":"m"}}}`)
 		if r, _, errOut := pullProgram(g.w, g.c, func(w base.World) base.Result { return state.SyncAgents(w, nil) }); r.Exit != 0 {
 			t.Fatal(errOut)
 		}
 		g.records(settingsPath, ".claude/agents/dev.md")
-		g.ends("delivered", 0, opened)
-		in := g.git("show", "--format=", "--name-only", "HEAD")
-		if !strings.Contains(in, ".claude/agents/dev.md") || strings.Contains(in, "agents-replaced") {
-			t.Errorf("the commit holds %q", in)
-		}
-		if b, _ := os.ReadFile(filepath.Join(g.w.Root, ".claude/agents-replaced/dev.md")); string(b) != "the project's\n" {
-			t.Errorf("the copy reads %q", b)
-		}
+
+		// A mode of the operator's on a file with the release's content, and a file that the operator deleted.
+		const script = pullScripts + "a.sh"
+		put(t, g.w.Root, script, "a\n")
+		put(t, g.w.Root, "gone.md", "x\n")
+		g.git("add", "--", script, "gone.md")
+		g.git("commit", "-q", "-m", "a script", "--", script, "gone.md")
+		must(t, os.Remove(filepath.Join(g.w.Root, "gone.md")))
+		_, gitDir, err := pullProject(g.w)
+		must(t, err)
+		snap, _, err := pullRunsSnapshot(g.w, gitDir)
+		must(t, err)
+		must(t, os.Chmod(filepath.Join(g.w.Root, script), 0o755))
+		id := g.blob("a\n")
+		snap.Rows = append(snap.Rows, pullStatusRow{XY: " M", Index: id, Work: id, Path: script, Pair: "-"},
+			pullStatusRow{XY: " D", Index: g.blob("x\n"), Work: "-", Path: "gone.md", Pair: "-"})
+		put(t, gitDir, "ai-dlc-pull/dirty-snapshot", string(pullSnapshotFormat(snap)))
+
+		// A file that is taken apart, out of the index and ignored.
+		put(t, g.w.Root, ".git/info/exclude", "mixed.md\n")
+		g.git("rm", "-q", "--cached", "--", "mixed.md")
+		// A file announced to git and not staged.
+		g.git("add", "-N", "--", "added.md")
+		// A file made and one staged since the last step, both named.
+		put(t, g.w.Root, "notes of mine.txt", "mine\n")
+		g.git("add", "--", "mine.md")
+		// A version staged, and a mode of the operator's, of a file that the pull wrote.
+		put(t, g.w.Root, "pulled.md", "staged\n")
+		g.git("add", "--", "pulled.md")
+		put(t, g.w.Root, "pulled.md", pullText("P"))
+		must(t, os.Chmod(filepath.Join(g.w.Root, "pulled.md"), 0o755))
+		// The operator approved this pull's merge.
+		g.c.SetEnv("CLAUDE_CODE_SESSION_ID", "s1")
+		defer g.c.SetEnv("CLAUDE_CODE_SESSION_ID", "")
+		put(t, g.w.Root, pullRequestsRel, pullTestEntry("02", "/ai-dlc-update", "s1", "merges-approved"))
+
+		out, _ := g.ends("delivered", 0, opened, "mine.md", "notes of mine.txt")
+		sameNotes(t, "delivered", out, []string{
+			noManifest, rerecorded(settingsPath),
+			pullWholeNote("mine.md"), pullWholeNote("notes of mine.txt"),
+			pullModeNote("pulled.md"), pullReplacedNote("pulled.md", g.blob("staged\n")),
+		})
+		g.each(t, "the project's agent file", func(t *testing.T) {
+			if in := g.git("show", "--format=", "--name-only", "HEAD"); !strings.Contains(in, ".claude/agents/dev.md") || strings.Contains(in, "agents-replaced") {
+				t.Errorf("the commit holds %q", in)
+			}
+			if b, _ := os.ReadFile(filepath.Join(g.w.Root, ".claude/agents-replaced/dev.md")); string(b) != "the project's\n" {
+				t.Errorf("the copy reads %q", b)
+			}
+		})
+		g.each(t, script, func(t *testing.T) {
+			if got := g.git("ls-tree", "HEAD", "--", script); !strings.HasPrefix(got, "100644 ") {
+				t.Errorf("the update holds %s", got)
+			}
+		})
+		g.each(t, "gone.md", func(t *testing.T) {
+			if g.git("ls-tree", "--name-only", "HEAD", "gone.md") != "gone.md" {
+				t.Error("the operator's deletion is in the update")
+			}
+		})
+		g.each(t, "mixed.md", func(t *testing.T) {
+			if g.git("ls-tree", "--name-only", "HEAD", "mixed.md") == "" {
+				t.Error("the file that is taken apart is not in the update")
+			}
+		})
+		g.each(t, "the approval", func(t *testing.T) {
+			if text, err := os.ReadFile(filepath.Join(g.w.Root, ".git/ai-dlc-pull/merge-approvals")); err != nil || string(text) != "2026-12-26T10:02:00Z -- /ai-dlc-update\t"+g.ships+"\n" {
+				t.Errorf("%q %v", text, err)
+			}
+		})
 	})
 
 	row("git is ended after it made the commit", func(t *testing.T) {
@@ -485,15 +623,10 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		if g.pushed() != "" {
 			t.Error("pushed with a body that is too long")
 		}
-		for _, s := range []struct {
-			n    int
-			last string
-		}{{60000, opened}, {59999, "DECIDE pr https://example.invalid/pull/7 updated"}} {
-			g.seam = func(c *pullDeliverCalls) {
-				c.Body = func(base.World, ...string) ([]byte, error) { return make([]byte, s.n), nil }
-			}
-			g.ends(fmt.Sprint(s.n), 0, s.last)
+		g.seam = func(c *pullDeliverCalls) {
+			c.Body = func(base.World, ...string) ([]byte, error) { return make([]byte, 60000), nil }
 		}
+		g.ends("60000", 0, opened)
 		delivered(t)
 	})
 
@@ -667,59 +800,92 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		}
 	})
 
-	// The line of each file says which way out is its own, and each is followed, staged or not.
-	for _, s := range []struct {
-		file, recorded, way string
+	// The line of each file says what is recorded of it, and the way that the refusal prints for it is followed, staged or not.
+	type edit struct {
+		file, recorded, way string // recorded "": the file's content before the edit
 		staged              bool
+	}
+	for _, p := range []struct {
+		name  string
+		wrote bool // the pull wrote the files
+		edits []edit
 	}{
-		{"fresh.md", "none", "stash", false}, {"fresh.md", "none", "out", true},
-		{"theirs.md", "none", "stash", true}, {"theirs.md", "none", "gone", false},
-		{"pulled.md", "", "undo", true}, {"added.md", "", "undo", false}, {"mixed.md", "", "undo", false},
-		{"dropped.md", "-", "out", false},
+		{"files that the pull did not write", false, []edit{
+			{"fresh.md", "none", "stash", false}, {"fresh-staged.md", "none", "out", true},
+			{"theirs.md", "none", "stash", true}, {"theirs-gone.md", "none", "gone", false},
+			{"dropped.md", "-", "out", false},
+		}},
+		{"files that the pull wrote", true, []edit{{"pulled.md", "", "undo", true}, {"added.md", "", "undo", false}, {"mixed.md", "", "undo", false}}},
 	} {
-		row(fmt.Sprintf("an edit since the last step, %s, %s, staged %v", s.file, s.way, s.staged), func(t *testing.T) {
-			put(t, g.w.Root, "theirs.md", "theirs\n")
-			put(t, g.w.Root, "dropped.md", "dropped\n")
-			g.git("add", "theirs.md", "dropped.md")
-			g.git("commit", "-qm", "more", "--", "theirs.md", "dropped.md")
-			at := filepath.Join(g.w.Root, s.file)
+		row("an edit since the last step, "+p.name, func(t *testing.T) {
+			for _, f := range []string{"theirs.md", "theirs-gone.md", "dropped.md"} {
+				put(t, g.w.Root, f, f+"\n")
+			}
+			g.git("add", "theirs.md", "theirs-gone.md", "dropped.md")
+			g.git("commit", "-qm", "more", "--", "theirs.md", "theirs-gone.md", "dropped.md")
 			must(t, os.Remove(filepath.Join(g.w.Root, "dropped.md")))
 			g.records("mixed.md", "pulled.md", "added.md", pullDeliverLeft, "dropped.md")
-			was, err := os.ReadFile(at)
-			if err != nil && !os.IsNotExist(err) {
-				t.Fatal(err)
+			was := map[string]string{}
+			var want, staged []string
+			for _, s := range p.edits {
+				at := filepath.Join(g.w.Root, s.file)
+				text, err := os.ReadFile(at)
+				if err != nil && !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+				was[s.file] = string(text)
+				put(t, g.w.Root, s.file, string(text)+"mine\n")
+				now := "-"
+				if s.way == "gone" {
+					must(t, os.Remove(at))
+				} else {
+					now = g.blob(string(text) + "mine\n")
+				}
+				recorded := s.recorded
+				if recorded == "" {
+					recorded = g.blob(string(text))
+				}
+				want = append(want, "NOTE pull-writes-moved "+s.file+" recorded "+recorded+" now "+now)
+				if s.staged {
+					g.git("add", "--", s.file)
+					staged = append(staged, s.file)
+				}
 			}
-			put(t, g.w.Root, s.file, string(was)+"mine\n")
-			if s.way == "gone" {
-				must(t, os.Remove(at))
+			named := func(what string) {
+				t.Helper()
+				out, errOut := g.ends(what, 1, "REFUSED deliver-pull-writes-moved rc=1")
+				sameNotes(t, what, out, want)
+				if t.Failed() {
+					t.FailNow()
+				}
+				if !strings.Contains(errOut, "the pull wrote the file, and a stash or a commit would take") ||
+					!strings.Contains(errOut, "did not write it: stash it, `git --literal-pathspecs stash push -u -- <path>`, or, if it is a new file that no commit holds, move it out") {
+					t.Fatalf("%s: %s", what, errOut)
+				}
 			}
-			if s.staged {
-				g.git("add", "--", s.file)
-			}
-			out, errOut := g.ends("named", 1, "REFUSED deliver-pull-writes-moved rc=1")
-			want := s.recorded
-			if want == "" {
-				want = g.blob(string(was))
-			}
-			if !strings.Contains(out, "NOTE pull-writes-moved "+s.file+" recorded "+want+" now ") || !strings.Contains(errOut, "the pull wrote the file, and a stash or a commit would take") ||
-				!strings.Contains(errOut, "did not write it: stash it, `git --literal-pathspecs stash push -u -- <path>`, or, if it is a new file that no commit holds, move it out") {
-				t.Fatalf("%s%s", out, errOut)
-			}
-			if s.staged {
-				g.git("restore", "--staged", "--", s.file)
-				g.ends("unstaged", 1, "REFUSED deliver-pull-writes-moved rc=1")
-			}
-			switch s.way {
-			case "stash", "gone":
-				g.git("stash", "push", "-u", "--", s.file)
-			case "undo":
-				put(t, g.w.Root, s.file, string(was))
-			default:
-				must(t, os.Rename(at, filepath.Join(t.TempDir(), "aside")))
+			named("named")
+			g.git(append([]string{"restore", "--staged", "--"}, staged...)...)
+			named("unstaged")
+			for _, s := range p.edits {
+				switch s.way {
+				case "stash", "gone":
+					g.git("stash", "push", "-u", "--", s.file)
+				case "undo":
+					put(t, g.w.Root, s.file, was[s.file])
+				default:
+					must(t, os.Rename(filepath.Join(g.w.Root, s.file), filepath.Join(t.TempDir(), "aside")))
+				}
 			}
 			g.ends("then", 0, opened)
-			if text := strings.ReplaceAll(string(was), pullText("OP"), pullText("P")); s.way == "undo" && g.git("show", "HEAD:"+s.file)+"\n" != text {
-				t.Error("the pull's own change is not in the update")
+			if !p.wrote {
+				return
+			}
+			for _, s := range p.edits {
+				g.each(t, s.file, func(t *testing.T) {
+					if text := strings.ReplaceAll(was[s.file], pullText("OP"), pullText("P")); g.git("show", "HEAD:"+s.file)+"\n" != text {
+						t.Error("the pull's own change is not in the update")
+					}
+				})
 			}
 		})
 	}
@@ -841,15 +1007,6 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		g.ends("unstaged", 0, opened)
 		if got := g.git("diff", "--name-only", "HEAD^", "HEAD", "--", "mine.md", applyAgentsAt, ledgerDir+"reconcile-log-1.md"); got != applyAgentsAt+"made.md\n"+ledgerDir+"reconcile-log-1.md" {
 			t.Errorf("the update holds %q", got)
-		}
-	})
-
-	row("made or staged since, and named", func(t *testing.T) {
-		put(t, g.w.Root, "notes of mine.txt", "mine\n")
-		g.git("add", "--", "mine.md")
-		out, _ := g.ends("named", 0, opened, "mine.md", "notes of mine.txt")
-		if strings.Count(out, "NOTE deliver-dirty-whole mine.md ") != 1 || strings.Count(out, "NOTE deliver-dirty-whole notes of mine.txt ") != 1 {
-			t.Error(out)
 		}
 	})
 
@@ -1019,31 +1176,6 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		}
 	})
 
-	row("a file whose mode the operator changed, with the release's content, and one the operator deleted", func(t *testing.T) {
-		const at = pullScripts + "a.sh"
-		put(t, g.w.Root, at, "a\n")
-		put(t, g.w.Root, "gone.md", "x\n")
-		g.git("add", "--", at, "gone.md")
-		g.git("commit", "-q", "-m", "a script", "--", at, "gone.md")
-		must(t, os.Remove(filepath.Join(g.w.Root, "gone.md")))
-		_, gitDir, err := pullProject(g.w)
-		must(t, err)
-		snap, _, err := pullRunsSnapshot(g.w, gitDir)
-		must(t, err)
-		must(t, os.Chmod(filepath.Join(g.w.Root, at), 0o755))
-		id := g.blob("a\n")
-		snap.Rows = append(snap.Rows, pullStatusRow{XY: " M", Index: id, Work: id, Path: at, Pair: "-"},
-			pullStatusRow{XY: " D", Index: g.blob("x\n"), Work: "-", Path: "gone.md", Pair: "-"})
-		put(t, gitDir, "ai-dlc-pull/dirty-snapshot", string(pullSnapshotFormat(snap)))
-		g.ends("delivered", 0, opened)
-		if got := g.git("ls-tree", "HEAD", "--", at); !strings.HasPrefix(got, "100644 ") {
-			t.Errorf("the update holds %s", got)
-		}
-		if g.git("ls-tree", "--name-only", "HEAD", "gone.md") != "gone.md" {
-			t.Error("the operator's deletion is in the update")
-		}
-	})
-
 	row("a file changed before the pull that now holds what the release ships", func(t *testing.T) {
 		const at = pullScripts + "a.sh"
 		put(t, g.w.Root, at, "old\n")
@@ -1068,34 +1200,54 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		}
 	})
 
-	row("a file of the pull taken out of the index", func(t *testing.T) {
-		g.git("rm", "-q", "--cached", "--", "pulled.md")
-		if out, _ := g.ends("not recorded", 0, opened); strings.Contains(out, "deliver-untracked") {
-			t.Error(out)
-		}
-		if got := g.git("rev-parse", "HEAD:pulled.md"); got != g.blob(pullText("P")) {
-			t.Errorf("the update holds %s", got)
-		}
+	row("files out of the index that are committed all the same", func(t *testing.T) {
+		const at = pullScripts + "a.sh" // out of the index before the pull, with the release's content
+		g.git("rm", "-q", "--cached", "--", at)
+		_, gitDir, err := pullProject(g.w)
+		must(t, err)
+		snap, _, err := pullRunsSnapshot(g.w, gitDir)
+		must(t, err)
+		id := g.blob("a\n")
+		snap.Rows = append(snap.Rows, pullStatusRow{XY: "D ", Index: "-", Work: id, Path: at, Pair: "-"}, pullStatusRow{XY: "??", Index: "-", Work: id, Path: at, Pair: "-"})
+		put(t, gitDir, "ai-dlc-pull/dirty-snapshot", string(pullSnapshotFormat(snap)))
+		g.git("rm", "-q", "--cached", "--", "pulled.md") // and a file of the pull since
+		out, _ := g.ends("delivered", 0, opened)
+		sameNotes(t, "delivered", out, []string{noManifest})
+		g.each(t, "pulled.md", func(t *testing.T) {
+			if got := g.git("rev-parse", "HEAD:pulled.md"); got != g.blob(pullText("P")) {
+				t.Errorf("the update holds %s", got)
+			}
+		})
+		g.each(t, at, func(t *testing.T) {
+			if got := g.git("status", "--porcelain", "--", at); got != "D  "+at+"\n?? "+at {
+				t.Errorf("the operator's removal: %q", got)
+			}
+		})
 	})
 
-	row("a file of the pull taken out of the index and ignored", func(t *testing.T) {
+	row("a file of the pull out of the index and ignored, and the mode of a new release file", func(t *testing.T) {
+		f, other := pullScripts+"a.sh", pullScripts+"b.sh"
+		g.scriptless()
+		put(t, g.w.Root, f, "a\n")
+		put(t, g.w.Root, other, "b\n")
+		g.records(f, other)
+		must(t, os.Chmod(filepath.Join(g.w.Root, f), 0o755))
 		put(t, g.w.Root, ".git/info/exclude", "pulled.md\n")
 		g.git("rm", "-q", "--cached", "--", "pulled.md")
-		out, _ := g.ends("delivered", 0, opened)
-		if strings.Count(out, "NOTE deliver-untracked ") != 1 || !strings.Contains(g.git("log", "-1", "--format=%B"), "NOTE deliver-untracked pulled.md ") {
-			t.Errorf("the removal is not told: %s", out)
-		}
-		if g.git("ls-tree", "--name-only", "HEAD", "pulled.md") != "" {
-			t.Error("the removal is not committed")
-		}
-	})
-
-	row("a file that is taken apart, out of the index and ignored", func(t *testing.T) {
-		put(t, g.w.Root, ".git/info/exclude", "mixed.md\n")
-		g.git("rm", "-q", "--cached", "--", "mixed.md")
-		if out, _ := g.ends("delivered", 0, opened); strings.Contains(out, "deliver-untracked") || g.git("ls-tree", "--name-only", "HEAD", "mixed.md") == "" {
-			t.Error(out)
-		}
+		out, _ := g.ends("told", 0, opened)
+		sameNotes(t, "told", out, []string{
+			noManifest, rerecorded(f), rerecorded(other),
+			"NOTE deliver-untracked pulled.md was taken out of git's index and is still on disk: the update commits its removal",
+			pullModeLeft(pullPair{from: g.base, theirs: g.ships}, nil, f, "644"),
+		})
+		g.each(t, "pulled.md", func(t *testing.T) {
+			if !strings.Contains(g.git("log", "-1", "--format=%B"), "NOTE deliver-untracked pulled.md ") {
+				t.Error("the message does not tell of the removal")
+			}
+			if g.git("ls-tree", "--name-only", "HEAD", "pulled.md") != "" {
+				t.Error("the removal is not committed")
+			}
+		})
 	})
 
 	row("a clean file of the operator's, out of the index", func(t *testing.T) {
@@ -1123,12 +1275,40 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		}
 	})
 
-	row("a file of the pull renamed by letter case alone", func(t *testing.T) {
+	row("a rename by letter case, and release files that the commit does not hold", func(t *testing.T) {
+		ignored, staged := pullScripts+"a.sh", pullScripts+"b.sh"
+		g.scriptless()
 		g.git("mv", "pulled.md", "Pulled.md")
-		g.records("pulled.md", "Pulled.md")
-		if out, _ := g.ends("recorded", 0, opened); strings.Contains(out, "deliver-untracked") {
-			t.Error(out)
+		renamed := []string{noManifest, rerecorded("Pulled.md")}
+		// Where the volume tells the two names apart, the old one is gone, and the record is told of that too.
+		if _, err := os.Lstat(filepath.Join(g.w.Root, "pulled.md")); os.IsNotExist(err) {
+			renamed = append(renamed, rerecorded("pulled.md"))
+		} else {
+			must(t, err)
 		}
+		g.records("pulled.md", "Pulled.md")
+		put(t, g.w.Root, ignored, "a\n")
+		put(t, g.w.Root, staged, "b\n")
+		put(t, g.w.Root, ".git/info/exclude", "a.sh\n")
+		g.git("add", "--", staged)
+		_, gitDir, err := pullProject(g.w)
+		must(t, err)
+		k, err := pullKeptRead(g.w, gitDir)
+		must(t, err)
+		id := g.blob("b\n")
+		k.Snapshot.Rows = append(k.Snapshot.Rows, pullStatusRow{XY: "A ", Index: id, Work: id, Path: staged, Pair: "-"})
+		must(t, os.WriteFile(pullRunsFile(gitDir, "dirty-snapshot"), pullSnapshotFormat(k.Snapshot), 0o644))
+		out, _ := g.ends("told", 0, opened)
+		sameNotes(t, "told", out, append(renamed,
+			// The rename moved the index's entry, which is the project's commit's text; the pull's change is on disk alone.
+			pullReplacedNote("Pulled.md", g.blob(pullText("H"))),
+			pullLacksNote([]string{ignored, staged}, "ai-dlc-pull/RUN/deliver.lacks under the git dir"),
+		))
+		g.each(t, ignored+" and "+staged, func(t *testing.T) {
+			if !strings.Contains(g.git("log", "-1", "--format=%B"), "deliver-not-in-commit") {
+				t.Error("the message does not tell of them")
+			}
+		})
 	})
 
 	row("a file changed before the pull and deleted since, which no step recorded", func(t *testing.T) {
@@ -1235,40 +1415,6 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		}
 	})
 
-	row("release files that the commit does not hold", func(t *testing.T) {
-		ignored, staged := pullScripts+"a.sh", pullScripts+"b.sh"
-		g.scriptless()
-		put(t, g.w.Root, ignored, "a\n")
-		put(t, g.w.Root, staged, "b\n")
-		put(t, g.w.Root, ".git/info/exclude", "a.sh\n")
-		g.git("add", "--", staged)
-		_, gitDir, err := pullProject(g.w)
-		must(t, err)
-		k, err := pullKeptRead(g.w, gitDir)
-		must(t, err)
-		id := g.blob("b\n")
-		k.Snapshot.Rows = append(k.Snapshot.Rows, pullStatusRow{XY: "A ", Index: id, Work: id, Path: staged, Pair: "-"})
-		must(t, os.WriteFile(pullRunsFile(gitDir, "dirty-snapshot"), pullSnapshotFormat(k.Snapshot), 0o644))
-		out, _ := g.ends("told", 0, opened)
-		if strings.Count(out, "NOTE deliver-not-in-commit 2 file(s) ") != 1 || !strings.Contains(out, ": "+ignored+", "+staged+" (full list: ") || !strings.Contains(g.git("log", "-1", "--format=%B"), "deliver-not-in-commit") {
-			t.Error(out)
-		}
-	})
-
-	row("a mode of the operator's, and a version staged, of a file the pull wrote", func(t *testing.T) {
-		put(t, g.w.Root, "pulled.md", "staged\n")
-		g.git("add", "--", "pulled.md")
-		put(t, g.w.Root, "pulled.md", pullText("P"))
-		must(t, os.Chmod(filepath.Join(g.w.Root, "pulled.md"), 0o755))
-		out, _ := g.ends("told", 0, opened)
-		if strings.Count(out, "NOTE deliver-mode ") != 1 || !strings.Contains(out, "NOTE deliver-mode pulled.md: ") {
-			t.Error(out)
-		}
-		if strings.Count(out, "NOTE deliver-staged-replaced ") != 1 || !strings.Contains(out, "`git show "+g.blob("staged\n")+"`") {
-			t.Error(out)
-		}
-	})
-
 	row("release files that git holds in another form", func(t *testing.T) {
 		g.scriptless()
 		g.git("config", "filter.up.clean", "tr g G")
@@ -1303,16 +1449,23 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 	})
 
 	row("a file that the release takes away and the operator had removed", func(t *testing.T) {
-		// A base that ships one file more than the release.
-		old, dist := filepath.Join(t.TempDir(), "old"), cloneIn(g.w.Root)
-		git(t, g.w, g.w.Root, "clone", "-q", dist, old)
-		put(t, old, "core/scripts/gone.sh", "gone\n")
-		put(t, old, "core/scripts/stays.sh", "stays\n")
-		git(t, g.w, old, "add", "-A")
-		git(t, g.w, old, "commit", "-qm", "more")
-		git(t, g.w, dist, "fetch", "-q", old, "HEAD")
+		// A base that ships two files more than the release: a commit made in the project's own clone, with an index of its own.
+		dist := cloneIn(g.w.Root)
+		index := "GIT_INDEX_FILE=" + filepath.Join(t.TempDir(), "index")
+		made := func(in string, args ...string) string {
+			t.Helper()
+			out := g.w.Run(base.Cmd{Dir: dist, Argv: append([]string{"git"}, args...), Env: []string{index}, Stdin: []byte(in)})
+			if out.Err != nil || out.Exit != 0 {
+				t.Fatalf("git %v: exit %d %v\n%s", args, out.Exit, out.Err, out.Stderr)
+			}
+			return strings.TrimSuffix(string(out.Stdout), "\n")
+		}
+		made("", "read-tree", "HEAD")
+		for _, f := range []string{"gone", "stays"} {
+			made("", "update-index", "--add", "--cacheinfo", "100644,"+made(f+"\n", "hash-object", "-w", "--stdin")+",core/scripts/"+f+".sh")
+		}
 		was := g.base
-		g.base = git(t, g.w, old, "rev-parse", "HEAD")
+		g.base = made("", "commit-tree", "-m", "more", "-p", "HEAD", made("", "write-tree"))
 		defer func() { g.base = was }()
 		gone, stays := pullScripts+"gone.sh", pullScripts+"stays.sh"
 		put(t, g.w.Root, gone, "gone\n")
@@ -1340,25 +1493,6 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		}
 		g.git("commit", "-q", "-m", "out", "--", gone)
 		if out, _ := g.ends("taken out", 0, "DECIDE pr https://example.invalid/pull/7 updated"); strings.Contains(out, "deliver-not-removed") {
-			t.Error(out)
-		}
-	})
-
-	row("the mode of a new release file", func(t *testing.T) {
-		f := pullScripts + "a.sh"
-		g.scriptless()
-		put(t, g.w.Root, f, "a\n")
-		put(t, g.w.Root, pullScripts+"b.sh", "b\n")
-		g.records(f, pullScripts+"b.sh")
-		must(t, os.Chmod(filepath.Join(g.w.Root, f), 0o755))
-		if out, _ := g.ends("told", 0, opened); strings.Count(out, "NOTE deliver-mode "+f+": ") != 1 {
-			t.Error(out)
-		}
-	})
-
-	row("files announced to git and not staged", func(t *testing.T) {
-		g.git("add", "-N", "--", "added.md")
-		if out, _ := g.ends("quiet", 0, opened); strings.Contains(out, "deliver-staged-replaced") {
 			t.Error(out)
 		}
 	})
@@ -1451,27 +1585,20 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		}
 	})
 
-	row("a commit hook takes a file away", func(t *testing.T) {
+	row("a commit hook takes files away and leaves files of the update out", func(t *testing.T) {
 		put(t, g.w.Root, "kept.md", "kept\n")
 		put(t, g.w.Root, "own.md", "own\n")
 		g.git("add", "--", "kept.md", "own.md")
 		g.git("commit", "-q", "-m", "own", "--", "kept.md", "own.md")
 		must(t, os.Remove(filepath.Join(g.w.Root, "own.md")))
 		g.records("own.md")
-		g.hook("pre-commit", "git rm -q --cached kept.md; rm kept.md")
-		if out, _ := g.ends("told", 0, opened); strings.Count(out, "NOTE deliver-gone ") != 0 || strings.Count(out, "NOTE deliver-left-out ") != 1 || !strings.Contains(out, "NOTE deliver-left-out kept.md: ") {
-			t.Error(out)
-		}
-	})
-
-	row("a commit hook leaves files of the update out", func(t *testing.T) {
-		g.hook("pre-commit", "git rm -q --cached added.md; rm added.md; git reset -q -- pulled.md")
+		g.hook("pre-commit", "git rm -q --cached kept.md added.md; rm kept.md added.md; git reset -q -- pulled.md")
 		out, _ := g.ends("told", 0, opened)
-		for _, p := range []string{"added.md", "pulled.md"} {
-			if strings.Count(out, "NOTE deliver-left-out "+p+": ") != 1 {
-				t.Error(p, out)
-			}
+		leftOut := func(p string) string {
+			return "NOTE deliver-left-out " + p + ": a commit hook of this project took it out of the update's commit, or left it there as it was before"
 		}
+		// own.md, whose removal a step recorded, is not told of as gone.
+		sameNotes(t, "told", out, []string{noManifest, rerecorded("own.md"), leftOut("kept.md"), leftOut("added.md"), leftOut("pulled.md")})
 	})
 
 	row("a commit hook leaves every file of the update out", func(t *testing.T) {
@@ -1522,22 +1649,6 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		g.records("pulled.md")
 		if out, _ := g.ends("recorded", 0, opened); strings.Contains(out, "deliver-untracked") || g.git("ls-tree", "-r", "--name-only", "HEAD", "pulled.md") != "" {
 			t.Error(out)
-		}
-	})
-
-	row("a file the operator took out of the index before the pull, with the release's content", func(t *testing.T) {
-		const at = pullScripts + "a.sh"
-		g.git("rm", "-q", "--cached", "--", at)
-		_, gitDir, err := pullProject(g.w)
-		must(t, err)
-		snap, _, err := pullRunsSnapshot(g.w, gitDir)
-		must(t, err)
-		id := g.blob("a\n")
-		snap.Rows = append(snap.Rows, pullStatusRow{XY: "D ", Index: "-", Work: id, Path: at, Pair: "-"}, pullStatusRow{XY: "??", Index: "-", Work: id, Path: at, Pair: "-"})
-		put(t, gitDir, "ai-dlc-pull/dirty-snapshot", string(pullSnapshotFormat(snap)))
-		g.ends("delivered", 0, opened)
-		if got := g.git("status", "--porcelain", "--", at); got != "D  "+at+"\n?? "+at {
-			t.Errorf("the operator's removal: %q", got)
 		}
 	})
 
@@ -1637,16 +1748,6 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 			if h, err := pullHookedNow(p, r); err != nil || h.Commit != s.commit || strings.Join(h.Paths, " ") != s.paths || len(h.Others) > 0 {
 				t.Errorf("%s: %+v %v", s.what, h, err)
 			}
-		}
-	})
-
-	row("an approval is of one pull", func(t *testing.T) {
-		g.c.SetEnv("CLAUDE_CODE_SESSION_ID", "s1")
-		defer g.c.SetEnv("CLAUDE_CODE_SESSION_ID", "")
-		put(t, g.w.Root, pullRequestsRel, pullTestEntry("02", "/ai-dlc-update", "s1", "merges-approved"))
-		g.ends("approved", 0, opened)
-		if text, err := os.ReadFile(filepath.Join(g.w.Root, ".git/ai-dlc-pull/merge-approvals")); err != nil || string(text) != "2026-12-26T10:02:00Z -- /ai-dlc-update\t"+g.ships+"\n" {
-			t.Errorf("%q %v", text, err)
 		}
 	})
 

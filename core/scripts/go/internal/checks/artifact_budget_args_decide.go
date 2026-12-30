@@ -120,7 +120,7 @@ func artifactBudgetCanHarden(name string) bool {
 type artifactBudgetRow struct {
 	Name   string
 	Tokens int64
-	Remedy string // what bounds this kind of artifact: rotate a log, trim the snapshot
+	Remedy string // what bounds this kind of artifact: rotate a log, prune the audit anchors, trim the snapshot
 }
 
 // artifactBudgetTable is the budget of every artifact the lead reads whole, in tokens. This is its one home.
@@ -130,9 +130,20 @@ func artifactBudgetTable() []artifactBudgetRow {
 		{"compaction-log.md", 10000, "rotate"},
 		{"pipeline-continuation-log.md", 10000, "rotate"},
 		{"context-mode-protection-log.md", 10000, "rotate"},
-		{"audit-anchors.md", 4000, "rotate"},
+		{"audit-anchors.md", 4000, "prune"},
 		{record.SnapshotName, 6000, "trim"},
 	}
+}
+
+// ArtifactBudgetRotated is the name of every artifact whose remedy is rotate, as the table holds them.
+func ArtifactBudgetRotated() []string {
+	var out []string
+	for _, r := range artifactBudgetTable() {
+		if r.Remedy == "rotate" {
+			out = append(out, r.Name)
+		}
+	}
+	return out
 }
 
 // artifactBudgetBacklogName is the pooled artifact that also records a breach of the pool.

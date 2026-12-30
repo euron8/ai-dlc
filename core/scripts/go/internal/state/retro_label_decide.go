@@ -140,12 +140,12 @@ func retroStatusToken(s string) string {
 	return t
 }
 
-// retroLabelFiles is what the label check reads. A history is nil when its file is not there.
+// retroLabelFiles is what the label check reads. A history has no key when its file is not there.
 type retroLabelFiles struct {
 	backlog, snapshot []byte
 	haveSnapshot      bool
-	histories         map[string][]byte // by file name
-	escalations       [][]byte          // each escalation file
+	histories         map[string]record.DecHistPlaces // by file name
+	escalations       [][]byte                        // each escalation file
 }
 
 const retroSnapshotItem = "pipeline-snapshot"
@@ -195,33 +195,41 @@ func retroLabelRows(f retroLabelFiles) []retroLabelRow {
 	return out
 }
 
-// histText is the text a line locator points at: the line, or the whole entry when the line is its heading. Each
-// line ends at its first NUL, as in the shell, and the runs of space are collapsed. It is "" for no such line and
-// for text that is not UTF-8.
-func (c retroLocale) histText(data []byte, line string) string {
-	lines := retroLines(string(data))
+// histText is the text a line locator points at: the line, or the whole entry when the line is its heading. A `## `
+// line in the body of a sound entry is no heading (record.DecHistPlaces.Heads): it is one line of the operator's
+// words, and the entry it stands in goes on past it. Each line ends at its first NUL, as in the shell, and the runs
+// of space are collapsed. It is "" for no such line and for text that is not UTF-8.
+func (c retroLocale) histText(h record.DecHistPlaces, line string) string {
+	lines := h.Lines()
 	line = strings.TrimLeft(line, "0")
 	if line == "" || len(line) > 9 || retroAtoi(line) > len(lines) {
 		return ""
 	}
-	at := retroAtoi(line) - 1
+	n := retroAtoi(line)
 	cut := func(l string) string {
 		l, _, _ = strings.Cut(l, "\x00")
 		return l
 	}
-	raw, text := lines[at], cut(lines[at])
-	if strings.HasPrefix(text, "## ") {
-		for _, l := range lines[at+1:] {
-			if strings.HasPrefix(l, "## ") {
-				break
-			}
-			raw, text = raw+"\n"+l, text+" "+cut(l)
+	raw, text := lines[n-1], cut(lines[n-1])
+	if h.Heads(n) {
+		for n++; n <= len(lines) && !h.Heads(n); n++ {
+			raw, text = raw+"\n"+lines[n-1], text+" "+cut(lines[n-1])
 		}
 	}
 	if !utf8.ValidString(raw) {
 		return ""
 	}
 	return strings.Join(strings.FieldsFunc(text, c.space), " ")
+}
+
+// retroHistHash: the history holds the hash on a line of its own outside the text of a message, in an entry or in none.
+func retroHistHash(h record.DecHistPlaces, sha string) bool {
+	for i, l := range h.Lines() {
+		if l == "- SHA256: "+sha && h.Place(i+1) == record.DecHistOutside {
+			return true
+		}
+	}
+	return false
 }
 
 // retroClosedLines are the lines that say when a decision was closed. The shell joins the files before it reads
@@ -265,14 +273,14 @@ func (c retroLocale) locatorHolds(f retroLabelFiles, loc string, quotes []string
 		return ok, why
 	}
 	name := loc[:strings.Index(loc, ".md")+len(".md")]
-	data := f.histories[name]
-	if data == nil {
+	h, there := f.histories[name]
+	if !there {
 		return false, "(no such file)"
 	}
 	if sha, found := strings.CutPrefix(loc[len(name):], " SHA256 "); found {
-		return retroHas(retroLines(string(data)), "- SHA256: "+sha), ""
+		return retroHistHash(h, sha), ""
 	}
-	text := c.histText(data, loc[len(name)+1:])
+	text := c.histText(h, loc[len(name)+1:])
 	return slices.ContainsFunc(quotes, func(q string) bool { return strings.Contains(text, q) }), ""
 }
 

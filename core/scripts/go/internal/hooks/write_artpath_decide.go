@@ -8,6 +8,8 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/checks"
+	"ai-dlc/internal/round"
+	"ai-dlc/internal/state"
 )
 
 // The rule: under a scan root the directory `s<N>` is the only place a path names its sprint, and a file name
@@ -112,100 +114,46 @@ func writeArtpathUnder(roots []string, rel string) bool {
 	return false
 }
 
-// writeArtpathJudge judges one project-relative path known to be under a scan root. blamed: its file name
-// carries the path's one sprint, and suggest is where the file belongs. ids are the names the project
-// declares not to be sprints. A path that names two different sprints is a person's to place.
-func writeArtpathJudge(rel string, ids []string) (suggest string, blamed bool) {
+// writeArtpathBlamed says whether the file NAME of a project-relative path under a scan root is what puts a sprint out of
+// its place: it carries a sprint, and the path names no second one. ids are the names the project declares not to be
+// sprints. A path that names two different sprints is a person's to place.
+func writeArtpathBlamed(rel string, ids []string) bool {
 	cut := strings.LastIndexByte(rel, '/')
 	if cut < 0 || !writeArtpathNamed(rel[cut+1:]) {
-		return "", false
+		return false
 	}
-	dir := rel[:cut]
-	name, restore := base.ArtifactMask(ids, rel[cut+1:])
-	if !base.SprintToken(name) {
-		return "", false
-	}
-	if checks.ArtpathSprints(ids, rel) > 1 {
-		return "", false
-	}
-	stripped, sprint := writeArtpathStrip(name)
-	stripped = restore(stripped)
-	for _, part := range strings.Split(dir, "/") {
-		if base.SprintSlot(part) && writeArtpathNumber(part[1:]) == writeArtpathNumber(sprint) {
-			return dir + "/" + stripped, true
-		}
-	}
-	return dir + "/s" + sprint + "/" + stripped, true
+	name, _ := base.ArtifactMask(ids, rel[cut+1:])
+	return base.SprintToken(name) && checks.ArtpathSprints(ids, rel) <= 1
 }
 
-// writeArtpathNumber is a sprint's digits without leading zeros.
-func writeArtpathNumber(digits string) string {
-	if n := strings.TrimLeft(digits, "0"); n != "" {
-		return n
-	}
-	return "0"
+// writeArtpathPlace is where a blamed file belongs, or why no place can be told. Beside a place, Why says what keeps
+// the file from being put there; it is "" when nothing does. Unread: the place is not known only because something could
+// not be read, so the file is reported again.
+type writeArtpathPlace struct {
+	Dest, Why string
+	Unread    bool
 }
 
-// writeArtpathStrip takes every sprint token out of a file name, with one of the dashes beside it, until none
-// is left, and gives the first one's digits. A name that was nothing but the token becomes `artifact`.
-func writeArtpathStrip(name string) (stripped, sprint string) {
-	stripped = name
-	for base.SprintToken(stripped) {
-		from, to, digits := writeArtpathToken(stripped)
-		if to == 0 {
-			break
-		}
-		if sprint == "" {
-			sprint = digits
-		}
-		switch {
-		case to < len(stripped) && stripped[to] == '-':
-			to++
-		case from > 0:
-			from--
-		}
-		stripped = stripped[:from] + stripped[to:]
+// writeArtpathPlaceOf asks the migration for the place. unread is why the areas or the ids could not be read.
+func writeArtpathPlaceOf(r state.SyncPathsRules, unread error, rel string, h state.SyncPathsHeader) writeArtpathPlace {
+	if unread != nil {
+		return writeArtpathPlace{Why: "what the project declares beside its scan roots could not be read: " + unread.Error(), Unread: true}
 	}
-	stem, ext := stripped, ""
-	if dot := strings.LastIndexByte(stripped, '.'); dot > 0 || dot == 0 && name[0] != '.' {
-		stem, ext = stripped[:dot], stripped[dot:]
+	a := state.SyncPathsDecide(r, rel, h)
+	if a.Rule == "" && a.Dest == "" {
+		a.Text = "`" + state.SyncArtifactPathsVerb + "` has no other place for it"
 	}
-	stem = strings.Trim(stem, "-")
-	for strings.Contains(stem, "--") {
-		stem = strings.ReplaceAll(stem, "--", "-")
-	}
-	if stem == "" || stem[0] == '.' && name[0] != '.' {
-		stem = "artifact" + stem
-	}
-	return stem + ext, sprint
+	return writeArtpathPlace{Dest: a.Dest, Why: a.Text, Unread: a.Unread}
 }
 
-// writeArtpathToken is the place and the digits of the first sprint token in a name; to is 0 for none. What a
-// token is stays base.SprintToken's to say: it is asked about each piece that starts the name or follows a
-// dash and ends at the next dash, dot or end, and about that piece joined to the one after its dash, which
-// is how the long spelling is written.
-func writeArtpathToken(name string) (from, to int, digits string) {
-	end := func(i int) int {
-		for i < len(name) && name[i] != '-' && name[i] != '.' {
-			i++
-		}
-		return i
+// writeArtpathContent is the header of a story as a Write's own content gives it.
+func writeArtpathContent(p Payload) state.SyncPathsHeader {
+	raw, _ := writeField(p, "content")
+	var text *string
+	if json.Unmarshal(raw, &text) != nil || text == nil {
+		return state.SyncPathsHeader{Unread: true}
 	}
-	for i := 0; i < len(name); i++ {
-		if i > 0 && name[i-1] != '-' {
-			continue
-		}
-		e := end(i)
-		if base.SprintToken(name[i:e]) {
-			return i, e, name[i+1 : e]
-		}
-		if e < len(name) && name[e] == '-' {
-			if e2 := end(e + 1); !base.SprintToken(name[e+1:e2]) && base.SprintToken(name[i:e2]) {
-				return i, e2, name[e+1 : e2]
-			}
-		}
-	}
-	return 0, 0, ""
+	return state.SyncPathsReadHeader([]byte(*text))
 }
 
 // writeArtpathCksum is the POSIX cksum of data: its CRC, with the length's octets appended, and its length.
@@ -238,40 +186,60 @@ func writeArtpathKey(p string) string {
 // writeArtpathQuote is one word for a shell, in single quotes.
 func writeArtpathQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// writeArtpathLine reports one misnamed file: where it is, where it belongs, and the command that moves it.
-func writeArtpathLine(p, suggest string) string {
-	if from, to := base.ShownName(p), base.ShownName(suggest); from != p || to != suggest {
+// writeArtpathLine reports one misnamed file: where it is, where it belongs, and the command that moves it when it can be
+// moved there. The command looks at the disk when it is run: it moves nothing and fails where anything is at the place,
+// a link that leads nowhere included.
+func writeArtpathLine(p string, at writeArtpathPlace) string {
+	from, to := base.ShownName(p), base.ShownName(at.Dest)
+	switch {
+	case at.Dest == "":
+		return "- " + from + " has no place: " + writeWhy(at.Why) + "\n"
+	case at.Why != "":
+		return "- " + from + " -> " + to + "    no `mv` is given: " + writeWhy(at.Why) + "\n"
+	case from != p || to != at.Dest:
 		return "- " + from + " -> " + to + "    remedy: move it by hand; the path is shown quoted, for it holds a character that does not print on one line\n"
 	}
-	return "- " + p + " -> " + suggest + "    remedy: mkdir -p " + writeArtpathQuote(suggest[:strings.LastIndexByte(suggest, '/')]) +
-		" && mv " + writeArtpathQuote(p) + " " + writeArtpathQuote(suggest) + "\n"
+	dest := writeArtpathQuote(at.Dest)
+	return "- " + p + " -> " + at.Dest + "    remedy: mkdir -p " + writeArtpathQuote(at.Dest[:strings.LastIndexByte(at.Dest, '/')]) +
+		" && [ ! -e " + dest + " ] && [ ! -L " + dest + " ] && mv -n " + writeArtpathQuote(p) + " " + dest + "\n"
 }
 
 const writeArtpathRule = "rule 2 of `artifact-path-grammar.md`"
 
-func writeArtpathDeny(rel, suggest string) string {
+func writeArtpathDeny(rel string, at writeArtpathPlace) string {
+	place := "Write it to `" + base.ShownName(at.Dest) + "` instead."
+	switch {
+	case at.Dest == "":
+		place = "Where it belongs cannot be told: " + writeWhy(at.Why) + ". Settle that, or write the file under a name that carries no sprint."
+	case at.Why != "":
+		place = "It belongs at `" + base.ShownName(at.Dest) + "`, but " + writeWhy(at.Why) + "."
+	}
 	return base.ShownName(rel) + " puts the sprint in the BASENAME, and " + writeArtpathRule + " reserves the `s<N>/` DIRECTORY as the only " +
-		"sprint slot. Write it to `" + base.ShownName(suggest) + "` instead. It is refused now because the project's pre-push path check " +
+		"sprint slot. " + place + " It is refused now because the project's pre-push path check " +
 		"would see it only once it was committed and cited, when the remedy is a rename PLUS an edit to everything that " +
 		"quoted it. A basename carrying the sprint also makes every later reader search for the file. If this path is " +
-		"genuinely not a sprint artifact, it does not belong under a declared scan root; if it names TWO sprints, this " +
-		"guard does not fire and the pre-push path check reports it for a human."
+		"genuinely not a sprint artifact, it does not belong under a declared scan root; if it names two DIFFERENT sprints, such " +
+		"as `s7` and `s8`, this guard does not fire and the pre-push path check reports it for a human. One sprint spelled two " +
+		"ways, such as `s7` and `s007`, is refused here with that reason."
 }
 
-const writeArtpathContext = "AI/DLC artifact-path guard: " + writeArtpathRule + " -- the reserved `s<N>/` directory is the only " +
+var writeArtpathContext = "AI/DLC artifact-path guard: " + writeArtpathRule + " -- the reserved `s<N>/` directory is the only " +
 	"sprint slot, and a basename carrying the sprint is a violation. This hook denies ONLY a Write whose own BASENAME " +
 	"carries the token; a sprint in an ancestor DIRECTORY is not refused here, because that directory was not named in " +
-	"this call and has two legal remedies (move the slot, or declare the deeper area). The suggested destination is " +
-	"composed from the sprint the basename already names, not from a search. The scan roots are the ones `ai-dlc " +
-	base.PathsArtifactVerb + " scan-roots` prints."
+	"this call and has two legal remedies (move the slot, or declare the deeper area). The destination is the one that `" +
+	state.SyncArtifactPathsVerb + "` gives such a file, by its declared area; where that has none, its reason is said instead. The scan roots are the ones `" +
+	round.WaitCommand(base.PathsArtifactVerb, "scan-roots") + "` prints."
 
 func writeArtpathFeedback(lines string) string {
 	return "AI/DLC artifact-path guard: " + writeArtpathRule + " reserves the `s<N>/` DIRECTORY as the only sprint slot. These " +
 		"untracked files under a declared scan root, named by this Bash call, put the sprint in the BASENAME:\n" + lines +
 		"If YOUR call created a file listed here, move it now with the remedy beside it, run from the project root (plain " +
-		"`mv`: the file is untracked; never `git mv`), and cite the new path wherever you cite it. If another agent created " +
+		"`mv`: the file is untracked; never `git mv`), and cite the new path wherever you cite it. A remedy that fails with no word has " +
+		"moved nothing, because something is at the new path already. A line with no `mv` says what " +
+		"to settle first; never move a file onto one that is there. If another agent created " +
 		"it, leave it alone and report it to the lead. The call already ran; nothing was undone. Each path is reported " +
-		"once; the project's pre-push path check names any that is committed under its blamed name."
+		"once, but for one whose place cannot be told until a file is readable, which is reported each time a call names it; the project's " +
+		"pre-push path check names any that is committed under its blamed name."
 }
 
 // writeArtpathUnread is the refusal of a Write the guard could not judge (why).

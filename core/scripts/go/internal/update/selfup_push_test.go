@@ -1,6 +1,7 @@
 package update
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,8 +25,14 @@ const selfupHookText = "#!/bin/sh\nprintf '%s|%s|' \"$1\" \"$2\" >.git/hook.seen
 
 // selfupPushHeld is what the world knows of itself beside its files, as it was made.
 var selfupPushHeld struct {
-	v                            []string
-	old, head, on, release, line string
+	selfupHeld
+	old                  string
+	record, said, listed string // the gate's OK of it: the record's path and text, the paths in it left out, and the list of artifacts
+}
+
+// selfupPathsLine is the one line of a gate record that names the project's place and the releases'.
+func selfupPathsLine(project, releases string) string {
+	return "\n# consumer: " + project + "   dist: " + releases + "\n"
 }
 
 // selfupPushMade is the world, made once in this process: the project, the releases in the place "releases" and the remote in "origin.git".
@@ -38,7 +45,14 @@ var selfupPushMade = basetest.Prepare(func(m *basetest.Making) error {
 	x := selfupPushWorldBuild(selfupWorldFill(mine, dist), m.Place("origin.git"))
 	h := &selfupPushHeld
 	h.v, h.old, h.head, h.on, h.release, h.line = slices.Clone(x.v), x.old, x.head, x.on, x.dist.head, x.dist.on
-	return nil
+	// The gate's OK is kept beside the world and taken out of it again: a test asks for it with ready or passed, and most ask a changed world.
+	h.record = x.ready()
+	said, line := x.read(h.record), selfupPathsLine(x.w.Root, x.dist.w.Root)
+	h.said, h.listed = strings.Replace(said, line, selfupPathsLine("", ""), 1), x.read(selfupArtifactsFile(".git"))
+	if made := filepath.Dir(x.w.Root); h.said == said || strings.Contains(h.said+h.listed, made) {
+		return fmt.Errorf("the gate's files name their place elsewhere than in one line:\n%s\n%s", said, h.listed)
+	}
+	return errors.Join(os.RemoveAll(filepath.Join(x.w.Root, filepath.Dir(selfupReports))), os.RemoveAll(filepath.Join(x.w.Root, selfupArtifactsDir(".git"))))
 }, basetest.Installed())
 
 // preparing stands for the test in a preparation, which has none: what would fail the test ends the preparation with those words.
@@ -52,12 +66,8 @@ func (preparing) Fatalf(form string, said ...any) { panic(fmt.Sprintf(form, said
 func selfupPushWorldMake(t *testing.T) *selfupPushWorld {
 	t.Helper()
 	w, c, places := selfupPushMade.CopyToChange(t, basetest.OtherChange("many tests begin from this world, and most go on to change it with git, each in its own way"))
-	releases := w
-	releases.Root = places["releases"]
 	h := &selfupPushHeld
-	mine, dist := selfupRepoOver(t, w, c), selfupRepoOver(t, releases, c)
-	mine.head, mine.on, dist.head, dist.on = h.head, h.on, h.release, h.line
-	return &selfupPushWorld{selfupWorld: selfupWorldOn(mine, dist, slices.Clone(h.v)), old: h.old, bare: places["origin.git"]}
+	return &selfupPushWorld{selfupWorld: selfupWorldOver(t, w, c, places, &h.selfupHeld), old: h.old, bare: places["origin.git"]}
 }
 
 func selfupPushWorldBuild(first *selfupWorld, bare string) *selfupPushWorld {
@@ -115,6 +125,16 @@ func (x *selfupPushWorld) ready() string {
 		x.t.Fatalf("the gate: %s\n%s", a.Outcome, selfupShown(a))
 	}
 	return a.Record
+}
+
+// passed is ready for a world nothing has changed since it was made: it lays down the files in which the gate said OK of that world, with this
+// copy's paths, and asks no gate.
+func (x *selfupPushWorld) passed() string {
+	x.t.Helper()
+	h := &selfupPushHeld
+	x.put(h.record, strings.Replace(h.said, selfupPathsLine("", ""), selfupPathsLine(x.w.Root, x.dist.w.Root), 1))
+	x.put(selfupArtifactsFile(".git"), h.listed)
+	return h.record
 }
 
 // asBefore: the project is on its old branch, whole, and only its reports are new.
@@ -215,7 +235,7 @@ func TestSelfupPushLands(t *testing.T) {
 func TestSelfupPushStops(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready()
+	x.passed()
 	again := x.save()
 	for name, k := range map[string]struct {
 		spoil func(*selfupPushWorld)
@@ -313,7 +333,7 @@ func TestSelfupPushStops(t *testing.T) {
 func TestSelfupPushRefusesTwoUrls(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready()
+	x.passed()
 	x.git("remote", "set-url", "--add", "origin", "elsewhere")
 	if r, out := x.push(); r.Exit != 2 || out != "" || !strings.Contains(x.c.Stderr(), "2 push urls") {
 		t.Errorf("%+v %q\n%s", r, out, x.c.Stderr())
@@ -334,7 +354,7 @@ func TestSelfupPushRefusesTwoUrls(t *testing.T) {
 func TestSelfupPushWithoutARemote(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready()
+	x.passed()
 	x.git("remote", "remove", "origin")
 	r, out := x.push()
 	if r.Exit != 0 || !strings.HasPrefix(out, "NO-REMOTE\nbranch: ") || x.git("rev-parse", "HEAD") != r.Values["sha"] {
@@ -369,7 +389,7 @@ func TestSelfupPushUncommitted(t *testing.T) {
 func TestSelfupPushHookMovesTheBranch(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready()
+	x.passed()
 	x.hook("#!/bin/sh\ngit commit -q --allow-empty -m more\n")
 	r, out := x.push()
 	if r.Exit != 1 || !strings.HasPrefix(out, "BRANCH-MOVED\nbranch: "+selfupBranchHead) || strings.Contains(out, "\nsha: ") || x.remote() != "" {
@@ -389,7 +409,7 @@ const selfupReads = " hash-object unpack-objects read-tree write-tree commit-tre
 func TestSelfupPushAfterAKill(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready()
+	x.passed()
 	type death struct {
 		after string
 		moved bool // the project was on the self-update by then
@@ -487,7 +507,7 @@ func (f selfupCountFS) Remove(p string) error {
 func TestSelfupPushResumesOnlyItsOwn(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready()
+	x.passed()
 	x.hook("#!/bin/sh\ncp .git/ai-dlc-pull/" + selfupNoteName + " .git/kept\n")
 	r, _ := x.push()
 	again := x.save() // pushed, and its note kept
@@ -514,7 +534,7 @@ func TestSelfupPushResumesOnlyItsOwn(t *testing.T) {
 func TestSelfupPushOneAtATime(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready()
+	x.passed()
 	unlock, err := x.w.Lock(base.LockSpec{Dir: filepath.Join(x.w.Root, ".git/ai-dlc-pull", selfupLockName)})
 	if err != nil {
 		t.Fatal(err)
@@ -561,7 +581,7 @@ func TestSelfupPushAtTheirsButUncommitted(t *testing.T) {
 func TestSelfupPushHookEditsAndRefuses(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready()
+	x.passed()
 	x.hook("#!/bin/sh\necho edited >>" + x.place(selfupTool) + "\nexit 3\n")
 	r, out := x.push()
 	on := x.git("symbolic-ref", "--short", "HEAD")
@@ -591,7 +611,7 @@ func TestSelfupPushOnAnotherSelfUpdate(t *testing.T) {
 func TestSelfupPushRecordOfAnotherRange(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	record := x.ready()
+	record := x.passed()
 	text := x.read(record)
 	x.put(record, strings.ReplaceAll(text, "# theirs-sha: "+x.v[1], "# theirs-sha: "+x.v[0]))
 	if r, out := x.push(); r.Exit != 1 || !strings.HasPrefix(out, "GATE-RECORD-REFUSED NO-RECORD ") {
@@ -614,7 +634,7 @@ func TestSelfupPushRecordOfAnotherRange(t *testing.T) {
 func TestSelfupPushBranchUnread(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready()
+	x.passed()
 	x.hook("#!/bin/sh\nrm .git/HEAD\nexit 1\n")
 	if r, out := x.push(); r.Exit != 1 || !strings.HasPrefix(out, "HOOK-REFUSED 1 <no output>\nbranch: unread\n") {
 		t.Errorf("%+v\n%s", r, out)
@@ -629,7 +649,7 @@ func TestSelfupPushBranchUnread(t *testing.T) {
 func TestSelfupPushHookShapes(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready() // the gate reads neither the pre-push file git runs nor git's settings of one
+	x.passed() // the gate reads neither the pre-push file git runs nor git's settings of one
 	again := x.save()
 	at := filepath.Join(x.w.Root, ".git/hooks/pre-push")
 	run, toEnd := x.w.Run, 0
@@ -685,7 +705,7 @@ func TestSelfupPushHookShapes(t *testing.T) {
 func TestSelfupForeignGitDir(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
-	x.ready()
+	x.passed()
 	before := x.git("status", "--porcelain", "--untracked-files=all")
 	args := []string{x.v[0], x.v[1], x.w.Root}
 	verbs := map[string]func(base.World) base.Result{

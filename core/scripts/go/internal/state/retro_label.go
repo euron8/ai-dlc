@@ -69,14 +69,14 @@ func retroLabelRead(w base.World) (f retroLabelFiles, haveBacklog bool, err erro
 	if f.snapshot, f.haveSnapshot, err = retroReadText(w, record.SnapshotPath(w)); err != nil {
 		return
 	}
-	f.histories = map[string][]byte{}
+	f.histories = map[string]record.DecHistPlaces{}
 	for name, path := range map[string]string{record.HistoryRequestsName: record.HistoryRequestsPath(w), record.HistoryAnswersName: record.HistoryAnswersPath(w)} {
 		data, found, rerr := retroRead(w, path)
 		if rerr != nil {
 			return f, haveBacklog, rerr
 		}
 		if found {
-			f.histories[name] = append([]byte{}, data...)
+			f.histories[name] = record.DecHistPlacesOf(data)
 		}
 	}
 	dir := retroAt(w, "docs/escalations")

@@ -115,12 +115,104 @@ func leadPulls(out []byte, stamp string) (p leadPull, others []string, err error
 // leadQuote is a word a shell reads back as it is.
 func leadQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
+// leadPushHeld is the exit file's number for a push that the push line did not start, because the hook it would have run
+// was not the stamp's own. git push does not end with it.
+const leadPushHeld = "3"
+
 // leadPushLine is the one line that pushes a stamp from its own worktree and keeps the push's words and its
 // exit. The words get a second name, <log>.<UTC time>.<pid of the shell>: the next attempt, a restack and a new
 // stamp take the log's own name away and leave that one.
-func leadPushLine(tree, stamp, branch, log, rc string) string {
-	return fmt.Sprintf(`rm -f %[1]s %[2]s; : > %[2]s; ln %[2]s %[2]s."$(date -u +%%Y%%m%%dT%%H%%M%%SZ).$$"; git -C %[3]s push origin %[4]s >> %[2]s 2>&1; printf '%%s\n' "$?" > %[1]s`,
-		leadQuote(rc), leadQuote(log), leadQuote(tree), leadQuote(stamp+":refs/heads/"+branch))
+//
+// Directly before the push the line asks git which hook the push would run. Only when that file is executable and its
+// bytes are the blob hook, the stamp's own hook by its full name, does it push; otherwise it says so in the log, the exit
+// file holds leadPushHeld, and the line ends its shell with that number: it is run as a script of its own. A line that
+// pushes leaves the variables and the directory of its shell as they were. The push is a statement of its own and stands in
+// no compound command, so that whoever reads the line sees it. A hook that changes in the short time between this look and
+// the moment the hook has written its gate marker is not seen: from then on a window's opening or close is refused (W3).
+func leadPushLine(tree, stamp, hook, branch, log, rc string) string {
+	return fmt.Sprintf(`rm -f %[1]s %[2]s; : > %[2]s; ln %[2]s %[2]s."$(date -u +%%Y%%m%%dT%%H%%M%%SZ).$$"; `+
+		`[ "$(h=$(git -C %[3]s rev-parse --path-format=absolute --git-path hooks/pre-push 2>> %[2]s) && [ -x "$h" ] && git -C %[3]s hash-object --no-filters -- "$h" 2>> %[2]s)" = %[5]s ] `+
+		`|| { printf '%%s\n' %[6]s >> %[2]s; printf '%%s\n' %[7]s > %[1]s; exit %[7]s; }; `+
+		`git -C %[3]s push origin %[4]s >> %[2]s 2>&1; printf '%%s\n' "$?" > %[1]s`,
+		leadQuote(rc), leadQuote(log), leadQuote(tree), leadQuote(stamp+":refs/heads/"+branch), leadQuote(hook), leadQuote(leadPushHeldWords), leadPushHeld)
+}
+
+const leadPushHeldWords = "The push did not start: the hook it would have run is not the hook of the stamp, as an executable file."
+
+// leadStanding is a member of a stamped release as origin's main leaves it.
+type leadStanding struct {
+	SHA, Parent, Subject string
+	Landed               bool // main holds its change already
+}
+
+// leadWithoutLanded is what a lead is told of a release of which some members landed on their own: these members, what the
+// others need, and the way on. A member that stands on a landed one cannot be stamped as it is, and neither can one above it:
+// each is moved by its owner first, in the release's order, and the command holds a place for its new name. subject is the
+// release's recorded one, without its version; it is told when it is one of the release's own, not the first member's.
+func leadWithoutLanded(branch, version, subject, main string, all []leadStanding, candidates []string) (detail []string, fix string) {
+	landed, moves := map[string]bool{}, map[string]bool{}
+	var left, steps []string
+	first := "" // the subject that a stamp of the others takes by itself
+	for _, m := range all {
+		short := leadShort(m.SHA)
+		if m.Landed {
+			landed[m.SHA] = true
+			detail = append(detail, short+" "+m.Subject)
+			continue
+		}
+		if len(left) == 0 {
+			first = leadPlainSubject(m.Subject, version)
+		}
+		onto := main
+		if moves[m.Parent] {
+			onto = leadNewSHA(m.Parent)
+		} else if !landed[m.Parent] {
+			left = append(left, m.SHA)
+			continue
+		}
+		moves[m.SHA] = true
+		left = append(left, leadNewSHA(m.SHA))
+		steps = append(steps, "  git rebase --onto "+onto+" "+m.Parent+" "+m.SHA+"   (run by the owner of "+short+")")
+	}
+	fix = LeadVoidVerb + " --release " + branch
+	if len(left) == 0 {
+		return detail, fix
+	}
+	if len(steps) > 0 {
+		detail = append(append(detail, "a remaining member stands on one that landed, so these move first, in this order; the void waits until the new shas are there:"), steps...)
+		fix = "after the new shas are there: " + fix
+	}
+	if subject != "" && subject != first && subject != leadPlainSubject(all[0].Subject, version) {
+		detail = append(detail, "--subject-file gives that stamp the recorded subject again; without it the first remaining member's is taken. The recorded one: "+subject)
+	}
+	fix += ", then " + LeadStampVerb
+	if version != "" {
+		fix += " --version " + version
+	}
+	return append(detail, leadCandidatesAgain(candidates)...), fix + " --branch <new name> " + strings.Join(left, " ")
+}
+
+// leadNewSHA stands in a command for the name that a member gets when its owner moves it.
+func leadNewSHA(sha string) string { return "<new sha of " + leadShort(sha) + ">" }
+
+// leadCandidatesAgain tells of the candidate lines a release records: each as the option of a stamp that writes it.
+// Which of them were for a member that landed is not known, so none is put into the command.
+func leadCandidatesAgain(lines []string) []string {
+	if len(lines) == 0 {
+		return nil
+	}
+	out := []string{"the release records candidates; give each one that still holds for the remaining members to that stamp again, before the members:"}
+	for _, l := range lines {
+		if id, ok := record.ClaimNotDischarged(l); ok {
+			l = "--not-discharged " + id
+		} else if id, ok := strings.CutPrefix(l, "Consumer candidate: "); ok && record.ClaimCandidateID(id) {
+			l = "--consumer-candidate " + id
+		} else {
+			l = "no option writes this recorded line: " + l
+		}
+		out = append(out, "  "+l)
+	}
+	return out
 }
 
 // leadWindow is the record of a held window.

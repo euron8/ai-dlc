@@ -79,9 +79,32 @@ var classifyDriftCases = []struct {
 	{core: "templates/not-scanned.txt", from: "a\n", ours: "mine\n"},
 }
 
+// classifyDriftLay lays the project's file of one case, and what it leads to.
+func classifyDriftLay(t *testing.T, root, core, ours string) {
+	t.Helper()
+	rel, _ := base.MapToInstalled(core)
+	full := filepath.Join(root, rel)
+	to, link := strings.CutPrefix(ours, "link:")
+	switch {
+	case ours == "-":
+	case ours == "=":
+		put(t, root, rel, "")
+	case ours == "dir:":
+		must(t, os.MkdirAll(full, 0o755))
+	case link:
+		must(t, os.MkdirAll(filepath.Dir(full), 0o755))
+		if to != "" {
+			put(t, root, "elsewhere/"+filepath.Base(rel), to)
+		}
+		must(t, os.Symlink(filepath.Join(root, "elsewhere", filepath.Base(rel)), full))
+	default:
+		put(t, root, rel, ours)
+	}
+}
+
 func classifyDriftWorld(t *testing.T) (w base.World, r ClassifyRefs, want, shell []string) {
 	t.Helper()
-	dw, _ := basetest.World(t)
+	dw, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	w, _ = basetest.World(t, basetest.Installed())
 	for i, at := range []string{"past", "base", "self", "theirs"} {
 		for _, c := range classifyDriftCases {
@@ -97,24 +120,7 @@ func classifyDriftWorld(t *testing.T) (w base.World, r ClassifyRefs, want, shell
 			if i > 0 {
 				continue
 			}
-			rel, _ := base.MapToInstalled(core)
-			full := filepath.Join(w.Root, rel)
-			to, link := strings.CutPrefix(c.ours, "link:")
-			switch {
-			case c.ours == "-":
-			case c.ours == "=":
-				put(t, w.Root, rel, "")
-			case c.ours == "dir:":
-				must(t, os.MkdirAll(full, 0o755))
-			case link:
-				must(t, os.MkdirAll(filepath.Dir(full), 0o755))
-				if to != "" {
-					put(t, w.Root, "elsewhere/"+filepath.Base(rel), to)
-				}
-				must(t, os.Symlink(filepath.Join(w.Root, "elsewhere", filepath.Base(rel)), full))
-			default:
-				put(t, w.Root, rel, c.ours)
-			}
+			classifyDriftLay(t, w.Root, core, c.ours)
 			if c.want != "" {
 				row := "\t" + strings.TrimPrefix(core, "core/")
 				want = append(want, c.want+row)
@@ -141,8 +147,8 @@ func classifyPlain(texts ...string) bool {
 	return !strings.ContainsFunc(strings.Join(texts, ""), func(r rune) bool { return r != '\n' && (r < ' ' || r > '~') })
 }
 
-// The shell starts git several times for each file, so its run in the UTF-8 locale is given only the files a locale
-// can tell apart.
+// The shell's run in the UTF-8 locale was given only the files a locale can tell apart: the others are taken out of the project for it, and
+// put back for the remedies.
 func TestClassifyCoreDriftAgainstTheShell(t *testing.T) {
 	basetest.Beside(t)
 	w, r, want, softer := classifyDriftWorld(t)
@@ -167,6 +173,7 @@ func TestClassifyCoreDriftAgainstTheShell(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	dist, root := r.Dist.Dir(), r.Proj.Root()
+	laid, removed := classifyDigest(t, root), classifyDriftCases[:0:0]
 	old := classifyRecorded(t, 2).of(t, dist, root)
 	// One after the other: the second run takes files out of the project the first one reads.
 	for _, locale := range []string{"C", "en_US.UTF-8"} {
@@ -181,6 +188,7 @@ func TestClassifyCoreDriftAgainstTheShell(t *testing.T) {
 				core := filepath.Join("core/skills/ai-dlc", c.core)
 				rel, _ := base.MapToInstalled(core)
 				must(t, os.RemoveAll(filepath.Join(w.Root, rel)))
+				removed = append(removed, c)
 				softer = slices.DeleteFunc(softer, func(s string) bool { return strings.HasSuffix(s, "\t"+strings.TrimPrefix(core, "core/")) })
 			}
 			if len(softer) < 6 {
@@ -213,14 +221,17 @@ func TestClassifyCoreDriftAgainstTheShell(t *testing.T) {
 			t.Errorf("the shell in %s, %d the same:\n%s\nexpected\n%s", locale, same, strings.Join(rows, "\n"), strings.Join(softer, "\n"))
 		}
 	}
-}
 
-// A row that tells the session to run something can be run as it stands, from the project root.
-func TestClassifyCoreDriftRemediesRun(t *testing.T) {
-	basetest.Beside(t)
-	w, r, _, _ := classifyDriftWorld(t)
+	// A row that tells the session to run something can be run as it stands, from the project root. The project is again as it was
+	// laid: a remedy writes over the file that has drifted.
+	for _, c := range removed {
+		classifyDriftLay(t, root, filepath.Join("core/skills/ai-dlc", c.core), c.ours)
+	}
+	if now := classifyDigest(t, root); len(removed) == 0 || now != laid {
+		t.Fatalf("%d files were put back, and the project is not as it was laid", len(removed))
+	}
 	n := 0
-	for _, d := range ClassifyCoreDrift(w, r, nil).Rows {
+	for _, d := range a.Rows {
 		_, rest, is := strings.Cut(d.Detail, "from the project root: `")
 		if !is {
 			continue

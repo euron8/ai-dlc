@@ -70,8 +70,8 @@ func (r *convRun) convJudgeAll() error {
 }
 
 // convTerminal looks for a record that resolves the last pass. What is wrong with one that would is said once
-// when the lead can lift it: its after-state, its timed decision, or what a looser reading takes. A record unusable
-// by its path is a finding of the arm that asks.
+// when the lead can lift it: its after-state, its timed decision, what a looser reading takes, or an operator history
+// that cannot be read. A record unusable by its path is a finding of the arm that asks.
 func (r *convRun) convTerminal(arm string) error {
 	c, last := &r.core, r.convLast()
 	recs, err := r.convSiblings(r.passes[last].File)
@@ -94,7 +94,7 @@ func (r *convRun) convTerminal(arm string) error {
 		if a.After && c.AfterTerminal == "" {
 			c.AfterTerminal = a.Why
 		}
-		if (a.After || a.Timed || a.Odd) && !c.noted[a.Why] {
+		if (a.After || a.Timed || a.Odd || a.Unread) && !c.noted[a.Why] {
 			r.convNote(a.Why)
 			r.say("NOTE (RESOLUTION): %s", a.Why)
 		}

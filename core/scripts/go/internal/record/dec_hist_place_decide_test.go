@@ -1,0 +1,75 @@
+package record
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+// decHistCut is an entry that a crash cut off: what stands before the last at in it.
+func decHistCut(t *testing.T, entry, at string) string {
+	t.Helper()
+	i := strings.LastIndex(entry, at)
+	if i < 0 {
+		t.Fatalf("the entry holds no %q", at)
+	}
+	return entry[:i]
+}
+
+// Every line of a history has one place. In want o is outside, s in a sound entry's body, d in a damaged one's; an
+// entry is its heading's line, the count of lines before its body, and ! when it is damaged.
+func TestDecHistPlaces(t *testing.T) {
+	plain := DecHistFormat(DecHistEntry{Heading: "2029-01-01 -- plain", Body: "b"})
+	holds := DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- holds", Before: []string{"- Session: s"}, After: []string{"- Pending decision: DP-7-1"},
+		Body: "a\n\n## 2031-01-01 -- x\n```\n- SHA256: z\n## y\n"})
+	cutOff := decHistCut(t, DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- cut", Body: "one\ntwo"}), "two")
+	for _, c := range []struct{ name, text, want, entries string }{
+		{"no line", "", "", ""},
+		{"no entry", "# T\n\n## x\n- SHA256: z\n", "oooo", ""},
+		{"a body that holds a heading, a fence and a closing newline, not first", "# T\n\n" + plain + holds, "oo" + "ooooosoo" + "ooooooo" + "sssssss" + "oo", "3+3 11+5"},
+		{"the same entry twice", plain + plain, "ooooosoo" + "ooooosoo", "1+3 9+3"},
+		{"a body with a CR, a NUL and bytes that are no text", DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- odd", Body: "a\x00b\r\n\xff"}) + plain, "ooooossoo" + "ooooosoo", "1+3 10+3"},
+		{"an empty body", DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- none"}), "ooooosoo", "1+3"},
+		{"an entry cut off in its body takes in the next", cutOff + plain, "ooooo" + "ddddddd" + "oo", "1+3!"},
+		{"the one after that is read again", cutOff + plain + plain, "ooooo" + "ddddddd" + "oo" + "ooooosoo", "1+3! 15+3"},
+		{"an entry cut off in its last line", decHistCut(t, plain, "b\n"), "ooooo", "1+3!"},
+		{"an entry cut off before its body", decHistCut(t, plain, "\n"+decHistFenceOpen) + plain, "ooo" + "ooooosoo", "1+2! 4+3"},
+		{"a count that is one too large", strings.Replace(plain, "- Bytes: 1\n", "- Bytes: 2\n", 1) + plain, "ooooodoo" + "ooooosoo", "1+3! 9+3"},
+		{"no count", strings.Replace(plain, "- Bytes: 1\n", "", 1) + plain, "oooodoo" + "ooooosoo", "1+2! 8+3"},
+		{"a second body behind the first", plain + "```text\nz\n```\n" + plain, "ooooodoo" + "odo" + "ooooosoo", "1+3! 12+3"},
+	} {
+		p := DecHistPlacesOf([]byte(c.text))
+		got := ""
+		for i, l := range p.Lines() {
+			at := string("osd"[p.Place(i+1)])
+			got += at
+			if heads := strings.HasPrefix(l, "## ") && at != "s"; p.Heads(i+1) != heads {
+				t.Errorf("%s: line %d %q heads %v", c.name, i+1, l, !heads)
+			}
+		}
+		var entries []string
+		for _, e := range p.entries {
+			s := fmt.Sprintf("%d+%d", e.head, len(e.before))
+			if e.damaged {
+				s += "!"
+			}
+			entries = append(entries, s)
+			if at, ok := p.entryAt(e.head); !ok || at.head != e.head || len(at.before) != len(e.before) {
+				t.Errorf("%s: the entry at line %d is %+v %v", c.name, e.head, at, ok)
+			}
+		}
+		if got != c.want || strings.Join(entries, " ") != c.entries {
+			t.Errorf("%s: places %q entries %q, want %q %q", c.name, got, entries, c.want, c.entries)
+		}
+		if strings.Join(p.Lines(), "\n") != strings.TrimSuffix(c.text, "\n") {
+			t.Errorf("%s: the lines are not the history's: %q", c.name, p.Lines())
+		}
+	}
+	p := DecHistPlacesOf([]byte(plain + cutOff + plain))
+	if e := p.holder(16); e.head != 9 || !e.damaged {
+		t.Errorf("the entry that holds line 16: %+v, want the one at line 9", e)
+	}
+	if _, ok := p.entryAt(15); ok {
+		t.Error("a heading that a damaged entry took in is an entry")
+	}
+}

@@ -913,9 +913,13 @@ func (f *artifactBudgetFx) closedNamedOnce(rows string) {
 
 var artifactBudgetPrintedRE = regexp.MustCompile("([A-Z][^.`]*: )`" + regexp.QuoteMeta(mutateProgram) + " ([^`]*)`")
 
+// What the refusal says of a row that a write adds.
+const artifactBudgetAddedRow = "A row that a write adds is written with `-` as its dispatched-at and, while its teammate is still working, the status `" +
+	record.SnapshotStatusInFlight + "`; once it has ended, `" + record.SnapshotStatusStopped + "` or `" + record.SnapshotStatusDelivered + "`"
+
 // A dispatch without a ledger row whose line stands twice in the transcript, cut short, has a time that nothing tells. Each command that
-// the refusal prints for its row is typed as printed and settles it; a row that stays in flight is refused as before, and
-// in another session it is only named.
+// the refusal prints for its row is typed as printed and settles it: with `-` for the time while the teammate still works, where the
+// row stays in flight, and by its status or its removal once it has ended. In another session the row is only named.
 func TestArtifactBudgetUnsettledRemedyIsTyped(t *testing.T) {
 	const line = `{"type":"assistant","timestamp":"2030-01-02T02:04:05.123Z","message":{"id":"m","role":"assistant","content":[{"type":"tool_use","id":"toolu_r1","name":"Agent","input":{"prompt":"go`
 	args := []string{"--only", record.SnapshotName}
@@ -932,10 +936,12 @@ func TestArtifactBudgetUnsettledRemedyIsTyped(t *testing.T) {
 	}
 	f := world()
 	_, _, said := f.run(args...)
-	f.want(2, args, "UNJUDGED", "ERROR: an in-flight row", "!PASS", "!--row-set", "If none of this can be done for a row that is in the snapshot already and its teammate is still working, leave the row as it is",
-		"exit 2 until the teammate has ended and one of these commands is run")
+	f.want(2, args, "UNJUDGED", "ERROR: an in-flight row", "!PASS", "!--row-set r1", "Only where its line names no time and neither of these can be done",
+		"the row stays in flight with `-` as its dispatched-at, and the teammate is not stopped or re-dispatched",
+		artifactBudgetAddedRow)
 	typed := artifactBudgetPrintedRE.FindAllStringSubmatch(said, -1)
 	wants := []struct{ when, end, left string }{
+		{artifactBudgetWorking, "--row-set <agent> dispatched-at -", artifactBudgetFlight("r1 toolu_r1", "-", "-", "in-flight")},
 		{artifactBudgetStopped, " " + record.SnapshotStatusStopped, row(record.SnapshotStatusStopped)},
 		{artifactBudgetReachable, " " + record.SnapshotStatusDelivered, row(record.SnapshotStatusDelivered)},
 		{artifactBudgetGone, "--row-delete <agent>", ""},
@@ -957,13 +963,16 @@ func TestArtifactBudgetUnsettledRemedyIsTyped(t *testing.T) {
 			t.Errorf("%q: the row is not left as %q: %v\n%s", words, c.left, err, data)
 		}
 		f.want(0, args, "PASS", "!UNJUDGED", "!ERROR")
+		if i == 0 {
+			f.inflight(c.left)
+		}
 	}
 	f = world()
 	f.c.SetEnv("CLAUDE_CODE_SESSION_ID", "5e55-11")
 	f.want(0, args, "SKIP  ", "WARN  ", "PASS", "!UNJUDGED")
 }
 
-var artifactBudgetRowTimeRE = regexp.MustCompile("`" + regexp.QuoteMeta(mutateProgram) + " ([^`]*--row-set [^`]*)`")
+var artifactBudgetRowTimeRE = regexp.MustCompile("`" + regexp.QuoteMeta(mutateProgram) + " ([^`]*--row-set [^`]* dispatched-at [0-9][^`]*)`")
 
 // A dispatch without a ledger row whose transcript is damaged is judged by the time that its line there still holds whole.
 // The right cell passes with a warning; any other is refused with the command that writes that time, which is typed as
@@ -1026,22 +1035,41 @@ func TestArtifactBudgetDamagedLead(t *testing.T) {
 	for _, ts := range []string{right, wrong} {
 		f.snap(table + row(ts, "in-flight"))
 		f.want(0, args, "SKIP  ", "!UNJUDGED", "!--row-set")
-		f.want(2, stamps(f, "", row(ts, "in-flight")), "UNJUDGED  cand line ", "!--row-set", "ERROR: ", "If none of this can be done for a row that this write adds, leave the row out", "Commit nothing into the lead tree until it has ended", "with `-` as its dispatched-at")
+		f.want(2, stamps(f, "", row(ts, "in-flight")), "UNJUDGED  cand line ", "!--row-set r1", "ERROR: ", artifactBudgetAddedRow)
 	}
-	// What that refusal says to do is done as it says: the item is written without the row, and the row once its teammate has ended.
-	f.snap("## " + record.SnapshotSectionOpenItems + "\n" + table)
-	for _, op := range [][]string{
-		{strings.Fields(artifactBudgetOpenItem)[0], "r1 toolu_r1 writes a.md"},
-		{"--row-add", strings.Trim(strings.TrimSpace(row("-", record.SnapshotStatusDelivered)), "| ")},
-		{"--row-status", "r1", record.SnapshotStatusStopped},
-	} {
-		if res := base.Call(f.w, record.SnapshotUpdateVerb, op...); res.Exit != 0 {
-			t.Fatalf("%q: exit %d %s%s", op, res.Exit, res.Printed, res.PrintedErr)
-		}
-		f.want(0, args, "PASS", "!UNJUDGED", "!SKIP", "!ERROR")
+	// The same row is refused as a new one with a time, and written with `-`, where it stays in flight.
+	f.snap(table)
+	add := func(ts string) base.Result {
+		return base.Call(f.w, record.SnapshotUpdateVerb, "--row-add", strings.Trim(strings.TrimSpace(row(ts, "in-flight")), "| "))
 	}
-	if data, err := os.ReadFile(record.SnapshotPath(f.w)); err != nil || !strings.Contains(string(data), "- r1 toolu_r1 writes a.md\n") || !strings.Contains(string(data), "| - | "+record.SnapshotStatusStopped+" |") {
-		t.Errorf("the item and the row: %v\n%s", err, data)
+	res := add(right)
+	if data, err := os.ReadFile(record.SnapshotPath(f.w)); res.Exit != 2 || err != nil || string(data) != table {
+		t.Errorf("with a time: exit %d %v\n%s", res.Exit, err, data)
+	}
+	if res := add("-"); res.Exit != 0 {
+		t.Fatalf("with no time: exit %d %s%s", res.Exit, res.Printed, res.PrintedErr)
+	}
+	f.inflight(row("-", "in-flight"))
+	f.want(0, args, "PASS", "!UNJUDGED", "!ERROR")
+	// Once its teammate has ended, the row is added with `-` and the status it ended with.
+	f.snap(table)
+	ended := row("-", record.SnapshotStatusDelivered)
+	if res := base.Call(f.w, record.SnapshotUpdateVerb, "--row-add", strings.Trim(strings.TrimSpace(ended), "| ")); res.Exit != 0 {
+		t.Fatalf("an ended teammate: exit %d %s%s", res.Exit, res.Printed, res.PrintedErr)
+	}
+	data, err := os.ReadFile(record.SnapshotPath(f.w))
+	if err != nil || len(record.InflightParse(data).InFlightRows()) != 0 || !strings.HasSuffix(string(data), ended) {
+		t.Errorf("want the row %q and none in flight: %v\n%s", ended, err, data)
+	}
+	f.want(0, args, "PASS", "!UNJUDGED", "!SKIP", "!ERROR")
+}
+
+// inflight holds the snapshot on disk to one teammate in flight, on the row given.
+func (f *artifactBudgetFx) inflight(row string) {
+	f.t.Helper()
+	data, err := os.ReadFile(record.SnapshotPath(f.w))
+	if err != nil || len(record.InflightParse(data).InFlightRows()) != 1 || !strings.HasSuffix(string(data), row) {
+		f.t.Errorf("want one row in flight, %q: %v\n%s", row, err, data)
 	}
 }
 
@@ -1076,5 +1104,5 @@ func TestArtifactBudgetRowTime(t *testing.T) {
 	f.ledger(artifactBudgetSpawn(artifactBudgetAgo(59), "dev", "r2"))
 	f.lead(`{"type":"assistant","timestamp":"2030-01-02T02:04:05Z","message":{"content":[{"type":"tool_use","id":"toolu_r1","name":"Agent","input":{"prompt":"go` + "\n")
 	f.snap(artifactBudgetHead + artifactBudgetFlight("`r1` toolu_r1", "-", artifactBudgetAgo(61), "in-flight"))
-	f.want(2, []string{"--only", record.SnapshotName}, "UNJUDGED", "write "+artifactBudgetAgo(60)+" into it", "No command is printed for it", "!--row-set")
+	f.want(2, []string{"--only", record.SnapshotName}, "UNJUDGED", "write "+artifactBudgetAgo(60)+" into it", "No command is printed for it", "!dispatched-at "+artifactBudgetAgo(60))
 }

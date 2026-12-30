@@ -1108,6 +1108,8 @@ type lentTerminal struct {
 	front atomic.Bool
 	// asked: this process asked for its own stop, and was not continued since. Of the main loop alone.
 	asked bool
+	// sent: a SIGCONT was sent to the command, so one can have been lost (sendAgain). Of the main loop alone.
+	sent bool
 	// The command is in a group that a process of ours leads, the watcher (runWatcher), as a script leads the group of
 	// the commands it runs. In front, the terminal's keys reach that group and not this process. The watcher dies of a quit key
 	// or a hangup, and else ends when its input, hold, does. got is the signal it got. It is ready before the group is in front.
@@ -1124,6 +1126,8 @@ type lentTerminal struct {
 	group GroupSignals
 	gate  *startGate // where the command waits until all that is done
 	pid   int        // the command's
+	// command is the command itself, for a signal that must not reach another process with its number.
+	command *os.Process
 	// groups is where a signal reaches the command. Its own number there is that of a group only it can have made.
 	groups *commandGroups
 	// itsOwn: the command had put a group of its own in front when it stopped.
@@ -1169,7 +1173,7 @@ func lentStream(cmd *exec.Cmd) *os.File {
 	return nil
 }
 
-// changed gives seen and cont, or nil, which is never ready, when no terminal is lent.
+// changed gives seen and cont, or nil, which is never ready, when the command is not watched. cont is nil when it is lent no terminal.
 func (l *lentTerminal) changed() (seen, cont <-chan os.Signal) {
 	if l == nil {
 		return nil, nil
@@ -1222,7 +1226,7 @@ func (l *lentTerminal) start(cmd *exec.Cmd) error {
 	if err == nil {
 		cmd.SysProcAttr.Pgid = l.watcher.Process.Pid
 		if err = cmd.Start(); err == nil {
-			l.pid = cmd.Process.Pid
+			l.pid, l.command = cmd.Process.Pid, cmd.Process
 			return nil
 		}
 		l.watcher.Process.Kill()
@@ -1535,7 +1539,9 @@ func (l *lentTerminal) passOn() {
 	}
 	if slices.Contains(l.groups.numbers(), l.pid) {
 		syscall.Kill(-l.pid, l.died) // no such group: the command made none, and got the signal itself
-		syscall.Kill(-l.pid, syscall.SIGCONT)
+		if syscall.Kill(-l.pid, syscall.SIGCONT) == nil {
+			l.sent = true
+		}
 	}
 }
 
@@ -1555,14 +1561,27 @@ func (l *lentTerminal) collect() {
 }
 
 // unwatch ends the watcher, once the command itself has ended. It is not killed: a signal it was sent before is the one
-// it tells.
+// it tells. This runs beside the main loop, so it has a channel of its own and leaves that loop's fields alone.
 func (l *lentTerminal) unwatch() {
 	if l == nil || l.watcher == nil {
 		return
 	}
+	changed := make(chan os.Signal, 1)
+	signal.Notify(changed, syscall.SIGCHLD) // before the first continue: word of a stop that this one came too early for is not missed
+	defer signal.Stop(changed)
 	l.hold.Close()
-	l.watcher.Process.Signal(syscall.SIGCONT) // with its group stopped by a SIGSTOP, it would not see its input end
-	<-l.reaped
+	w := l.watcher.Process
+	w.Signal(syscall.SIGCONT) // with its group stopped by a SIGSTOP, it would not see its input end
+	for {
+		select {
+		case <-l.reaped:
+			return
+		case <-changed:
+			if isLost(w.Pid) || isStopped(w.Pid) {
+				w.Signal(syscall.SIGCONT)
+			}
+		}
+	}
 }
 
 // endedBy is the signal this process ends with after its command, else 0: one the command died of in front, or a quit
@@ -1611,8 +1630,12 @@ func (l *lentTerminal) takeBack(pgid int) {
 // command in front if it is there itself, and lets it go on (resume). A command that stopped because this process is
 // in the background so gets the terminal once this process does.
 func (l *lentTerminal) follow(pgid int) {
-	if !l.stopped() || l.asked {
-		return // asked: word of the same stop, or of another child, and the continue is still to come
+	if l.asked {
+		return // word of the same stop, or of another child, and the continue is still to come
+	}
+	if !l.stopped() {
+		l.sendAgain()
+		return
 	}
 	own := syscall.Getpgrp()
 	if g, _ := terminalGroup(l.fd); g != own {
@@ -1656,6 +1679,8 @@ func (l *lentTerminal) resume(pgid int) {
 		l.goOn(pgid)
 	} else if l.stopped() {
 		l.goOn(pgid)
+	} else {
+		l.sendAgain()
 	}
 }
 
@@ -1672,8 +1697,27 @@ func (l *lentTerminal) stopped() bool {
 
 // goOn continues the command, also where it has left the group.
 func (l *lentTerminal) goOn(pgid int) {
+	l.sent = true
 	syscall.Kill(-pgid, syscall.SIGCONT)
 	syscall.Kill(-l.pid, syscall.SIGCONT)
+}
+
+// sendAgain sends the command, and the watcher, another SIGCONT when the last was lost (isLost). The system tells of a stop once the process
+// is suspended, so this is called at each SIGCHLD. It goes to that process alone: another in its group may be stopped on purpose.
+func (l *lentTerminal) sendAgain() {
+	if !l.sent {
+		return
+	}
+	again := func(p *os.Process) {
+		// In this order: one that stops after the first answer reads as stopped in the second.
+		if isLost(p.Pid) && !isStopped(p.Pid) {
+			p.Signal(syscall.SIGCONT)
+		}
+	}
+	again(l.command)
+	if l.watcher != nil {
+		again(l.watcher.Process)
+	}
 }
 
 // notStopped is how long this process, having asked for its own stop, runs on before it takes the stop as refused.
@@ -2156,7 +2200,8 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 		}
 		begin := func() (int, error) {
 			if lent = lendTerminal(cmd); lent == nil && c.Group != GroupApart {
-				lent = &lentTerminal{fd: noTerminal}
+				lent = &lentTerminal{fd: noTerminal, seen: make(chan os.Signal, 1)}
+				signal.Notify(lent.seen, syscall.SIGCHLD) // for sendAgain alone: passOn continues this command too
 			}
 			if lent != nil {
 				lent.group, lent.groups, lent.apart = c.Group, groups, apart
@@ -2262,7 +2307,11 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 					lent.passOn()
 				}
 			case <-stoppedChild:
-				lent.follow(pgid)
+				if lent.fd == noTerminal {
+					lent.sendAgain() // never follow, which would stop this process's own group
+				} else {
+					lent.follow(pgid)
+				}
 			case <-continued:
 				lent.resume(pgid)
 			case <-lent.behind():

@@ -14,13 +14,7 @@ import (
 // records none of them as its own, and the next release can be applied.
 func TestPullApplyOwnOnBranch(t *testing.T) {
 	basetest.Beside(t)
-	k := newPullKit(t)
-	put(t, k.r.Dist.dir, "core/skills/ai-dlc/steps/zz.md", "zz\n")
-	git(t, k.w, k.r.Dist.dir, "add", "-A")
-	git(t, k.w, k.r.Dist.dir, "commit", "-qm", "the next release")
-	next := git(t, k.w, k.r.Dist.dir, "rev-parse", "HEAD")
-	_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: k.r.Dist.dir})
-	must(t, err)
+	k := newNewerKit(t) // changed with git between two runs of the apply: degree 4
 	k.lay(t, k.from)
 	put(t, k.w.Root, "mine.txt", "0\n")
 	git(t, k.w, k.w.Root, "add", "-A")
@@ -50,7 +44,7 @@ func TestPullApplyOwnOnBranch(t *testing.T) {
 	const decided = "judgment\t.claude/skills/ai-dlc/steps/plain.md\t-\tmodel\tdecided\tby hand\n"
 	rows := ApplyDecisionHead + "\n" + decided
 	put(t, k.w.Root, KeyDecisionsRel, rows)
-	apply(next, 0, "")
+	apply(k.drops, 0, "")
 	if text := k.read(filepath.Join(k.w.Root, KeyDecisionsRel)); !strings.Contains(text, decided) {
 		t.Errorf("the decisions are %q", text)
 	}

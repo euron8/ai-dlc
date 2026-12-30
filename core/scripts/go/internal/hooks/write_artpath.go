@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/checks"
+	"ai-dlc/internal/state"
 )
 
 // writeArtpathGitUnset is dropped from the environment of every git started here: an inherited value would
@@ -26,30 +28,50 @@ func writeArtpathActive(w base.World) (active bool, unknown error) {
 	return err == nil && st.IsRegular, writeUnless(err)
 }
 
-// writeArtpathRoots is the scan roots of the project: none and no error when it has no grammar to declare them.
-func writeArtpathRoots(w base.World) ([]string, error) {
-	roots, err := base.ArtifactScanRoots(w, w.Root, "")
-	if err != nil {
+// writeArtpathRules is what the project declares: nothing and no error when it has no grammar. An error with no roots
+// means that they are not known; one beside roots, that the areas or the ids are not. Ids that could not be read exempt
+// no file.
+func writeArtpathRules(w base.World) (state.SyncPathsRules, error) {
+	r, _, err := state.SyncPathsDeclared(w, "")
+	if err != nil && len(r.Roots) == 0 {
 		if _, none := base.ArtifactGrammarFile(w, w.Root, ""); none != nil {
-			return nil, nil
+			return state.SyncPathsRules{}, nil
 		}
 	}
-	return roots, err
+	return r, err
 }
 
-// writeArtpathIDs is the project's declared not-sprint ids. When they cannot be read nothing is hidden: a
-// failed read never exempts a file.
-func writeArtpathIDs(w base.World) []string {
-	ids, err := base.ArtifactNotSprintIDs(w, w.Root)
-	if err != nil {
-		return nil
+// writeArtpathTaken is why a Write cannot simply go to dest, "" when it can: something is there, or a file stands where a
+// directory above it has to be. A link above it is followed, as the writing tool follows it.
+func writeArtpathTaken(w base.World, dest string) string {
+	st, err := w.FS.Lstat(w.Root + "/" + dest)
+	switch {
+	case err == nil && st.IsDir:
+		return "a directory is there, so the file needs another name"
+	case err == nil && st.IsLink:
+		return "a link is there already. See what it leads to, and settle which of the two is the artifact"
+	case err == nil:
+		return "a file is there already, and a Write there replaces it. Read that one and settle which of the two is the artifact"
+	case !base.NothingThere(err):
+		return "whether a file is there could not be told: " + err.Error()
 	}
-	return ids
+	for i := len(dest) - 1; i > 0; i-- {
+		if dest[i] != '/' {
+			continue
+		}
+		if st, err := w.FS.Stat(w.Root + "/" + dest[:i]); err == nil {
+			if !st.IsDir {
+				return dest[:i] + " is a file, and has to be a directory first"
+			}
+			break
+		}
+	}
+	return ""
 }
 
 // writeArtpathWrite refuses a Write whose target is under a scan root, is not ignored by git, and carries the
-// path's one sprint in its file name. It has no objection in a project with no stamp or no grammar, and to a
-// target outside the project. A name that carries the sprint is refused too when something the answer rests on
+// path's one sprint in its file name. It says where the file belongs, or why that cannot be told. It has no objection
+// in a project with no stamp or no grammar, and to a target outside the project. A name that carries the sprint is refused too when something the answer rests on
 // is there, or may be, and could not be read. Git failing to say "ignored" leaves the target judged.
 func writeArtpathWrite(w base.World, p Payload) Answer {
 	// A path's own trailing newlines, and a NUL no path can hold, are not part of the name that is judged.
@@ -93,23 +115,23 @@ func writeArtpathWrite(w base.World, p Payload) Answer {
 	if unknown == nil {
 		unknown = unread
 	}
-	roots, err := writeArtpathRoots(w)
-	if unknown == nil {
-		unknown = err
+	rules, unruled := writeArtpathRules(w)
+	if unknown == nil && len(rules.Roots) == 0 {
+		unknown = unruled
 	}
 	for _, rel := range rels {
-		if !writeArtpathUnder(roots, rel) {
-			continue
-		}
-		suggest, blamed := writeArtpathJudge(rel, writeArtpathIDs(w))
-		if !blamed {
+		if !writeArtpathUnder(rules.Asked, rel) || !writeArtpathBlamed(rel, rules.NotSprint) {
 			continue
 		}
 		if out := writeArtpathGit(w, "check-ignore", "-q", "--", rel); out.Err == nil && out.Exit == 0 {
 			continue
 		}
+		at := writeArtpathPlaceOf(rules, unruled, rel, writeArtpathContent(p))
+		if at.Dest != "" {
+			at.Why = writeArtpathTaken(w, at.Dest)
+		}
 		return Answer{
-			Deny:    writeArtpathDeny(rel, suggest),
+			Deny:    writeArtpathDeny(rel, at),
 			Context: writeContext(w, "ai-dlc-artifact-path-guard", evPre, writeArtpathContext),
 		}
 	}
@@ -191,11 +213,11 @@ func writeArtpathBash(w base.World, p Payload) Answer {
 	if !active {
 		return Answer{}
 	}
-	roots, err := writeArtpathRoots(w)
-	if err != nil {
-		return unchecked(err.Error())
-	}
-	if len(roots) == 0 {
+	rules, unruled := writeArtpathRules(w)
+	if len(rules.Roots) == 0 {
+		if unruled != nil {
+			return unchecked(unruled.Error())
+		}
 		return Answer{}
 	}
 	out := writeArtpathGit(w, "rev-parse", "--git-path", "ai-dlc-artifact-path-reported")
@@ -215,7 +237,7 @@ func writeArtpathBash(w base.World, p Payload) Answer {
 	marked := writeArtpathMarked(w, marks)
 
 	args := []string{"ls-files", "-o", "--exclude-standard", "-z", "--"}
-	for _, r := range roots {
+	for _, r := range rules.Asked {
 		args = append(args, ":(literal)"+r)
 	}
 	out = writeArtpathGit(w, args...)
@@ -231,37 +253,37 @@ func writeArtpathBash(w base.World, p Payload) Answer {
 	if partial {
 		why = "git ls-files did not list every file: " + strings.TrimRight(string(out.Stderr), "\n")
 	}
-	var ids []string
-	read := false
+	var found []string // the files with no report yet, in the listing's order
 	for _, u := range untracked {
 		name := u[strings.LastIndexByte(u, '/')+1:]
-		if !writeArtpathNamed(name) || !writeArtpathMentions(texts, name) {
+		if !writeArtpathNamed(name) || !writeArtpathMentions(texts, name) || marked[writeArtpathKey(u)] == u {
 			continue
 		}
-		at := w.Root + "/" + u
-		if st, err := w.FS.Stat(at); err != nil {
-			if err = writeUnless(err); err != nil {
-				why = err.Error()
-			}
-			continue
-		} else if !st.IsRegular {
-			continue
-		}
-		if !read {
-			ids, read = writeArtpathIDs(w), true
-		}
-		suggest, blamed := writeArtpathJudge(u, ids)
-		if !blamed {
-			continue
-		}
-		claimed, err := writeArtpathClaim(w, marks, u)
+		there, err := writeArtpathThere(w, u)
 		if err != nil {
-			why = "the marker of a report could not be written: " + err.Error()
-			break // what cannot be marked is not reported; what was claimed before it still is
+			why = err.Error()
 		}
-		if claimed {
-			lines += writeArtpathLine(u, suggest)
+		if there && writeArtpathBlamed(u, rules.NotSprint) {
+			found = append(found, u)
 		}
+	}
+	var places map[string]writeArtpathPlace
+	if len(found) > 0 {
+		places = writeArtpathPlaces(w, rules, unruled, untracked)
+	}
+	for _, u := range found {
+		at := places[u]
+		if !at.Unread {
+			claimed, err := writeArtpathClaim(w, marks, u)
+			if err != nil {
+				why = "the marker of a report could not be written: " + err.Error()
+				break // what cannot be marked is not reported; what was claimed before it still is
+			}
+			if !claimed {
+				continue
+			}
+		}
+		lines += writeArtpathLine(u, at)
 	}
 	feedback := ""
 	if lines != "" {
@@ -274,6 +296,45 @@ func writeArtpathBash(w base.World, p Payload) Answer {
 		feedback += writeArtpathUnchecked(why)
 	}
 	return Answer{Feedback: feedback}
+}
+
+// writeArtpathThere: a listed path leads to a regular file.
+func writeArtpathThere(w base.World, rel string) (bool, error) {
+	st, err := w.FS.Stat(w.Root + "/" + rel)
+	return err == nil && st.IsRegular, writeUnless(err)
+}
+
+// writeArtpathPlaces is the place of every misnamed untracked file, not only of those a call names: one that is not
+// reported now, or was in an earlier call, can need the same destination, and neither then gets it.
+func writeArtpathPlaces(w base.World, rules state.SyncPathsRules, unruled error, untracked []string) map[string]writeArtpathPlace {
+	places := map[string]writeArtpathPlace{}
+	var moves []state.SyncPathsMove
+	for _, u := range untracked {
+		if !writeArtpathBlamed(u, rules.NotSprint) {
+			continue
+		}
+		var h state.SyncPathsHeader
+		if unruled == nil && checks.ArtpathLegacyStory(u) {
+			h = state.SyncPathsHeaderOf(w, u)
+		}
+		at := writeArtpathPlaceOf(rules, unruled, u, h)
+		if at.Unread && unruled == nil {
+			// Of a link the answer never changes, so it is said once.
+			if st, err := w.FS.Lstat(w.Root + "/" + u); err == nil && st.IsLink {
+				at = writeArtpathPlace{Why: "it is a symbolic link, which `" + state.SyncArtifactPathsVerb + "` neither reads nor moves"}
+			}
+		}
+		places[u] = at
+		if there, err := writeArtpathThere(w, u); at.Dest != "" && (there || err != nil) {
+			moves = append(moves, state.SyncPathsMove{Src: u, Dest: at.Dest})
+		}
+	}
+	for u, why := range state.SyncPathsBlocked(w, moves) {
+		at := places[u]
+		at.Why = why
+		places[u] = at
+	}
+	return places
 }
 
 // A reported path is remembered as the directory <marks>/<key> holding the file `path`. A directory being

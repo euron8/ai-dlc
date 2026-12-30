@@ -12,7 +12,7 @@ import (
 )
 
 // convCiteKey is one question about the operator's words.
-type convCiteKey struct{ Dir, File, Quote, Since, At string }
+type convCiteKey struct{ Dir, File, Quote, Since, At, Requests, Answers string }
 
 // convCorpus is the transcripts a citation or a timer is read from: the directory when it holds one, else the
 // file when it can be read. ok is false when there is neither.
@@ -62,10 +62,21 @@ func (r *convRun) convReleaseCited(rec string, f convRecordFacts, idx int) (conv
 		return r.convBlind(rec, what, convNoCorpus), nil
 	}
 	since, at := r.passes[idx].At, steer.AuthRowTime(f.Auth)
-	key := convCiteKey{corpus.Dir, corpus.Transcript, quote, since, at}
+	home, err := r.convRecordProject(rec)
+	if err != nil {
+		return convReleased{}, err
+	}
+	// A quoted entry is known by the histories of the record's own project; with none, by the World's.
+	requests, answers := "", ""
+	if home != "" {
+		project := r.w
+		project.Root = home
+		requests, answers = record.HistoryRequestsPath(project), record.HistoryAnswersPath(project)
+	}
+	key := convCiteKey{corpus.Dir, corpus.Transcript, quote, since, at, requests, answers}
 	a, known := r.core.cites[key]
 	if !known {
-		a = steer.Cite(r.w, steer.CiteQuery{Corpus: corpus, Quote: quote, Since: since, AuthorizedAt: at})
+		a = steer.Cite(r.w, steer.CiteQuery{Corpus: corpus, Quote: quote, Since: since, AuthorizedAt: at, Requests: requests, Answers: answers})
 		if r.core.cites == nil {
 			r.core.cites = map[convCiteKey]steer.CiteAnswer{}
 		}
@@ -79,7 +90,15 @@ func (r *convRun) convReleaseCited(rec string, f convRecordFacts, idx int) (conv
 		if a.Exit == 1 {
 			return r.convBlind(rec, what, "the transcripts in "+where+" hold no record of the lead session"), nil
 		}
-		return r.convBlind(rec, what, "the transcripts could not be asked: "+strings.Join(a.Notes, "; ")), nil
+		why := strings.Join(a.Notes, "; ")
+		// The transcripts were given and read: what is missing is not a directory.
+		if a.Unread && r.full() {
+			return convReleased{Why: what + " cannot be verified: " + why, Unread: true}, nil
+		}
+		if a.Unread {
+			return r.convBlind(rec, what, why), nil
+		}
+		return r.convBlind(rec, what, "the transcripts could not be asked: "+why), nil
 	case convCiteBadTime:
 		return convReleased{Why: fmt.Sprintf("its operator_authorization states a time that cannot be read (%s). Fix: write the time of the operator's message as YYYY-MM-DDTHH:MM:SSZ.", at)}, nil
 	}

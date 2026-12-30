@@ -55,10 +55,10 @@ func TestTwice(t *testing.T) {
 	refused(t, "a one-shot", s, "bug-story-provenance", passOf(one), "", 1, "Have the reviewer give the key once")
 	refused(t, "a pass of a series", s, DefaultProfile, passOf(twiceEdit(t, native().block(), "mode: ", "findings_major: 7\nmode: ")), "", 1, "Write the next pass")
 	plan(t, s, "bug-story-provenance", passOf(twiceEdit(t, oneShot().block(), "mode: ", "artifact: "+tStory+"\nmode: ")), "")
-	// The check takes every block, the stamp its last one alone.
+	// The check judges every block; the stamp takes none of two that differ.
 	bad := twiceEdit(t, native().block(), "mode: ", "artifact: a.md\nartifact: b.md\nmode: ")
 	wantRules(t, "the first of two blocks", judge(t, s, doc(bad, native().block()), nil), RuleField)
-	plan(t, s, DefaultProfile, passOf(bad, native().block()), "")
+	refused(t, "a key the last of two blocks lacks", s, DefaultProfile, passOf(bad, native().block()), "", 1, "differ in `artifact`")
 }
 
 // A reader of lines asks for the schema only when a key has two values in one block, and hands its error on.
@@ -90,6 +90,67 @@ func TestClashesIn(t *testing.T) {
 	}
 	gone := errors.New("no schema")
 	if got, err := ClashesIn(lines(two), func() (Schema, error) { return Schema{}, gone }); !errors.Is(err, gone) || got != nil {
+		t.Errorf("without a schema: %v %v", got, err)
+	}
+}
+
+// The blocks of one file are held against each other. A reader of lines asks for the schema only when two of them are
+// not the same text, and hands its error on.
+func TestDiffering(t *testing.T) {
+	s := tSchema(t, nil)
+	asked := 0
+	give := func() (Schema, error) { asked++; return s, nil }
+	good, not := native().block(), native().with("verdict", "CONTINUE").block()
+	mention := "The block opens with " + tMarker + ", as ever."
+	with := func(text string) string { return twiceEdit(t, good, "mode: ", text+"\nmode: ") }
+	crlf := func(block string) string { return strings.ReplaceAll(block, "\n", "\r\n") }
+	for _, c := range []struct {
+		name, text, want string
+		asked            int
+		strict           bool // the whole blocks give the same answer
+	}{
+		{"one block", passOf(good), "", 0, true},
+		{"two that differ", passOf(good, not), "verdict", 1, true},
+		{"the third alone differs", passOf(good, good, not), "verdict", 1, true},
+		{"the second lacks a key", passOf(good, native().without("findings_major").block()), "findings_major", 1, true},
+		{"the first lacks a key", passOf(good, with("artifact: a.md")), "artifact", 1, true},
+		{"a key with no value, and none", passOf(good, with("artifact:")), "artifact", 1, true},
+		{"two keys, in the order they stand", passOf(good, native().with("findings_minor", "2").with("mode", "solo").block()), "mode,findings_minor", 1, true},
+		{"the merge's shard ids", passOf(with(shardIDs+": 1=a"), with(shardIDs+": 1=b")), shardIDs, 1, true},
+		{"alike", passOf(good, good), "", 0, true},
+		{"the second of three has a key more", passOf(good, with("artifact: a.md # one"), good), "artifact", 1, true},
+		{"a comment alone", passOf(with("artifact: a.md"), with("artifact: a.md # again")), "", 1, true},
+		{"a comment for a required value", passOf(native().with("lead_role", "# a").block(), native().with("lead_role", "# b").block()), "", 1, true},
+		{"a comment that goes on", passOf(native().with("lead_role", "# a\n  b").block(), native().with("lead_role", "# a b").block()), "lead_role", 1, true},
+		{"CRLF beside LF", passOf(crlf(good), good), "", 0, true},
+		{"CRLF beside LF, and a note", passOf(crlf(with("note: x")), good), "", 1, true},
+		{"a note", passOf(good, with("note: x")), "", 1, true},
+		{"the later value of a key given twice", passOf(with("artifact: a.md\nartifact: b.md"), with("artifact: a.md\nartifact: c.md")), "artifact", 1, true},
+		{"a key given twice, and once", passOf(with("artifact: a.md\nartifact: b.md"), with("artifact: a.md")), "artifact", 1, true},
+		{"the same value twice, and once", passOf(with("artifact: a.md\nartifact: a.md"), with("artifact: a.md")), "", 1, true},
+		{"a mention above", mention + "\nIts lines follow.\n" + passOf(good), "", 0, true},
+		{"a mention below", passOf(good) + mention + "\nIts lines stand above.\n", "", 0, true},
+		{"a mention below, a note under it", passOf(good) + mention + "\nnote: x\n", "", 1, true},
+		{"a mention below, a key under it", passOf(good) + mention + "\nverdict: CONTINUE\n", "skill,invoked_at,tool_use_id,mode,lead_role,findings_critical,findings_major,findings_minor,verdict", 1, false},
+		{"a key below the block", passOf(good) + "verdict: CONTINUE\n", "", 0, true},
+		{"no block", "text\n", "", 0, true},
+	} {
+		asked = 0
+		got, err := DifferingIn(strings.Split(c.text, "\n"), give)
+		if err != nil || strings.Join(got, ",") != c.want || asked != c.asked {
+			t.Errorf("%s: %v %v, want %q; the schema asked for %d times", c.name, got, err, c.want, asked)
+		}
+		whole := ""
+		if c.strict {
+			whole = c.want
+		}
+		text, _ := Text([]byte(c.text)) // as the stamp reads a file; the lines above keep their CR
+		if got := strings.Join(Differing(s, Blocks(s, text)), ","); got != whole {
+			t.Errorf("%s: the whole blocks: %q, want %q", c.name, got, whole)
+		}
+	}
+	gone := errors.New("no schema")
+	if got, err := DifferingIn(strings.Split(passOf(good, not), "\n"), func() (Schema, error) { return Schema{}, gone }); !errors.Is(err, gone) || got != nil {
 		t.Errorf("without a schema: %v %v", got, err)
 	}
 }
