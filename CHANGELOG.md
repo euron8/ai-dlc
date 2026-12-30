@@ -19,6 +19,68 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1553.0] - 2026-12-30
+
+### The rest of the gate and hook tests say why they change a repository (BL-1585)
+
+For work on ai-dlc itself; nothing changes in a project that uses it. Only tests change.
+
+- Three tests of package `gate` took the same story through gates 1 and 2 before each looked at something else. They are now three rows of one test that runs the two gates once and puts the files back before each row.
+- The tests of `gate` and `hooks` that change their copy of a repository with git, and did not say so, now say why or copy a prepared one.
+- The saving is small: fewer than 64 git starts in a run of `gate`, by an old log and not counted again. In `hooks` about two are added.
+
+### The tests of story integrate and of the retro commands start git less often (BL-1585)
+
+- Tests of `story integrate` whose subject is a merge, or how it is undone, begin at the merges. They no longer repeat the checks that the command makes before the first merge; the tests of those checks still run the whole command.
+- Tests that ask about one decision ask the function that takes it, and at least one run of the whole command stays for each exit and outcome word.
+- The test of a signal during the suite of `story integrate` holds both ends of the pipe it waits on, and fails instead of waiting when the command ends before its suite starts. It hung twice in runs with a fault put into the program: once because the command ended early, and once, by reading, probably because a pipe opened for reading alone can miss a writer that has already gone.
+- Only tests changed.
+
+### The tests of the update commands start git less often (BL-1585)
+
+For work on ai-dlc itself; nothing changes for a project that uses it.
+
+- The tests of the release clone, of `pull resolve`, of the self-update push and its repair, of filled values, override records and conflict marks made the same repositories and the same half-finished updates again for each test or row. Each of these states is now made once and copied, or put back for the next row.
+- Rows that ask one question call the function that answers it; the commands still run whole for each distinct outcome.
+
+### A suppression whose authorization is written to the minute now comes into force (BL-1420)
+
+- **This widens what is accepted.** `escalations.md` allows a citation's time to be rounded to the minute, but a `SUPPRESSED` entry dated so, `2030-01-02T02:00Z`, was read as having no time and was not in force. It is in force now, by the adjudication cover, the gate remediation hook and `check suppressions`. Its quote still has to be the operator's, within two hours of that minute.
+- An entry that cites the same operator turn again, to the minute, cut or rounded, does not renew an expired suppression. Two times to the minute that are the same or one minute apart count as one turn. Check 2t reads two such times as one turn too: writing the seconds into a time that a gate recorded to the minute, or rounding a recorded time up to the next minute, is not `suppression-edited`. A later turn is.
+
+### A citation written to the minute is held to the two-hour window (BL-1420)
+
+- A citation whose time had no seconds was checked with no time at all: words the operator said on any day passed. The minute is now read as that minute. A citation written to the minute can newly be refused where its hour is wrong: by `check escalation-resolution`, by the adjudication cover, by both readers of the gate remediation hook, and by the reader of a review's resolution record.
+- A date alone, a space for the `T` and a small `t` are read as before.
+- What a project does about a refusal: write the time at which the operator spoke.
+
+### Check 9 asks one command about the escalation it cites (BL-1420)
+
+- New: `check escalation-resolution entry "<header>" --dir <directory>`. At a `retro` gate the adjudicator had to run `steering cite` for each citation of the cited entry, by hand. The new form judges all of them: every `**Operator authorization:**` line, each quote by its own time, an answer captured before its transcript was deleted, or the timed decision the entry names. It prints how each was verified and the earliest time.
+- One forged citation beside a genuine one refuses the entry. The `sprint` form, which the gate runs over every entry, answers as before.
+
+### A timed decision is filed by a command (BL-1406)
+
+- New: `decision file S<N> --question '<text>'` writes the entry of a decision put to the operator with a recommendation: its id, the step, the filing time and the time it proceeds, 35 minutes on. The lead wrote these by hand. The time is the clock's, never the caller's.
+- It prints the heading for the block the turn ends on and the command that waits until that time.
+- The beat waits on `_bmad-output/.dp/<id>.closed`. That directory is now in the list of state a project does not commit, and a gate that carries a PASS forward leaves it out of what it compares. A project's next update names its `.gitignore` block as out of date and prints the command, `scripts/ai-dlc/go/ai-dlc-update sync ignore`, that adds the line `_bmad-output/.dp/`. Files of that directory that are tracked already are named, not removed.
+- `--redo` files a decision whose work is cheap to redo. At deploy validation it refuses an entry that names neither the act that cannot be undone nor the command that undoes it.
+
+### A pipe in a directory no longer holds a command for ever (BL-1444)
+
+- Some commands and hooks list a directory and read the files they find. Where one of those names was a pipe that nobody writes to, the command waited for ever. 38 reads did not ask first what a name is; they do now, among them the plan of a gate's checks, the gate's stories, the search for a session's transcript, the markers that the hooks leave, the pass files of a review, and the story and the verdict that `sprint set --listed-in-error` reads.
+- The answer for a pipe, a socket or a device is the one a file that cannot be read already got: the place refuses and names the path, or passes over it where it passed over an unreadable file.
+- `gate arms` now refuses a story file of the sprint that is a pipe before any check runs. A part of a gate's verdict that is a pipe is not carried over.
+- A link to a device such as `/dev/null` under such a name read as an empty file; it now gets the same answer as a pipe.
+- A path you name yourself, as in `--story` or `--transcript`, is read as before, a pipe too.
+
+### A review pass that says two things, or not what it reviewed, is refused (BL-1401)
+
+- A provenance block that gives one key twice with two different values is refused by `provenance check`, `provenance stamp`, `round merge adversarial` and `round merge check-shard`. The check and the stamp used to read the last value and convergence the first, so one pass could be stamped onto stories by one verdict and close its series by another. The same value twice passes, and so does a key that is no field of the schema.
+- `round converge` refuses the last pass of a series for the same reason. The way out is the next pass, with the key given once. An earlier pass that has two values is named in a note and refuses nothing.
+- `round converge` refuses a last pass that one adversary wrote when its `artifact` is missing, empty or still the placeholder: without it nothing can tell whether a directory of stories was reviewed, which is owed in shards. The refusal binds where the install history dates 0.663.0 before the series opened, and fails the convergence check of `strategy self-check` too; one more pass that names the artifact clears it. Elsewhere the pass is one more entry among those not judged, `NOT JUDGED (K)`; a history that git cannot read stops the check with exit 2, as for the other dated arms. A project with such a last pass open at its update meets the refusal once for each such series, and the update's comparison of verdicts names each one of a sprint that is not closed; how many projects have one was not measured.
+- `provenance stamp --tool-use-id` writes the id on every `tool_use_id:` line of the pass's block. It wrote the first alone, so a pass that gave its placeholder id twice was left with two values.
+
 ## [0.1552.0] - 2026-12-30
 
 ### The tests of the review map ask git less often (BL-1585)

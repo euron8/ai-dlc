@@ -87,6 +87,12 @@ func (c *adjudCase) origin(nonce string) (adjudOrigin, error) {
 		o.post = "CARRY-PRIOR-UNSHARDED"
 		return o, nil
 	}
+	for _, f := range files { // asked before the seals are compared, which opens each part
+		if st, err := c.state.FS.Stat(f); err == nil && !st.IsRegular {
+			o.post = "CARRY-PART-UNSEALED"
+			return o, nil
+		}
+	}
 	sealed, err := seal.Check(c.state, c.stateDir(), files)
 	if err != nil {
 		return o, err

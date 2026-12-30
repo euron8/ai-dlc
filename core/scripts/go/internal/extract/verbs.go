@@ -656,7 +656,7 @@ func eachAgent(w base.World, o options, win window, take func(t *transcript, met
 		if ok, err := young(w, p, win); err != nil || !ok {
 			return err
 		}
-		data, err := w.FS.ReadFile(filepath.Join(dir, filepath.Base(record.TranscriptSubagentMetaPath(session, id))))
+		data, err := base.ReadPlain(w.FS, filepath.Join(dir, filepath.Base(record.TranscriptSubagentMetaPath(session, id))))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}

@@ -109,7 +109,7 @@ func partSubjMap(w base.World, ask PartSubjectAsk) (m PartSubjectMapped, bad *Pa
 		at, ok, err := partSubjAt(w, m.Root, f.Path)
 		var data []byte
 		if ok && err == nil {
-			data, err = w.FS.ReadFile(at)
+			data, err = base.ReadPlain(w.FS, at)
 		}
 		if !ok || err != nil {
 			return m, partSubjCannot("cannot read the subject file %s", f.Path)

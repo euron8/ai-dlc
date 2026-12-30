@@ -34,6 +34,18 @@ func lifeLayouts(t *testing.T, f func(t *testing.T, r *lifeRig)) {
 func newLifeRig(t *testing.T, opts ...basetest.Option) *lifeRig {
 	t.Helper()
 	w, c := basetest.World(t, opts...)
+	return lifeRigOver(t, w, c)
+}
+
+// newLifeRigToChange is newLifeRig for a test that then changes the repository with git itself.
+func newLifeRigToChange(t *testing.T, why basetest.WhyChange, opts ...basetest.Option) *lifeRig {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, why, opts...)
+	return lifeRigOver(t, w, c)
+}
+
+func lifeRigOver(t *testing.T, w base.World, c *basetest.Control) *lifeRig {
+	t.Helper()
 	r := &lifeRig{t: t, w: w, c: c, disk: w.FS}
 	r.p = Payload{Event: evStop, SessionID: "s-1", TranscriptPath: filepath.Join(t.TempDir(), "s-1.jsonl"), Deadline: w.Now().Add(time.Minute)}
 	r.again()

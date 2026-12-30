@@ -116,7 +116,7 @@ func (t *transitionRun) folds() {
 		if slug == "" {
 			continue
 		}
-		text, err := t.w.FS.ReadFile(slot + "/" + n)
+		text, err := base.ReadPlain(t.w.FS, slot+"/"+n)
 		if err != nil {
 			t.cannotRun("check-17", "mend what it names, then "+t.again(), "%s cannot be read: %v", base.ShownName(slot+"/"+n), err)
 		} else if transitionNamesStory(text, t.ask.Story) {

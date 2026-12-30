@@ -232,6 +232,14 @@ func TestBackfill(t *testing.T) {
 			t.Errorf("%s: a second backfill changed the pass", name)
 		}
 	}
+	// An id that stands twice is written twice: one line left as it was would give the key two values.
+	twice := []byte(passOf(twiceEdit(t, last.block(), "mode: ", "tool_use_id: toolu_placeholder # again\nmode: ")))
+	both, _ := Text(twice)
+	p := plan(t, s, DefaultProfile, both, "toolu_real_id_42")
+	out, changed := backfill(twice, both, p.Block, p.ToolUseID)
+	if after := plan(t, s, DefaultProfile, string(out), ""); !changed || after.ToolUseID != "toolu_real_id_42" || strings.Count(string(out), "tool_use_id: toolu_real_id_42\n") != 2 {
+		t.Errorf("an id given twice: %q", out)
+	}
 	// A block with no id line at the start of a line is left alone.
 	raw := []byte(passOf(tOpen + "\nskill: x\n  tool_use_id: indented\n" + tClose))
 	text, _ := Text(raw)

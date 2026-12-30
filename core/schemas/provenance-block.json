@@ -243,7 +243,7 @@
       "required_for_verdict": false,
       "placeholder": "<path of the artifact you reviewed>",
       "doc": "what this pass reviewed.",
-      "enforced_by": "Check 24 arm A (ai-dlc round converge), not Check 17. Named here so the taught example carries it; asserted there, where the series is in scope."
+      "enforced_by": "Check 24 arm K (ai-dlc round converge), not Check 17: the last pass of a series names it, unless the pass was merged from shards. Named here so the taught example carries it; asserted there, where the series is in scope."
     },
     {
       "name": "artifact_sha",

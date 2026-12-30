@@ -47,7 +47,11 @@ var convJoinedArms = []convJoinedArm{
 	}},
 }
 
+// convJoinedPass is a pass that names what it reviewed, as arm K asks: a file that is not there when more names none.
 func convJoinedPass(verdict, major, at string, more ...string) string {
+	if !strings.Contains(strings.Join(more, "\n"), "artifact: ") {
+		more = append([]string{"artifact: docs/gone.md"}, more...)
+	}
 	return convTestPass(append(more, "verdict: "+verdict, "findings_critical: 0", "findings_major: "+major, "invoked_at: "+at)...)
 }
 

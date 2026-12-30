@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -23,10 +24,29 @@ import (
 // operConvergeRig is newOperAckRig's project in sprint 7, judged by the convergence rule itself.
 func operConvergeRig(t *testing.T) *operAckRig {
 	t.Helper()
-	r := newOperAckRig(t, operAckTyped)
+	return newOperAckRig(t, operAckTyped).converge()
+}
+
+// operConvergeCapped is operConvergeRig over a copy of operCappedMade.
+func operConvergeCapped(t *testing.T) *operAckRig {
+	t.Helper()
+	w, c, _ := operCappedMade.Copy(t)
+	return operAckRigOver(t, w, c, operAckTyped).converge()
+}
+
+// operConvergeToChange is operConvergeRig for a test that then changes the repository with git itself.
+func operConvergeToChange(t *testing.T, why basetest.WhyChange) *operAckRig {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, why)
+	return operAckRigOver(t, w, c, operAckTyped).converge()
+}
+
+// converge puts the rig in sprint 7, judged by the convergence rule itself.
+func (r *operAckRig) converge() *operAckRig {
+	r.t.Helper()
 	operConverge = operConvergeLive
 	for _, name := range []string{"sprint-status.json", "harness-origin.json"} {
-		operAckPut(t, filepath.Join(r.w.Root, "core", "schemas", name), operRulingsFile(t, "core", "schemas", name))
+		operAckPut(r.t, filepath.Join(r.w.Root, "core", "schemas", name), operRulingsFile(r.t, "core", "schemas", name))
 	}
 	r.sprint("7")
 	return r
@@ -55,20 +75,22 @@ func (r *operAckRig) pass(n int, verdict string, crit, major string) string {
 	return p
 }
 
-// rulebook commits the installed rulebook with the cap's sentence at a time of the day of the passes. The rule asks git for the
+// operRulebook commits the installed rulebook with the cap's sentence at a time of the day of the passes. The rule asks git for the
 // time of that commit.
-func (r *operAckRig) rulebook(at string) {
-	r.t.Helper()
+func operRulebook(w base.World, at string) error {
 	rel := strings.Join([]string{".claude", "skills", "ai-dlc", "steps", "_gate-procedures.md"}, "/")
-	operAckPut(r.t, filepath.Join(r.w.Root, rel), "rule: "+round.ConvEraToken+" caps.\n")
+	if err := madeFile(filepath.Join(w.Root, rel), "rule: "+round.ConvEraToken+" caps.\n"); err != nil {
+		return err
+	}
 	at = "2026-05-01T" + at + "Z"
 	for _, args := range [][]string{{"add", "-f", rel}, {"-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-q", "-m", "the rule"}} {
-		out := r.w.Run(base.Cmd{Dir: r.w.Root, Argv: append([]string{"git"}, args...), Env: []string{"GIT_AUTHOR_DATE=" + at, "GIT_COMMITTER_DATE=" + at,
+		out := w.Run(base.Cmd{Dir: w.Root, Argv: append([]string{"git"}, args...), Env: []string{"GIT_AUTHOR_DATE=" + at, "GIT_COMMITTER_DATE=" + at,
 			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t"}})
 		if out.Err != nil || out.Exit != 0 {
-			r.t.Fatalf("git %v: %+v", args, out)
+			return fmt.Errorf("git %v: %+v", args, out)
 		}
 	}
+	return nil
 }
 
 const (
@@ -129,7 +151,6 @@ func TestOperConvergeLive(t *testing.T) {
 			}
 		}, "HAS STOPPED (STALLED)", "- STALLED at x-adversarial-p3.md", false},
 		{"a cap", func(r *operAckRig) {
-			r.rulebook("00:30:00")
 			for n, major := range []string{"9", "6", "3"} {
 				r.pass(n+1, operOpenPass, "0", major)
 			}
@@ -187,7 +208,11 @@ func TestOperConvergeLive(t *testing.T) {
 		}, "", " | outcome: could-not-run | round converge-state: {S7}/x-resolution-p2.md cannot be read", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			r := operConvergeRig(t)
+			rig := operConvergeRig
+			if c.name == "a cap" { // the cap binds only where the rulebook held it before the series opened
+				rig = operConvergeCapped
+			}
+			r := rig(t)
 			c.make(r)
 			a := r.call("Agent", "", nil)
 			if (a.Deny != "") != (c.deny != "") || !strings.Contains(a.Deny, c.deny) || strings.ContainsAny(a.Deny, "~{") {
@@ -350,13 +375,17 @@ func TestOperAckNamesVerbs(t *testing.T) {
 // a stop that is said to rest on them, or none. That is so where the cap binds and where it does not, the series
 // having opened before the rulebook held it.
 func TestOperConvergeDeadline(t *testing.T) {
-	t.Run("capped", func(t *testing.T) { operConvergeDeadline(t, "00:30:00", round.ConvStateCapped) })
-	t.Run("not capped", func(t *testing.T) { operConvergeDeadline(t, "02:30:00", round.ConvStateContinue) })
+	t.Run("capped", func(t *testing.T) { operConvergeDeadline(t, operConvergeCapped(t), round.ConvStateCapped) })
+	t.Run("not capped", func(t *testing.T) {
+		r := operConvergeToChange(t, basetest.OnlyThisTest)
+		if err := operRulebook(r.w, "02:30:00"); err != nil {
+			t.Fatal(err)
+		}
+		operConvergeDeadline(t, r, round.ConvStateContinue)
+	})
 }
 
-func operConvergeDeadline(t *testing.T, rulebook, inTime string) {
-	r := operConvergeRig(t)
-	r.rulebook(rulebook)
+func operConvergeDeadline(t *testing.T, r *operAckRig, inTime string) {
 	for n, major := range []string{"9", "6", "3"} {
 		r.pass(n+1, operOpenPass, "0", major)
 	}

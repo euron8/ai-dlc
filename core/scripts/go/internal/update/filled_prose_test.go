@@ -50,13 +50,34 @@ func TestFilledProseAtEachReader(t *testing.T) {
 	}
 	k.step("second apply", pullApply, 0, false, pair, nil, []string{"WORK classify " + siteDeploy, "HARD-"})
 
+	// Each later reader decides by a function of its own. The first row goes through the three whole verbs; the others ask the functions.
+	passes := func() (apply, gate, finish bool) {
+		apply, gate = true, true
+		drift := ClassifyCoreDrift(k.w, refs, nil)
+		must(t, drift.Err())
+		for _, r := range drift.Rows {
+			apply = apply && !(r.Project == at && r.Status == ClassifyCoreAbsorbed)
+		}
+		sites := ClassifySites(k.w, refs)
+		must(t, sites.Err())
+		for _, r := range sites.Rows {
+			gate = gate && !(r.Project == at && r.Failing)
+		}
+		finish, err := (&applyPull{w: k.w, refs: refs}).siteSettled(siteDeploy)
+		must(t, err)
+		return apply, gate, finish
+	}
+	if apply, gate, finish := passes(); !apply || !gate || !finish {
+		t.Errorf("the merged file: the second apply %v, the gate %v, the finish %v", apply, gate, finish)
+	}
+
 	merged := read()
 	marker := k.read(filepath.Join(k.w.Root, applyMarkerRel))
 	prose := strings.Split(fill(siteDeployText), "\n")[1]
 	if !strings.Contains(prose, "make one") {
 		t.Fatalf("line 2 is no filled line of prose: %q", prose)
 	}
-	for _, c := range []struct{ name, from, to string }{
+	for i, c := range []struct{ name, from, to string }{
 		{"a word on a line of prose", prose, prose + " and more"},
 		{"a line under a line of prose", prose + "\n", prose + "\nmine\n"},
 		{"a line between two sites", "after\n", "after\nmine\n"},
@@ -70,6 +91,12 @@ func TestFilledProseAtEachReader(t *testing.T) {
 			t.Errorf("%s: the first apply would merge it by itself", c.name)
 		}
 		put(t, k.w.Root, at, strings.Replace(merged, c.from, c.to, 1))
+		if apply, gate, finish := passes(); apply || gate || finish {
+			t.Errorf("%s: the second apply passes it %v, the gate %v, the finish %v", c.name, apply, gate, finish)
+		}
+		if i > 0 {
+			continue
+		}
 		put(t, k.w.Root, applyMarkerRel, marker)
 		k.step(c.name+", second apply", pullApply, 1, false, pair, []string{ClassifyCoreAbsorbed}, nil)
 		if got := gate(); got != "FAIL" {

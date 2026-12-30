@@ -21,8 +21,9 @@ func init() {
 // subject reads one file a stamp is about. The path is resolved ONCE, links followed as the system follows
 // them, and that one resolved path is what is read here and written later: a path that steps back out of a
 // linked directory must not be read beside the link and written beside the link's target. exit is 0 with
-// the text; 1 when the file is not there; 2 when it is there and cannot be read as text.
-func subject(w base.World, what, p string) (phys string, raw []byte, text string, mode uint32, exit int, why string) {
+// the text; 1 when the file is not there; 2 when it is there and cannot be read as text. listed says that the
+// name came out of a listing: what is no plain file is then never opened, since reading it can wait for ever.
+func subject(w base.World, what, p string, listed bool) (phys string, raw []byte, text string, mode uint32, exit int, why string) {
 	phys, err := base.PhysicalPath(w.FS, w.Cwd, p)
 	var st base.Info
 	if err == nil {
@@ -36,6 +37,9 @@ func subject(w base.World, what, p string) (phys string, raw []byte, text string
 	}
 	if st.IsDir {
 		return "", nil, "", 0, 2, fmt.Sprintf("%s %s is a directory", what, p)
+	}
+	if listed && !st.IsRegular {
+		return "", nil, "", 0, 2, fmt.Sprintf("%s %s cannot be read: it is no plain file", what, p)
 	}
 	raw, err = w.FS.ReadFile(phys)
 	if err != nil {
@@ -161,7 +165,7 @@ func Stamp(w base.World, args []string) base.Result {
 			return fail(exit, RuleStamp, a.Series, why)
 		}
 	}
-	passPhys, passRaw, passText, passMode, exit, why := subject(w, "terminal pass file", pass)
+	passPhys, passRaw, passText, passMode, exit, why := subject(w, "terminal pass file", pass, a.Terminal == "")
 	if exit != 0 {
 		return fail(exit, RuleAbsent, pass, why)
 	}
@@ -179,7 +183,7 @@ func Stamp(w base.World, args []string) base.Result {
 	var stories []story
 	var unbound []string
 	for _, sp := range a.Stories {
-		phys, _, text, mode, exit, why := subject(w, "story file", sp)
+		phys, _, text, mode, exit, why := subject(w, "story file", sp, false)
 		if exit != 0 {
 			return fail(exit, RuleAbsent, sp, why)
 		}

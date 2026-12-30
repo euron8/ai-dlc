@@ -44,23 +44,41 @@ type closeKept struct {
 	sha  string
 }
 
-// closeMade is each project closeWorld has made, by its gate and layout.
+// closeMade is each project closeWorld has had made, by its gate and layout. Every test gets a copy, the first one too.
 var closeMade = map[string]closeKept{}
 
 func closeWorld(t *testing.T, gate string, opts ...basetest.Option) *closeFx {
 	t.Helper()
 	basetest.Alone(t) // the made projects are every test's
 	w, c := basetest.World(t, opts...)
+	key := fmt.Sprintf("%s %d", gate, w.Layout)
+	made, ok := closeMade[key]
+	if !ok {
+		made = closeMake(t, gate, opts...)
+		closeMade[key] = made
+	}
+	f := closeOver(t, w, c, gate) // after the making, whose stand-ins are the maker's
+	copyTree(t, made.root, w.Root)
+	f.run, f.sha = cloneRun(made.run), made.sha
+	return f
+}
+
+// closeOver is a closeFx over a World, with its stand-ins in place.
+func closeOver(t *testing.T, w base.World, c *basetest.Control, gate string) *closeFx {
+	t.Helper()
 	g, _ := Table(gate)
 	f := &closeFx{t: t, w: w, c: c, gate: gate, nonce: g.Type + "-" + closeStamp}
 	c.SetEnv(record.SnapshotLockTenthsEnv, "2")
 	f.units()
-	key := fmt.Sprintf("%s %d", gate, w.Layout)
-	if made, ok := closeMade[key]; ok {
-		copyTree(t, made.root, w.Root)
-		f.run, f.sha = cloneRun(made.run), made.sha
-		return f
-	}
+	return f
+}
+
+// closeMake makes the project of a gate and a layout with git, in a World of its own, and keeps it.
+func closeMake(t *testing.T, gate string, opts ...basetest.Option) closeKept {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, basetest.OtherChange("made once for the process and copied without starting git, where a copy of a preparation refreshes the index"), opts...)
+	f := closeOver(t, w, c, gate)
+	g, _ := Table(gate)
 	for _, name := range []string{"schemas/gate-adjudication-verdict.json", "schemas/harness-origin.json", "schemas/sprint-status.json", "skills/ai-dlc/enforcement-map.yaml"} {
 		data, err := os.ReadFile("../../../../" + name)
 		if err != nil {
@@ -109,8 +127,7 @@ func closeWorld(t *testing.T, gate string, opts ...basetest.Option) *closeFx {
 		t.Fatal(err)
 	}
 	f.verdict(nil)
-	closeMade[key] = closeKept{root: keepTree(t, w.Root), run: cloneRun(f.run), sha: f.sha}
-	return f
+	return closeKept{root: keepTree(t, w.Root), run: cloneRun(f.run), sha: f.sha}
 }
 
 // units stands in for the budget rule and the evidence rule: for the close, and for the snapshot's writer, which asks

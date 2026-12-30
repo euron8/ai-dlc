@@ -23,51 +23,100 @@ func treeFiles(t *testing.T) (all classifyFiles, rules string) {
 	}, string(text)
 }
 
+// hides commits the project without what rule hides of its Go tree, but with the file force, where one is named.
+func (k *newerKit) hides(rule, force string) {
+	k.t.Helper()
+	git(k.t, k.w, k.w.Root, "rm", "-rq", "--cached", "--", applyGoTreeRel)
+	put(k.t, k.w.Root, ".gitignore", rule)
+	k.commit()
+	if force != "" {
+		git(k.t, k.w, k.w.Root, "add", "-f", "--", force)
+		git(k.t, k.w, k.w.Root, "commit", "-q", "-m", "a part")
+	}
+	if held := k.goTreeHeld(); slices.Contains(held, applyGoTreeRel+"/internal/names.txt") && slices.Contains(held, applyGoTreeRel+"/internal/testdata/one.tsv") {
+		k.t.Fatalf("the rule hid nothing: %q", held)
+	}
+}
+
+// goTreeHeld is the files of the Go tree in the project's commit.
+func (k *newerKit) goTreeHeld() []string {
+	k.t.Helper()
+	return strings.Fields(git(k.t, k.w, k.w.Root, "ls-tree", "-r", "--name-only", "HEAD", "--", applyGoTreeRel+"/"))
+}
+
+// treeLaid is a project at a release with a Go tree, with a remote, where the next release brings the tree's ignore file and a new file and
+// changes one. It says the ids of the two releases.
+func treeLaid(k *newerKit) (remote, said string) {
+	files, rules := treeFiles(k.t)
+	k.at(k.typedRelease(files, classifyFiles{applyGoTreeCore + ".gitignore": rules, applyGoTreeCore + "internal/new.txt": "c\n", applyGoTreeCore + "internal/names.txt": "a2\n"}), k.b)
+	return k.github(), k.b + " " + k.th
+}
+
+const treeKeptGo = applyGoTreeRel + "/internal/kept.go"
+
+var (
+	treeLaidKept = settled(treeLaid)
+	// treePartKept hides the tree but for one file, and is updated and finished.
+	treePartKept = settled(func(k *newerKit) (remote, said string) {
+		remote, said = treeLaid(k)
+		k.hides("go/\n", treeKeptGo)
+		k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+		k.types("the finish", []string{PullFinishVerb, k.b, k.th}, 0)
+		return remote, said
+	})
+	// treeRuleKept is updated and finished to a release that adds only the tree's ignore file, and its rule hides a directory of the tree.
+	treeRuleKept = settled(func(k *newerKit) (remote, said string) {
+		files, rules := treeFiles(k.t)
+		k.at(k.typedRelease(files, classifyFiles{applyGoTreeCore + ".gitignore": rules}), k.b)
+		k.hides("testdata/\n", "")
+		remote = k.github()
+		k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+		k.types("the finish", []string{PullFinishVerb, k.b, k.th}, 0)
+		return remote, k.b + " " + k.th
+	})
+)
+
+// treeKit is a copy of a kept project whose releases are its own.
+func treeKit(t *testing.T, s *settledKept) *newerKit {
+	t.Helper()
+	k, _, said := s.kit(t)
+	k.b, k.th, _ = strings.Cut(said, " ")
+	return k
+}
+
 // A project whose rule hides files of the Go tree, and which committed the tree without them, updates to a release that ships the tree's
 // own ignore file. The commit holds the tree whole, or it is refused and the printed command makes it whole, or it holds none of it.
 func TestUpdateOfAHiddenGoTree(t *testing.T) {
 	const whole, refused, none = "whole", "refused", "none"
 	const inClone = "an extension, in a clone of the project"
-	const kept, names = applyGoTreeRel + "/internal/kept.go", applyGoTreeRel + "/internal/names.txt"
+	const names = applyGoTreeRel + "/internal/names.txt"
 	for _, x := range []struct {
 		name, rule, force, ends string
 		blind                   []string // what git is told
 	}{
 		{"no rule", "", "", whole, nil},
-		{"an extension", "*.txt\n", "", whole, nil},
 		{inClone, "*.txt\n", "", whole, nil},
 		{"a directory's name in the tree", "testdata/\n", "", whole, nil},
-		{"a directory above it, and a part committed", "go/\n", kept, refused, nil},
+		{"a directory above it, and a part committed", "go/\n", treeKeptGo, refused, nil},
 		{"a directory above it, and nothing committed", "go/\n", "", none, nil},
 		{"a file taken for unchanged", "", "", refused, []string{"update-index", "--assume-unchanged", "--", names}},
 		{"a file taken for one outside the checkout", "", "", refused, []string{"update-index", "--skip-worktree", "--", names}},
-		{"a sparse checkout without the tree", "go/\n", kept, refused, []string{"config", "core.sparseCheckout", "true"}},
+		{"a sparse checkout without the tree", "go/\n", treeKeptGo, refused, []string{"config", "core.sparseCheckout", "true"}},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			basetest.Beside(t)
-			k := newNewerKit(t)
-			files, rules := treeFiles(t)
-			k.at(k.typedRelease(files, classifyFiles{applyGoTreeCore + ".gitignore": rules, applyGoTreeCore + "internal/new.txt": "c\n", applyGoTreeCore + "internal/names.txt": "a2\n"}), k.b)
-			held := func() []string {
-				return strings.Fields(git(t, k.w, k.w.Root, "ls-tree", "-r", "--name-only", "HEAD", "--", applyGoTreeRel+"/"))
+			from := treeLaidKept
+			if x.force != "" {
+				from = treePartKept
 			}
-			if x.rule != "" {
-				git(t, k.w, k.w.Root, "rm", "-rq", "--cached", "--", applyGoTreeRel)
-				put(t, k.w.Root, ".gitignore", x.rule)
-				k.commit()
-				if x.force != "" {
-					git(t, k.w, k.w.Root, "add", "-f", "--", x.force)
-					git(t, k.w, k.w.Root, "commit", "-q", "-m", "a part")
-				}
-				if slices.Contains(held(), applyGoTreeRel+"/internal/names.txt") && slices.Contains(held(), applyGoTreeRel+"/internal/testdata/one.tsv") {
-					t.Fatalf("the rule hid nothing: %q", held())
-				}
+			k := treeKit(t, from)
+			if x.rule != "" && x.force == "" {
+				k.hides(x.rule, "")
 			}
 			sparse := x.blind != nil && x.blind[0] == "config"
 			if x.blind != nil && !sparse {
 				git(t, k.w, k.w.Root, x.blind...)
 			}
-			k.github()
 			pair := []string{k.b, k.th}
 			if x.name == inClone { // it has what the project committed, and no more
 				must(t, os.Remove(filepath.Join(k.w.Root, names)))
@@ -77,8 +126,10 @@ func TestUpdateOfAHiddenGoTree(t *testing.T) {
 				}
 				k.line("what puts it back", text, lineOf(t, text, "git -C "), names)
 			}
-			k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
-			k.types("the finish", append([]string{PullFinishVerb}, pair...), 0)
+			if x.force == "" {
+				k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
+				k.types("the finish", append([]string{PullFinishVerb}, pair...), 0)
+			}
 			if sparse { // earlier, git takes the files off the disk and the apply asks for them
 				put(t, k.gitDir, "info/sparse-checkout", "/*\n!/"+applyGoTreeRel+"/\n")
 				git(t, k.w, k.w.Root, x.blind...)
@@ -111,17 +162,25 @@ func TestUpdateOfAHiddenGoTree(t *testing.T) {
 			}
 			said += k.types("the delivery", deliver, 0)
 			if x.ends == none {
-				if len(held()) != 0 || !strings.Contains(said, note) {
-					t.Errorf("a tree kept out on purpose: %q\n%s", held(), said)
+				if len(k.goTreeHeld()) != 0 || !strings.Contains(said, note) {
+					t.Errorf("a tree kept out on purpose: %q\n%s", k.goTreeHeld(), said)
 				}
 				return
 			}
-			if got := held(); !slices.Equal(got, ships) || len(ships) < 5 || strings.Contains(said, note) || strings.Contains(said, "deliver-ignored-untracked") {
+			if got := k.goTreeHeld(); !slices.Equal(got, ships) || len(ships) < 5 || strings.Contains(said, note) || strings.Contains(said, "deliver-ignored-untracked") {
 				t.Errorf("the commit holds %q, the release ships %q\n%s", got, ships, said)
 			}
 		})
 	}
 }
+
+// ignoreMade is a project that has committed the contract the check reads.
+var ignoreMade = basetest.Prepare(func(m *basetest.Making) error {
+	put(preparing{}, m.World.Root, ignoreContract(), ignoreTestKeys)
+	gitMade(m.World, m.World.Root, "add", "-A")
+	gitMade(m.World, m.World.Root, "commit", "-q", "-m", "one")
+	return nil
+}, basetest.Installed())
 
 // What the installer asks: one warning for the whole tree, with its count, and a command that puts the files in.
 func TestIgnoreCheckOfTheGoTree(t *testing.T) {
@@ -136,10 +195,7 @@ func TestIgnoreCheckOfTheGoTree(t *testing.T) {
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			basetest.Beside(t)
-			w, c := basetest.World(t, basetest.Installed())
-			put(t, w.Root, ignoreContract(), ignoreTestKeys)
-			git(t, w, w.Root, "add", "-A")
-			git(t, w, w.Root, "commit", "-q", "-m", "one")
+			w, c, _ := ignoreMade.CopyToChange(t, basetest.BetweenRuns)
 			files, rules := treeFiles(t)
 			files[applyGoTreeCore+".gitignore"] = rules
 			var may []string
@@ -200,14 +256,14 @@ func TestIgnoreCheckBelowTheTop(t *testing.T) {
 }
 
 // A file that was ignored when the pull began: one in the Go tree is taken, which deliver has found to be the release's, and one beside the
-// tree is left out.
+// tree is left out. A rule for a directory names the directory, one for an extension the file itself.
 func TestPullSelectInTheGoTree(t *testing.T) {
-	const ships, mine = applyGoTreeRel + "/testdata/one.tsv", applyGoTreeRel + "-mine/one.tsv"
+	const ships, alone, mine = applyGoTreeRel + "/testdata/one.tsv", applyGoTreeRel + "/internal/names.txt", applyGoTreeRel + "-mine/one.tsv"
 	row := func(p string) pullStatusRow {
 		return pullStatusRow{XY: "??", Index: "-", Work: "-", Path: p, Pair: "-"}
 	}
-	got := pullSelect(pullSelectIn{Now: []pullStatusRow{row(mine), row(ships)}, Ignored: []string{applyGoTreeRel + "/testdata/", applyGoTreeRel + "-mine/"}})
-	if len(got.Take) != 1 || got.Take[0].Path != ships || !slices.Equal(got.WasIgnored, []string{mine}) {
+	got := pullSelect(pullSelectIn{Now: []pullStatusRow{row(mine), row(alone), row(ships)}, Ignored: []string{applyGoTreeRel + "/testdata/", alone, applyGoTreeRel + "-mine/"}})
+	if len(got.Take) != 2 || got.Take[0].Path != alone || got.Take[1].Path != ships || !slices.Equal(got.WasIgnored, []string{mine}) {
 		t.Errorf("taken %v, left %v", got.Take, got.WasIgnored)
 	}
 }
@@ -231,15 +287,7 @@ func TestDeliverOfAGoTreeThatChanged(t *testing.T) {
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			basetest.Beside(t)
-			k := newNewerKit(t)
-			files, rules := treeFiles(t)
-			k.at(k.typedRelease(files, classifyFiles{applyGoTreeCore + ".gitignore": rules}), k.b)
-			git(t, k.w, k.w.Root, "rm", "-rq", "--cached", "--", applyGoTreeRel)
-			put(t, k.w.Root, ".gitignore", "testdata/\n")
-			k.commit()
-			k.github()
-			k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
-			k.types("the finish", []string{PullFinishVerb, k.b, k.th}, 0)
+			k := treeKit(t, treeRuleKept)
 			change := func() {
 				if x.gone {
 					must(t, os.Remove(filepath.Join(k.w.Root, names)))

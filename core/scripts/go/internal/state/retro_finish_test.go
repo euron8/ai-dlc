@@ -441,19 +441,26 @@ func TestRetroFinishRoutingKey(t *testing.T) {
 	if clean == full {
 		t.Fatalf("the snapshot is %s", full)
 	}
-	for _, c := range [][3]string{{"twice", "- scope_confirmed: a\n- scope_confirmed: b\n", ""}, {"in another section", "", "- scope_confirmed: a\n"}} {
+	snapshot := finishPart(func(f *retroFinishing, _ string) error { return f.snapshot() })
+	for _, c := range []struct {
+		name, position, elsewhere string
+		run                       func(base.World, []string) base.Result
+	}{{"twice", "- scope_confirmed: a\n- scope_confirmed: b\n", "", RetroFinish}, {"in another section", "", "- scope_confirmed: a\n", snapshot}} {
 		k.put(rel, clean)
-		finishRouting(k, c[1], c[2])
+		finishRouting(k, c.position, c.elsewhere)
 		held := k.get(rel)
-		k.want(c[0], 2, "", RetroFinish, []string{"3", "7"}, "terminal snapshot write refused")
-		if k.get(rel) != held || k.git("rev-parse", "origin/main") != trunk {
-			t.Errorf("%s: the snapshot was written or the sprint pushed", c[0])
+		k.want(c.name, 2, "", c.run, []string{"3", "7"}, "terminal snapshot write refused")
+		if k.get(rel) != held {
+			t.Errorf("%s: the snapshot was written", c.name)
+		}
+		if c.name == "twice" && k.git("rev-parse", "origin/main") != trunk { // the other row cannot push
+			t.Error("the sprint was pushed")
 		}
 	}
 	// The nearest miss: a line that only mentions the key.
 	k.put(rel, clean)
 	finishRouting(k, "", "- the scope_confirmed: key is gone\n")
-	k.want("a mention", 0, "closed", RetroFinish, []string{"3", "7"})
+	k.want("a mention", 0, "done", snapshot, []string{"3", "7"})
 }
 
 func TestRetroFinishRefused(t *testing.T) {

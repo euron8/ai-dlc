@@ -253,6 +253,13 @@
       "reason": "One file per agent_id, <agent_id>.txt, holding that teammate's SubagentStop last_assistant_message capped at 65536 bytes and renamed into place. Kept out of subagent-context.jsonl, which is committed and read whole. Transient because a final message is that run's return, can carry anything the teammate read, and must never be committed."
     },
     {
+      "name": ".dp",
+      "transient": true,
+      "producer": "core/scripts/go/internal/record/dec_file.go",
+      "ignore": "_bmad-output/.dp/",
+      "reason": "One file per timed decision, <DP id>.closed, holding the time at which an answer closed it. The beat that waits for the decision ends on it. Transient because the beat is one session process on one machine; the closing itself is the decision entry in docs/escalations/pending.md, which is committed."
+    },
+    {
       "name": ".wait-beats",
       "transient": true,
       "producer": "core/scripts/go/internal/round/wait_statedir.go",

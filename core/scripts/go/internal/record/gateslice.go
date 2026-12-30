@@ -154,7 +154,7 @@ func gatesliceLayers(w base.World, skill, name string) ([]gatesliceLayer, error)
 					continue
 				}
 			}
-			data, err := w.FS.ReadFile(p)
+			data, err := base.ReadPlain(w.FS, p)
 			if err != nil {
 				return fail(p, err)
 			}

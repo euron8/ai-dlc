@@ -20,6 +20,8 @@ func TestSuppressEntriesAuthLabels(t *testing.T) {
 		"an empty label, then a filled one":       {[]string{label, label + " \"q\" " + late + "Z"}, "\"q\" " + late + "Z", late, 2},
 		"empty, then text, then text with a time": {[]string{label, label + " \"q\" none", label + " \"r\" " + late}, "\"q\" none", late, 2},
 		"two filled labels, the later time first": {[]string{label + " \"q\" " + late, label + " \"r\" " + early}, "\"q\" " + late, late, 2},
+		"a time to the minute":                    {[]string{label + " 2029-01-01T00:00Z | \"q\""}, "2029-01-01T00:00Z | \"q\"", "2029-01-01T00:00", 2},
+		"a day alone, then a time":                {[]string{label + " 2029-01-01 | \"q\"", label + " " + late}, "2029-01-01 | \"q\"", late, 2},
 		"two labels on one line":                  {[]string{label + " \"q\" " + early + " " + label + " \"r\" " + late}, "\"r\" " + late, late, 2},
 	} {
 		e := suppressDoc(append([]string{"## r"}, c.lines...)...).Records[0]

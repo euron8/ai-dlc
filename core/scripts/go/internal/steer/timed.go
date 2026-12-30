@@ -81,7 +81,7 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 		return timedRefused(TimedNoHeading, fmt.Sprintf("timed: the lower bound %q is not a timestamp, so no block can be shown to follow it", q.Since))
 	}
 	scan := newTimedScan(q.ID, acted, since)
-	rd := newReader(w, origin)
+	rd := newReader(w, origin, o.single)
 	rd.see, rd.mtimes = scan.see, o.mtimes
 	count, cands, err := rd.candidates(o.files, false)
 	if err != nil {

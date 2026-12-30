@@ -1018,6 +1018,8 @@ func TestConvStateCeilingCountsLetters(t *testing.T) {
 		{"nothing said about the change", "CHANGE_APPROACH", "scope_delta:", "RESOLVED"},
 		{"bytes that are not text", "CHANGE_APPROACH", "scope_delta: \xff", "CEILING"},
 		{"a capital with a mark", "CHANGE_APPROACH", "operator_authorization: | \"" + convSceneWords + " \u00c9\"", "CEILING"},
+		{"the operator's time to the minute", "CHANGE_APPROACH", "operator_authorization: 2026-05-01T02:30Z | \"" + convSceneWords + "\"", "CEILING"},
+		{"a time to the minute, hours from the words", "CHANGE_APPROACH", "operator_authorization: 2026-05-01T09:30Z | \"" + convSceneWords + "\"", "RESOLVED"},
 		{"a slash after the pass", "CHANGE_APPROACH", "resolves: x-adversarial-p1.md/", "CEILING"},
 		{"two slashes after it", "CHANGE_APPROACH", "resolves: x-adversarial-p1.md//", "CEILING"},
 		{"slashes alone", "CHANGE_APPROACH", "resolves: //", "RESOLVED"},

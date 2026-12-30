@@ -106,6 +106,10 @@ func TestMergeAdversarialSet(t *testing.T) {
 func TestMergeAdversarialShards(t *testing.T) {
 	basetest.Beside(t)
 	mergeAdvMainTestAll(t, mergeAdvMainTestShards)
+	s := mergeAdvMainTestNew(t, mergeAdvDeriveFiles, "1", 2)
+	s.edit("verdict: ", "verdict: DIVERGENT_HARD_BLOCK\nverdict: ", "2")
+	s.save()
+	s.refused("a verdict twice and no schema", 2, "which keys count cannot be told")
 }
 
 // Must-not 2, 8: which dispatch each shard is credited to, and what a re-run may set aside.

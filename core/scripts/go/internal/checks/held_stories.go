@@ -109,7 +109,7 @@ func heldStoryReadable(w base.World, s record.SprintStory) error {
 		return w.Root + "/" + p
 	}
 	if s.Resolved != "" {
-		_, err := w.FS.ReadFile(under(s.Resolved))
+		_, err := base.ReadPlain(w.FS, under(s.Resolved))
 		return err
 	}
 	if s.File != "" {

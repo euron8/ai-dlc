@@ -69,6 +69,9 @@ func TestShcmdAdvLeadCommands(t *testing.T) {
 		{"grep -c 'git push' f", ""},
 		{"echo 'git push'", ""},
 		{"echo git push", ""},
+		{tAdvEntry + record.DecFileVerb + ` S7 --question 'which way' --act 'cd x && git push origin main' --performer lead`, ""},
+		{tAdvEntry + record.DecFileVerb + ` S7 --question 'which way' --act 'gh pr merge 5' --performer lead`, ""},
+		{tAdvEntry + record.DecFileVerb + ` S7 --question 'which way' && git push`, "push"},
 		{"cat <<'EOF'\ngit push\nEOF", ""},
 		{"cat <<'EOF' ; echo 'a ; git push ; b'\nEO", "push"}, // ended by the front of its tag
 		{"cat <<'EOF' ; echo 'a ; git push ; b'\nEOF", ""},

@@ -194,6 +194,9 @@ func armsStories(w base.World, ask armsAsk) (out []string, err error) {
 	}
 	for _, n := range names {
 		if strings.HasSuffix(n, ".md") && n[0] != '.' {
+			if st, err := w.FS.Stat(dir + "/" + n); err == nil && !st.IsDir && !st.IsRegular {
+				return nil, fmt.Errorf("the story %s cannot be read: it is no plain file", base.ShownName(dir+"/"+n))
+			}
 			out = append(out, dir+"/"+n)
 		}
 	}

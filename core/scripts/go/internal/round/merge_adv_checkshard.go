@@ -61,7 +61,15 @@ func mergeAdvCSJudge(w base.World, path string, data []byte, findings int) (refu
 	if refusal := mergeAdvHdrZero(data, path); refusal != "" {
 		return []string{refusal}, "", nil
 	}
+	clashes, err := convTwice(w, mergeAdvHdrText(data))
+	if err != nil {
+		return nil, "", fmt.Errorf("%s gives a key twice, and which keys count cannot be told: %w", path, err)
+	}
+	twice := mergeAdvHdrTwice(path, clashes)
 	if series.Alone {
+		if twice != "" {
+			return []string{twice}, "", nil
+		}
 		if refusal := mergeAdvHdrCheck(mergeAdvHdrParse(data, "stories", ""), data, path, series.Axis); refusal != "" {
 			return []string{refusal}, "", nil
 		}
@@ -118,6 +126,9 @@ func mergeAdvCSJudge(w base.World, path string, data []byte, findings int) (refu
 	// The checks that need no subject come first: a subject that does not resolve never hides a refusal.
 	p := mergeAdvHdrParse(data, mergeAdvHdrOr(cite, "stories"), mergeAdvCSOther(cite))
 	refusals, stop := mergeAdvCSSelf(p, data, path, series.Axis, cite, findings)
+	if twice != "" {
+		refusals = append(refusals, twice)
+	}
 	if stop {
 		return refusals, "", nil
 	}

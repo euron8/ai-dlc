@@ -57,6 +57,9 @@ var (
 			[]string{"worktree", "add", "-q", "-b", "second", m.Place(madeTree)}))
 	}, basetest.Installed())
 
+	// operCappedMade is a rulebook that holds the cap's sentence, committed before the passes of a series.
+	operCappedMade = basetest.Prepare(func(m *basetest.Making) error { return operRulebook(m.World, "00:30:00") })
+
 	// remedCommitMade is one empty commit, in the distribution's layout and in an installed one.
 	remedCommitMade = [2]*basetest.Prepared{remedMade(nil), remedMade([]basetest.Option{basetest.Installed()})}
 	remedSideMade   = remedMade(nil, "side")

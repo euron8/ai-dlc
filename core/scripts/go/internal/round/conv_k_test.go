@@ -146,6 +146,7 @@ func TestConvKStories(t *testing.T) {
 	s.pass("stories-adversarial-p1.md", convKDay4, "artifact: "+stories)
 	s.pass("stories-adversarial-p2.md", convKDay4, "artifact: "+stories, "shard_tool_use_ids: 1="+convKTestID+" cross="+convKTestID)
 	s.want("a sharded pass after", "", p1, p2)
+	convKTestUnnamed(s)
 	if os.Getuid() != 0 {
 		s.pass("stories-adversarial-p2.md", convKDay4, "artifact: "+stories)
 		dir := filepath.Join(s.w.Root, stories)
@@ -557,15 +558,19 @@ func TestConvKReadsWhatThePassDirectoryWrites(t *testing.T) {
 	s.want("a subject not mapped yet", "K3 unreadable", s.pass("requirements-adversarial-p1.md", convKDay4, "artifact: "+manifest))
 }
 
-// A pass that names no artifact reviews no directory: neither its own nor the one the caller stands in.
+// A pass that names no artifact is refused for that, and not as a review of a directory: neither its own nor the one the
+// caller stands in.
 func TestConvKNoArtifact(t *testing.T) {
 	basetest.Beside(t)
 	s := convKTestScene(t, "0.700.0", convKDay1)
 	s.put("a.md", "a\n")
 	s.put("b.md", "b\n")
 	s.put(convKTestSprint+"/a.md", "a\n")
-	for _, line := range []string{"artifact:", "artifact: \t", "artifact: gone"} {
-		s.want(line, "K2 unreadable", s.pass("x-adversarial-p1.md", convKDay4, line))
+	for line, want := range map[string]string{"artifact:": "k!; K2 unreadable", "artifact: \t": "k!; K2 unreadable", "artifact: gone": "K2 unreadable"} {
+		r := s.want(line, want, s.pass("x-adversarial-p1.md", convKDay4, line))
+		if strings.Contains(r.failText, "a directory of 2") || (want[0] == 'k') != strings.Contains(r.failText, "does not say in `artifact`") {
+			t.Errorf("%s: %s", line, r.failText)
+		}
 	}
 }
 

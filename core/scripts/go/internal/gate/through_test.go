@@ -14,25 +14,51 @@ import (
 	"ai-dlc/internal/steer"
 )
 
-// throughPassed takes a story through the real gates 1 and 2, with the review and the QA record that follow each.
-func throughPassed(t *testing.T) *transitionBed {
-	t.Helper()
+// TestThroughPassedGates: what follows a story's real gates 1 and 2, with the review and the QA record that follow
+// each. The two gates run once. Their plans name the worktree by its path, so every row, the first one too, finds
+// the project and the worktree as the gates left them at the same paths, with a bed of its own that knows no answer
+// of git's.
+func TestThroughPassedGates(t *testing.T) {
 	b := newTransitionBed(t)
-	lock := b.w.Lock
+	w := b.w // before ready wraps it
 	b.ready()
-	b.w.Lock = lock
+	b.w.Lock = w.Lock
 	b.pass(b.args("1", "1")...)
 	b.review("1-1-code-review", b.sha, "APPROVED", "")
 	b.pass(b.args("2", "1")...)
 	b.review("1-1-qa-validation", b.sha, "PASS", "")
-	return b
+
+	aside := t.TempDir()
+	kept := map[string]string{w.Root: aside + "/project", filepath.Dir(b.tree): aside + "/beside"} // the second holds the worktree and the transcripts
+	for dir, at := range kept {
+		copyTree(t, dir, at)
+	}
+	for name, row := range map[string]func(*testing.T, *transitionBed){
+		"TheStartOfGateThree": throughTheStartOfGateThree,
+		"ARefusedStart":       throughARefusedStart,
+		"APlansReaders":       throughAPlansReaders,
+	} {
+		t.Run(name, func(t *testing.T) {
+			for dir, at := range kept {
+				if err := os.RemoveAll(dir); err != nil {
+					t.Fatal(err)
+				}
+				copyTree(t, at, dir)
+			}
+			b.c.SetEnv("TMPDIR", t.TempDir())
+			own := &transitionBed{t: t, w: w, c: b.c, asks: b.asks, tree: b.tree, base: b.base, sha: b.sha}
+			own.w.Run = rememberFixed(b.asks)
+			own.ready()
+			own.w.Lock = w.Lock
+			row(t, own)
+		})
+	}
 }
 
-// TestThroughTheStartOfGateThree: the round's own start of a gate 3 runs the real gate transition while it holds
+// throughTheStartOfGateThree: the round's own start of a gate 3 runs the real gate transition while it holds
 // the start lock, and the transition, through the real run of a gate's table, takes no locks but the two of the
 // gate's checkpoint, never one inside the other, waits for no clock and starts no gate 3.
-func TestThroughTheStartOfGateThree(t *testing.T) {
-	b := throughPassed(t)
+func throughTheStartOfGateThree(t *testing.T, b *transitionBed) {
 	files, err := filepath.Glob("../../../../schemas/*.json")
 	if err != nil || len(files) == 0 {
 		t.Skipf("not in the distribution: %v", err)
@@ -95,9 +121,8 @@ func TestThroughTheStartOfGateThree(t *testing.T) {
 	}
 }
 
-// TestThroughARefusedStart: what the transition refuses, and says, comes back through the start.
-func TestThroughARefusedStart(t *testing.T) {
-	b := throughPassed(t)
+// throughARefusedStart: what the transition refuses, and says, comes back through the start.
+func throughARefusedStart(t *testing.T, b *transitionBed) {
 	b.arms = armsOutcome{Exit: 1, Rows: []armsRow{{ID: "9", answer: answer{Result: resFail, Evidence: "f:1", Message: "it is wrong"}}}}
 	var out bytes.Buffer
 	w := b.w
@@ -111,10 +136,9 @@ func TestThroughARefusedStart(t *testing.T) {
 	}
 }
 
-// TestThroughAPlansReaders: every plan a gate wrote is read by the round's reader and by the look-up's keys as the
+// throughAPlansReaders: every plan a gate wrote is read by the round's reader and by the look-up's keys as the
 // plan's own reader reads it.
-func TestThroughAPlansReaders(t *testing.T) {
-	b := throughPassed(t)
+func throughAPlansReaders(t *testing.T, b *transitionBed) {
 	b.arms = armsOutcome{LeadRows: []string{"13"}}
 	b.pass(b.threeArgs("1")...)
 	plans, err := record.MergePlanList(b.w, "7")

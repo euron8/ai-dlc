@@ -43,7 +43,7 @@ func TranscriptLocateAgain(w base.World, sessionID string, common *string) (stri
 	}
 	var readable []string
 	for _, m := range matches {
-		if st, err := w.FS.Stat(m); err != nil || st.IsDir {
+		if st, err := w.FS.Stat(m); err != nil || !st.IsRegular {
 			continue
 		}
 		if _, err := w.FS.ReadTail(m, 0); err != nil {

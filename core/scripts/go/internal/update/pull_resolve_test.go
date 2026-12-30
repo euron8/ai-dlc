@@ -16,29 +16,62 @@ import (
 // The classifier of `classify` does not read templates/, so only the list of changed paths sees that one.
 type pullUp struct{ dir, old, base, docs, private, ships, templates, side string }
 
-// newPullUp makes the releases; more is files, each a path and its text, that all of them hold.
-func newPullUp(t *testing.T, w base.World, more ...string) pullUp {
-	t.Helper()
-	u := pullUp{dir: filepath.Join(filepath.Dir(w.Root), "release")}
-	must(t, os.MkdirAll(u.dir, 0o755))
-	git(t, w, u.dir, "init", "-q", "-b", "main")
+// pullUpBuild makes the releases in dir, which is empty and has git run by git; more is files, each a path and its text, that all of them hold.
+func pullUpBuild(t testing.TB, dir string, git func(args ...string) string, more ...string) pullUp {
+	u := pullUp{dir: dir}
 	commit := func(files ...string) string {
 		for i := 0; i < len(files); i += 2 {
-			put(t, u.dir, files[i], files[i+1])
+			put(t, dir, files[i], files[i+1])
 		}
-		git(t, w, u.dir, "add", "-A")
-		git(t, w, u.dir, "commit", "-qm", files[0])
-		return git(t, w, u.dir, "rev-parse", "HEAD")
+		git("add", "-A")
+		git("commit", "-qm", files[0])
+		return git("rev-parse", "HEAD")
 	}
 	u.old = commit(append([]string{"core/scripts/a.sh", "old\n", "core/scripts/b.sh", "b\n", "core/rules/r.md", "r\n"}, more...)...)
 	u.base = commit("core/scripts/a.sh", "a\n")
-	git(t, w, u.dir, "checkout", "-q", "-b", "side")
+	git("checkout", "-q", "-b", "side")
 	u.side = commit("docs/side", "s\n")
-	git(t, w, u.dir, "checkout", "-q", "main")
+	git("checkout", "-q", "main")
 	u.docs = commit("docs/x", "x\n")
 	u.private = commit("core/fixtures/f/.dist-only", "", "core/fixtures/f/run.sh", "f\n")
 	u.ships = commit("core/fixtures/g/run.sh", "g\n")
 	u.templates = commit("templates/t", "t\n")
+	return u
+}
+
+// pullUpHeld is the ids of the prepared releases.
+var pullUpHeld pullUp
+
+var pullUpMade = basetest.Prepare(func(m *basetest.Making) error {
+	dir := m.Place("release")
+	must(preparing{}, os.Mkdir(dir, 0o755))
+	gitMade(m.World, dir, "init", "-q", "-b", "main")
+	pullUpHeld = pullUpBuild(preparing{}, dir, func(args ...string) string { return gitMade(m.World, dir, args...) })
+	return nil
+})
+
+// newPullUp is the releases for one test, which only reads them: a copy of the prepared ones, or, with more files in them, its own beside
+// w's project.
+func newPullUp(t *testing.T, w base.World, more ...string) pullUp {
+	t.Helper()
+	if len(more) == 0 {
+		_, _, places := pullUpMade.Copy(t)
+		u := pullUpHeld
+		u.dir = places["release"]
+		return u
+	}
+	dir := filepath.Join(filepath.Dir(w.Root), "release")
+	must(t, os.MkdirAll(dir, 0o755))
+	git(t, w, dir, "init", "-q", "-b", "main")
+	return pullUpBuild(t, dir, func(args ...string) string { return git(t, w, dir, args...) }, more...)
+}
+
+// newPullUpToChange is a copy of the prepared releases for a test that then changes them with git.
+func newPullUpToChange(t *testing.T, why basetest.WhyChange) pullUp {
+	t.Helper()
+	_, _, places := pullUpMade.CopyToChange(t, why)
+	u := pullUpHeld
+	u.dir = places["release"]
 	return u
 }
 
@@ -61,7 +94,7 @@ func pullDeclares(paths ...string) pullDeclared {
 
 func TestPullResolveEmptyRange(t *testing.T) {
 	basetest.Beside(t)
-	w, c := basetest.World(t, basetest.Installed())
+	w, c := basetest.WorldToChange(t, basetest.BetweenRuns, basetest.Installed())
 	u := newPullUp(t, w)
 	git(t, w, w.Root, "commit", "-q", "--allow-empty", "-m", "project")
 	git(t, w, w.Root, "checkout", "-q", "-B", "main")
@@ -74,7 +107,8 @@ func TestPullResolveEmptyRange(t *testing.T) {
 	dests := pullDeclares(pullScripts + "a.sh")
 	writes := filepath.Join(w.Root, ".git/ai-dlc-pull/pull-writes")
 
-	row := func(name, theirs string, declared pullDeclared, empty bool) {
+	// row runs the whole verb. One stands for each of its answers; what makes a range open is asked of pullRangeOpen itself, by opens.
+	row := func(name, theirs string, declared pullDeclared, empty bool) (errOut string) {
 		t.Helper()
 		r, out, errOut := pullRan(c, func() base.Result { return pullResolve(w, []string{theirs}, declared) })
 		want, outcome := "RESOLVE base="+u.base+" theirs="+theirs+"\n", "resolved"
@@ -84,21 +118,35 @@ func TestPullResolveEmptyRange(t *testing.T) {
 		if r.Exit != 0 || out != want || r.Values["outcome"] != outcome {
 			t.Errorf("%s: %+v %q %q", name, r, out, errOut)
 		}
+		return errOut
+	}
+	opens := func(name, from, theirs string, declared pullDeclared, want string) {
+		t.Helper()
+		p, _, err := pullProject(w)
+		must(t, err)
+		s, _, err := StampRead(p)
+		must(t, err)
+		open, err := pullRangeOpen(w, p, DistOpen(w, cloneIn(w.Root)), s, from, theirs, declared)
+		if err != nil {
+			open = "not told: " + err.Error()
+		}
+		if open != want {
+			t.Errorf("%s: %q, want %q", name, open, want)
+		}
 	}
 	undo := func(path string) { must(t, os.RemoveAll(path)) }
 
+	row("the whole verb", u.templates, dests, false) // the clone then holds every release
 	row("documents only", u.docs, dests, true)
-	row("a private fixture", u.private, dests, true)
-	row("a fixture that ships", u.ships, dests, false)
+	opens("a private fixture", u.base, u.private, dests, "")
+	opens("a fixture that ships", u.base, u.ships, dests, "the range changes a fixture that is installed: g")
 	// The changed paths answer before anything dearer is asked.
-	row("a fixture that ships, asked no further", u.ships, func(*Dist, string) ([]string, error) {
+	opens("a fixture that ships, asked no further", u.base, u.ships, func(*Dist, string) ([]string, error) {
 		t.Error("the list of what is placed was asked for")
 		return nil, nil
-	}, false)
+	}, "the range changes a fixture that is installed: g")
 	pullStamp(t, w.Root, "commit: "+u.ships, "upstream: "+u.dir)
-	if r, out, errOut := pullRan(c, func() base.Result { return pullResolve(w, []string{u.templates}, dests) }); r.Exit != 0 || !strings.HasPrefix(out, "RESOLVE ") {
-		t.Errorf("a template: %+v %q %q", r, out, errOut)
-	}
+	opens("a template", u.ships, u.templates, dests, "the range changes files that are installed")
 	stamp()
 
 	// A pair of one commit: the same proof ends the pull, and anything short of it is the refusal, never RESOLVE.
@@ -115,34 +163,34 @@ func TestPullResolveEmptyRange(t *testing.T) {
 	}
 	equal("nothing owed", "")
 	git(t, w, w.Root, "checkout", "-q", "--detach")
-	equal("no branch", "the project is on no branch")
+	opens("an equal pair, no branch", u.base, u.base, dests, "the project is on no branch")
 	git(t, w, w.Root, "checkout", "-q", "-B", "ai-dlc-update/1.0.0-reconcile-y")
-	equal("an update branch", "the project is on an update branch: ai-dlc-update/1.0.0-reconcile-y")
+	opens("an equal pair, an update branch", u.base, u.base, dests, "the project is on an update branch: ai-dlc-update/1.0.0-reconcile-y")
 	git(t, w, w.Root, "checkout", "-q", "main")
 	put(t, w.Root, ".claude/.ai-dlc-applying", "")
-	equal("an apply in flight", "an apply is not finished")
+	opens("an equal pair, an apply in flight", u.base, u.base, dests, "an apply is not finished")
 	must(t, os.Remove(filepath.Join(w.Root, ".claude/.ai-dlc-applying")))
 	put(t, w.Root, ".git/ai-dlc-pull/pull-writes", "ai-dlc-pull-writes 1 "+u.base+"\n")
 	equal("a pull not delivered", "the update to "+u.base+" is not delivered")
 	must(t, os.Remove(writes))
 	stamp("skill_commit: " + u.old)
-	equal("engine files owed", "the update engine's own files are owed: "+StampRel+" has them at "+u.old)
+	opens("an equal pair, engine files owed", u.base, u.base, dests, "the update engine's own files are owed: "+StampRel+" has them at "+u.old)
 	stamp()
 	must(t, os.Rename(filepath.Join(w.Root, pullScripts+"a.sh"), filepath.Join(w.Root, "aside")))
-	equal("a file missing", "a file the release installs is missing: "+pullScripts+"a.sh")
+	opens("an equal pair, a file missing", u.base, u.base, dests, "a file the release installs is missing: "+pullScripts+"a.sh")
 	must(t, os.Rename(filepath.Join(w.Root, "aside"), filepath.Join(w.Root, pullScripts+"a.sh")))
 	put(t, w.Root, "scripts/a.sh", "a\n")
-	equal("an old copy", "an old copy of a file stands at its former place: scripts/a.sh")
+	opens("an equal pair, an old copy", u.base, u.base, dests, "an old copy of a file stands at its former place: scripts/a.sh")
 	put(t, w.Root, "scripts/a.sh", "old\n")
-	equal("a copy that an earlier release shipped", "an old copy of a file stands at its former place: scripts/a.sh")
-	// Any other file at that place is the project's: nothing is owed for it, and no line names it.
+	opens("an equal pair, a copy that an earlier release shipped", u.base, u.base, dests, "an old copy of a file stands at its former place: scripts/a.sh")
+	// Any other file at that place is the project's: nothing is owed for it.
 	put(t, w.Root, "scripts/a.sh", "a\nmine\n")
-	equal("an edited copy", "")
+	opens("an equal pair, an edited copy", u.base, u.base, dests, "")
 	put(t, w.Root, "scripts/a.sh", "b\n")
-	equal("the content of another script", "")
+	opens("an equal pair, the content of another script", u.base, u.base, dests, "")
 	must(t, os.Remove(filepath.Join(w.Root, "scripts/a.sh")))
 	must(t, os.Symlink("ai-dlc/a.sh", filepath.Join(w.Root, "scripts/a.sh")))
-	equal("a link to the script", "")
+	opens("an equal pair, a link to the script", u.base, u.base, dests, "")
 	must(t, os.Remove(filepath.Join(w.Root, "scripts/a.sh")))
 	// A clone without its whole history does not say whose the file is.
 	put(t, u.dir, ".git/shallow", u.base+"\n")
@@ -170,65 +218,63 @@ func TestPullResolveEmptyRange(t *testing.T) {
 	w = plain
 
 	git(t, w, w.Root, "checkout", "-q", "-b", "ai-dlc-update/1.0.0-reconcile-x")
-	row("an update branch", u.docs, dests, false)
+	opens("an update branch", u.base, u.docs, dests, "the project is on an update branch: ai-dlc-update/1.0.0-reconcile-x")
 	// A tag of the branch's name does not hide what branch it is.
 	git(t, w, w.Root, "tag", "ai-dlc-update/1.0.0-reconcile-x")
-	row("an update branch beside a tag of its name", u.docs, dests, false)
+	opens("an update branch beside a tag of its name", u.base, u.docs, dests, "the project is on an update branch: ai-dlc-update/1.0.0-reconcile-x")
 	git(t, w, w.Root, "checkout", "-q", "--detach")
-	row("no branch", u.docs, dests, false)
+	opens("no branch", u.base, u.docs, dests, "the project is on no branch")
 	git(t, w, w.Root, "checkout", "-q", "main")
 
 	marker := filepath.Join(w.Root, ".claude/.ai-dlc-applying")
 	put(t, w.Root, ".claude/.ai-dlc-applying", "")
-	row("an apply in flight", u.docs, dests, false)
+	opens("an apply in flight", u.base, u.docs, dests, "an apply is not finished")
 	undo(marker)
 	must(t, os.Symlink("nowhere", marker))
-	row("a marker that is a link", u.docs, dests, false)
+	opens("a marker that is a link", u.base, u.docs, dests, "an apply is not finished")
 	undo(marker)
 
 	put(t, w.Root, ".git/ai-dlc-pull/pull-writes", "ai-dlc-pull-writes 1 "+u.base+"\n")
-	row("writes not delivered", u.docs, dests, false)
+	opens("writes not delivered", u.base, u.docs, dests, "the update to "+u.base+" is not delivered")
 	put(t, w.Root, ".git/ai-dlc-pull/pull-writes.delivered", u.old+"\n")
-	row("another pull's delivery", u.docs, dests, false)
+	opens("another pull's delivery", u.base, u.docs, dests, "the update to "+u.base+" is not delivered")
 	put(t, w.Root, ".git/ai-dlc-pull/pull-writes.delivered", u.base+"\n")
-	row("writes delivered", u.docs, dests, true)
+	opens("writes delivered", u.base, u.docs, dests, "")
 	put(t, w.Root, ".git/ai-dlc-pull/pull-writes", "ai-dlc-pull-writes 1 "+u.base)
-	if _, _, errOut := pullRan(c, func() base.Result { return pullResolve(w, []string{u.docs}, dests) }); !strings.Contains(errOut, "could not be told") || !strings.Contains(errOut, writes+": ") {
+	if errOut := row("a record cut short", u.docs, dests, false); !strings.Contains(errOut, "could not be told") || !strings.Contains(errOut, writes+": ") {
 		t.Errorf("a damaged record is not named: %q", errOut)
 	}
-	row("a record cut short", u.docs, dests, false)
 	undo(writes)
 	must(t, os.Symlink("nowhere", writes))
-	row("a record that is a link to nothing", u.docs, dests, false)
+	opens("a record that is a link to nothing", u.base, u.docs, dests, "not told: "+writes+" cannot be read: stat "+writes+": no such file or directory")
 	undo(writes)
 
 	stamp("skill_commit: " + u.base)
-	row("the machinery at the stamp's commit for it", u.docs, dests, true)
+	opens("the machinery at the stamp's commit for it", u.base, u.docs, dests, "")
 	stamp("skill_commit: " + u.old)
-	row("a machinery slice left behind", u.docs, dests, false)
+	opens("a machinery slice left behind", u.base, u.docs, dests, "the update engine's own files are owed: "+StampRel+" has them at "+u.old)
 	stamp("skill_commit:")
-	row("a skill_commit line with no value", u.docs, dests, false)
+	opens("a skill_commit line with no value", u.base, u.docs, dests, "not told: the stamp does not say which commit the update tool is at")
 	stamp()
 
-	row("no list of what is placed", u.docs, func(*Dist, string) ([]string, error) { return nil, errors.New("no list") }, false)
-	row("an empty list of what is placed", u.docs, pullDeclares(), false)
-	row("a file not placed", u.docs, pullDeclares(pullScripts+"a.sh", pullScripts+"none.sh"), false)
-	row("a directory where a file goes", u.docs, pullDeclares("scripts/ai-dlc"), false)
+	opens("no list of what is placed", u.base, u.docs, func(*Dist, string) ([]string, error) { return nil, errors.New("no list") }, "not told: no list")
+	opens("an empty list of what is placed", u.base, u.docs, pullDeclares(), "the release declares no file to install")
+	opens("a file not placed", u.base, u.docs, pullDeclares(pullScripts+"a.sh", pullScripts+"none.sh"), "a file the release installs is missing: "+pullScripts+"none.sh")
+	opens("a directory where a file goes", u.base, u.docs, pullDeclares("scripts/ai-dlc"), "a file the release installs is missing: scripts/ai-dlc")
 	put(t, w.Root, "scripts/a.sh", "a\n")
-	row("a copy at the old place", u.docs, dests, false)
+	opens("a copy at the old place", u.base, u.docs, dests, "an old copy of a file stands at its former place: scripts/a.sh")
 	undo(filepath.Join(w.Root, "scripts/a.sh"))
 	// The declared list does not name b.sh: the classifier alone sees it has to move.
 	undo(filepath.Join(w.Root, pullScripts+"b.sh"))
 	put(t, w.Root, "scripts/b.sh", "b\n")
-	row("the classifier has work", u.docs, dests, false)
+	opens("the classifier has work", u.base, u.docs, dests, "a changed file is not settled: RELOCATE-MOVE core/scripts/b.sh")
 }
 
 func TestPullResolveWithNoMachinery(t *testing.T) {
 	basetest.Beside(t)
 	w, c := basetest.World(t, basetest.Installed())
 	dir := filepath.Join(filepath.Dir(w.Root), "nomachinery")
-	must(t, os.MkdirAll(dir, 0o755))
-	git(t, w, dir, "init", "-q", "-b", "main")
+	basetest.EmptyAtToChange(t, w, dir, basetest.OnlyThisTest)
 	var ids []string
 	for _, name := range []string{"one", "two"} {
 		put(t, dir, "docs/"+name, name)

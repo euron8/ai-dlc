@@ -38,7 +38,7 @@ func TranscriptSubagents(w base.World, transcript string) (all []TranscriptSubag
 			continue
 		}
 		path := filepath.Join(dir, name)
-		data, err := w.FS.ReadFile(path)
+		data, err := base.ReadPlain(w.FS, path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // removed since the directory was read
 		}

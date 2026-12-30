@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"ai-dlc/internal/base"
 )
@@ -141,6 +142,28 @@ func (c suppressCase) lookup(id string) (suppressRow, bool) {
 	return suppressRow{}, false
 }
 
+// suppressSameTurn says whether two authorization times are one operator turn. A time written to the minute, cut or
+// rounded, is less than a minute from its turn, so it is one with a time to the second less than a minute away, and
+// with another time to the minute that is the same or the next one.
+func suppressSameTurn(a, b string) bool {
+	const minute, second = "2006-01-02T15:04", "2006-01-02T15:04:05"
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	if a == b {
+		return true
+	}
+	short, err := time.Parse(minute, a)
+	if err != nil {
+		return false
+	}
+	if other, err := time.Parse(minute, b); err == nil {
+		return other.Sub(short).Abs() <= time.Minute
+	}
+	long, err := time.Parse(second, b)
+	return err == nil && long.Sub(short).Abs() < time.Minute
+}
+
 func (r suppressRow) covers(catalog, check string) bool {
 	return r.Status == suppressStatus && r.Check == check && suppressCatalog(r.Catalog) == suppressCatalog(catalog)
 }
@@ -151,7 +174,7 @@ func (r suppressRow) covers(catalog, check string) bool {
 // which one ends in a wide blank are not told apart, so neither stands the other down.
 func (c suppressCase) superseder(catalog, check string, old suppressRow) (suppressRow, bool) {
 	for _, r := range c.Table {
-		if r.Archived || suppressWideEnd(r.Key) || suppressWideEnd(old.Key) || !r.covers(catalog, check) || r.Key == old.Key || r.Auth == old.Auth {
+		if r.Archived || suppressWideEnd(r.Key) || suppressWideEnd(old.Key) || !r.covers(catalog, check) || r.Key == old.Key || suppressSameTurn(r.Auth, old.Auth) {
 			continue
 		}
 		if _, ok := c.inForce(r); ok {

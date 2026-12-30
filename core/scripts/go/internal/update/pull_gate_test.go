@@ -12,7 +12,7 @@ import (
 func TestPullGate(t *testing.T) {
 	basetest.Beside(t)
 	w, c := basetest.World(t, basetest.Installed())
-	u := newPullUp(t, w)
+	u := newPullUpToChange(t, basetest.OnlyThisTest)
 	git(t, w, u.dir, "tag", "-a", "-m", "t", "annotated", u.ships)
 	tagObject := git(t, w, u.dir, "rev-parse", "annotated")
 	var asked []SelfupRange

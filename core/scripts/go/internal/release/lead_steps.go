@@ -118,7 +118,7 @@ func (d *leadDesk) hookOf(r *leadRelease) (path, why string, err error) {
 
 // leadPushed reads whether the push went out: the refusal, or nil.
 func (d *leadDesk) pushed(r *leadRelease) (leadRemote, *leadRefusal, error) {
-	f, err := d.read(r.Dir + "/" + leadPushRC)
+	f, err := d.readPlain(r.Dir + "/" + leadPushRC)
 	if err != nil {
 		return leadRemote{}, nil, err
 	}
@@ -232,7 +232,7 @@ func (d *leadDesk) squash(r *leadRelease, p leadPull) (leadPull, error) {
 		return p, err
 	}
 	body := r.Dir + "/body"
-	if f, err := d.read(body); err != nil {
+	if f, err := d.readPlain(body); err != nil {
 		return p, err
 	} else if subject == "" || !f.Has {
 		return p, fmt.Errorf("%s does not hold the release's subject and body", r.Dir)
@@ -782,11 +782,11 @@ func (d *leadDesk) stands(r *leadRelease, was leadMain) (main leadMain, err erro
 	}
 	d.say("  worktree: %s", why)
 	running := func(log, rc, none string) (string, bool, error) {
-		l, err := d.read(r.Dir + "/" + log)
+		l, err := d.readPlain(r.Dir + "/" + log)
 		if err != nil {
 			return "", false, err
 		}
-		f, err := d.read(r.Dir + "/" + rc)
+		f, err := d.readPlain(r.Dir + "/" + rc)
 		if err != nil {
 			return "", false, err
 		}

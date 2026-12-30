@@ -22,7 +22,7 @@ func SprintSet(w base.World, args []string) base.Result {
 // criterion of the story, or the newest gate-2 verdict of the story records it as met.
 func sprintGround(w base.World, a record.SprintSetGroundAsk) (g record.SprintSetGround, err error) {
 	story := a.Tree + "/" + a.File
-	data, err := w.FS.ReadFile(story)
+	data, err := base.ReadPlain(w.FS, story)
 	if err != nil {
 		return g, fmt.Errorf("cannot read %s: %w", story, err)
 	}

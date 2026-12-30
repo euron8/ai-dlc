@@ -175,18 +175,20 @@ func (r *goPassRepo) key(pkg string) ([]goPassInput, error) {
 
 func (p *goPasses) dir(pkg string) string { return p.store + "/" + strings.ReplaceAll(pkg, "/", "-") }
 
-// kept is the names in a directory of records, the newest first.
+// kept is the names in a directory of records, the newest first. A pipe or a device is no record.
 func (p *goPasses) kept(dir string) (names []string) {
 	names, err := p.w.FS.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
 	at := map[string]time.Time{}
-	for _, n := range names {
-		if st, err := p.w.FS.Stat(dir + "/" + n); err == nil {
+	names = slices.DeleteFunc(names, func(n string) bool {
+		st, err := p.w.FS.Stat(dir + "/" + n)
+		if err == nil {
 			at[n] = st.ModTime
 		}
-	}
+		return err == nil && !st.IsRegular && !st.IsDir
+	})
 	slices.SortStableFunc(names, func(a, b string) int { return at[b].Compare(at[a]) })
 	return names
 }

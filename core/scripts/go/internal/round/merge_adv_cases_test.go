@@ -62,6 +62,11 @@ var mergeAdvMainTestShards = []mergeAdvMainTestCase{
 		s.edit("mode: sharded", "resolves_divergence: ./"+mergeAdvMainTestSprint+"/a.md\nmode: sharded", "2")
 		s.Files[mergeAdvMainTestSprint+"/a.md"] = "x"
 	}},
+	{Name: "a verdict twice", Do: func(s *mergeAdvMainTestScene) {
+		convTwiceSchema(s.t, s.w)
+		s.edit("verdict: ", "verdict: DIVERGENT_HARD_BLOCK\nverdict: ", "2")
+	}, Want: "2.md: `verdict` is given twice with different values"},
+	{Name: "the same mode twice", Do: mergeAdvMainTestEdit("mode: sharded", "mode: sharded # one\nmode: sharded", "2")},
 	{Name: "another dispatch's id", Do: mergeAdvMainTestEdit("mode: sharded", "tool_use_id: toolu_"+strings.Repeat("9", 24)+"\nmode: sharded", "1"), Want: "1.md self-reports tool_use_id toolu_999"},
 	{Name: "an id of no known shape", Do: mergeAdvMainTestEdit("mode: sharded", "tool_use_id: mine\nmode: sharded", "1")},
 	{Name: "a citation of the other axis", Mode: mergeAdvDeriveDocument, Do: mergeAdvMainTestEdit("body of the finding", "stories: 1", "1"), Want: "carries a 'stories:' line"},

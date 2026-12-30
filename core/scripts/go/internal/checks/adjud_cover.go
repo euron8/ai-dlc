@@ -147,6 +147,9 @@ func (c *adjudCase) holds(dir string) (bool, error) {
 		p := strings.TrimRight(dir, "/") + "/" + n
 		st, there, err := checksStat(c.w, p)
 		if err == nil && there && !st.IsDir {
+			if !st.IsRegular {
+				return false, checksErrorf("the transcript %s is there and is no plain file", p)
+			}
 			_, err = c.w.FS.ReadTail(p, 0)
 		}
 		if err != nil {

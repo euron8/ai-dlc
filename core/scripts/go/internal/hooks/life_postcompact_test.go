@@ -2,11 +2,9 @@ package hooks
 
 import (
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 
-	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -111,23 +109,18 @@ func TestLifePostcompactLog(t *testing.T) {
 	tRecWant(t, "unwritable log", a.Message, "could not be logged")
 }
 
+// A linked worktree with a detached HEAD is on no branch, also while the repository's own HEAD is on one. A branch that is
+// named is TestLifePostcompactLog's.
 func TestLifePostcompactBranch(t *testing.T) {
-	x := tRecNew(t)
-	git := func(args ...string) {
-		t.Helper()
-		c := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-C", x.w.Root}, args...)...)
-		c.Env = basetest.CleanEnv()
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
-	git("commit", "-q", "--allow-empty", "-m", "x")
-	git("checkout", "-q", "--detach")
-	if b := lifePostBranch(x.w); b != "" {
+	w, _, places := shcmdCommitMade.Copy(t)
+	w.Root = places[madeTree]
+	if b := lifePostBranch(w); b != "" {
 		t.Errorf("detached: %q", b)
 	}
-	os.RemoveAll(x.w.Root + "/.git")
-	if b := lifePostBranch(x.w); b != "(unknown)" {
+	if err := os.Remove(w.Root + "/.git"); err != nil {
+		t.Fatal(err)
+	}
+	if b := lifePostBranch(w); b != "(unknown)" {
 		t.Errorf("no repository: %q", b)
 	}
 }

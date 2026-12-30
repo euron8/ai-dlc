@@ -146,6 +146,9 @@ func sprintLook(w base.World, p string) (sprintSeen, error) {
 		s.Kind = sprintOther // a directory, or a link that leads nowhere
 		return s, nil
 	}
+	if !st.IsRegular {
+		return s, sprintBroken("cannot read %s: it is no plain file", p)
+	}
 	data, err := w.FS.ReadFile(p)
 	if err != nil {
 		return s, sprintBroken("cannot read %s: %v", p, err)
@@ -429,7 +432,7 @@ func sprintResolveOn(w base.World, s *SprintSchema, tree, view string, e SprintE
 
 // sprintReadText reads as text a story file that was found; one that cannot be read is an error.
 func sprintReadText(w base.World, p string) (string, error) {
-	data, err := w.FS.ReadFile(p)
+	data, err := base.ReadPlain(w.FS, p)
 	if err != nil {
 		return "", sprintBroken("cannot read %s: %v", p, err)
 	}

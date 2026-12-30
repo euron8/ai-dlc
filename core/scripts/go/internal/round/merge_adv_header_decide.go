@@ -204,6 +204,14 @@ func mergeAdvHdrUnfilled(p MergeAdvParsed, file string) string {
 	return ""
 }
 
+// mergeAdvHdrTwice refuses a shard whose header gives a key with two different values.
+func mergeAdvHdrTwice(file string, twice []prov.Clash) string {
+	if len(twice) == 0 {
+		return ""
+	}
+	return file + ": " + twice[0].String() + "; the shard gives each key once"
+}
+
 // mergeAdvHdrRoleKeys are the fields every shard of a pass declares alike.
 var mergeAdvHdrRoleKeys = []string{"skill", "mode", "lead_role"}
 

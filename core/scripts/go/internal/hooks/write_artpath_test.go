@@ -23,6 +23,18 @@ const writeArtpathGrammar = "# g\n\n```scan-roots\narea/reviews\narea/log\n```\n
 func writeArtpathWorld(t *testing.T) base.World {
 	t.Helper()
 	w, _ := writeTestWorld(t, basetest.Installed())
+	return writeArtpathOver(t, w)
+}
+
+// writeArtpathWorldToChange is writeArtpathWorld for a test that then changes the repository with git itself.
+func writeArtpathWorldToChange(t *testing.T, why basetest.WhyChange) base.World {
+	t.Helper()
+	w, _ := writeTestWorldToChange(t, why, basetest.Installed())
+	return writeArtpathOver(t, w)
+}
+
+func writeArtpathOver(t *testing.T, w base.World) base.World {
+	t.Helper()
 	skill := ".claude/skills/ai-dlc/"
 	writeArtpathPut(t, w, ".claude/.ai-dlc-version", "1\n")
 	writeArtpathPut(t, w, skill+"artifact-path-grammar.md", writeArtpathGrammar)
@@ -255,7 +267,7 @@ func TestWriteArtpathBashOnce(t *testing.T) {
 }
 
 func TestWriteArtpathBashWhich(t *testing.T) {
-	w := writeArtpathWorld(t)
+	w := writeArtpathWorldToChange(t, basetest.OnlyThisTest)
 	git := func(args ...string) {
 		t.Helper()
 		if out := base.Git(w, w.Root, args...); out.Err != nil || out.Exit != 0 {

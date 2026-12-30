@@ -80,7 +80,9 @@ func TestSelfupPushMendsAHalfWrittenProject(t *testing.T) {
 		os.Remove(filepath.Join(x.w.Root, goAt, "a/gone.go"))
 		os.Remove(filepath.Join(x.w.Root, StampRel))
 	}
-	x.stopped(half)
+	x.stopped(func() {})
+	killed := x.save() // each row then writes what git had written by the kill
+	half()
 	if a := x.gate(); a.Outcome != SelfupUndecided || a.Record != "" || !strings.Contains(selfupShown(a), "`"+NextStep(SelfupPushVerb, "--dist", x.dist.w.Root, x.v[0], x.v[1], x.w.Root, "origin")+"`") {
 		t.Errorf("the gate: %+v\n%s", a, selfupShown(a))
 	}
@@ -89,9 +91,11 @@ func TestSelfupPushMendsAHalfWrittenProject(t *testing.T) {
 		t.Errorf("%+v\n%s\n%s", r, out, x.git("status", "--porcelain"))
 	}
 
-	again()
+	killed()
 	work := goAt + "/a/f.go"
-	x.stopped(func() { half(); x.put(work, "mine\n"); x.put(StampRel, "version: 1") })
+	half()
+	x.put(work, "mine\n")
+	x.put(StampRel, "version: 1")
 	r, out = x.pushOn()
 	if r.Exit != 1 || !strings.HasPrefix(out, "PATH-UNCOMMITTED 1\n") || !strings.Contains(out, "\npath: "+work+"\n") || x.read(work) != "mine\n" {
 		t.Errorf("with somebody's work: %+v\n%s", r, out)
@@ -100,9 +104,8 @@ func TestSelfupPushMendsAHalfWrittenProject(t *testing.T) {
 	x.asBefore("with somebody's work")
 
 	// After the kill the project went on: a file staged with what the commit under the self-update had is its own work.
-	again()
+	killed()
 	tool := x.place(selfupTool)
-	x.stopped(func() {})
 	x.put(tool, "mine\n")
 	x.git("commit", "-qm", "mine", "--", tool)
 	x.put(tool, "1.1.0\n")
@@ -249,10 +252,11 @@ func TestSelfupPushKilledOnTheWayBack(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupPushWorldMake(t)
 	x.ready()
-	again := x.save()
 	goAt := x.place(incomingGo)
 	x.hook("#!/bin/sh\nexit 4\n")
-	x.stoppedOnTheWayTo(x.old, func() { x.put(goAt+"/a/gone.go", "package a // gone\n") })
+	x.stoppedOnTheWayTo(x.old, func() {})
+	killed := x.save()
+	x.put(goAt+"/a/gone.go", "package a // gone\n")
 	note, err := selfupNoteParse([]byte(x.read(".git/ai-dlc-pull/" + selfupNoteName)))
 	if err != nil {
 		t.Fatal(err)
@@ -278,9 +282,8 @@ func TestSelfupPushKilledOnTheWayBack(t *testing.T) {
 
 	// Git moves HEAD and answers 0 when a full disk cut a file short, so the project can stand on the branch whose file
 	// was not written to its end.
-	again()
-	x.hook("#!/bin/sh\nexit 4\n")
-	x.stoppedOnTheWayTo(x.old, func() { x.put(x.place(selfupHookFile), selfupHookText[:20]) })
+	killed()
+	x.put(x.place(selfupHookFile), selfupHookText[:20])
 	x.hook(selfupHookText)
 	if r, out := x.push(); r.Exit != 0 || !strings.HasPrefix(out, "PUSHED\n") || x.git("status", "--porcelain") != "" {
 		t.Errorf("a file cut short: %+v\n%s\n%s", r, out, x.git("status", "--porcelain"))
@@ -320,16 +323,22 @@ func TestSelfupPushAfterAnApply(t *testing.T) {
 	x.unfinished("no push", false)
 	x.put(".git/info/exclude", KeyApplyingRel+"\n")
 	clean := x.save()
+	record := x.ready()
+	text := x.read(record)
+	x.stopped(func() {})
+	killed := x.save()
+	clean()
+	x.put(KeyApplyingRel, "an older pull\n")
+	x.ready()
+	x.stopped(func() {})
+	killedBesideOlder := x.save()
 	for _, c := range []struct {
 		name             string
 		finished, before bool // before: the marker of an older pull stood when the push began
 	}{{"an apply that is not finished", false, false}, {"one over an older marker", false, true}, {"a finished one", true, false}} {
-		clean()
-		if c.before {
-			x.put(KeyApplyingRel, "an older pull\n")
+		if killed(); c.before {
+			killedBesideOlder()
 		}
-		x.ready()
-		x.stopped(func() {})
 		x.unfinished(c.name+", before it", true)
 		note, err := selfupNoteParse([]byte(x.read(".git/ai-dlc-pull/" + selfupNoteName)))
 		must(t, err)
@@ -361,38 +370,29 @@ func TestSelfupPushAfterAnApply(t *testing.T) {
 	}
 
 	// Another repository's GIT_DIR in the environment changes nothing: the answer is the project's own.
-	clean()
-	x.ready()
-	x.stopped(func() {})
+	killed()
 	if _, open, err := SelfupPushUnfinished(inheriting(x.w, "GIT_DIR="+x.dist.w.Root+"/.git"), x.w.Root); err != nil || !open {
 		t.Errorf("with another repository's GIT_DIR: %v, %v", open, err)
 	}
 
 	// An older pull's marker that did not move is no apply since: the push mends as ever.
-	clean()
-	x.put(KeyApplyingRel, "an older pull\n")
-	x.ready()
-	x.stopped(func() { x.put(x.place(selfupTool), "1.2.0\n") })
+	killedBesideOlder()
+	x.put(x.place(selfupTool), "1.2.0\n")
 	x.unfinished("half written beside an older marker", true)
 	if r, out := x.push(); r.Exit == 2 || strings.Contains(out, "Finish that pull") || !strings.Contains(x.c.Stderr(), "putting back "+x.place(selfupTool)) {
 		t.Errorf("half written beside an older marker: %+v\n%s", r, out)
 	}
 
 	// That older pull is given up after the kill, and its marker removed: still no apply since.
-	clean()
-	x.put(KeyApplyingRel, "an older pull\n")
-	x.ready()
-	x.stopped(func() { x.put(x.place(selfupTool), "1.2.0\n") })
+	killedBesideOlder()
+	x.put(x.place(selfupTool), "1.2.0\n")
 	must(t, os.Remove(filepath.Join(x.w.Root, KeyApplyingRel)))
 	x.unfinished("an older marker removed", true)
 	x.push()
 	x.asBefore("an older marker removed")
 
 	// The kill came before the gate record stepped aside, and an update came in as a commit: nothing is in the way.
-	clean()
-	record := x.ready()
-	text := x.read(record)
-	x.stopped(func() {})
+	killed()
 	x.put(record, text)
 	proj, err := ProjOpen(x.w, x.w.Root)
 	must(t, err)

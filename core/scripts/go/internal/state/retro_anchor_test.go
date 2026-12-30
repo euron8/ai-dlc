@@ -146,26 +146,46 @@ func TestRetroAnchorRefused(t *testing.T) {
 	k.want("an entry the rule refuses", 1, "refused", RetroAnchor, []string{"4"}, "refused "+rel)
 }
 
+// finishPart runs one part of finish alone, with the trunk commit that finish hands it, and does not push. It ends as finish
+// does for that part's error.
+func finishPart(part func(f *retroFinishing, trunk string) error) func(base.World, []string) base.Result {
+	return func(w base.World, args []string) base.Result {
+		f := &retroFinishing{w: retroWorld(w), n: args[0], pr: args[1]}
+		trunk, err := retroGitLine(f.w, "rev-parse", retroTrunk)
+		if err == nil {
+			err = part(f, trunk)
+		}
+		if said := (errRetroFinish{}); errors.As(err, &said) {
+			return retroAnswer(1, said.outcome)
+		}
+		if err != nil {
+			return retroCannot(w, RetroFinishVerb, err)
+		}
+		return retroAnswer(0, "done")
+	}
+}
+
+// The rows ask finish for its backfill alone; the refusal that must not push, and the finish after it, are whole.
 func TestRetroBackfill(t *testing.T) {
 	basetest.Beside(t)
 	k, at := finishNew(t)
-	three := []string{"3", "7"}
+	three, backfill := []string{"3", "7"}, finishPart((*retroFinishing).backfill)
 	merged := k.git("rev-parse", "HEAD")
 	whole := k.get(at["anchors"])
 	text := strings.Replace(whole, "```\n", "```\nmine\n", 1)
 	k.put(at["anchors"], text)
-	k.want("another change of the file", 2, "", RetroFinish, three, "holds a change that is not this sprint's backfill")
+	k.want("another change of the file", 2, "", backfill, three, "holds a change that is not this sprint's backfill")
 	if k.get(at["anchors"]) != text {
 		t.Error("a refused backfill wrote")
 	}
 	// A call that ended before its commit left the entry filled.
 	k.put(at["anchors"], strings.NewReplacer("\n  sha: PENDING", "\n  sha: "+anchorSha, "at: PENDING", "at: 2026-01-01T00:00:00Z").Replace(whole))
-	k.want("filled and not committed", 0, "closed", RetroFinish, three, "audit-anchor backfilled with "+anchorSha)
+	k.want("filled and not committed", 0, "done", backfill, three, "audit-anchor backfilled with "+anchorSha)
 	if k.git("show", "HEAD:"+at["anchors"]) != strings.TrimSpace(k.get(at["anchors"])) || strings.Contains(k.get(at["anchors"]), merged) {
 		t.Errorf("%s", k.get(at["anchors"]))
 	}
 	k, at = finishNew(t)
-	k.want("no entry of the sprint", 0, "closed", RetroFinish, []string{"33", "7"}, "FINISH: no audit-anchors entry for sprint 33 — the anchor step did not run")
+	k.want("no entry of the sprint", 0, "done", backfill, []string{"33", "7"}, "FINISH: no audit-anchors entry for sprint 33 — the anchor step did not run")
 	if k.get(at["anchors"]) != whole {
 		t.Error("another sprint's entry was filled")
 	}
@@ -173,13 +193,13 @@ func TestRetroBackfill(t *testing.T) {
 	k.put(at["anchors"], strings.Replace(whole, "\n  sha: PENDING", "\n  sha: <PENDING-S3>", 1))
 	k.commitStaged("no change")
 	k.git("commit", "-q", "-m", "a placeholder of another form", "--", at["anchors"])
-	k.want("a sha of another form", 0, "closed", RetroFinish, three, `holds sha "<PENDING-S3>", which is neither PENDING nor a commit name: left as it is`, "audit-anchor closing time written")
+	k.want("a sha of another form", 0, "done", backfill, three, `holds sha "<PENDING-S3>", which is neither PENDING nor a commit name: left as it is`, "audit-anchor closing time written")
 	k, at = finishNew(t, basetest.OnlyThisTest)
 	k.git("rm", "-q", "--cached", "--", at["anchors"])
 	k.commitStaged("the anchors out of git")
-	k.want("a file git does not hold", 2, "", RetroFinish, three, "is not in HEAD, so its backfill cannot be a commit of its own")
+	k.want("a file git does not hold", 2, "", backfill, three, "is not in HEAD, so its backfill cannot be a commit of its own")
 	k.put(".gitignore", at["anchors"]+"\n")
-	k.want("a file git ignores", 0, "closed", RetroFinish, three, "is ignored by git: left out of the commit")
+	k.want("a file git ignores", 0, "done", backfill, three, "is ignored by git: left out of the commit")
 	if !strings.Contains(k.get(at["anchors"]), "\n  sha: "+merged+"\n") {
 		t.Errorf("the ignored file was not filled: %s", k.get(at["anchors"]))
 	}
@@ -187,7 +207,7 @@ func TestRetroBackfill(t *testing.T) {
 	text = strings.Replace(whole, "\n  sha: PENDING", "\n  note: a\r  sha: PENDING", 1)
 	k.put(at["anchors"], text)
 	k.git("commit", "-q", "-m", "a line end the fill does not cut at", "--", at["anchors"])
-	k.want("a sha its reader sees and the fill does not", 2, "", RetroFinish, three, "gives no commit after the backfill")
+	k.want("a sha its reader sees and the fill does not", 2, "", backfill, three, "gives no commit after the backfill")
 	if k.get(at["anchors"]) != text {
 		t.Error("a refused backfill wrote")
 	}

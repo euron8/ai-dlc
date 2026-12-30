@@ -80,13 +80,13 @@ func TestConvGateUnadjudicable(t *testing.T) {
 }
 
 // Every arm only the gate asks is asked once, and none of them by another verb's path.
-func TestConvGateArmsAreElevenAndWired(t *testing.T) {
+func TestConvGateArmsAreTwelveAndWired(t *testing.T) {
 	basetest.Beside(t)
 	s := convSceneNew(t)
 	s.pass(1, convVerdictMet, 0, 0, "")
 	r := s.gate()
-	if n := len(r.convGateArms()); n != 11 {
-		t.Fatalf("%d gate arms, want 11", n)
+	if n := len(r.convGateArms()); n != 12 {
+		t.Fatalf("%d gate arms, want 12", n)
 	}
 	r.convWire()
 	if r.h.stamp == nil || r.j2.stamp == nil || r.elic.stamp == nil {

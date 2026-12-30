@@ -18,19 +18,36 @@ const writeSealAgent = "a0123456789abcdef"
 // writeTestWorld is a test's World. A program it starts gets a home and a temporary directory of the test's own.
 func writeTestWorld(t *testing.T, opts ...basetest.Option) (base.World, *basetest.Control) {
 	t.Helper()
+	writeTestHome(t)
+	return basetest.World(t, opts...)
+}
+
+// writeTestWorldToChange is writeTestWorld for a test that then changes the repository with git itself.
+func writeTestWorldToChange(t *testing.T, why basetest.WhyChange, opts ...basetest.Option) (base.World, *basetest.Control) {
+	t.Helper()
+	writeTestHome(t)
+	return basetest.WorldToChange(t, why, opts...)
+}
+
+func writeTestHome(t *testing.T) {
+	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("TMPDIR", t.TempDir())
-	return basetest.World(t, opts...)
 }
 
 // writeWorld is a project AI/DLC is installed into.
 func writeWorld(t *testing.T) (base.World, *basetest.Control) {
 	t.Helper()
 	w, c := writeTestWorld(t, basetest.Installed())
+	writeSkillDir(t, w)
+	return w, c
+}
+
+func writeSkillDir(t *testing.T, w base.World) {
+	t.Helper()
 	if err := os.MkdirAll(w.Root+"/.claude/skills/ai-dlc", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return w, c
 }
 
 // writeSealShard is a file under seal in the World's state directory, written with the text.

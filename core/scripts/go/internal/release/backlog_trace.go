@@ -226,7 +226,7 @@ func (t *backlogTracer) first(e backlogEntry) (o *backlogTraceOne, traced bool, 
 	}
 	tracked := strings.Split(strings.TrimSuffix(string(ls.Stdout), "\n"), "\n")
 	named, each, unread := backlogTraceNamed(o.text, tracked, func(p string) ([]byte, bool) {
-		data, err := t.w.FS.ReadFile(tree + "/" + p)
+		data, err := base.ReadPlain(t.w.FS, tree+"/"+p)
 		return data, err == nil
 	})
 	if unread != 0 {
