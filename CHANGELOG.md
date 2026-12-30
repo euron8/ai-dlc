@@ -19,6 +19,14 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1527.0] - 2026-12-29
+
+### A test run stopped for a push also stops the commands its tests started (BL-1588)
+
+- For work on ai-dlc itself; nothing changes in a project. When `core/scripts/go/ai-dlc-release release go-test` gives way to a push, it now sends TERM to every process group that it finds under the stopped run, not only to that of `go test`. Before, a command that a test had started in a group of its own went on beside the push, and the verb waited until it ended by itself. The verb still sends no KILL.
+- A test of package derive used a command that counts for a very long time. It now uses one that ends by itself when the test program is gone. Two test commands of package base that ignore TERM do the same.
+- Still open: a command that a test starts in the short time between the look at the processes and the TERM is not found, and can go on after the stop; so can one kind of test command in package base. A second release closes both.
+
 ## [0.1526.0] - 2026-12-29
 
 ### A restack or a void beside a window no longer leaves a wrong record (BL-1585)

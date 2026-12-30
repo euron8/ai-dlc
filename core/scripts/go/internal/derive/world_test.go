@@ -332,24 +332,6 @@ func argvHas(argv []string, script string) bool {
 	return false
 }
 
-// stopProbe ends what is left of a probe command: the processes whose command line holds the token, each by
-// its own pid. The token is made for one run of one test, so nothing else carries it.
-func stopProbe(token string) {
-	out, err := exec.Command("ps", "-axo", "pid=,command=").Output()
-	if err != nil {
-		return
-	}
-	for _, l := range strings.Split(string(out), "\n") {
-		f := strings.Fields(l)
-		if len(f) < 2 || !strings.Contains(l, token) {
-			continue
-		}
-		if pid, err := strconv.Atoi(f[0]); err == nil && pid != os.Getpid() {
-			syscall.Kill(pid, syscall.SIGTERM)
-		}
-	}
-}
-
 func psHas(t *testing.T, token string) bool {
 	t.Helper()
 	out, err := exec.Command("ps", "-axo", "command").Output()
@@ -357,30 +339,6 @@ func psHas(t *testing.T, token string) bool {
 		t.Fatalf("ps: %v", err)
 	}
 	return strings.Contains(string(out), token)
-}
-
-// probeUsed is how many seconds of the processor the probe command has used, and whether it is there.
-func probeUsed(t *testing.T, token string) (seconds float64, there bool) {
-	t.Helper()
-	out, err := exec.Command("ps", "-axo", "time=,command=").Output()
-	if err != nil {
-		t.Fatalf("ps: %v", err)
-	}
-	for _, l := range strings.Split(string(out), "\n") {
-		if !strings.Contains(l, token) {
-			continue
-		}
-		used := 0.0
-		for _, part := range strings.Split(strings.Fields(l)[0], ":") { // minutes and seconds, or hours too
-			n, err := strconv.ParseFloat(part, 64)
-			if err != nil {
-				t.Fatalf("ps: %q", l)
-			}
-			used = 60*used + n
-		}
-		seconds, there = seconds+used, true
-	}
-	return seconds, there
 }
 
 // A derivation that did not run to completion has no verdict: exit 2, no finding, whatever else failed.
@@ -408,13 +366,21 @@ func TestUnrun(t *testing.T) {
 		t.Fatalf("exit 3 is a status like any other: %d %q %q", r.Exit, out, errOut)
 	}
 	// A deadline: the command is stopped, nothing of it is left running, and nothing after it starts.
-	// The command counts for far longer than Go's own ten minutes, so its limit is always met, whatever the load; and it
-	// ends by itself some time, should this program be gone. The limit of that one
+	// The command reads a pipe that this process holds open and never writes to: its limit is always met, whatever the load, and it
+	// ends by itself when this process is gone, however that ended. It is handed the pipe open, since an open of its own would wait for ever
+	// for a process that is gone already. The limit of that one
 	// start is shortened here on the real clock; every other start keeps what the deadline leaves, which the
 	// test clock holds at one hour, so no start but the command's can run out of time.
 	token := "aidlc_l3_probe_" + strconv.Itoa(os.Getpid()) + "_" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	t.Cleanup(func() { stopProbe(token) })
-	p = x.put("d.md", doc("awk 'BEGIN { "+token+" = 1; while (n++ != 1e11) { } }'", "", "grep -c alpha data.txt", "2"))
+	if err := syscall.Mkfifo(x.abs("held"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	held, err := os.OpenFile(x.abs("held"), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { held.Close() })
+	p = x.put("d.md", doc("grep -c "+token+" /dev/fd/9", "", "grep -c alpha data.txt", "2"))
 	s := x.spy()
 	spied := x.w.Run
 	var given []time.Duration
@@ -422,6 +388,7 @@ func TestUnrun(t *testing.T) {
 		given = append(given, c.Timeout)
 		if argvHas(c.Argv, runScript) {
 			c.Timeout = 500 * time.Millisecond
+			c.Argv = append([]string{"sh", "-c", `exec 8<>"$0" 9<"$0" 8>&-; exec "$@"`, x.abs("held")}, c.Argv...)
 		}
 		return spied(c)
 	}
@@ -442,14 +409,9 @@ func TestUnrun(t *testing.T) {
 	if !psHas(t, "-axo") {
 		t.Fatal("the process listing shows nothing")
 	}
-	// No clock decides: one that was killed is gone in the end, and one left running, which never rests, uses the processor for
-	// longer than a killed one can.
-	for first, there := probeUsed(t, token); there; time.Sleep(5 * time.Millisecond) {
-		var used float64
-		if used, there = probeUsed(t, token); there && used > first+1 {
-			t.Error("the stopped command is still running")
-			break
-		}
+	// No clock decides: one that was killed is gone in the end, and one left running stays until Go's limit on the package shows it.
+	for psHas(t, token) {
+		time.Sleep(5 * time.Millisecond)
 	}
 	// A deadline already past: nothing starts.
 	s = x.spy()

@@ -643,18 +643,20 @@ func signalChild(dir string) {
 		// trap. The child holds none of the command's pipes. The command itself does not sit in wait: a
 		// TERM that came just before the shell got there would leave its trap unrun for as long as a child
 		// lives. It runs one short command after another, and the trap runs between two of them.
+		// What does not hear a TERM looks for the test's own process, $2, and ends when that is gone. Not for this program: one it left would
+		// end with it, and pass for one it had stopped.
 		script := `trap ': > "$1/cmd.term"; exit 0' TERM; echo $$ > "$1/cmd.pid"; (trap - TERM; : > "$1/ready"; exec sleep 600 </dev/null >/dev/null 2>&1) & while kill -0 $PPID 2>/dev/null; do sleep 0.1; done`
 		switch mode {
 		case "deaf":
-			script = `trap '' TERM; echo $$ > "$1/cmd.pid"; sleep 600 & : > "$1/ready"; wait`
+			script = `trap '' TERM; echo $$ > "$1/cmd.pid"; (while kill -0 "$2" 2>/dev/null; do sleep 0.1; done) & : > "$1/ready"; wait`
 		case "to-end": // the command has ended, and Run still reads what its child holds open
 			script = `echo $$ > "$1/cmd.pid"; (while kill -0 $$ 2>/dev/null; do sleep 0.05; done; : > "$1/ready"; exec sleep 600) &`
 		case "to-end-own": // and the child is in a group of its own, where no signal of Run's reaches it
 			script = `set -m; echo $$ > "$1/cmd.pid"; (while kill -0 $$ 2>/dev/null; do sleep 0.05; done; : > "$1/ready"; while [ -d "$1" ] && kill -0 $PPID 2>/dev/null; do sleep 0.1; done) &`
 		case "orphan": // the command stops when asked and leaves a child that does not, and that holds none of its pipes
-			script = `(trap '' TERM; exec sleep 600 </dev/null >/dev/null 2>&1) & trap ': > "$1/cmd.term"; exit 0' TERM; echo $$ > "$1/cmd.pid"; : > "$1/ready"; while kill -0 $PPID 2>/dev/null; do sleep 0.1; done`
+			script = `(trap '' TERM; while kill -0 "$2"; do sleep 0.1; done) </dev/null >/dev/null 2>&1 & trap ': > "$1/cmd.term"; exit 0' TERM; echo $$ > "$1/cmd.pid"; : > "$1/ready"; while kill -0 $PPID 2>/dev/null; do sleep 0.1; done`
 		}
-		w.Run(Cmd{ToOutputEnd: strings.HasPrefix(mode, "to-end"), Argv: []string{"sh", "-c", script, "sh", dir}})
+		w.Run(Cmd{ToOutputEnd: strings.HasPrefix(mode, "to-end"), Argv: []string{"sh", "-c", script, "sh", dir, strconv.Itoa(os.Getppid())}})
 		note("verb-continued", "the verb got control back\n")
 		return Result{}
 	}})

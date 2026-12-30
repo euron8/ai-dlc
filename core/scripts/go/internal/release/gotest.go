@@ -31,8 +31,8 @@ type goTestEnd struct {
 
 // LeadGoTest runs each named package as a `go test -count=1 -p 1` of its own, two at a time. A push is never kept
 // waiting: while a push gate's marker is live no package starts, and one that runs is stopped and run again when the
-// gate has ended. A stop sends TERM to the group of that go test, and waits until every process that was under it has
-// ended; it never sends KILL. A package that passed is not run again. What go printed goes out when its package has
+// gate has ended. A stop sends TERM to the group of that go test and to every group found under it, and waits until every process that
+// was found under it has ended; it never sends KILL. A package that passed is not run again. What go printed goes out when its package has
 // ended; the verb's own lines go to standard error.
 //
 // Exit 0: every package passed. Exit 1, Values "outcome": T1 a package failed. Exit 2: it could not run.
@@ -155,7 +155,8 @@ func (r *goTestRun) collect() {
 	}
 }
 
-// stopping sends TERM to the runs that have had none, while a gate is live, and ends the stop when all that was under them is gone.
+// stopping sends TERM to the groups that have had none: those of the runs while a gate is live, and at any look those found under a
+// stopped run. It ends the stop when all that was found is gone.
 func (r *goTestRun) stopping(live bool) {
 	if r.stop == nil {
 		r.stop = &goTestStop{Groups: map[int]bool{}, Listed: map[int]string{}}
@@ -176,10 +177,8 @@ func (r *goTestRun) stopping(live bool) {
 		}
 		return
 	}
-	if live {
-		for _, g := range r.stop.add(procs, r.W.Pid) {
-			r.W.Run(base.Cmd{Argv: []string{"kill", "-TERM", "--", "-" + strconv.Itoa(g)}}) // it fails when the run has just ended
-		}
+	for _, g := range r.stop.add(procs, r.W.Pid, live) {
+		r.W.Run(base.Cmd{Argv: []string{"kill", "-TERM", "--", "-" + strconv.Itoa(g)}}) // it fails when the run has just ended
 	}
 	left := r.stop.left(procs)
 	if r.running == 0 && len(left) == 0 {
@@ -188,7 +187,7 @@ func (r *goTestRun) stopping(live bool) {
 	}
 	if !r.slow && r.W.Now().Sub(r.since) >= goTestSlow {
 		r.slow = true
-		r.tell("%d s after the stop these are still there: %v; waiting for them, nothing else is sent", int(goTestSlow/time.Second), left)
+		r.tell("%d s after the stop these are still there: %v; waiting for them, no KILL is sent", int(goTestSlow/time.Second), left)
 	}
 }
 
