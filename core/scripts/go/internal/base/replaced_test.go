@@ -134,3 +134,21 @@ func TestAddReplacedRefuses(t *testing.T) {
 		}()
 	}
 }
+
+// What a caller does to the rows it was given changes no later answer.
+func TestReplacedGivesACopy(t *testing.T) {
+	all := ReplacedAll()
+	if len(all) == 0 {
+		t.Fatal("no row was added, so nothing is asked for")
+	}
+	old := all[0].Old
+	rows := Replaced(old)
+	if len(rows) == 0 {
+		t.Fatalf("no row for %s", old)
+	}
+	want := rows[0]
+	rows[0].Old, rows[0].Note = "changed by the test", "changed by the test"
+	if again := Replaced(old); len(again) != len(rows) || again[0] != want {
+		t.Errorf("asked again: %v, want %v first", again, want)
+	}
+}

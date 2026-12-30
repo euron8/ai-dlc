@@ -87,6 +87,7 @@ func inRepository(w base.World, dir string) bool {
 // error is a Fault with CauseEnvironment: git cannot place the file. This is the only function of the
 // package besides ReviewShard, RecordTool and the verbs that starts a command.
 func ReviewLocate(w base.World, file string) (ReviewPlace, error) {
+	w.FS = base.NamesKept(w.FS)
 	loc, _, err := reviewLocate(w, file)
 	return loc, err
 }
@@ -161,6 +162,7 @@ func reviewLocate(w base.World, file string) (_ ReviewPlace, unresolved bool, _ 
 // again), and under legacy "no row" are answers; an error is a Fault and none of them: git cannot place
 // the file or the ledger cannot be read (the lead repairs the checkout), or the file is no review shard.
 func ReviewShard(w base.World, file string, legacy bool) (ReviewAnswer, error) {
+	w.FS = base.NamesKept(w.FS)
 	info, err := w.FS.Stat(file)
 	if err != nil && !base.NothingThere(err) {
 		return ReviewAnswer{}, fault(CauseEnvironment, "%s cannot be looked at: %v", file, err)

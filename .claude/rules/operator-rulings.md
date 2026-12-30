@@ -86,10 +86,6 @@ Past sprint records are historical: no update step or check spends time re-judgi
 A test whose verdict or count moves with load is a defect, fixed in the test, never tolerated with a ± row, a
 widened bound, a retry or fewer jobs.
 
-## Valid measurements are never thrown away
-
-Record every test, census or gate verdict where a later run reads it, keyed on what the run read. A stopped or red run keeps every pass it recorded. Never record a verdict where no later run reads it (per-clone, per-worktree, mktemp), and never build a measurement whose results are discarded. Nothing enforces this until a Go check exists.
-
 ## A release never waits for another release's landing
 
 It never waits to build, rebase, verify or push; only its merge is ordered behind earlier merges. Bundle READY releases into one gate only when that cuts overall wall clock.
