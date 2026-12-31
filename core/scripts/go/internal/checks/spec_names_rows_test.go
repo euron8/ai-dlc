@@ -352,8 +352,10 @@ func TestSpecNamesWhenTheDiskFails(t *testing.T) {
 			return w, func() {}
 		}, Drafts, nil, []string{"could not be read"}},
 	} {
-		heard, heads := "", map[string]base.Out{}
+		heard := ""
 		made, again := r.world(t)
+		// One keeping for the row, outside both loops: `again` writes files of the project by hand, and `rev-parse` looks at no file of the working tree.
+		answered := basetest.Answers(made.Run, []string{"rev-parse"}, nil)
 		for _, once := range []bool{true, false} {
 			for at := 1; ; at++ {
 				again()
@@ -361,7 +363,7 @@ func TestSpecNamesWhenTheDiskFails(t *testing.T) {
 				n := 0
 				w.FS = specFaults{w.FS, &n, at, once}
 				// mutation-red may pass where the first failure came after its test had run on the mutant and the file holds its bytes.
-				tested, greps, real := 0, 0, w.Run
+				tested, greps := 0, 0
 				w.Run = func(c base.Cmd) base.Out {
 					if c.Argv[0] == "grep" {
 						if greps++; greps == 2 { // the first is the baseline
@@ -376,11 +378,7 @@ func TestSpecNamesWhenTheDiskFails(t *testing.T) {
 						}
 						return base.Out{Exit: 1}
 					}
-					asked := strings.Join(c.Argv, "\x00")
-					if _, ok := heads[asked]; !ok {
-						heads[asked] = real(c)
-					}
-					return heads[asked]
+					return answered(c)
 				}
 				exit, said := specSaid(w, r.verb, r.args)
 				late := r.name == "mutation-red" && tested > 0 && at > tested && mutateRead(t, filepath.Join(w.Cwd, rel)) == "one\nkeep\n"

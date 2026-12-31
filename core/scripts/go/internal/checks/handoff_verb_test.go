@@ -66,9 +66,11 @@ func handoffOver(t *testing.T, w base.World, c *basetest.Control) handoffBed {
 
 var handoffSha = regexp.MustCompile("(^|[^0-9a-f])[0-9a-f]{40}([^0-9a-f]|$)")
 
-// handoffMemory keeps git's own answer to what cannot change while a test runs: a question about commits and
-// objects named in full, the top level of a directory, the name of the empty tree. Every other command, one that
-// names HEAD or a branch included, is run each time, and so is one that failed to run.
+// handoffMemory keeps git's own answers to a fixed list of questions that nothing in a test changes: `rev-parse
+// --show-toplevel`, `hash-object -t tree --stdin` (the empty tree), and a `cat-file`, `ls-tree`, `rev-parse`,
+// `merge-base`, `diff` or `log` that names an object by its full id and does not name HEAD. Every other command is
+// run each time. A failure is never kept: an Err, or an exit other than 0. For a commit that grow laid,
+// `rev-parse --verify <sha>^{commit}` is answered from `made`, with no start of git.
 type handoffMemory struct {
 	run  func(base.Cmd) base.Out
 	lock sync.Mutex
@@ -100,7 +102,7 @@ func (m *handoffMemory) Run(c base.Cmd) base.Out {
 		return base.Out{Stdout: []byte(sha + "\n")}
 	}
 	if !ok {
-		if out = m.run(c); out.Err != nil || out.Exit != 0 && last == "--show-toplevel" {
+		if out = m.run(c); out.Err != nil || out.Exit != 0 {
 			return out
 		}
 		m.lock.Lock()

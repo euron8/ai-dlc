@@ -31,6 +31,15 @@ type mergeUnreadTest struct {
 // mergeUnreadTestBuild makes a project and says what is run in it.
 type mergeUnreadTestBuild = func(t *testing.T) (*base.World, func() base.Result)
 
+// mergeUnreadTestKept keeps git's reads (basetest.Answers) of one scene's project from here on. A build calls it last, after all that it writes
+// and commits, and what a row makes fail stands outside it: that sees every git command. Nothing is carried to another scene or to a
+// scene built anew. The claim for the list: every diff of these builds is of two commits, and none passes --output to diff, log, show or
+// rev-list. A verb that writes files of the project, or a record below .git/ai-dlc, changes nothing that a listed question reads.
+func mergeUnreadTestKept(w *base.World) *base.World {
+	w.Run = basetest.Answers(w.Run, []string{"rev-parse", "show", "ls-tree", "merge-base", "cat-file", "log", "rev-list", "diff"}, nil)
+	return w
+}
+
 // mergeUnreadTestScene is where rows take turns: the exit when nothing fails, and the build.
 type mergeUnreadTestScene struct {
 	Readable int
@@ -92,7 +101,7 @@ func mergeUnreadTestAdv(change func(t *testing.T, s *mergeAdvMainTestScene) *mer
 			s = change(t, s)
 		}
 		s.save()
-		return &s.w, func() base.Result { r, _ := s.merge(); return r }
+		return mergeUnreadTestKept(&s.w), func() base.Result { r, _ := s.merge(); return r }
 	}
 }
 
@@ -101,7 +110,7 @@ func mergeUnreadTestRuled(change func(t *testing.T, s *mergeAdvMainTestScene) *m
 	return func(t *testing.T) (*base.World, func() base.Result) {
 		s := change(t, mergeAdvMainTestRuled(t, mergeAdvDeriveFiles, "1", 3))
 		s.save()
-		return &s.w, func() base.Result { r, _ := s.merge(); return r }
+		return mergeUnreadTestKept(&s.w), func() base.Result { r, _ := s.merge(); return r }
 	}
 }
 
@@ -114,7 +123,7 @@ func mergeUnreadTestShard(mode string, count int) mergeUnreadTestBuild {
 		s.marks()
 		s.save()
 		one := s.Shards[0]
-		return &s.w, func() base.Result {
+		return mergeUnreadTestKept(&s.w), func() base.Result {
 			return MergeAdvCheckShard(s.w, s.w.Root+"/"+s.dir()+"/"+one.Name, []byte(one.Text), count)
 		}
 	}
@@ -144,7 +153,7 @@ func mergeUnreadTestRecord(verb func(base.World, []string) base.Result, more ...
 		f.w.Cwd = f.w.Root
 		f.script("pytest", "echo 1 passed\n")
 		mergeRecordPut(t, f.tree+"/"+mergeReviewCanonConv, "words\n")
-		return &f.w, func() base.Result { r, _ := f.run(verb, append([]string{dir}, more...)...); return r }
+		return mergeUnreadTestKept(&f.w), func() base.Result { r, _ := f.run(verb, append([]string{dir}, more...)...); return r }
 	}
 }
 
@@ -154,7 +163,7 @@ func mergeUnreadTestFreeze(made *mergeMadeTest, change func(f *mergeFreezeFx), v
 		if change != nil {
 			change(f)
 		}
-		return &f.w, func() base.Result { return verb(f) }
+		return mergeUnreadTestKept(&f.w), func() base.Result { return verb(f) }
 	}
 }
 
@@ -191,7 +200,7 @@ func TestMergeUnread(t *testing.T) {
 		dir := "_bmad" + "-output/planning-artifacts/s9"
 		mergeAdvKeysTestPut(t, f.w, dir+"/shards/stories-p1/.era", base.EraToken+"\n")
 		mergeAdvKeysTestPut(t, f.w, dir+"/stories-adversarial-p1.md", "## Findings\n\n### CRITICAL\n\n#### nope\n")
-		return &f.w, func() base.Result {
+		return mergeUnreadTestKept(&f.w), func() base.Result {
 			return MergeCheckKeys(f.w, []string{f.w.Root + "/" + dir + "/stories-adversarial-p1.md"})
 		}
 	}
@@ -223,7 +232,7 @@ func TestMergeUnread(t *testing.T) {
 		if r, out := f.run(MergeRecordDispatch, "s1-1-1", "HEAD"); r.Exit != 0 {
 			t.Fatal(out)
 		}
-		return &f.w, func() base.Result { return MergeSprintDispatched(f.w, "1") }
+		return mergeUnreadTestKept(&f.w), func() base.Result { return MergeSprintDispatched(f.w, "1") }
 	}
 	check := func(f *mergeFreezeFx) base.Result {
 		r, _ := f.run(MergeFreezeCheck, f.tree, f.pin)
@@ -249,7 +258,7 @@ func TestMergeUnread(t *testing.T) {
 				s.Files[mergeAdvMainTestSubject] = string(record.PartSubjectManifestEncode(record.PartSubjectManifest{Sprint: "9", Trunk: "main", Base: strings.Repeat("1", 40),
 					Files: []record.PartSubjectFile{{Stem: "SPEC", Path: mergeAdvMainTestDoc}, {Stem: "prd", Path: "docs/" + "p.md"}}}))
 			})
-			return &s.w, func() base.Result {
+			return mergeUnreadTestKept(&s.w), func() base.Result {
 				return MergeAdversarial(s.w, []string{"--document", mergeAdvMainTestDoc, s.dir()})
 			}
 		}},

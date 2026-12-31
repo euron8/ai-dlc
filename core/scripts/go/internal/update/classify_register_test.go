@@ -281,10 +281,14 @@ func must2(err error) {
 
 const registerEdited = "## Mine\nmy own\n"
 
+// registerRelease is the release of registerOne.
+var registerRelease = shareRelease(func() []classifyFiles {
+	return []classifyFiles{{"core/skills/ai-dlc/steps/retro.md": registerCore, "core/team-roles/x": "1"}, nil}
+})
+
 func registerOne(t *testing.T) (base.World, ClassifyRefs, string) {
 	t.Helper()
-	w, _, r := classifyPair(t, classifyFiles{"core/skills/ai-dlc/steps/retro.md": registerCore, "core/team-roles/x": "1"}, nil,
-		classifyFiles{".claude/skills/ai-dlc/steps/retro.md": strings.Replace(registerCore, "be kind", "be brief", 1) + "\n" + registerEdited})
+	w, _, r := registerRelease.pair(t, classifyFiles{".claude/skills/ai-dlc/steps/retro.md": strings.Replace(registerCore, "be kind", "be brief", 1) + "\n" + registerEdited})
 	return w, r, "core/skills/ai-dlc/steps/retro.md"
 }
 

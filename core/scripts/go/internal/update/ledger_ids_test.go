@@ -16,10 +16,11 @@ import (
 // them names, and the one neither does.
 func TestLedgerIDsJoin(t *testing.T) {
 	basetest.Beside(t)
-	w, _, refs := ledgerTestWorld(t)
+	w, ctl, places := ledgerTestDist.Copy(t)
+	ctl.SetEnv("TMPDIR", t.TempDir())
+	refs := LedgerRefs{Dist: places["dist"], Base: ledgerTestBase, Theirs: ledgerTestTheirs}
 	w.Cwd = w.Root
 	put(t, w.Root, LedgerFile, "# Ledger\n\n## PC-S1-B\nverify: manual\n\n## PC-S1-Q\nnothing to run\n\n## PC-S1-A — **ADOPTED UPSTREAM**\ndone\n\n- **PC-S1-W — a long title\n  and it was WITHDRAWN**\n")
-	git(t, w, w.Root, "add", "-A")
 	rows, err := LedgerReverify(w, refs, "")
 	must(t, err)
 	move, err := LedgerRotate(w, "", "", false)

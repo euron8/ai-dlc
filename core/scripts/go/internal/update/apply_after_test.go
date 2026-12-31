@@ -165,6 +165,9 @@ func TestApplyAfterRowsOfEachCheck(t *testing.T) {
 func applyTree(t *testing.T, both ...string) (base.World, *basetest.Control, ClassifyRefs) {
 	t.Helper()
 	return applyTreeOver(t, func(from, theirs, project classifyFiles) (base.World, *basetest.Control, ClassifyRefs) {
+		if len(both) == 0 { // the release is then the same for every caller
+			return applyTreeRelease.pair(t, project)
+		}
 		return classifyPair(t, from, theirs, project)
 	}, both...)
 }
@@ -172,15 +175,26 @@ func applyTree(t *testing.T, both ...string) (base.World, *basetest.Control, Cla
 // applyTreeToChange is applyTree for a test that then changes the project with git.
 func applyTreeToChange(t *testing.T, why basetest.WhyChange) (base.World, *basetest.Control, ClassifyRefs) {
 	t.Helper()
-	return applyTreeOver(t, func(from, theirs, project classifyFiles) (base.World, *basetest.Control, ClassifyRefs) {
-		return classifyPairToChange(t, why, from, theirs, project)
+	return applyTreeOver(t, func(_, _, project classifyFiles) (base.World, *basetest.Control, ClassifyRefs) {
+		w, c := basetest.WorldToChange(t, why, basetest.Installed())
+		return w, c, applyTreeRelease.over(t, w, project)
 	})
 }
+
+// applyTreeFiles is the two releases of applyTree with no file of core/ in them.
+func applyTreeFiles() (from, theirs classifyFiles) {
+	return classifyFiles{"VERSION": "1\n"}, classifyFiles{"core/hooks/" + base.FrameHookFile: "hook\n"}
+}
+
+// applyTreeRelease is the release of applyTreeFiles.
+var applyTreeRelease = shareRelease(func() []classifyFiles {
+	from, theirs := applyTreeFiles()
+	return []classifyFiles{from, theirs}
+})
 
 // applyTreeOver lays that tree in the pair that pair gives.
 func applyTreeOver(t *testing.T, pair func(from, theirs, project classifyFiles) (base.World, *basetest.Control, ClassifyRefs), both ...string) (base.World, *basetest.Control, ClassifyRefs) {
 	t.Helper()
-	hook := "core/hooks/" + base.FrameHookFile
 	var hooks []string
 	for _, e := range base.FrameEvents {
 		hooks = append(hooks, `"`+e+`":[{"hooks":[{"type":"command","command":"`+base.FrameHookCommand(e)+`"}]}]`)
@@ -198,7 +212,7 @@ func applyTreeOver(t *testing.T, pair func(from, theirs, project classifyFiles) 
 		must(t, err)
 		project[".claude/schemas/"+n.Name()] = string(data)
 	}
-	from := classifyFiles{"VERSION": "1\n"}
+	from, theirs := applyTreeFiles()
 	for _, core := range both { // files of this tree's own core/, in both releases, and in the project
 		text, err := os.ReadFile("../../../../" + strings.TrimPrefix(core, "core/"))
 		must(t, err)
@@ -209,7 +223,7 @@ func applyTreeOver(t *testing.T, pair func(from, theirs, project classifyFiles) 
 		}
 		project[at] = strings.NewReplacer("{ownership_paths}", "src", "{qa_ownership_paths}", "tests").Replace(string(text)) // as setup fills them in
 	}
-	w, c, r := pair(from, classifyFiles{hook: "hook\n"}, project)
+	w, c, r := pair(from, theirs, project)
 	must(t, os.Chmod(filepath.Join(w.Root, ".claude/hooks", base.FrameHookFile), 0o755))
 	if got := base.Call(w, "sync ignore"); got.Exit != 0 {
 		t.Fatalf("the ignore block: %d %s", got.Exit, got.PrintedErr)

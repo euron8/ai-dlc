@@ -12,15 +12,25 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
+// classifyCollisionCore is the core step of classifyCollisionWorld as the first commit has it.
+const classifyCollisionCore = "# C\n\n## 1. First gate\na\n\n### Check 2 — Second gate\nb\n\n## Check AP — Appendix walk\n\n**6. Bold gate words.**\n\n## Rule 5 -- Old rule words\nd\n"
+
+// classifyCollisionFiles is the two releases of classifyCollisionWorld: theirs has number 9, and a step that is new.
+func classifyCollisionFiles() []classifyFiles {
+	return []classifyFiles{
+		{"core/skills/ai-dlc/steps/core.md": classifyCollisionCore, "core/skills/ai-dlc/steps/late.md": "# L\n", "core/team-roles/dev.md": "# D\n\n## 1. Role gate\n"},
+		{"core/skills/ai-dlc/steps/core.md": classifyCollisionCore + "\n## 9. Ninth gate\n\n## Rule 9 -- Ninth rule\n", "core/skills/ai-dlc/steps/new.md": "## 1. New gate\n"},
+	}
+}
+
+// classifyCollisionRelease is the release of classifyCollisionFiles.
+var classifyCollisionRelease = shareRelease(classifyCollisionFiles)
+
 // classifyCollisionWorld is a project with an installed core file that differs from both commits: number 8 is only
 // in the installed copy, number 9 only in theirs.
 func classifyCollisionWorld(t *testing.T, odds map[string]string) (base.World, ClassifyRefs) {
 	t.Helper()
-	old := "# C\n\n## 1. First gate\na\n\n### Check 2 — Second gate\nb\n\n## Check AP — Appendix walk\n\n**6. Bold gate words.**\n\n## Rule 5 -- Old rule words\nd\n"
-	files := classifyFiles{"core/skills/ai-dlc/steps/core.md": old, "core/skills/ai-dlc/steps/late.md": "-", "core/team-roles/dev.md": "# D\n\n## 1. Role gate\n"}
-	files["core/skills/ai-dlc/steps/late.md"] = "# L\n"
-	w, _, r := classifyPair(t, files, classifyFiles{"core/skills/ai-dlc/steps/core.md": old + "\n## 9. Ninth gate\n\n## Rule 9 -- Ninth rule\n",
-		"core/skills/ai-dlc/steps/new.md": "## 1. New gate\n"}, classifyFiles{".claude/skills/ai-dlc/steps/core.md": old + "\n## 8. Eighth gate\n", ".claude/team-roles/dev.md": "# D\n\n## 1. Role gate\n"})
+	w, _, r := classifyCollisionRelease.pair(t, classifyFiles{".claude/skills/ai-dlc/steps/core.md": classifyCollisionCore + "\n## 8. Eighth gate\n", ".claude/team-roles/dev.md": "# D\n\n## 1. Role gate\n"})
 	ext := func(name, front, body string) {
 		put(t, w.Root, classifyLayerExtensions+"/"+name+".md", "---\nid: "+name+"\n"+front+"\n---\n"+body)
 	}
@@ -284,7 +294,11 @@ func TestClassifyCollisions(t *testing.T) {
 	must(t, os.Symlink(".", filepath.Join(filepath.Dir(bad), "sub")))
 	refused("a linked directory", "layer-unreadable")
 	must(t, os.Remove(filepath.Join(filepath.Dir(bad), "sub")))
-	id := git(t, w, r.Dist.Dir(), "rev-parse", r.Theirs+":core/skills/ai-dlc/steps/new.md")
-	r.Dist = DistOpen(w, r.Dist.Dir()) // the reader keeps a text it has read once
+	// The shared release cannot be written, so this arm has a release of the same commits of its own.
+	files := classifyCollisionFiles()
+	why := basetest.OtherChange("a refusal is tried by moving one loose object of the release, and a prepared copy holds its objects packed")
+	_, _, own := classifyPairOver(t, why, files[0], files[1], nil, func() (base.World, *basetest.Control) { return basetest.World(t, basetest.Installed()) })
+	id := git(t, w, own.Dist.Dir(), "rev-parse", r.Theirs+":core/skills/ai-dlc/steps/new.md")
+	r.Dist = DistOpen(w, own.Dist.Dir()) // the reader keeps a text it has read once
 	aside(t, object(r.Dist.Dir(), id), func() { refused("a core text that cannot be read", "release-unreadable") })
 }

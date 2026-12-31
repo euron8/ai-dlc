@@ -171,7 +171,11 @@ func TestApplyDeriveLog(t *testing.T) {
 // The incoming release's program is started, in the project; which examples git ignores is asked of the project.
 func TestApplyDeriveRun(t *testing.T) {
 	basetest.Beside(t)
-	w, c, r := classifyPairToChange(t, basetest.BetweenRuns, classifyFiles{}, classifyFiles{}, classifyFiles{})
+	w, c := basetest.WorldToChange(t, basetest.BetweenRuns, basetest.Installed())
+	p, err := ProjOpen(w, w.Root)
+	must(t, err)
+	// The run asks the release only for its directory and hands the two ids on, so no release is made.
+	r := ClassifyRefs{Dist: DistOpen(w, t.TempDir()), Proj: p, Base: strings.Repeat("a", 40), Theirs: strings.Repeat("b", 40)}
 	c.SetNow(time.Date(2030, 1, 2, 3, 4, 5, 0, time.FixedZone("x", 3600)))
 	at := t.TempDir()
 	put(t, at, "launch", `#!/bin/bash
