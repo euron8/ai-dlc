@@ -56,9 +56,9 @@ discriminating probe, and CLAUDE.md's builder steps; the gate runs everything el
 Load from ai-dlc sessions on the batch is the lead's to schedule.
 
 - An aligned analysis action plan is scheduled as builds in the same batch, one fresh session per cluster; never only as backlog items.
-- No session run is held or stopped for a push.
+- Around a push the lead sends HOLD and pushes when the sessions' runs have ended. A HOLD means start no run that loads the box, in the session or any hand or reader, until the landing line or the red notice. A run already going finishes, or is stopped with TERM to the group recorded at launch, never KILL. Answer HELD only when every hand and reader has acknowledged.
 - Stop on box readings, never on a count of sessions or ended runs or a fixed threshold. Hot is not saturated: stop for load only on about five minutes of work slowing, the newest run first.
-- A session starts its test runs when it is ready. Before stamping or landing a bundle, the lead checks its members' files for overlap.
+- A session starts its test runs when it is ready, outside a HOLD. Before stamping or landing a bundle, the lead checks its members' files for overlap.
 - No session blocks in the foreground on the box or a run: background it and use exit notices.
 - Name another project as the load's source only after a per-process check (process group, cwd).
 - List a run's descendants by parent pid, then stop it with TERM to the group recorded at launch, never KILL, and wait until every listed pid is gone. A memory watch may KILL the groups it recorded 5 seconds after its TERM.
@@ -89,7 +89,7 @@ widened bound, a retry or fewer jobs.
 
 ## A release never waits for another release's landing
 
-It never waits to build, rebase, verify or push; only its merge is ordered behind earlier merges. Bundle READY releases into one gate only when that cuts overall wall clock.
+It never waits to build or rebase; a HOLD around another release's push delays its runs, and only its merge is ordered behind earlier merges. Bundle READY releases into one gate only when that cuts overall wall clock.
 
 ## A command handed to the operator states its runtime and its odds
 

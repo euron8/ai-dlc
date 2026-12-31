@@ -1,7 +1,6 @@
 package round
 
 import (
-	"fmt"
 	"io/fs"
 	"sort"
 	"strings"
@@ -68,18 +67,28 @@ func (f convUnreadFS) SameFile(a, b string) (bool, error) {
 	return f.FS.SameFile(a, b)
 }
 
-// convMemoRun runs each command once and gives its answer again after that: for a scene that no longer changes.
+// convMemoRun is run with git's reads kept (basetest.Answers), for a scene whose repository no longer changes. The verbs compare no working
+// tree with git, and pass no --output to log, show or diff.
 func convMemoRun(run func(base.Cmd) base.Out) func(base.Cmd) base.Out {
-	said := map[string]base.Out{}
-	return func(c base.Cmd) base.Out {
-		if c.OutputFile != "" || c.Stdout != nil || c.Stderr != nil {
-			return run(c)
+	return basetest.Answers(run, []string{"rev-parse", "log", "show", "ls-tree", "diff", "merge-base"}, nil)
+}
+
+// The answers are kept, and any other git command clears them.
+func TestConvMemoRun(t *testing.T) {
+	t.Parallel()
+	asked := 0
+	run := convMemoRun(func(base.Cmd) base.Out { asked++; return base.Out{} })
+	want := 0
+	for _, read := range []string{"rev-parse", "log", "show", "ls-tree", "diff", "merge-base"} {
+		for _, c := range []struct {
+			sub    string
+			starts int
+		}{{read, 1}, {read, 0}, {"commit", 1}, {read, 1}} {
+			want += c.starts
+			if run(base.Cmd{Argv: []string{"git", c.sub}}); asked != want {
+				t.Fatalf("%s: git %s: %d starts, want %d", read, c.sub, asked, want)
+			}
 		}
-		key := fmt.Sprintf("%q %q %q %q %q", c.Dir, c.Argv, c.Stdin, c.Env, c.Unset)
-		if _, ok := said[key]; !ok {
-			said[key] = run(c)
-		}
-		return said[key]
 	}
 }
 

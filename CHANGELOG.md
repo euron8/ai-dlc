@@ -19,6 +19,34 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1569.0] - 2026-12-31
+
+### The open entry on a held project copy says which arm speaks and what closes it
+
+- BL-1477 item 13 named the wrong arm of the apply's worklist switch, gave the wrong cause for its empty list of retired words, and ended by telling its next owner the subject was someone else's. It now names the default arm, says the list is empty because neither copy uses a retired word, points at `apply.out` and `finish.out` for the two rows, and ends with its done condition.
+
+### The rules now say that sessions hold their test runs around a push (BL-1618)
+
+- For work on ai-dlc itself; only its rules change, and nothing changes in a project that uses it.
+- Around a push the lead sends HOLD. A session, its hands and its readers then start no run that loads the box until the push has landed or gone red.
+- The operator: "fuck it, then lets go back to pushing on a quiet system" and "must have a quiet box for the push."
+- Two other lines of the rules file changed: a session starts its test runs when it is ready, outside a HOLD, and a release waiting on another's push has its runs delayed by the HOLD. The sentence about releases no longer says that a release never waits to verify or push.
+- Other text still says that runs are not held. It is listed in BL-1618 and is not changed here.
+
+### Reviewers and QA replay a mutation with the lead's engine, in the worktree they review (BL-1187)
+
+- The code reviewer's and QA's role files told a seat to replay a mutation by the relative path `scripts/ai-dlc`. In a worktree that is the engine of the commit under review, which can be older. They now name the lead checkout's engine, `<lead engine>`, as the implementation step already did.
+- The role files and the implementation step now say that `check mutation-red` runs with the replay worktree as its working directory. Run from the lead's checkout it replays the lead's copy of the file and can still report PROVEN.
+- Only instructions changed; no program changed. A dev's own role file still names the relative path, and the brief's engine path is still written by the lead (BL-1621, filed).
+
+### Tests that keep git's answers drop them when git may have changed the repository (BL-1585)
+
+For work on ai-dlc itself; only test files and the test kit `basetest` change, and nothing changes in a project that uses it.
+
+- Three test caches of git's answers, in packages `checks` and `round`, kept every command they were given, failures too, and nothing cleared them. They now go through one helper of `basetest`, as the one in package `hooks` does: it keeps the reads its caller names, any other git command clears them, and a failure is asked again.
+- A fourth, in the tests of `release go-test`, is deleted. After a test row that rewrites `.git/HEAD` it still gave git's old list of worktrees, which names the old branch. No verdict moved, for the program reads no branch from that list. Those tests now ask git each time.
+- What the helper cannot see is written beside it: a caller that names a command which changes a kept answer gets the old one, and no test fails.
+
 ## [0.1568.0] - 2026-12-31
 
 ### A pull reports the status words and the paths under a variable that it retires

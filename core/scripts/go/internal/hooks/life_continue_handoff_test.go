@@ -2,7 +2,6 @@ package hooks
 
 import (
 	"bytes"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -55,43 +54,10 @@ func (r *lifeRig) signal(after int) {
 	}
 }
 
-// still keeps the answers of git's reads, lifeKept and a bare `remote`, for rows that write no file git is asked about. Any other git command
-// clears all that is kept; a command that is not git runs each time, and a git that fails is asked again.
+// still keeps the answers of git's reads (basetest.Answers), for rows that write no file git is asked about.
 func (r *lifeRig) still() *lifeRig {
-	run, said := r.w.Run, map[string]base.Out{}
-	r.w.Run = func(c base.Cmd) base.Out {
-		if len(c.Argv) == 0 || c.Argv[0] != "git" {
-			return run(c)
-		}
-		if sub := gitSub(c.Argv); !slices.Contains(lifeKept, sub[0]) && !slices.Equal(sub, []string{"remote"}) {
-			clear(said)
-			return run(c)
-		}
-		key := fmt.Sprintf("%q %q %q %q %q", c.Dir, c.Argv, c.Env, c.Unset, c.Stdin)
-		out, ok := said[key]
-		if !ok {
-			if out = run(c); out.Err == nil && out.Exit == 0 {
-				said[key] = out
-			}
-		}
-		return out
-	}
+	r.w = basetest.AnsweredWorld(r.w, []string{"rev-parse", "rev-list", "status"}, []string{"remote"})
 	return r
-}
-
-var lifeKept = []string{"rev-parse", "rev-list", "status"}
-
-// gitSub is a git command line from its subcommand on, past git's own options: one empty word when it has none.
-func gitSub(argv []string) []string {
-	for i := 1; i < len(argv); i++ {
-		switch a := argv[i]; {
-		case a == "-C" || a == "-c" || a == "--git-dir" || a == "--work-tree" || a == "--namespace" || a == "--config-env":
-			i++
-		case !strings.HasPrefix(a, "-"):
-			return argv[i:]
-		}
-	}
-	return []string{""}
 }
 
 func TestLifeStillClears(t *testing.T) {

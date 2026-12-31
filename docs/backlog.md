@@ -2526,6 +2526,21 @@ Work item added, not built here:
 - **Kept:** text with no counterpart for the seat that reads it (the `--gate` value of `check-shard`, the gate-1 part replay's `<lead engine>` spelling, the Handoff Evidence Precondition, and in `qa.md` the two sprint clauses of the record-only binding, which the program refuses without saying what to do), the duties the lead must put into a brief, and the Check 17 passage, which stays because I32 requires the step file to name `bmad-review`.
 - **Owed, so the entry stays open:** the outcome reading on graph's first complete sprint after delivery, beside the entry's one `Outcome measured:` line; no target number. BL-868: no load-dependent test is added.
 
+**PARTIAL (v0.1569.0).** Batch 286, cluster ROLEPATH, owner ai-dlc-f5 [a6eb88]. The entry stays open, `verify:` unchanged, no LANDED line.
+
+- **Built.** Three role-file sites name `check mutation-red` by `<lead engine>` and no longer by the relative installed path: `core/team-roles/code-reviewer.md:200` and `:465`, and `core/team-roles/qa.md:167`. A seat that runs it in a worktree was told by its own role file to run the frozen commit's engine. The two whole-role sites (`code-reviewer.md:465`, `qa.md:167`) and two step sentences (`core/skills/ai-dlc/steps/implementation.md:415` and `:627`, which already named `<lead engine>`) now also say that the working directory is the worktree the seat replays in.
+- **The rule that decides it:** `core/skills/ai-dlc/steps/_dispatch-protocol.md:54-56` and `core/team-roles/dev.md:51`.
+- **The project root: READ, NOT OBSERVED.** `core/scripts/go/launch:165` exports `AI_DLC_ENTRY_DIR`; `core/scripts/go/internal/base/root_decide.go:25-29` resolves the root from the entry file's directory before the working directory; `core/scripts/go/internal/base/world_os.go:265-266` reads the override and that variable. So the lead's engine takes the lead checkout as its root. No verb on the mutation-red path prints the root, and the two roots of the probe differ only in a scratch marker, so no verb's output separates them.
+- **Probe, by hand, once,** in a scratch tree built by `scripts/install.sh` into an empty directory and committed, with a second commit whose only change is a marker line in the engine's capture body, and a detached worktree at the first commit. Line 2 of the replay fixture read `echo beta-WT` in the worktree and `echo alpha` in the lead checkout. Four runs, each exit 0 and PROVEN:
+  1. and 2. The old relative line, by the worktree engine's path and as the role file printed it, working directory in the worktree: no marker, so the worktree's engine answered; `was: echo beta-WT`.
+  3. The `<lead engine>` line, working directory in the worktree: marker present, so the lead's engine answered; `was: echo beta-WT`, so the mutated file is still the worktree's.
+  4. The `<lead engine>` line, working directory in the lead's checkout: marker present; `was: echo alpha`. It still exited 0 and printed PROVEN: a silent success on the wrong tree, not a refusal. That is why the working directory is named.
+
+  Only the marker tells the two engines apart. `head:` does not: it reads the target's own repository (`core/scripts/go/internal/checks/mutate.go:365`), not the resolved root.
+- **No committed test holds this prose.** The only join over role-file commands, `TestAFileNamesAVerb` (`core/scripts/go/internal/jointest/verbjoin_test.go:303`), judges the verb: `checkFiles` calls `Judge(c, registry, base.StartsWithVerb)` at `:258-262`. `FindCommands` (`verbjoin_decide.go:57`, `commandRE` at `:31-32`) recognises all three engine forms and records no property of the form.
+- **A join over engine forms: measured, not built.** 722 command sites that carry an engine path (source-file paths under `go/internal/` not counted) across `core/team-roles/**` and `core/skills/ai-dlc/steps/**`: 33 in the `<lead engine>` form and 689 in the relative installed form on the tree this commit ships, 30 and 692 on its parent. Six distinct keys are printed with BOTH forms, the same set on both trees. One of the six is not a command: the bare `ai-dlc` key is the `<verb>` placeholder at `core/skills/ai-dlc/steps/implementation.md:415` and `:627`, and the line at `core/team-roles/appendix/code-reviewer-closing-writer.md:48` that names both forms as the before and after of a substitution. The five that are commands are `check mutation-red`, `round mark`, `round merge`, `round wait` and `sprint set`. No rule was established that decides the form for any of the five, and a join over forms would have to fire on all five. That measured set is the reason a text join is not the mechanism; BL-1621 holds the one that is.
+- **Owed, so the entry stays open:** the outcome reading, beside the entry's one `Outcome measured:` line. BL-868: no load-dependent test is added.
+
 Step: pipeline
 
 verify: manual
@@ -3601,7 +3616,7 @@ Work list:
 10. The callers: BUILT by BL-1478 (0.1475.0). The write of what `drift register` proposed is `pull register-drift`.
 11. BUILT. The seventeen tests that compared the Go with an old script read the script's recorded answers (`internal/update/testdata/answers/`, 223 of them), so they hold after the scripts are deleted. The program that recorded them lies beside them. The answers for shared numbers are those of `relabel-extension-checks.sh`, whose replacement is named by the unit that writes the new headings (U5, BL-1475).
 12. BUILT. A backslash in an entry's `shadows:` or `extends:`. The shell reads `\n` and the other escapes there, and an escaped line end opens another part of the list. The Go kept it inside the anchor and looked for the words before it only, so an override of a changed section could be reported as fine: with `shadows: steps/core.md#1. First gate\nsteps/core.md\t2. Second gate` the shell blocks the pull and the Go of v0.1466.0 did not. The Go now takes the parts the shell takes. The text ends at a NUL, as in the shell. The Kelvin sign and the dotted capital I are separators, as in the shell, when a section is looked for (`sect_decide.go`), when two overrides or a supersession name one place, and when a heading's title is compared with core's: the shell blocked on such an entry and the Go did not. Thirty-two values, each as an override and as an extension, give the shell's rows in both locales.
-13. OPEN. A project copy at an old place, whose core file the release still ships at the new place, is told nothing is to be done and is then held. The apply's worklist row says "the release has it here no more and the project changed it: it stays, and nothing is to be done" (`core/scripts/go/internal/update/apply_plan_decide.go:161-164`, the first arm of the detail switch, whose text is at `:163` and which reads only the code), and the finish then holds the copy and tells the session to merge the release's change into it. The state is reachable by a consumer's pull, not only by construction: it was run through the real `pull apply` and `pull finish` in the test kit. `core/git-hooks/pre-push` holds `echo one\nend\n` at the older release and `echo two\nend\n` at the newer. The project holds that older text, unedited, at `.githooks/pre-push`, and `echo one\nend\necho mine\n` at `.claude/git-hooks/pre-push`; the added `echo mine` is what makes the old copy consumer-modified, and it matches neither release. The real classifier buckets the new place `UPSTREAM-ONLY` and the old place `ORPHANED-RELOCATED+consumer-modified->CLASSIFY` (`classify_buckets_decide.go:92-99`). `pull apply` exits 0 with the row `WORKLIST kept-copy core/git-hooks/pre-push` and that sentence, and records the old copy anyway (`classify-hashes: 1`). `pull finish` exits 1 with the row `WORKLIST finish-classify-unmerged .claude/git-hooks/pre-push` and "the pull handed it back for a merge, and it is still as the pull found it ... merge the release's change into it". Adding one unrelated line to the old copy makes the same finish exit 0, as Limits says. The retired words are empty for this input because the apply asks for the place the release ships: `apply_facts.go:222` takes them from `ClassifyRetiredNamesIn`, which reads `MapToInstalled` of the core path, and the copy at the new place here names none. A copy at the new place that uses a retired path fills the list, and then the second arm names the words and the finish agrees. Predates this release: the same run on `fe150f019` gives the same two rows. What the apply should say of a recorded file the release still ships, when there is nothing retired to say, is another subject.
+13. OPEN. A project copy at an old place that the project changed, whose core file the release still ships at the new place, is told nothing is to be done and is then held. The apply's worklist row says "the release has it here no more and the project changed it: it stays, and nothing is to be done" (`core/scripts/go/internal/update/apply_plan_decide.go:161-164`, the first arm of the detail switch, whose text is at `:163`). That arm asks whether a retired word is listed and whether the code is `kept-copy`, and not whether the file is recorded; the file is recorded all the same (`:172`, `applyMergeRecorded` at `:254`), and the finish then holds the copy and tells the session to merge the release's change into it. The state is reachable by a pull, not only by construction: it was run through the real `pull apply` and `pull finish` in the test kit, with two releases and a project made for the run. `core/git-hooks/pre-push` holds `echo one\nend\n` at the older release and `echo two\nend\n` at the newer. The project holds that older text, unedited, at `.githooks/pre-push`, and `echo one\nend\necho mine\n` at `.claude/git-hooks/pre-push`; the added `echo mine` is what makes the old copy consumer-modified, and it matches neither release. The real classifier buckets the new place `UPSTREAM-ONLY` and the old place `ORPHANED-RELOCATED+consumer-modified->CLASSIFY` (`classify_buckets_decide.go:92-99`). `pull apply` exits 0, writes the row `WORKLIST kept-copy core/git-hooks/pre-push` with that sentence to `apply.out`, and records the old copy (`classify-hashes: 1`). `pull finish` exits 1 and writes the row `WORKLIST finish-classify-unmerged .claude/git-hooks/pre-push` to `finish.out`, with "the pull handed it back for a merge, and it is still as the pull found it ... merge the release's change into it". Adding one unrelated line to the old copy makes the same finish exit 0, as Limits says. No retired word is listed for this input, because neither copy uses one. An old copy that alone uses one gets the same sentence: `apply_facts.go:222` takes the words from `ClassifyRetiredNamesIn`, which reads the copy at the new place (`classify_retired.go:274`). When the copy at the new place uses one, the list is not empty, the default arm (`:168-169`) names the words and asks for the release's change to be merged, and the finish agrees. Older than 0.1568.0: the same run on `fe150f019` gives the same two rows. Done when the apply's row and the finish say the same of a recorded copy with no retired word listed.
 
 What the Go decides otherwise than the shell. Softer, each provisional until the cutover:
 
@@ -4230,6 +4245,36 @@ Counted in the gate of 0.1551.0, twelve packages at once, the after-figures of t
 - OPEN: four caches of git's answers in tests fit neither allowed form of 3.6, for each keeps every git command it is given and nothing clears it: `layerAsked` (`checks/layer_test.go`), `convMemoRun` (`round/conv_unread_test.go`), the run of the layer errors test (`checks/layer_errors_test.go`) and `askGitOnce` (`release/gopass_test.go`). No wrong answer was found in any of them.
 - What keeps this entry PARTIAL: the open part of item 9; item 12, whose c is headed OPEN, with the four starts in a shell's text, the `classifyPair` callers that the 0.1559.0 paragraph lists as not prepared, and what the 0.1554.0 and 0.1555.0 paragraphs name as open or unread (this release does not read whether later work closed any of those); the four caches above; and that the starts of one run are not counted again.
 
+**PARTIAL (v0.1569.0).** Batch 286, cluster TESTCACHES. Only test files and the test kit `basetest` change; no program that ships to a project behaves differently.
+
+- The four caches that the OPEN point of 0.1567.0 names are gone from tests in that form. `layerAsked`, the run of the layer errors test and `convMemoRun` go through `basetest.Answers`, as `still()` of package hooks now does, and `askGitOnce` is deleted. The rule, and what a caller owes, stand in `internal/basetest/gitreads.go`.
+- That point was wrong in three ways:
+  - They were not caches of git's answers alone. Three kept every command they were given, whatever program it was; only `askGitOnce` looked for git. The layer errors test would have kept `gh` had one of its worlds a workflow that reaches it.
+  - One did not only grow without a bound: `askGitOnce` answered from before a change. The row "what the repository's git holds" of `TestPassHoldsUntilAnInputChanges` rewrites `.git/HEAD` between two runs, and the second run was given the old answer of `git worktree list --porcelain -z`: its branch line names `refs/heads/main`, where git says `refs/heads/other` after the row. No verdict moved, for `leadOpen` (`release/lead_state.go:55-68`) reads only the path of the first worktree there and whether it is bare. `rev-parse HEAD` fails in the same words before and after, for that repository has no commit.
+  - All four kept a failure, which 3.6 forbids.
+- The `gh run list` of `checks/rulefile.go:314` is not reached in the layer errors test: `rulefileDormant` returns at line 299 where `.github/workflows` holds no YAML file, and none of the test's five worlds has that directory.
+- Tests read git's subcommand in one place now, `gitWords`, which `basetest` had already for its checks of a test's git. Of three other readers in tests, `gitSub` of package `hooks` is deleted, that of `mergeReviewMainOnlyReads` (package `round`) asks `basetest.Subcommand`, and the loop of `fixedQuestion` (package `gate`) stays, for it is the policy of which options a fixed question may carry.
+- Tests start git more often than before: each run of the verb in the tests of `release go-test` asks git its three questions again. The helper keeps exit 0 alone, as `still()` did, so an exit 1 that the program reads as an answer (a `base_sha` that is no commit, in nearly every case of the layer tests) is asked again each time, in the tests of `round` that use `convMemoRun` too.
+- Starts of commands and of git in the last gate that ran each of these four packages before this release: commit `3882286ee`, the pushed stamp of 0.1566.0, whose tree is that of `4e99c8544` on main, the gate of 2026-12-31T03:34:21Z. That is not the tree this release is built on: 0.1567.0 (cluster SHARELAST), which changed tests of these packages, lies between it and this change, so the figures are no like-for-like before.
+
+  | Package | starts | git |
+  |---|---|---|
+  | checks | 9886 | 9427 |
+  | round | 9301 | 9169 |
+  | release | 17205 | 15750 |
+  | hooks | 2668 | 2221 |
+
+- The outcome is not yet read.
+  - Why: `release go-test` prints no starts (`release/gotest.go:245`), and a gate passes over a package that has a recorded pass for the same inputs.
+  - It is read from the first later gate that runs one of the four packages.
+- OPEN: three more caches in tests can keep a failure and are never cleared, found by a search for a map of `base.Out` in test files and not built. No wrong answer was found in any of them.
+  - `checks/spec_names_rows_test.go:355` keeps every command but `grep`, by its words alone: the second form of 3.6 would bound it, reads that any other git command clears.
+  - `round/wait_dispatch_wide_test.go:342` keeps `rev-parse` alone and fails its test on any other command: the first form would bound it, a fixed list of questions, with no failure kept.
+  - `checks/handoff_verb_test.go:72` keeps close to a fixed list of questions, but also an exit other than 0 on most of them: the first form would bound it, with no failure kept.
+- OPEN: `mergeReviewMainReads` (`round/merge_review_main_test.go:72`) is within the second form of 3.6, but it is a second copy of the helper. To carry it the helper would need a condition on each call (`diff` is kept only between two commits), a handle that forgets what is kept, and a longer time limit on each git. Its list of reads is that test kit's own claim and is not merged with that of `convMemoRun`. Options not taken: to route the whole of it now; to leave its reader of git's options as it was.
+- The census: `grep -rn "map\[string\]base\.Out" --include=*.go .` over `core/scripts/go/internal` gives 12 lines on this release's tree and 16 on its parent, and the caches among the 12 are that of `basetest`, `rememberFixed` of package `gate` (the first form) and the four that the two points above name; the search is by shape, so it cannot see a cache held another way, such as a slice of answers, a struct field of another type or a map that holds something other than `base.Out`.
+- What keeps this entry PARTIAL: what the last point of 0.1567.0 lists, less its four caches; the three caches above; and the cache of `mergeReviewMainReads`.
+
 verify: manual
 
 ## BL-1590 — Go's build cache grows without a limit, and each worktree fills it again
@@ -4523,5 +4568,55 @@ Limits of item 4, not planned: the stories step strips the stories before each r
 **PARTIAL (v0.1560.0).** Batch 286, cluster STORYGATE. Items 1 to 4 are built; items 5 and 6 are open. A sprint taken through its gates by a lead has not been run.
 
 **PARTIAL (v0.1563.0).** Batch 286, cluster STORYFLOW. Items 5 and 6 are built. A sprint taken through its gates by a lead has not been run.
+
+verify: manual
+
+## BL-1618 — the rules say no run is held for a push, while the batch holds runs around every push
+
+**DEFECT.** Filed 2026-12-31 (batch 286). Owner: `.claude/rules/operator-rulings.md`.
+
+Goal, one done condition: no rules file or live plan says that a session's runs go ahead while the lead holds the box for a push.
+
+The defect: the rules file said "No session run is held or stopped for a push", while the batch holds runs around every push.
+
+The operator's words (Dec 30), verbatim: "fuck it, then lets go back to pushing on a quiet system" and later "must have a quiet box for the push."
+
+Built:
+
+- A hold bullet replaces the no-hold bullet: the lead sends HOLD and pushes when the sessions' runs have ended.
+
+- Two other lines of the same file changed: the start-of-runs sentence gained "outside a HOLD", and the never-waits sentence now says that a HOLD delays runs and no longer says that a release never waits to verify or push.
+
+Still states the opposite, not edited:
+
+- `.claude/rules/operator-rulings.md:13-14` ("Every run other than a merge goes in parallel").
+- `docs/plans/graph-ledger-full-drain.md:690-691`.
+- BL-1591 in this file: its title, the operator's words of Dec 29 that sessions should not have to pause for a push, and its expected-movement line (reversed by the Dec 30 words above).
+- `.claude/rules/operator-rulings.md:90`, the heading "A release never waits for another release's landing".
+
+Also not edited, the same train-rule text: `docs/plans/graph-ledger-full-drain.md:684` and `:686`, and `.claude/rules/plan-shape.md:109-110`.
+
+`docs/plans/consumer-context-footprint.md`, `docs/plans/hermetic-fixtures-poc.md` and `docs/plans/pre-push-wall-clock.md` carry that text too. They are closed plans and owe no edit.
+
+**PARTIAL (v0.1569.0).** Batch 286, cluster HOLDRULE. The hold rule is written. The text listed above is not consistent with it.
+
+verify: manual
+
+## BL-1621 — a teammate dispatched into a worktree gets the lead's engine only when the lead writes its path into the brief by hand
+
+**DEFECT.** Filed 2026-12-31 (batch 286, cluster ROLEPATH). Owner: ai-dlc-f5 [a6eb88]. Files: `core/scripts/go/internal/state/story_dispatch_decide.go`, `core/scripts/go/internal/record/brief_lines_decide.go`, `core/scripts/go/internal/round/brief_dispatch_decide.go`, `core/scripts/go/internal/round/brief_text_decide.go`, `core/scripts/go/internal/round/brief_adversary_decide.go`, `core/team-roles/dev.md`.
+
+Goal: a teammate dispatched into a worktree is given the lead's engine by the program, not by the lead's hand. One done condition: the brief skeleton the program prints for a worktree dispatch carries the lead checkout's `scripts/ai-dlc` path as `<lead engine>`, a worktree brief without that line is refused, and `dev.md` states no fallback that is false in a worktree, and every `round mark` line the program renders for a worktree seat runs that engine.
+
+Work list, read at fe150f019:
+
+1. No brief skeleton carries the engine path. `core/scripts/go/internal/state/story_dispatch_decide.go` (199 lines; `StoryDispatchDeliverable = "Deliverable: "` at `:15`, the `worktree` and `deliverable` record keys at `:34-35`, the worktree-absolute deliverable at `:79`, the last owed step, the brief, at `:160`) and `core/scripts/go/internal/record/brief_lines_decide.go` (115 lines; the brief's keys at `:18-22`) have zero hits for `scripts/ai-dlc`, `engine` and `lead engine` (control: `package`, one hit in each). Nothing checks a brief for it: `core/skills/ai-dlc/steps/_dispatch-protocol.md:54-56` is prose that no mechanism enforces.
+2. DEFECT. `core/team-roles/dev.md:51` states the fallback "Without such a path in the brief you run in the primary tree, and `scripts/ai-dlc` is the lead's engine". That is false in a worktree, where `scripts/ai-dlc` is the worktree's engine. `core/team-roles/dev.md:152` allows a brief with no `<lead engine>`.
+3. Waits on 1 and 2: `core/team-roles/dev.md:227` names `check mutation-red` in the relative form, and `core/team-roles/dev.md:296` names `scripts/ai-dlc/go/ai-dlc check handoff dar <story-file> HEAD`, a command with arguments, in the relative form.
+4. The working directory. `check mutation-red` resolves its target against the working directory (`core/scripts/go/internal/checks/mutate.go:184`) and runs the test command in it (`mutate.go:258`; `core/scripts/go/internal/base/world_os.go:2155`), so it reports PROVEN in whatever tree it stands in, and nothing ties the replay to the frozen worktree. NOT TRACED: the key that `round wait` derives from the working directory (`core/scripts/go/internal/round/wait_deliver.go:62-70`).
+5. Not the mechanism: a text join over engine forms. Of 722 command sites that carry an engine path (source-file paths under `go/internal/` not counted) across `core/team-roles/**` and `core/skills/ai-dlc/steps/**`, 33 in the `<lead engine>` form and 689 in the relative installed form on the tree this entry ships, six distinct keys are printed with both forms, the same set before and after. One of the six is not a command: the bare `ai-dlc` key is the `<verb>` placeholder at `core/skills/ai-dlc/steps/implementation.md:415` and `:627`, and the line at `core/team-roles/appendix/code-reviewer-closing-writer.md:48` that names both forms as the before and after of a substitution. The five that are commands are `check mutation-red`, `round mark`, `round merge`, `round wait` and `sprint set`. No rule was established that decides the form for any of the five.
+6. DEFECT, found by reading and not run. The rendered `round mark` line carries the relative engine. `core/skills/ai-dlc/steps/_gate-procedures.md:228` says the line is rendered by `round brief dispatch` and never typed, and `:177` shows it as `<lead engine>/go/ai-dlc round mark`; the renderer writes the relative form (`core/scripts/go/internal/round/brief_dispatch_decide.go:325`, `round/wait_names.go:82` `base.Command`, `base/command_decide.go:10` `ProgramPath` and `:18`). A worktree seat that runs the rendered line runs its own tree's engine. The same relative form is rendered at `round/brief_dispatch_decide.go:323` (`round mark --repair`), `round/brief_text_decide.go:211` and `round/brief_adversary_decide.go:245`; whether the last two seats are ever dispatched into a worktree is not traced, and no sweep of every caller was made.
+
+Step: pipeline
 
 verify: manual

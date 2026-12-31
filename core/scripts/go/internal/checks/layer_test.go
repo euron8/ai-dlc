@@ -77,18 +77,36 @@ func layerWorld(t *testing.T, opts ...basetest.Option) base.World {
 	return w
 }
 
-// layerAsked asks git each question once. Every question is about the index or the history, so a case that changes the
-// text of files alone gets the answer it would get by asking again.
+// layerAnswers is run with git's reads kept (basetest.Answers). The rules ask git where the repository and its git directory are, whether it is
+// shallow, what a base_sha names, and for the index and the history, none of it with --output: a case that changes the text of files alone gets
+// the answer it would get by asking again. That a base_sha is no commit is exit 1, so each case asks it again.
+func layerAnswers(run func(base.Cmd) base.Out) func(base.Cmd) base.Out {
+	return basetest.Answers(run, []string{"rev-parse", "ls-files", "log"}, nil)
+}
+
+// layerAsked is a project whose git is asked through layerAnswers.
 func layerAsked(w base.World) base.World {
-	run, said := w.Run, map[string]base.Out{}
-	w.Run = func(c base.Cmd) base.Out {
-		key := fmt.Sprintf("%q %q %q %q", c.Dir, c.Argv, c.Env, c.Unset)
-		if _, ok := said[key]; !ok {
-			said[key] = run(c)
-		}
-		return said[key]
-	}
+	w.Run = layerAnswers(w.Run)
 	return w
+}
+
+// The answers are kept, and any other git command clears them.
+func TestLayerAnswers(t *testing.T) {
+	t.Parallel()
+	asked := 0
+	run := layerAnswers(func(base.Cmd) base.Out { asked++; return base.Out{} })
+	want := 0
+	for _, read := range []string{"rev-parse", "ls-files", "log"} {
+		for _, c := range []struct {
+			sub    string
+			starts int
+		}{{read, 1}, {read, 0}, {"add", 1}, {read, 1}} {
+			want += c.starts
+			if run(base.Cmd{Argv: []string{"git", "--literal-pathspecs", c.sub}}); asked != want {
+				t.Fatalf("%s: git %s: %d starts, want %d", read, c.sub, asked, want)
+			}
+		}
+	}
 }
 
 // layerBack puts every file of the project back, so that one repository serves case after case.

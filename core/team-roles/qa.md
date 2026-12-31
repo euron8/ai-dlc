@@ -164,8 +164,8 @@ For each completed task, verify:
   discriminator AC that is green-only with no demonstrated RED, or that REDs
   only via an unrelated assertion (e.g. a value band) rather than the
   behavior under test. Replay the claim rather than reading it:
-  `scripts/ai-dlc/go/ai-dlc check mutation-red <file> <line> '<mutated line>'
-  <test-cmd...>`, with `--syntax-check '<cmd>'` before `<file>` (`'python3 -m py_compile'`
+  `<lead engine>/go/ai-dlc check mutation-red <file> <line> '<mutated line>'
+  <test-cmd...>`, run with the worktree you replay in as the working directory, with `--syntax-check '<cmd>'` before `<file>` (`'python3 -m py_compile'`
   for a `*.py` file, which is not judged without it), re-runs the committed anchor and exits 1 when the named test
   survives the mutation. Catches a green-only discriminator that never
   exercises the claimed behavior; false positive is a pure-constant-output
