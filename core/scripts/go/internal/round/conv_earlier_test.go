@@ -55,12 +55,12 @@ func TestConvStateEarlier(t *testing.T) {
 		c.build(s)
 		s.approves(c.at, c.last)
 		stands("neither resolved", c.state, s.passAt(c.at))
-		s.rec("CUT_SCOPE", c.last, sha(c.last), "e")
+		s.cut(c.last, sha(c.last))
 		stands("the last resolved", c.state, s.passAt(c.at))
 		s.rec("CHANGE_APPROACH", c.last, sha(c.last), "e", "artifact_sha_after: PENDING soon")
 		stands("the last record not filled in", c.state, s.passAt(c.at))
 		s.rec("CHANGE_APPROACH", c.at, sha(c.at), sha(c.at+1))
-		s.rec("CUT_SCOPE", c.last, sha(c.last), "e")
+		s.cut(c.last, sha(c.last))
 		stands("its record written and not declared", c.state, s.passAt(c.at))
 		c.build(s, declares+convItoa(c.at)+".md")
 		stands("its record declared", ConvStateResolved, "")
@@ -190,6 +190,6 @@ func TestConvPastFix(t *testing.T) {
 	if r := s.want("released twice", ConvStateCeiling); r.Values[ConvValueEarlier] != s.passAt(3) || r.Values[ConvValueAfter] != s.passAt(4) || r.Values[ConvValueRecord] != s.recAt(3) {
 		t.Errorf("released twice: %+v", r.Values)
 	}
-	s.rec("CUT_SCOPE", 4, "d", "e")
+	s.cut(4, "d")
 	s.want("cut after the last pass", ConvStateContinue)
 }

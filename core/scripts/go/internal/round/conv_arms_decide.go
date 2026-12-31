@@ -263,11 +263,5 @@ func convReopenPair(a, b convPass) bool {
 	return a.Verdict == convVerdictMet && a.Sha != "" && b.Sha != "" && a.Sha != b.Sha
 }
 
-// convCeilingHit says whether a series was released too often: more records than the ceiling, the last pass not
-// closing it, and the latest release of a kind no bytes can check.
-func convCeilingHit(releases int, ceiling, kind, lastVerdict string) bool {
-	return convNumGreater(releases, ceiling) && lastVerdict != convVerdictMet && convUnchecked(kind)
-}
-
 // convUnchecked says whether a resolution kind is one no bytes can check.
 func convUnchecked(kind string) bool { return kind == "CHANGE_APPROACH" || kind == "RESTART_CYCLE" }

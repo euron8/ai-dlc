@@ -6,7 +6,7 @@ import "ai-dlc/internal/base"
 type convStateFlags struct {
 	AfterWalked   bool // a record a pass followed has a wrong after-state
 	Reopened      bool // a pass ran on other bytes after the series closed, unresolved
-	Ceiling       bool // released too often, the latest by a kind no bytes can check
+	Ceiling       bool // released too often, the latest by a kind no bytes can check or by a change that is not there
 	AfterTerminal bool // a record for the last pass has a wrong after-state and nothing else wrong
 	Resolved      bool // a valid record resolves the last pass
 	EarlierStop   bool // a pass ran after a hard block or a rise in prior scope, unresolved

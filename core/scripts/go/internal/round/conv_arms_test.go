@@ -213,7 +213,7 @@ func TestConvArmsCapReopenCeiling(t *testing.T) {
 		{2, "1", "CUT_SCOPE", open, false}, {2, "1", "REVERT_REPAIR", open, false}, {2, "1", "CHANGE_APPROACH", met, false},
 		{1, "0", "CHANGE_APPROACH", open, true}, {9, "99999999999999999999", "CHANGE_APPROACH", open, false},
 	} {
-		if got := convCeilingHit(c.n, c.ceiling, c.kind, c.verdict); got != c.want {
+		if got := convCeilingOver(c.n, c.ceiling, c.verdict) && convUnchecked(c.kind); got != c.want {
 			t.Errorf("ceiling %+v: %v", c, got)
 		}
 	}

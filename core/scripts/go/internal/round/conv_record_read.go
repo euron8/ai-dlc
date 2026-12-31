@@ -355,7 +355,11 @@ func (r *convRun) convArtifactAt(p convPass, token string) (string, error) {
 // convCutPlace is where the file a stem of a pass's artifact names is: the artifact itself for `-`, a file the
 // sprint's subject manifest lists, or `<stem>.md` in the artifact's directory. "" when it is nowhere.
 func (r *convRun) convCutPlace(p convPass, stem string) (string, error) {
-	token := convFirstWord(ConvBlockField(p.Data, "artifact"))
+	return r.convCutPlaceBy(p, convFirstWord(ConvBlockField(p.Data, "artifact")), stem)
+}
+
+// convCutPlaceBy is convCutPlace with the artifact given.
+func (r *convRun) convCutPlaceBy(p convPass, token, stem string) (string, error) {
 	if stem != "-" {
 		manifest := "requirements-subject" + ".md"
 		if convBase(token) != manifest {

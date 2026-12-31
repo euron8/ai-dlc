@@ -26,7 +26,7 @@ type convCore struct {
 	ReleaseTop  int    // the pass the latest of them resolves; -1 when there is none
 	ReleaseRec  string // that record
 	ReleaseLast int    // the highest pass any of them resolves; -1 when there is none
-	CeilingLive bool   // more releases than the ceiling, the latest of a kind no bytes can check
+	CeilingLive bool   // more releases than the ceiling, the latest of a kind no bytes can check or of a change that is not there
 
 	CapAny     bool    // a pass numbered 3 or more did not close the series and is not provisional
 	Era        ConvEra // the cap's era for this series; State "" when it was not asked, because CapAny is false
@@ -40,6 +40,7 @@ type convCore struct {
 	Unverifiable []string // lines `<record>\t<why>`: citations and timers nothing could check, each once
 	Late         []string // lines `<record>\t<time>`: operator records after a timed decision proceeded, each once
 
+	counted []convRelease
 	after   []convAfterMiss
 	noted   map[string]bool
 	files   map[string]convRecordFile

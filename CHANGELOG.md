@@ -19,6 +19,19 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1579.0] - 2026-12-31
+
+### A cut that was never made no longer lifts the ceiling on releases of a review series (BL-1622, partial)
+
+A review series released more often than `AI_DLC_RESOLUTION_CEILING` allows (default 1), whose last pass is not `EXIT_CONDITION_MET`, stops at `CEILING` in three new cases. `round converge-state` and the full gate name the record on their I line, and every dispatch is denied until it is mended.
+
+- **New stop: the newest release records a change that is not there.** For the last pass, `artifact_sha_after` must be the sha256 of each file on disk, no reviewed file may be left out while it is still there, at least one must differ from what the pass reviewed, and a `CUT_SCOPE` shown by its byte counts must have fewer bytes than the pass reviewed. An after field that only opens with `PENDING` is not made either, where no `UNFILLED` answer covers it. For an earlier pass, `artifact_sha_after` must be the `artifact_sha` of the next pass, declared or not; for a kind other than `REVERT_REPAIR` that pass must have reviewed other bytes, and for such a `CUT_SCOPE` fewer. Way out for the last pass: write `PENDING` alone in both after fields of the `CUT_SCOPE` record and dispatch the cut, or make the cut; where the artifact moved after the record was filled in, write both after fields again from disk. For a `REOPEN_AFTER_MET` record: resolve it again in that record as `CUT_SCOPE`, with `artifact_bytes_before` filled in and `PENDING` alone in both after fields, and dispatch that cut; a decision that `timed_decision:` cites must then recommend `CUT_SCOPE`. For an earlier pass: write the next pass's `artifact_sha` and byte count where the artifact did change as recorded, else cut or revert now and record that for the last pass.
+- **New stop: the artifact of such a record cannot be found or read.** Listed stories are looked for in the sprint's stories directory, any other artifact by the `artifact:` of the pass and then of the record. Way out: correct `artifact:` in the record, or make the file readable. A requirements subject file that `requirements-subject.md` no longer lists counts so too, even left out of `artifact_sha_after`. Way out: put its line back. Reviewed bytes that cannot be read back, as when git fails, stop it too. Way out: mend what the finding names, and ask again.
+- **New stop: the newest release is a record that is refused and still counted as a release**, `REVERT_REPAIR` included, such as for how a line of it is written (a byte that is not text, a `scope_delta:` of blanks, `options_presented: 1 0`), for a cut whose snapshot file holds other bytes than those it is named for, for a cut that leaves out of `artifact_sha_after` a reviewed file which is still on disk and still holds the quoted span, or for a `timed_decision:` that another record may already cite. Before, an older release decided in its place. Way out: the fix the finding prints.
+- `PENDING` in the after fields of a `CUT_SCOPE` record for the last pass still lifts `CEILING`, and `_gate-procedures.md` now says so, and what counts as the newest release.
+- `CHANGE_APPROACH` and `RESTART_CYCLE` stop at the ceiling as before, whether the change was made or not.
+- Not covered: below the ceiling a `CUT_SCOPE` for the last pass that was not made still resolves its stop, a record for an earlier pass is not compared where the next pass names no `artifact_sha`, and a `REVERT_REPAIR` for the last pass is not held against the disk.
+
 ## [0.1578.0] - 2026-12-31
 
 ### A damaged history entry is read as damaged with or without a body, and a few more cites are refused (BL-1397)

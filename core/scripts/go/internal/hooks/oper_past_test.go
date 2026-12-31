@@ -10,6 +10,7 @@ import (
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/round"
+	"ai-dlc/internal/seal"
 	"ai-dlc/internal/steer"
 )
 
@@ -97,6 +98,8 @@ func TestPrintedPastStopCommands(t *testing.T) {
 				t.Errorf("released twice: %s", a.Deny)
 			}
 			resolve(c.at+1, "CUT_SCOPE", "9")
+			operPastUnmade(t, r, at(c.at+1), lifeBase(last))
+			operPastCut(t, r, at(c.at+1), "9")
 			printedAnswers(t, r.w, confirm, 0, round.ConvStateResolved)
 			if a := r.call("Agent", "", nil); a.Deny != "" {
 				t.Errorf("resolved, and the dispatch is held: %s", a.Deny)
@@ -183,6 +186,52 @@ func operPastRecord(n int, kind string, more ...string) string {
 		"\nartifact_bytes_before: 900\nartifact_bytes_after: 800\nscope_delta: the export path is gone\noperator_authorization: 2026-05-01T09:30:00Z | \"" + operPastWords +
 		"\"\noptions_presented: 3\nrecommended_option: B\n" + block + "_END -->\n"
 	return strings.NewReplacer(more...).Replace(text)
+}
+
+// operPastCut makes the cut a record names: the artifact is on disk with the sha the record says, in place of the one digit it had.
+func operPastCut(t *testing.T, r *operAckRig, rec, digit string) {
+	t.Helper()
+	const left = "what is left of the plan\n"
+	operAckPut(t, filepath.Join(r.w.Root, "docs", "plan.md"), left)
+	operPastSwap(t, rec, "\nartifact_sha_after: "+strings.Repeat(digit, 64), "\nartifact: docs/plan.md\nartifact_sha_after: "+seal.Sha([]byte(left)))
+}
+
+// operPastUnmade holds what both checks say while the newest release is a cut for the last pass that is not on disk: it does not count,
+// the command that names it and its fix, typed as printed, and that a cut to come is let go.
+func operPastUnmade(t *testing.T, r *operAckRig, rec, pass string) {
+	t.Helper()
+	texts := operPastTexts(r)
+	for who, text := range texts {
+		for _, want := range []string{"(" + round.ConvStateCeiling, "or the change it records is NOT THERE", "A cut that was not made does not count", pass} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q: %s", who, want, text)
+			}
+		}
+		if strings.ContainsAny(text, "~{") {
+			t.Errorf("%s: %s", who, text)
+		}
+	}
+	confirm := printedTicked(t, texts["the dispatch check"], shcmdProgram+" "+round.ConvergeStateVerb)
+	said := printedVerb(t, r.w, confirm).Findings
+	if len(said) == 0 || said[len(said)-1].Rule != "converge-i" || said[len(said)-1].Path != rec || !strings.Contains(said[len(said)-1].Text, "Fix: correct `artifact:` in the record") {
+		t.Errorf("the I line: %+v", said)
+	}
+	data, err := os.ReadFile(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, l := range strings.Split(string(data), "\n") {
+		if key, _, ok := strings.Cut(l, ":"); ok && (key == "artifact_sha_after" || key == "artifact_bytes_after") {
+			l = key + ": PENDING"
+		}
+		lines = append(lines, l)
+	}
+	operAckPut(t, rec, strings.Join(lines, "\n"))
+	if a := r.call("Agent", "", nil); a.Deny != "" {
+		t.Errorf("a cut to come is held: %s", a.Deny)
+	}
+	operAckPut(t, rec, string(data))
 }
 
 // operPastTexts is what the dispatch check and the Stop check say of a series.
@@ -313,7 +362,7 @@ func TestPrintedPastCeiling(t *testing.T) {
 	texts := operPastTexts(r)
 	for who, text := range texts {
 		for _, want := range []string{"HAS STOPPED (CEILING", "Its newest release is `x-resolution-p1.md`, for `x-adversarial-p1.md`", "`x-adversarial-p2.md` ran after `x-adversarial-p1.md`",
-			"`x-adversarial-p3.md` is the last pass", "write in `x-resolution-p1.md` the kind", "It says `resolves: x-adversarial-p3.md`"} {
+			"`x-adversarial-p3.md` is the last pass", "write in `x-resolution-p1.md` the kind", "as `artifact_sha_after` the `artifact_sha` of `x-adversarial-p2.md`", "the change it records is not what `x-adversarial-p2.md` read", "It says `resolves: x-adversarial-p3.md`"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s does not say %q: %s", who, want, text)
 			}
@@ -331,7 +380,10 @@ func TestPrintedPastCeiling(t *testing.T) {
 	operAckPut(t, one, operPastRecord(1, "CUT_SCOPE"))
 	printedAnswers(t, r.w, confirm, 0, round.ConvStateContinue)
 	operAckPut(t, one, operPastRecord(1, "CHANGE_APPROACH"))
-	operAckPut(t, r.planning("s7", "x-resolution-p3.md"), operPastRecord(3, "CUT_SCOPE"))
+	three := r.planning("s7", "x-resolution-p3.md")
+	operAckPut(t, three, operPastRecord(3, "CUT_SCOPE"))
+	operPastUnmade(t, r, three, "x-adversarial-p3.md")
+	operPastCut(t, r, three, "4")
 	printedAnswers(t, r.w, confirm, 0, round.ConvStateContinue)
 	if a := r.call("Agent", "", nil); a.Deny != "" {
 		t.Errorf("cut after the last pass, and the dispatch is held: %s", a.Deny)

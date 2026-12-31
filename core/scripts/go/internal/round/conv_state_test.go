@@ -265,7 +265,7 @@ func TestConvStateCeiling(t *testing.T) {
 		t.Errorf("a ceiling that is no number: %+v", r)
 	}
 	s.c.SetEnv(ConvReleaseCeilingEnv, "")
-	s.rec("CUT_SCOPE", 2, "b", "c")
+	s.cut(2, "b")
 	s.want("the latest is a cut", "RESOLVED")
 	s.rec("CHANGE_APPROACH", 2, "b", "PENDING-")
 	s.rec("CHANGE_APPROACH", 2, "b", "c", "artifact_sha_after: PENDING soon")
@@ -1078,14 +1078,14 @@ func TestConvStateCeilingCountsLetters(t *testing.T) {
 		s.rec(c.kind, 1, "a", "b", fields...)
 		s.want(c.name, c.want)
 	}
-	// Never the release that shows bytes can check it, though it is the latest.
+	// It is the latest release, and never one that counts as made.
 	s.rec("CHANGE_APPROACH", 1, "a", "b")
-	s.rec("CUT_SCOPE", 2, "b", "c")
+	s.cut(2, "b")
 	if g := s.gate(); g.core.CeilingLive || g.core.Releases != 2 {
 		t.Errorf("a sound cut: %+v", g.core)
 	}
-	s.rec("CUT_SCOPE", 2, "b", "c", "scope_delta: \xff")
-	if g := s.gate(); !g.core.CeilingLive || g.core.Releases != 2 || g.core.ReleaseTop != 0 {
+	s.cut(2, "b", "scope_delta: \xff")
+	if g := s.gate(); !g.core.CeilingLive || g.core.Releases != 2 || g.core.ReleaseTop != 1 {
 		t.Errorf("a cut refused for its letters: %+v", g.core)
 	}
 	s.rec("CHANGE_APPROACH", 2, "b", "c", "scope_delta: \xff")
