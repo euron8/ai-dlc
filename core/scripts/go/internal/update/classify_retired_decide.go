@@ -16,6 +16,9 @@ const (
 	ClassifyRetiredShellTests = "RETIRED-FIXTURE-CHANGEOVER"
 	ClassifyRetiredShape      = "RETIRED-LAYER-CONTRACT"
 	ClassifyRetiredLine       = "RETIRED-LAYER-PASSAGE"
+
+	ClassifyRetiredContractToken = "RETIRED-CONTRACT-TOKEN"
+	ClassifyRetiredLayerToken    = "RETIRED-LAYER-TOKEN"
 )
 
 const (
@@ -39,8 +42,25 @@ func classifyRetiredSort(rows []ClassifyFinding) []ClassifyFinding {
 	return rows
 }
 
+// classifyRetiredDedupe drops a row that repeats the one kept before it. A row names the core file and the token,
+// not the project's copy, so two copies of one core file that hold the same retired path say it twice.
+func classifyRetiredDedupe(rows []ClassifyFinding) []ClassifyFinding {
+	out := make([]ClassifyFinding, 0, len(rows))
+	for _, r := range rows {
+		if n := len(out); n > 0 && out[n-1] == r {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
 // classifyRetiredSet is a set of strings; its list is in byte order.
 type classifyRetiredSet map[string]bool
+
+// classifyRetiredPair is one core file and the project's copy of it. A project can hold two copies of one core
+// file, at an old place and at the place the release ships, and each is compared.
+type classifyRetiredPair struct{ Core, Project string }
 
 func (s classifyRetiredSet) list() []string {
 	out := make([]string, 0, len(s))

@@ -22,6 +22,10 @@ type applyFile struct {
 	Merged                []byte // with applySiteWrite: the project's copy with theirs merged in
 }
 
+// applyRetiredWay is what clears a file that is held for what it still uses.
+const applyRetiredWay = "To clear it, merge the release's change into the file, change the file so that it names none of these, then run the " +
+	"`pull finish` command that the NEXT line gives"
+
 // applySite says how a file that carries values filled in at setup is merged.
 type applySite int
 
@@ -144,17 +148,25 @@ func applyPlanOf(f applyFacts) (applyPlan, error) {
 				add(s)
 				continue
 			}
-			detail := ""
-			if len(file.Retired) > 0 {
-				detail = "the merged file must also stop using what a release retired: " + strings.Join(file.Retired, "; ")
-			}
 			code := applyMergeCode
 			switch file.Bucket {
 			case ClassifyUpstreamDeletedMine, ClassifyOrphanedMine, ClassifyOrphanedUnknown:
 				code = applyKeptCode
-				if detail == "" {
+			}
+			// A file whose release side is empty, as one the release deleted is, is not recorded, so the finish
+			// holds nothing and the way of clearing a held file is not told of it. A copy at an old place whose
+			// core file the release still ships IS recorded, and keeps the default text the finish agrees with.
+			detail := ""
+			switch {
+			case len(file.Retired) == 0:
+				if code == applyKeptCode {
 					detail = "the release has it here no more and the project changed it: it stays, and nothing is to be done"
 				}
+			case code == applyKeptCode && !applyMergeRecorded(file):
+				detail = "the release has it here no more and the project changed it: it stays, and nothing is to be done, though it still uses " +
+					strings.Join(file.Retired, "; ")
+			default:
+				detail = "the merged file must also stop using what a release retired: " + strings.Join(file.Retired, "; ") + ". " + applyRetiredWay
 			}
 			row(ApplyWorklist, code, file.Core, "%s", detail)
 			if applyMergeRecorded(file) {

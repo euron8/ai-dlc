@@ -19,6 +19,16 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1568.0] - 2026-12-31
+
+### A pull reports the status words and the paths under a variable that it retires
+
+- `retired-names` now reports two names that went unreported since the shell detectors were removed. Neither is listed anywhere: both are worked out from the two releases of each pull.
+- `RETIRED-LAYER-TOKEN`: a layer file still says a status word that core's rulebook no longer holds. A word with `-` or `_` counts. A plain word counts when a core program stopped printing it too. A deleted program with no rename that the table of replaced programs names is not such a witness: its words went with its text. The words read as emphasis are named in the pull's report and in the detector's notes.
+- `RETIRED-CONTRACT-TOKEN`: your copy of a core file that the pull also changed still names a `$VAR/path` that core's file no longer names.
+- A file the release still ships and that carries a `RETIRED-CONTRACT-TOKEN` row is not merged by the apply program, a file that setup filled in included: it is held for the session. Merge the release's change, change the file so that it no longer names those paths, then run `pull finish`. A file the release deleted is kept and not held: the message names the replaced programs it still uses and gives no way to clear it.
+- A release whose rulebook holds no status word, or a plain word to judge and no program to judge it by, is refused rather than read as retiring nothing.
+
 ## [0.1567.0] - 2026-12-30
 
 ### The tests of every package must say why they change a repository, and fewer tests start git past the check (BL-1585)

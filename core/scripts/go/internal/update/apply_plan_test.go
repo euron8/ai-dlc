@@ -2,6 +2,7 @@ package update
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,6 +56,7 @@ func TestApplyPlan(t *testing.T) {
 	}
 	schema := func(bucket string) applyFile { return file(applySkillSchema, bucket) }
 	hit := ClassifyHit{Entry: "e.md", Line: 3, Heading: "### 25. T", Relabelled: "### 25. [ext:e] T"}
+	files := func(m applyMarkerSet) string { return fmt.Sprint(m.State, m.Files) }
 	for _, c := range []struct {
 		name  string
 		facts applyFacts
@@ -70,6 +72,10 @@ func TestApplyPlan(t *testing.T) {
 		{"only filled values differ", applyFacts{Files: []applyFile{both(func(f *applyFile) { f.Site = applySiteSame })}}, "mode core/a.md +setup-site-merge setup-site-merge"},
 		{"theirs merges outside the filled values", applyFacts{Files: []applyFile{both(func(f *applyFile) { f.Site, f.Merged = applySiteWrite, []byte("m") })}}, "text core/a.md +setup-site-merge setup-site-merge"},
 		{"but it uses a retired name", applyFacts{Files: []applyFile{both(func(f *applyFile) { f.Site, f.Retired = applySiteSame, []string{"line 3, X"} })}}, "WORKLIST semantic-merge core/a.md"},
+		{"an old place of a file still shipped, and it uses a retired name", applyFacts{Files: []applyFile{file("core/git-hooks/pre-push", ClassifyOrphanedMine,
+			func(f *applyFile) { f.Project, f.Retired = ".claude/git-hooks/pre-push", []string{"line 3, X"} })}}, "WORKLIST kept-copy core/git-hooks/pre-push"},
+		{"dropped, changed by the project, and it uses a retired name", applyFacts{Files: []applyFile{file("core/a", ClassifyUpstreamDeletedMine,
+			func(f *applyFile) { f.Theirs, f.Retired = applySide{}, []string{"line 3, X"} })}}, "WORKLIST kept-copy core/a"},
 		{"dropped, and the project changed it", applyFacts{Files: []applyFile{file("core/a", ClassifyUpstreamDeletedMine)}}, "WORKLIST kept-copy core/a"},
 		{"dropped, and the bytes are not the engine's", applyFacts{Files: []applyFile{file("core/a", ClassifyUpstreamDeleted, func(f *applyFile) { f.Ours = blob("3") })}}, "DECISION deletion core/a"},
 		{"dropped, and no plain file", applyFacts{Files: []applyFile{file("core/a", ClassifyUpstreamDeleted, func(f *applyFile) { f.Ours = applySide{Blob: "-"} })}}, "DECISION deletion core/a"},
@@ -104,6 +110,36 @@ func TestApplyPlan(t *testing.T) {
 			t.Errorf("%s:\n%s\nwant:\n%s", c.name, got, c.want)
 		}
 		if err == nil {
+			// A row that holds a file for what it still uses says what clears it; no other row does.
+			rows, holds := append([]ApplyRow(nil), p.Rows...), false
+			for _, s := range p.Steps {
+				rows = append(rows, s.Row)
+			}
+			for _, row := range rows {
+				held := strings.Contains(row.Detail, "a release retired")
+				holds = holds || held
+				if held != strings.Contains(row.Detail, "change the file so that it names none of these") {
+					t.Errorf("%s: the way on: %q", c.name, row.Detail)
+				}
+			}
+			// A file that stays has nothing to merge and is not recorded: its row names what it uses and no way of clearing it.
+			if c.name == "dropped, changed by the project, and it uses a retired name" && !slices.ContainsFunc(p.Rows, func(r ApplyRow) bool {
+				return r.Code == applyKeptCode && strings.HasSuffix(r.Detail, "nothing is to be done, though it still uses line 3, X") &&
+					!strings.Contains(r.Detail, applyRetiredWay) && !strings.Contains(r.Detail, "merge the release's change")
+			}) {
+				t.Errorf("%s: %+v", c.name, p.Rows)
+			}
+			// A copy at an old place of a file the release still ships is recorded, so the finish holds it: its row is the
+			// one of any file to merge.
+			old := c.name == "an old place of a file still shipped, and it uses a retired name"
+			if old && (!slices.ContainsFunc(p.Rows, func(r ApplyRow) bool {
+				return r.Code == applyKeptCode && r.Detail == "the merged file must also stop using what a release retired: line 3, X. "+applyRetiredWay
+			}) || !strings.Contains(files(p.Marker.Classify), ".claude/git-hooks/pre-push")) {
+				t.Errorf("%s: %+v, recorded %s", c.name, p.Rows, files(p.Marker.Classify))
+			}
+			if holds != (old || c.name == "but it uses a retired name") {
+				t.Errorf("%s: a row that holds: %v", c.name, holds)
+			}
 			if _, err := applyMarkerPrint(p.Marker); err != nil {
 				t.Errorf("%s: its marker: %v", c.name, err)
 			}
@@ -111,7 +147,6 @@ func TestApplyPlan(t *testing.T) {
 	}
 
 	// The marker: what it records of a merge, and what a second run keeps.
-	files := func(m applyMarkerSet) string { return fmt.Sprint(m.State, m.Files) }
 	was := applyMarkerFile{Blob: strings.Repeat("9", 40), Mode: "644", Path: "in/core/a.md"}
 	is := applyMarkerFile{Blob: strings.Repeat("3", 40), Mode: "644", Path: "in/core/a.md"}
 	recorded := func(f ...applyMarkerFile) applyMarkerSet { return applyMarkerSet{applyMarkerRecorded, f} }

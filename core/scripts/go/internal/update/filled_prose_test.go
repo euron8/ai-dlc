@@ -2,6 +2,7 @@ package update
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -219,5 +220,61 @@ func TestFilledLineWithAClauseAdded(t *testing.T) {
 	put(t, w.Root, at, strings.NewReplacer("{x}", "make one", "{deploy_command}", "make one", "{smoke_command}", "make smoke").Replace(theirs))
 	if a := ClassifySiteFile(w, r, siteDeploy, r.Theirs); !applySitesMatch(a) {
 		t.Errorf("the merged copy: %+v", a)
+	}
+}
+
+// A filled file that still names a place under a variable which the release stopped using is left to the session, with
+// the place named; its twin, whose release keeps the place, is merged by the first apply.
+func TestFirstApplyHoldsARetiredPlace(t *testing.T) {
+	basetest.Beside(t)
+	const token = "$ROOT/old/place"
+	from := siteDevText + "\nfar 1\nfar 2\nfar 3\np=" + token + "\n"
+	gone := strings.Replace(from, "p="+token, "p=$NEW/place", 1)
+	kept := strings.Replace(from, "far 3\n", "far 3\nfar 4\n", 1)
+	// Every file that setup fills in is filled, or the finish would be held for its tokens.
+	fill := strings.NewReplacer("{own_paths}", "src", "{x}", "make one", "{deploy_command}", "make one", "{smoke_command}", "make smoke").Replace
+	held, _ := base.MapToInstalled(siteDev)
+	twin, _ := base.MapToInstalled(siteQA)
+	k := newNewerKit(t)
+	tree := siteTree()
+	tree[siteDev], tree[siteQA] = from, from
+	k.at(k.typedRelease(tree, classifyFiles{siteDev: gone, siteQA: kept}), k.b)
+	put(t, k.w.Root, held, fill(from))
+	put(t, k.w.Root, twin, fill(from))
+	for core, text := range map[string]string{siteDeploy: siteDeployText, siteImpl: siteImplText} {
+		to, _ := base.MapToInstalled(core)
+		put(t, k.w.Root, to, fill(text))
+	}
+	k.commit()
+	// What the merge is owed is read where the plan takes it from: a place has no line to be named by.
+	refs, err := ClassifyOpen(k.w, k.r.Dist.dir, k.b, k.th, k.w.Root)
+	must(t, err)
+	for core, want := range map[string][]string{siteDev: {token}, siteQA: nil} {
+		at, _ := base.MapToInstalled(core)
+		x := &applyFile{Core: core, Project: at}
+		must(t, (&applyPull{w: k.w, refs: refs}).mergeFacts(x))
+		if !slices.Equal(x.Retired, want) {
+			t.Errorf("%s owes %q, want %q", core, x.Retired, want)
+		}
+	}
+	out := k.step("first apply", pullApply, 0, false, []string{k.b, k.th},
+		[]string{"WORK classify " + siteDev, "setup-site-merge " + twin}, []string{"WORK classify " + siteQA, "setup-site-merge " + held})
+	if now := k.read(filepath.Join(k.w.Root, held)); now != fill(from) {
+		t.Errorf("the held file was written:\n%s\n%s", now, out)
+	}
+	if now := k.read(filepath.Join(k.w.Root, twin)); now != fill(kept) {
+		t.Errorf("the twin was left:\n%s\n%s", now, out)
+	}
+	// The finish holds the file while it is as the pull found it, and lets it through once the session has merged it.
+	const unmerged = "finish-filled-unmerged "
+	k.step("finish, not cleared", pullFinish, 1, false, []string{k.b, k.th}, []string{unmerged + held}, []string{unmerged + twin})
+	put(t, k.w.Root, held, fill(gone))
+	k.step("finish, cleared", pullFinish, 0, false, []string{k.b, k.th}, nil, []string{unmerged})
+	x := &applyFile{Core: siteDev, Project: held}
+	must(t, (&applyPull{w: k.w, refs: refs}).mergeFacts(x))
+	settled, err := (&applyPull{w: k.w, refs: refs}).siteSettled(siteDev)
+	must(t, err)
+	if len(x.Retired) > 0 || !settled {
+		t.Errorf("the cleared file owes %q, settled %v", x.Retired, settled)
 	}
 }

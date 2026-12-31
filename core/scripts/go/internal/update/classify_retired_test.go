@@ -143,7 +143,7 @@ func retiredPair(t *testing.T) (base.World, *basetest.Control, ClassifyRefs) {
 		retiredSkill + "steps/gone.md":    "Gone file line.\n",
 		retiredSkill + "steps/ren.md":     retiredMoved,
 		retiredSkill + "escalations.md":   "e\n",
-		retiredSkill + "SKILL.md":         "- Keep: `/kept`\n{kept_token}\n",
+		retiredSkill + "SKILL.md":         "- Keep: `/kept`\n{kept_token}\nKEPT-STATE\n", // a release with no status word is refused
 		retiredSkill + "templates/no.md":  "The template line went.\n",
 		"core/team-roles/tea.md":          "- Tea: `/tea`\n",
 		"core/fixtures/x/run.sh":          "1\n",

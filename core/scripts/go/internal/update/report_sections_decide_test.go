@@ -150,9 +150,12 @@ func TestReportRenderedRefusals(t *testing.T) {
 	f.Predicates.Notes = []string{"a place on this machine"}
 	f.Predicates.Rows = []ClassifyPredicate{{"PREDICATE-STABLE", "s", "pop", "7 files", ""}}
 	f.Refs.Dist = "/d"
+	// Of the retired names' notes, the one that names the words let go is said; what was looked through is not.
+	f.Names.Notes = []string{"0 replaced program(s) looked for; no use found", "1 plain word(s) left the rulebook with no program witness and are read as emphasis, not status: ABCD"}
 	noted := reportRendered(f)
+	const let = "NOTE  1 plain word(s) left the rulebook with no program witness and are read as emphasis, not status: ABCD\n"
 	for title, want := range map[string]string{"Per-file buckets": "NOTE  U", "Template pre": "NOTE  U", "Unregistered core drift": "NOTE  U\nNOTE  drift <dist>",
-		"Layer drift": "NOTE  U\nNOTE  layers", "Catalog relabel": "NOTE  U\nNOTE  hits", "Predicate": "NOTE  U\nPREDICATE-STABLE  s  pop", "Retired core fixtures": "NOTE  U", "Retired names": "NOTE  U"} {
+		"Layer drift": "NOTE  U\nNOTE  layers", "Catalog relabel": "NOTE  U\nNOTE  hits", "Predicate": "NOTE  U\nPREDICATE-STABLE  s  pop", "Retired core fixtures": "NOTE  U", "Retired names": let + "NOTE  U"} {
 		if s := reportTestSection(t, noted.Text, title); s != want {
 			t.Errorf("%s: %q", title, s)
 		}

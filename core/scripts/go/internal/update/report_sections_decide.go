@@ -352,6 +352,13 @@ func reportRendered(f reportFacts) ReportRegion {
 		if s.short == "retired-tests" { // a row of it points at the note
 			notes = append(notes, said(s.a.Notes...)...)
 		}
+		if s.short == "retired-names" { // the words let go are named to whoever reads the report, with rows or without
+			for _, n := range s.a.Notes {
+				if strings.Contains(n, classifyRetiredLetGo) {
+					notes = append(notes, said(n)...)
+				}
+			}
+		}
 		p.rows(append(reportCells(s.a, func(_ int, r ClassifyFinding) (reportCell, bool) {
 			c := reportCell{status: r.Status, path: r.Path}
 			if r.Line > 0 {
