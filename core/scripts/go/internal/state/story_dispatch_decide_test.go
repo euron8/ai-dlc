@@ -87,13 +87,13 @@ func TestStoryDispatchOwed(t *testing.T) {
 				st.Has[k] = "v"
 			}
 		}
-		want = append(want, "the brief to the teammate, its first line `Deliverable: "+at.Deliverable+"`")
-		if got := storyDispatchOwed(call, at, "/rec", "SHA", st); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		want = append(want, "the brief to the teammate, its first line `Deliverable: "+at.Deliverable+"`, with the line `<lead engine>: /e`")
+		if got := storyDispatchOwed(call, at, "/rec", "SHA", "/e", st); strings.Join(got, "\n") != strings.Join(want, "\n") {
 			t.Errorf("%04b:\n%s\nwant\n%s", mask, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
 	}
 	for branch, want := range map[bool]string{false: "the whole dispatch: scripts/ai-dlc/go/ai-dlc story dispatch s3-1-1 <base>", true: "the whole dispatch: scripts/ai-dlc/go/ai-dlc story dispatch s3-1-1 <base>, once the branch " + at.Branch + " is removed"} {
-		if got := storyDispatchOwed(call, at, "/rec", "SHA", storyDispatchState{Branch: branch}); len(got) != 1 || got[0] != want {
+		if got := storyDispatchOwed(call, at, "/rec", "SHA", "/e", storyDispatchState{Branch: branch}); len(got) != 1 || got[0] != want {
 			t.Errorf("no worktree, branch %v: %q", branch, got)
 		}
 	}
@@ -111,7 +111,7 @@ func TestStoryDispatchOwed(t *testing.T) {
 		{storyDispatchState{BranchErr: no}, 1, "whether the branch " + at.Branch + " was made: made to fail"},
 		{storyDispatchState{BranchErr: errors.New("a\x1b\nowed: b")}, 1, "whether the branch " + at.Branch + " was made: " + `"a\x1b\nowed: b"`},
 	} {
-		owed := storyDispatchOwed(call, at, "/rec", "SHA", c.st)
+		owed := storyDispatchOwed(call, at, "/rec", "SHA", "/e", c.st)
 		if got := strings.Join(storyDispatchUnchecked(at, "/rec", c.st), "\n"); got != c.unknown || len(owed) != c.owed {
 			t.Errorf("%+v: %q, %d owed %q", c.st, got, len(owed), owed)
 		}

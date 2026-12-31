@@ -143,7 +143,13 @@ func TestStoryDispatch(t *testing.T) {
 			t.Errorf("the record %q, want %q", f.text(), want)
 		}
 		_, brief, found := strings.Cut(out, StoryDispatchBrief+"\n")
-		if !found || !strings.HasPrefix(brief, "Deliverable: "+f.deliverable+"\nWorktree: "+f.wt+" (branch "+storyDispatchTestBranch+", cut from "+f.one+").") || strings.Count(brief, "\n") != 7-1 {
+		engine := f.w.Root + "/core/scripts"
+		if from.made == storyDispatchTwoInstalled {
+			engine = f.w.Root + "/scripts/ai-dlc"
+		}
+		head := "Deliverable: " + f.deliverable + "\nWorktree: " + f.wt + " (branch " + storyDispatchTestBranch + ", cut from " + f.one +
+			"). Every absolute path in this brief is that worktree or inside it, except the `<lead engine>` line's.\n<lead engine>: " + engine + "\n"
+		if !found || !strings.HasPrefix(brief, head) || strings.Count(brief, "\n") != 8-1 {
 			t.Errorf("the brief %q", brief)
 		}
 		if strings.Contains(out+errOut, "SEAM-C") {

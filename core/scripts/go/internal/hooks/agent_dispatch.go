@@ -232,6 +232,7 @@ func (g *agentGuard) judge(p Payload) (d agentDecision, deny string, ours bool) 
 		func() string { return agentMarkRefusal(m) },
 		func() string { return g.seat(c, role, text, expanded, l, m, sprint) },
 		func() string { return g.deliverable(c, b, m, text, snapshot) },
+		func() string { return g.engine(role, text) },
 	} {
 		if deny = arm(); deny != "" {
 			return agentDecision{}, deny, false
@@ -572,6 +573,29 @@ func (g *agentGuard) deliverable(c agentCall, b agentBinding, m agentMark, text 
 		}
 	}
 	return agentDeliverableText(b.Role)
+}
+
+// engine refuses a dispatch into a worktree that does not give the teammate this engine by its whole path: in a
+// worktree a relative path names that tree's own programs.
+func (g *agentGuard) engine(role, text string) string {
+	if !strings.Contains("\n"+text, "\n"+agentWorktreeKey) {
+		return ""
+	}
+	own := record.EngineDir(g.w)
+	given, named := record.BriefEngine(text)
+	if named && strings.HasPrefix(given, "/") {
+		is, err := base.PhysicalPath(g.w.FS, g.w.Cwd, given)
+		if err == nil {
+			var want string
+			if want, err = base.PhysicalPath(g.w.FS, g.w.Cwd, own); err == nil && is == want {
+				return ""
+			}
+		}
+		if err != nil {
+			g.skip("the engine the brief names", err)
+		}
+	}
+	return agentEngineText(role, given, named, own)
 }
 
 func agentIsFile(w base.World, path string) bool {

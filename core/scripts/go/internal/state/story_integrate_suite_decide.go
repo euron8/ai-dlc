@@ -33,6 +33,13 @@ const StoryIntegrateSilenceEnv = "AI_DLC_SUITE_SILENCE"
 
 const storyIntegrateSilenceDefault = 1800
 
+// StoryIntegrateSuiteNotAdmitted is the finding of a run whose suite the admission probe refused until the
+// queue gave up.
+const StoryIntegrateSuiteNotAdmitted = "SUITE-NOT-ADMITTED"
+
+// storyIntegrateSuiteRefused is the summary of such a run.
+const storyIntegrateSuiteRefused = StoryIntegrateSuiteNotAdmitted + ": the suite was not admitted and was not run; this file says nothing about the tree\n"
+
 // storyIntegrateSilence reads that setting, "" for the default. why is the refusal of any other text than a whole
 // number from 1 to 99999.
 func storyIntegrateSilence(text string) (seconds int, why string) {

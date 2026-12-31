@@ -131,7 +131,7 @@ func briefSingleWrite(w base.World, a briefArgs) (path string, size int, sent bo
 	}
 	fields = append(fields, "edit=Edit the subject with Write or Edit, never Bash. Write your repair record to the deliverable path.")
 	ask := briefDispatchAsk{Role: WaitRemediatorSeat, Step: artifact + "-p" + pass, Shard: briefSingleShard, Deliverable: deliverable,
-		MarkStep: "repair", Fields: fields}
+		MarkStep: "repair", Fields: fields, Engine: record.EngineDir(w)}
 	b, no := briefDispatchDecide(ask)
 	if no != nil {
 		return fail(no)

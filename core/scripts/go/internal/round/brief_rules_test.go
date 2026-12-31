@@ -64,18 +64,18 @@ func TestBriefWholeStoryRuleIsOnlyInAPartBriefOfTheFilesAxis(t *testing.T) {
 func tBriefMarks(t *testing.T, text string) [][]string {
 	t.Helper()
 	var out [][]string
-	open := "`" + WaitCommand(WaitMarkVerb)
+	open := "/go/ai-dlc " + WaitMarkVerb
 	for rest := text; ; {
 		at := strings.Index(rest, open)
 		if at < 0 {
 			return out
 		}
-		rest = rest[at+1:]
+		rest = rest[at:]
 		end := strings.Index(rest, "`")
 		if end < 0 {
 			t.Fatalf("a mark command that never closes: %q", rest)
 		}
-		out = append(out, strings.Split(rest[len(WaitCommand(WaitMarkVerb)):end], " ")[1:])
+		out = append(out, strings.Split(rest[len(open):end], " ")[1:])
 		rest = rest[end:]
 	}
 }
@@ -125,7 +125,7 @@ func TestBriefMarksAreMarksTheMarkVerbTakes(t *testing.T) {
 		check(c.axis+" cross", texts[1], 1, false, WaitHeaderConvergence, briefAdvSeat, "cross")
 	}
 	dir := tBriefShards("3-stories-repair-p2")
-	check("a repair part", briefMarkClose(dir+"/2.md", WaitStepWord(dir), "2"), 1, false, WaitStepWord(dir), WaitRemediatorSeat, "2")
+	check("a repair part", briefMarkClose("e", dir+"/2.md", WaitStepWord(dir), "2"), 1, false, WaitStepWord(dir), WaitRemediatorSeat, "2")
 	// A dispatch brief: the plain mark, the review shard's own key, and the repair mark.
 	w, c := basetest.World(t)
 	out := tBriefRounds("m")

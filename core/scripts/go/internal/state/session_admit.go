@@ -43,7 +43,30 @@ type sessionAdmission struct {
 	git         base.World // w for the capture's own git calls
 	a           sessionAdmitArgs
 	probe       string
+	verb        string // the verb that queues, which the escalation entry names
 	state, logs string // directories, absolute
+	// waits: the caller cannot be run again, so a slice that ends without admission is followed by another one
+	// in this process.
+	waits bool
+}
+
+// sessionProbeDeclared is the probe a run has to queue behind: "" with none declared, and "" inside a suite
+// that an admitted run started, which would else find the box's lock held by its own parent.
+func sessionProbeDeclared(w base.World) string {
+	if w.Env(sessionAdmittedEnv) != "" {
+		return ""
+	}
+	return w.Env("AI_DLC_SUITE_ADMISSION_PROBE")
+}
+
+// pacing reads how long a slice lasts and how long a call sleeps between two looks.
+func (s *sessionAdmission) pacing() (slice, poll time.Duration, why string) {
+	slice, ok := sessionSeconds(s.w.Env("AI_DLC_SUITE_ADMISSION_SLICE"), sessionSliceDefault)
+	poll, ok2 := sessionSeconds(s.w.Env("AI_DLC_SUITE_ADMISSION_POLL"), sessionPollDefault)
+	if !ok || !ok2 {
+		return 0, 0, "AI_DLC_SUITE_ADMISSION_SLICE and AI_DLC_SUITE_ADMISSION_POLL take a number of seconds, a day at most"
+	}
+	return slice, poll, ""
 }
 
 func (s *sessionAdmission) line(format string, a ...any) {
@@ -66,14 +89,15 @@ func (s *sessionAdmission) answer(exit int, outcome string) base.Result {
 // one suite at a time runs on the box, and only while the probe admits it: a call waits inside one slice and
 // then answers QUEUED, and the caller runs it again with the same ticket; six slices that end refused
 // answer ESCALATE. Values: outcome (exit 0 passed; exit 1 failed, queued, escalate), suite_exit, ticket. The
-// suite's own exit is the last line printed. A signal stops the suite before the lock is free.
+// suite's own exit is the last line printed. A signal stops the suite before the lock is free. A call made
+// inside an admitted suite runs its command at once.
 func SessionAdmit(w base.World, args []string) base.Result {
 	a, why := sessionAdmitParse(args)
 	if why != "" {
 		fmt.Fprintf(w.Stderr, "%s: %s\n", SessionAdmitVerb, base.ShownName(why))
 		return base.Usage(w, SessionAdmitVerb)
 	}
-	s := &sessionAdmission{w: w, a: a, probe: w.Env("AI_DLC_SUITE_ADMISSION_PROBE")}
+	s := &sessionAdmission{w: w, a: a, probe: sessionProbeDeclared(w), verb: SessionAdmitVerb}
 	if s.probe != "" || a.Capture != "" {
 		if err := s.dirs(); err != nil {
 			return s.refuse("%v", err)
@@ -93,12 +117,11 @@ func SessionAdmit(w base.World, args []string) base.Result {
 		s.a.Ticket = "" // no queue, so no ticket either
 		return s.suite()
 	}
-	slice, ok := sessionSeconds(w.Env("AI_DLC_SUITE_ADMISSION_SLICE"), sessionSliceDefault)
-	poll, ok2 := sessionSeconds(w.Env("AI_DLC_SUITE_ADMISSION_POLL"), sessionPollDefault)
-	if !ok || !ok2 {
-		return s.refuse("AI_DLC_SUITE_ADMISSION_SLICE and AI_DLC_SUITE_ADMISSION_POLL take a number of seconds, a day at most")
+	slice, poll, why := s.pacing()
+	if why != "" {
+		return s.refuse("%s", why)
 	}
-	return s.queue(slice, poll)
+	return s.queue(slice, poll, s.suite)
 }
 
 // dirs finds where the box keeps its admission state and the suite logs.
@@ -169,7 +192,9 @@ func (s *sessionAdmission) ticketPath() string {
 	return s.state + "/tickets/" + s.a.Ticket + ".refusals"
 }
 
-func (s *sessionAdmission) queue(slice, poll time.Duration) base.Result {
+// queue holds the box's lock while run runs. It answers run's result, or why the suite was not run: queued,
+// escalate, or a refusal. With waits it never answers queued.
+func (s *sessionAdmission) queue(slice, poll time.Duration, run func() base.Result) base.Result {
 	w := s.w
 	if err := w.FS.Mkdir(s.state+"/tickets", 0o755); err != nil {
 		return s.refuse("%v", err)
@@ -190,57 +215,65 @@ func (s *sessionAdmission) queue(slice, poll time.Duration) base.Result {
 		return s.escalate()
 	}
 
-	deadline := w.Now().Add(slice)
-	last := sessionLookBusy
-	var held error
 	for {
-		var unlock func()
-		// The lock is taken without waiting and held across the probe and the suite. It is free while this
-		// call sleeps.
-		if unlock, held = w.Lock(base.LockSpec{Dir: s.state + "/lock"}); held != nil {
-			if err := s.lockable(); err != nil {
-				return s.refuse("the box's suite lock cannot be taken: %v; the suite was not run", err)
-			}
-			last = sessionLookBusy
-		} else {
-			res := SessionProbe(w)
-			switch res.Exit {
-			case 0:
-				defer unlock()
-				if err := s.admitted(); err != nil {
-					return s.refuse("the box's record of refusals could not be cleared, so the suite was not run: %v", err)
+		deadline := w.Now().Add(slice)
+		last := sessionLookBusy
+		var held error
+		for {
+			var unlock func()
+			// The lock is taken without waiting and held across the probe and the suite. It is free while this
+			// call sleeps.
+			if unlock, held = w.Lock(base.LockSpec{Dir: s.state + "/lock"}); held != nil {
+				if err := s.lockable(); err != nil {
+					return s.refuse("the box's suite lock cannot be taken: %v; the suite was not run", err)
 				}
-				return s.suite()
-			case 1:
-				unlock()
-				last = sessionLookRefused
-			default:
-				unlock()
-				return s.refuse("PROBE-ERROR rc=%s", res.Values["probe_exit"])
+				last = sessionLookBusy
+			} else {
+				res := SessionProbe(w)
+				switch res.Exit {
+				case 0:
+					defer unlock() // the loops are left here
+					if err := s.admitted(); err != nil {
+						return s.refuse("the box's record of refusals could not be cleared, so the suite was not run: %v", err)
+					}
+					return run()
+				case 1:
+					unlock()
+					last = sessionLookRefused
+				default:
+					unlock()
+					return s.refuse("PROBE-ERROR rc=%s", res.Values["probe_exit"])
+				}
+			}
+			wait, stop := sessionPause(w.Now(), deadline, poll)
+			if stop {
+				break
+			}
+			w.Sleep(wait)
+		}
+		reason := "refused"
+		if last == sessionLookBusy {
+			reason = "busy"
+			fmt.Fprintf(w.Stderr, "%sthe last look: %s\n", sessionAdmitTag, base.ShownName(held.Error()))
+		}
+		if spent := sessionSpent(last, n); spent != n {
+			n = spent
+			if err := w.FS.WriteFile(s.ticketPath(), []byte(strconv.Itoa(n)+"\n"), 0o644); err != nil {
+				return s.refuse("the ticket's count could not be written: %v", err)
 			}
 		}
-		wait, stop := sessionPause(w.Now(), deadline, poll)
-		if stop {
-			break
-		}
-		w.Sleep(wait)
-	}
-	reason := "refused"
-	if last == sessionLookBusy {
-		reason = "busy"
-		fmt.Fprintf(w.Stderr, "%sthe last look: %s\n", sessionAdmitTag, base.ShownName(held.Error()))
-	}
-	if spent := sessionSpent(last, n); spent != n {
-		n = spent
-		if err := w.FS.WriteFile(s.ticketPath(), []byte(strconv.Itoa(n)+"\n"), 0o644); err != nil {
-			return s.refuse("the ticket's count could not be written: %v", err)
+		if s.waits {
+			s.line("WAITING ticket=%s reason=%s refusals=%d/%d", s.a.Ticket, reason, n, SessionMaxRefusals)
 		}
 		if n >= SessionMaxRefusals {
 			return s.escalate()
 		}
+		if !s.waits {
+			s.line("QUEUED ticket=%s reason=%s refusals=%d/%d (run it again with --ticket %s)", s.a.Ticket, reason, n, SessionMaxRefusals, s.a.Ticket)
+			return s.answer(1, "queued")
+		}
+		w.Sleep(max(poll, time.Second)) // a slice of no length must not spin
 	}
-	s.line("QUEUED ticket=%s reason=%s refusals=%d/%d (run it again with --ticket %s)", s.a.Ticket, reason, n, SessionMaxRefusals, s.a.Ticket)
-	return s.answer(1, "queued")
 }
 
 func (s *sessionAdmission) openRecord() string { return s.state + "/escalation-open" }
@@ -275,6 +308,9 @@ func (s *sessionAdmission) admitted() error {
 // The lead appends it: a seat may not write that file.
 func (s *sessionAdmission) escalate() base.Result {
 	w := s.w
+	if s.a.Sprint == "" && s.waits {
+		return s.refuse("ESCALATE ticket=%s: the admission probe refused %d slices and the entry header needs a sprint number, --sprint <N>; the suite was not run", s.a.Ticket, SessionMaxRefusals)
+	}
 	if s.a.Sprint == "" {
 		return s.refuse("ESCALATE ticket=%s needs --sprint <N> (the entry header must carry [S<N>]); run it again with --ticket %s --sprint <N>", s.a.Ticket, s.a.Ticket)
 	}
@@ -318,7 +354,7 @@ func (s *sessionAdmission) escalate() base.Result {
 			return s.refuse("the escalation could not be recorded: %v", err)
 		}
 	}
-	fmt.Fprint(w.Stdout, sessionEscalation(s.a.Sprint, s.a.Ticket, s.probe, command, w.Now()))
+	fmt.Fprint(w.Stdout, sessionEscalation(s.verb, s.a.Sprint, s.a.Ticket, s.probe, command, w.Now()))
 	s.line("ESCALATE ticket=%s (append the entry above to %s)", s.a.Ticket, sessionPending)
 	return s.answer(1, "escalate")
 }
@@ -335,6 +371,7 @@ func (s *sessionAdmission) suite() base.Result {
 	if s.probe != "" {
 		cmd.Group = base.GroupSharedINT // a run that holds the box's lock ends at an interrupt, whatever the suite makes of it
 		cmd.Outlast = true              // and holds it until the suite has ended, also when only this program is told to end
+		cmd.Env = []string{sessionAdmittedEnv + "=1"}
 	}
 	command, head, dirty, log := "", "unknown", false, ""
 	if s.a.Capture != "" {

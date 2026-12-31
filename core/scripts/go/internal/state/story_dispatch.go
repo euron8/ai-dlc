@@ -176,7 +176,7 @@ func StoryDispatch(w base.World, args []string) base.Result {
 	stopped := func(st storyDispatchState, format string, a ...any) base.Result {
 		res := storyDispatchRefuse(w, format, a...)
 		fmt.Fprintf(w.Stderr, "stands: %s\n", storyDispatchStands(at, path, st))
-		for _, step := range storyDispatchOwed(call, at, path, sha, st) {
+		for _, step := range storyDispatchOwed(call, at, path, sha, record.EngineDir(w), st) {
 			fmt.Fprintf(w.Stderr, "owed: %s\n", step)
 		}
 		for _, step := range storyDispatchUnchecked(at, path, st) {
@@ -239,6 +239,6 @@ func StoryDispatch(w base.World, args []string) base.Result {
 		ref.Values = res.Values
 		return ref
 	}
-	fmt.Fprint(w.Stdout, storyDispatchText(call, at, sha))
+	fmt.Fprint(w.Stdout, storyDispatchText(call, at, sha, record.EngineDir(w)))
 	return base.Result{}
 }

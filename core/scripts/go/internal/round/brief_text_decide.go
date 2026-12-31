@@ -206,9 +206,9 @@ func briefCapClause(edit bool) string {
 }
 
 // briefMarkClose is a remediator part's write-early rule and the one command that closes its record.
-func briefMarkClose(deliverable, step, ordinal string) string {
+func briefMarkClose(engine, deliverable, step, ordinal string) string {
 	return "Write your part record EARLY and grow it as you work: its header first, then each entry as soon as that finding is applied; the lead's `" + WaitCompleteFlag + "` beat reads a part that never grows as not delivered.\n" +
-		"When you have finished, and only then, close your record with ONE Bash call: `" + WaitCommand(WaitMarkVerb, deliverable, step, WaitRemediatorSeat, ordinal, WaitFindingsField+"<n>") + "`, where <n> is the number of entries in your record. Never write its closing line yourself and never edit the record after that call."
+		"When you have finished, and only then, close your record with ONE Bash call: `" + briefMarkCommand(engine, WaitMarkVerb, deliverable, step, WaitRemediatorSeat, ordinal, WaitFindingsField+"<n>") + "`, where <n> is the number of entries in your record. Never write its closing line yourself and never edit the record after that call."
 }
 
 // briefSectionPart tells a section part that it edits only its copy.

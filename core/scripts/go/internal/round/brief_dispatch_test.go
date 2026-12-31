@@ -26,8 +26,8 @@ func TestBriefDispatchWritesTheLinesItsReadersRead(t *testing.T) {
 		if got := c.Stdout(); got != path+"\n" {
 			t.Fatalf("printed %q, want %q", got, path+"\n")
 		}
-		want := "# Brief: reviewer, review-1\n\nDeliverable: out/r.md\ntask: Do it: now\n\nWhen the deliverable is written, run `" +
-			WaitCommand(WaitMarkVerb, "out/r.md", "review", "reviewer", "none", "findings=<n>") + "` with <n> the number of findings in it (0 when none).\n"
+		want := "# Brief: reviewer, review-1\n\nDeliverable: out/r.md\n<lead engine>: " + tBriefEngine(w) + "\ntask: Do it: now\n\nWhen the deliverable is written, run `" +
+			tBriefEngine(w) + "/go/ai-dlc round mark out/r.md review reviewer none findings=<n>` with <n> the number of findings in it (0 when none).\n"
 		if got := tWaitRead(t, filepath.Join(w.Root, path)); got != want {
 			t.Errorf("brief:\n%s\nwant:\n%s", got, want)
 		}
@@ -51,21 +51,21 @@ func TestBriefDispatchClosesEachKindOfDeliverableItsOwnWay(t *testing.T) {
 		return tWaitRead(t, filepath.Join(w.Root, strings.TrimSuffix(c.Stdout()[before:], "\n")))
 	}
 	// A JSON deliverable is closed by no mark.
-	if got := run("--role", "planner", "--step", "plan", "--deliverable", "out/p.json", "--mark-step", "plan"); got != "# Brief: planner, plan\n\nDeliverable: out/p.json\n" {
+	if got := run("--role", "planner", "--step", "plan", "--deliverable", "out/p.json", "--mark-step", "plan"); got != "# Brief: planner, plan\n\nDeliverable: out/p.json\n<lead engine>: "+tBriefEngine(w)+"\n" {
 		t.Errorf("a JSON deliverable's brief: %q", got)
 	}
 	// A remediator's serial repair record is closed by the repair mark, with its pass.
 	rec := "stories/stories-repair-p3.md"
-	if got := run("--role", "remediator", "--step", "stories-p3", "--deliverable", rec, "--mark-step", "repair"); !strings.HasSuffix(got, "\nWhen the deliverable is written, run `"+WaitCommand(WaitMarkRepairVerb, rec, "3")+"` as your last act.\n") {
+	if got := run("--role", "remediator", "--step", "stories-p3", "--deliverable", rec, "--mark-step", "repair"); !strings.HasSuffix(got, "\nWhen the deliverable is written, run `"+tBriefEngine(w)+"/go/ai-dlc round mark --repair "+rec+" 3` as your last act.\n") {
 		t.Errorf("a repair record's brief: %q", got)
 	}
 	// Another role with the same deliverable gets the plain mark.
-	if got := run("--role", "writer", "--step", "stories-p3", "--deliverable", rec, "--mark-step", "repair"); !strings.Contains(got, WaitCommand(WaitMarkVerb, rec, "repair", "writer", "none", "findings=<n>")) {
+	if got := run("--role", "writer", "--step", "stories-p3", "--deliverable", rec, "--mark-step", "repair"); !strings.Contains(got, "`"+tBriefEngine(w)+"/go/ai-dlc round mark "+rec+" repair writer none findings=<n>`") {
 		t.Errorf("another role's brief: %q", got)
 	}
 	// A shard and a plan each get their line, in that order, before the fields.
 	got := run("--role", "adversary", "--step", "prd-p1", "--shard", "2/5 intro", "--deliverable", "out/a.md", "--mark-step", "convergence", "--plan", "out/plan.md", "--field", "k=v")
-	if want := "# Brief: adversary, prd-p1, shard 2/5 intro\n\nDeliverable: out/a.md\nshard: 2/5 intro\ngate-plan: out/plan.md\nk: v\n\n"; !strings.HasPrefix(got, want) {
+	if want := "# Brief: adversary, prd-p1, shard 2/5 intro\n\nDeliverable: out/a.md\nshard: 2/5 intro\ngate-plan: out/plan.md\n<lead engine>: " + tBriefEngine(w) + "\nk: v\n\n"; !strings.HasPrefix(got, want) {
 		t.Errorf("a sharded brief: %q, want it to open with %q", got, want)
 	}
 	// Two shards of one role and step are two files.
@@ -109,6 +109,7 @@ func TestBriefDispatchRefusesBeforeItWrites(t *testing.T) {
 		{"a field with a carriage return", tBriefSet(args, "--field", "task=a\rb"), 1, BriefRefusedField},
 		{"a field key with a colon", tBriefSet(args, "--field", "a:b=v"), 1, BriefRefusedField},
 		{"a field that writes the shard line", tBriefSet(args, "--field", "shard=1/2 x"), 1, BriefRefusedField},
+		{"a field that writes the engine line", tBriefSet(args, "--field", "_<lead engine>_=/w/scripts/ai-dlc"), 1, BriefRefusedField},
 		{"the same in capitals", tBriefSet(args, "--field", "Deliverable=x/y.md"), 1, BriefRefusedField},
 		{"the same with marks around it", tBriefSet(args, "--field", "_gate-plan*=x"), 1, BriefRefusedField},
 		{"the same with a no-break space after it", tBriefSet(args, "--field", "shard\u00a0=x"), 1, BriefRefusedField},
@@ -163,11 +164,11 @@ func TestBriefSingleWritesOneDispatchBrief(t *testing.T) {
 		brief := tWaitRead(t, filepath.Join(w.Root, path))
 		role := tBriefRoleFile("remediator")
 		for _, want := range []string{
-			"\n\nDeliverable: " + rec + "\nshard: none (serial-document)\nrole: remediator\ntask: You are the single remediator of the AI/DLC stories repair (sprint 7, pass 2). FIRST action: Read " + role + " (whole file, " + tBriefChunks + "; when a chunk is refused for size, halve its limit) and follow it exactly.\nsubject: spec/SPEC.md, spec/prd.md\nfindings: x/1.md#F-1; x/cross.md#F-2 (apply ALL; ",
+			"\n\nDeliverable: " + rec + "\nshard: none (serial-document)\n<lead engine>: " + tBriefEngine(w) + "\nrole: remediator\ntask: You are the single remediator of the AI/DLC stories repair (sprint 7, pass 2). FIRST action: Read " + role + " (whole file, " + tBriefChunks + "; when a chunk is refused for size, halve its limit) and follow it exactly.\nsubject: spec/SPEC.md, spec/prd.md\nfindings: x/1.md#F-1; x/cross.md#F-2 (apply ALL; ",
 			"\nrender: Render before you mark: a finding whose fix lies in `spec/SPEC.md` is repaired by appending a `(decision)` entry to `spec/" + record.JoinMemlogName + "`, never by an Edit to SPEC.md.",
 			", both BEFORE your " + WaitMarkRepairVerb + "; the lead dispatches no render agent;",
 			"\ncap: A change you make to a `prd.md` FR that cites `(CAP-<m>)` and alters what that CAP states, and that was not itself made to match a CAP change, is owed to the SPEC too: `SPEC.md` is a subject of this repair,",
-			"\nedit: Edit the subject with Write or Edit, never Bash. Write your repair record to the deliverable path.\n\nWhen the deliverable is written, run `" + WaitCommand(WaitMarkRepairVerb, rec, "2") + "` as your last act.\n",
+			"\nedit: Edit the subject with Write or Edit, never Bash. Write your repair record to the deliverable path.\n\nWhen the deliverable is written, run `" + tBriefEngine(w) + "/go/ai-dlc round mark --repair " + rec + " 2` as your last act.\n",
 		} {
 			if !strings.Contains(brief, want) {
 				t.Errorf("the brief does not hold %q:\n%s", want, brief)

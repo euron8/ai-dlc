@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
 )
 
@@ -110,6 +111,7 @@ type briefRepIn struct {
 	RoleFile, RoleName           string
 	Sent                         bool
 	Gated                        string // subject axis only
+	Engine                       string // record.EngineDir
 	Parts                        []briefRepPart
 }
 
@@ -130,7 +132,7 @@ func briefRepBriefs(in briefRepIn) (names, texts []string, no *briefNo) {
 	k := strconv.Itoa(in.K)
 	for _, p := range in.Parts {
 		deliverable := in.ShardDir + "/" + p.Ordinal + ".md"
-		mark := briefMarkClose(deliverable, in.Step, p.Ordinal)
+		mark := briefMarkClose(in.Engine, deliverable, in.Step, p.Ordinal)
 		var shard, part string
 		story := false
 		switch {
@@ -158,7 +160,7 @@ func briefRepBriefs(in briefRepIn) (names, texts []string, no *briefNo) {
 				part = briefSectionPart(p.File, p.First, p.Last, p.Copy) + cap + "\n\n" + briefFindHead
 			}
 		}
-		body := record.BriefDeliverableKey + " " + deliverable + "\n" + record.BriefShardKey + " " + shard + "\n" + record.BriefRoleKey + " " + in.RoleName + "\n\n" + part + "\n" + briefTrimEnd(p.Find)
+		body := record.BriefDeliverableKey + " " + deliverable + "\n" + record.BriefShardKey + " " + shard + "\n" + record.BriefRoleKey + " " + in.RoleName + "\n" + record.BriefEngineKey + " " + base.ShownName(in.Engine) + "\n\n" + part + "\n" + briefTrimEnd(p.Find)
 		if in.Gated != "" {
 			body += "\n\n" + in.Gated
 		}

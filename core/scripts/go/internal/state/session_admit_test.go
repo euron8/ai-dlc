@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -171,6 +172,7 @@ func TestSessionAdmitQueue(t *testing.T) {
 	at := len(c.Stdout())
 	sessionTestWant(t, "escalate", call("--sprint", "7"), 1, "escalate")
 	want := "SUITE-ADMISSION: TICKET t1\n## [SUITE-ADMISSION] [S7] [t1] - "
+	sessionTestHas(t, "the verb that queued", c.Stdout()[at:], "Running the suite through "+sessionProgram+"session admit; ")
 	if said := c.Stdout()[at:]; !strings.HasPrefix(said, want) || !strings.Contains(said, "command: touch "+mark+" it\\'s \n") {
 		t.Errorf("the entry:\n%s", said)
 	}
@@ -533,5 +535,44 @@ func TestSessionAdmitProbeMovesTheRepository(t *testing.T) {
 		if r.Exit != c.exit || r.Values[sessionOutcome] != c.outcome {
 			t.Errorf("%s: %+v %s", c.name, r, k.Stderr())
 		}
+	}
+}
+
+// The mark is set on the suite of an admitted run alone. A call that finds it runs its command at once, also while the
+// lock is held; without it that call queues.
+func TestSessionAdmitNested(t *testing.T) {
+	w, c, state, probe := sessionTestAdmit(t)
+	var env []string
+	run := w.Run
+	w.Run = func(k base.Cmd) base.Out {
+		if len(k.Argv) > 2 && k.Argv[2] == `"$@"` {
+			env = k.Env
+		}
+		return run(k)
+	}
+	marked := func() bool { return slices.Contains(env, sessionAdmittedEnv+"=1") }
+	SessionAdmit(w, []string{"--", "true"})
+	if marked() {
+		t.Errorf("with no probe: %q", env)
+	}
+	probe(0)
+	SessionAdmit(w, []string{"--", "true"})
+	if !marked() {
+		t.Errorf("an admitted run: %q", env)
+	}
+
+	c.SetAlive(4242, basetest.Start)
+	if err := errors.Join(os.MkdirAll(state+"/lock", 0o755), os.WriteFile(state+"/lock/pid", []byte("4242\n"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	sessionTestWant(t, "without the mark", SessionAdmit(w, []string{"--ticket", "t1", "--", "echo", "ran"}), 1, "queued")
+	if strings.Contains(c.Stdout(), "ran\n") {
+		t.Errorf("it ran beside the holder:\n%s", c.Stdout())
+	}
+	c.SetEnv(sessionAdmittedEnv, "1")
+	at := len(c.Stdout())
+	sessionTestWant(t, "with the mark", SessionAdmit(w, []string{"--ticket", "t1", "--", "echo", "ran"}), 0, "passed")
+	if got := c.Stdout()[at:]; got != "ran\nSUITE-ADMISSION: SUITE-EXIT 0\n" {
+		t.Errorf("with the mark: %q", got)
 	}
 }

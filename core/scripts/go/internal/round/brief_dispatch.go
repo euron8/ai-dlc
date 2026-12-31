@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
 
 // BriefDispatch writes the brief of one dispatch and prints its path. Nothing is created for a brief that
@@ -15,7 +16,8 @@ func BriefDispatch(w base.World, args []string) base.Result {
 		return base.Usage(w, BriefDispatchVerb)
 	}
 	ask := briefDispatchAsk{Role: a.get("--role"), Step: a.get("--step"), Shard: a.get("--shard"),
-		Deliverable: a.get("--deliverable"), MarkStep: a.get("--mark-step"), Plan: a.get("--plan"), Fields: a.many["--field"]}
+		Deliverable: a.get("--deliverable"), MarkStep: a.get("--mark-step"), Plan: a.get("--plan"), Fields: a.many["--field"],
+		Engine: record.EngineDir(w)}
 	path, no := briefDispatchWrite(w, ask, a.get("--out"), "--out")
 	if no != nil {
 		return briefEnd(w, BriefDispatchVerb, no)

@@ -61,7 +61,7 @@ source; do not infer either value from anywhere else.
    **Close your part with `round mark`.** As any shard (files, section or subject), your LAST act
    is ONE Bash call on your part file:
    `<lead engine>/go/ai-dlc round mark <part path> <step> remediator <shard> findings=<n>`,
-   where `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree, where a relative `scripts/ai-dlc` would resolve to an older engine; run the call from it, never from your worktree. Without such a path in the brief you run in the primary tree, and `scripts/ai-dlc` is the lead's engine.
+   where `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree, where a relative `scripts/ai-dlc` would resolve to an older engine; run the call from it, never from your worktree. In a worktree `scripts/ai-dlc` is that worktree's engine, not the lead's: if you run in a worktree and your brief gives no `<lead engine>` path, stop and tell the lead to add the `<lead engine>:` line and nothing else. In the primary tree `scripts/ai-dlc` is the lead's engine.
    Your brief carries that call; run it as written. The mark runs the join's own `round join-part` check on your
    part first; if it refuses, nothing is written, so fix the part in place with Edit and run the same
    `round mark` again. `round mark` ignores `<step>`, `<seat>` and `<shard>` and
@@ -177,7 +177,7 @@ closing what you wrote: `<lead engine>/go/ai-dlc round mark --repair <record> <p
 `<pass>` being the pass your brief names. It appends `repair-complete: serial <pass> sha=<hex>`,
 whose `sha=` binds every line above it, so an edit after it reads unfinished until you run the
 same call again; never type the line by hand. This one call is the exception to "never a Bash
-redirect" above: your Edit and Write calls already recorded every entry. `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree, where a relative `scripts/ai-dlc` would resolve to an older engine; run the call from it, never from your worktree. Without such a path in the brief you run in the primary tree, and `scripts/ai-dlc` is the lead's engine. The unsharded remediator, whose brief reads `shard: none (serial-document)`, is the only
+redirect" above: your Edit and Write calls already recorded every entry. `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree, where a relative `scripts/ai-dlc` would resolve to an older engine; run the call from it, never from your worktree. In a worktree `scripts/ai-dlc` is that worktree's engine, not the lead's: if you run in a worktree and your brief gives no `<lead engine>` path, stop and tell the lead to add the `<lead engine>:` line and nothing else. In the primary tree `scripts/ai-dlc` is the lead's engine. The unsharded remediator, whose brief reads `shard: none (serial-document)`, is the only
 pass over its record, so its record ends in that line exactly as the serial remediator's appended
 block does. The call writes it at column 0, as the
 record's last non-blank line, outside any fence and never as a list item (`- repair-complete:`

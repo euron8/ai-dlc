@@ -48,7 +48,7 @@ That file is the only thing you write in the round; you edit nothing else, the s
    above it. Never write that line by hand, never with the header, never followed by more
    findings. Once it is marked, do not edit the file again; if you must, run the same `round mark`
    call again afterwards, or the lead's join reads the file as unfinished.
-   `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree, where a relative `scripts/ai-dlc` would resolve to an older engine; run the call from it, never from your worktree. Without such a path in the brief you run in the primary tree, and `scripts/ai-dlc` is the lead's engine. A worktree brief also carries `<deliverable>`, your file's absolute path inside your OWN worktree and never under its `_bmad-output/planning-artifacts/`: write the file there and pass that path as `<file>`.
+   `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree, where a relative `scripts/ai-dlc` would resolve to an older engine; run the call from it, never from your worktree. In a worktree `scripts/ai-dlc` is that worktree's engine, not the lead's: if you run in a worktree and your brief gives no `<lead engine>` path, stop and tell the lead to add the `<lead engine>:` line and nothing else. In the primary tree `scripts/ai-dlc` is the lead's engine. A worktree brief also carries `<deliverable>`, your file's absolute path inside your OWN worktree and never under its `_bmad-output/planning-artifacts/`: write the file there and pass that path as `<file>`.
 
 **Resolve a code path before you read or grep it.** Your brief's `cited-paths:` block resolves
 every path the subject cites: a cited path with no line there resolves as cited; for a
@@ -148,8 +148,9 @@ Before starting any task, read these files in order, each file over 16 KB in `of
    the header alone.
 10. In your worktree, run
     `scripts/ai-dlc/go/ai-dlc sprint derive --story <the story file> --lead-root <the lead checkout>`,
-    the lead checkout being the directory that holds the `scripts/ai-dlc` of `<lead engine>`; leave
-    `--lead-root` out when your brief carries no such path. It copies the story file's status into
+    the lead checkout being the directory that holds the `scripts/ai-dlc` of `<lead engine>`. If you
+    run in a worktree and your brief gives no `<lead engine>` path, stop and tell the lead to add the
+    `<lead engine>:` line and nothing else; leave `--lead-root` out only in the primary tree. It copies the story file's status into
     the story's entry in both copies of `sprint-status.yaml`
     (`_bmad-output/implementation-artifacts/` and `_bmad-output/planning-artifacts/`). Never write
     that status by hand. The copy is made when the call exits 0 and its `implementation:` and
@@ -224,8 +225,10 @@ Run every full-suite run (step 6) through `scripts/ai-dlc/go/ai-dlc session admi
           before submitting. Commit the captured RED run — test name, non-zero
           exit, the real assertion failure, and a byte-identical-restore
           `git diff` — as gate-1 evidence.
-          Run it as `scripts/ai-dlc/go/ai-dlc check mutation-red <file> <line>
-          '<mutated line>' <test-cmd...>`: it applies the mutation, runs the
+          Run it as `<lead engine>/go/ai-dlc check mutation-red <file> <line>
+          '<mutated line>' <test-cmd...>`, with your worktree as the working
+          directory (`<lead engine>` is `scripts/ai-dlc` in the primary tree):
+          it applies the mutation, runs the
           named test before and after, restores byte-identical and verifies
           the restore, and its stdout IS the capture: redirect it to the
           capture file and commit that file, and do not write your own `$ `
@@ -293,7 +296,9 @@ project that replaces that section does not replace this one.
   directory is gitignored), and every capture is cited by its own path,
   never by a glob or `{a,b}` brace. Cite each capture by path only, and
   never retype its head, command or counts into the Dev Agent Record: run
-  `scripts/ai-dlc/go/ai-dlc check handoff dar <story-file> HEAD`
+  `<lead engine>/go/ai-dlc check handoff dar <story-file> HEAD`, with your
+  worktree as the working directory (`<lead engine>` is `scripts/ai-dlc` in
+  the primary tree),
   and paste its stdout verbatim under `## Dev Agent Record`, re-running it
   after every re-capture.
 - **A test-suite run is committed as a run summary, never as its log.** The
