@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/prov"
 )
 
 // The arms that read the series as a whole, and the records that resolve it: F a stamped hard block, C a rise
@@ -42,6 +43,7 @@ func (r *convRun) convJudgeAll() error {
 	c := &r.core
 	c.ReleaseTop = -1
 	c.ReleaseLast = -1
+	c.EarlierStop, c.EarlierReopen, c.EarlierCap = -1, -1, -1
 	arms := convArmsJudge(r.passes)
 	for _, f := range arms.Findings {
 		r.fail(f.Arm, f.File, f.Text)
@@ -144,7 +146,34 @@ func (r *convRun) convWalked(idx int) (declared bool, why string, err error) {
 		}
 	}
 	a, err := r.convRecordValid(rec, idx)
+	if err == nil && !a.OK {
+		a.Why = r.convNamesNone(rec, a.Why, idx)
+	}
 	return true, a.Why, err
+}
+
+// convNamesNone is why a declaration that leads to no file resolves nothing: which record belongs there. One that leads to a file keeps
+// why, and so does one whose name a record can have where none for the pass is there. A record that cannot be read is another arm's to
+// report, and is not named here.
+func (r *convRun) convNamesNone(rec, why string, idx int) string {
+	if file, err := r.convRecordRead(rec); err != nil || file.There {
+		return why
+	}
+	said := "still holds the taught placeholder, so it names no record"
+	if named := r.passes[idx+1].Resolves; !prov.Unfilled(named) {
+		said = "names " + base.ShownName(named) + ", which is not there"
+	}
+	fix := fmt.Sprintf("write the record for %s, its name ending `-resolution-p%s.md`, and its file name there", convBase(r.passes[idx].File), convOr(r.passes[idx].Num, "0"))
+	one, bad := r.convBeside(idx)
+	if one != "" {
+		fix = fmt.Sprintf("write `resolves_divergence: %s` there, the record for %s", convBase(one), convBase(r.passes[idx].File))
+	} else if convNameable(rec) {
+		return why
+	}
+	if bad != "" {
+		bad = " That record does not stand: " + bad
+	}
+	return "its `resolves_divergence:` " + said + ". Fix: " + fix + "." + bad
 }
 
 func (r *convRun) convClaims(idx int, why string) string {
@@ -153,6 +182,9 @@ func (r *convRun) convClaims(idx int, why string) string {
 
 // convWriteRecord is the fix for a pass that followed a stop and declares no record.
 func (r *convRun) convWriteRecord(idx int) string {
+	if fix := r.convPastFix(idx, "this pass's"); fix != "" {
+		return fix
+	}
 	p := r.passes[idx]
 	return fmt.Sprintf("Fix: write the resolution record the adjudication authorized in %s, its name ending `-resolution-p%s.md`, with `resolves: %s` and one of %s, and declare it in this pass's `resolves_divergence:`.",
 		convDir(r.passes[idx+1].File), convOr(p.Num, "0"), convBase(p.File), strings.Join(convKinds, " "))
@@ -177,10 +209,10 @@ func (r *convRun) convHardBlocks() error {
 			return err
 		case !declared:
 			r.fail("F", next, fmt.Sprintf("%s stamps %s and this pass ran after it without declaring `resolves_divergence:`; after a hard block only a verification pass on a resolved artifact may run. %s", convBase(p.File), convVerdictDivergent, r.convWriteRecord(i)))
-			c.HardUnresolved = true
+			c.EarlierStop = convFirst(c.EarlierStop, i)
 		case why != "":
 			r.fail("F", next, r.convClaims(i, why))
-			c.HardUnresolved = true
+			c.EarlierStop = convFirst(c.EarlierStop, i)
 		}
 	}
 	return nil
@@ -192,6 +224,7 @@ func (r *convRun) convRises() error {
 		if !c.Diverged[i] {
 			continue
 		}
+		text := c.DivergedText[i]
 		if i < r.convLast() {
 			declared, why, err := r.convWalked(i)
 			if err != nil {
@@ -202,9 +235,12 @@ func (r *convRun) convRises() error {
 			}
 			if declared {
 				r.fail("F", r.passes[i+1].File, r.convClaims(i, why))
+			} else if fix := r.convPastFix(i, convBase(r.passes[i+1].File)+"'s"); fix != "" {
+				text += " " + convBase(r.passes[i+1].File) + " ran after it. " + fix
 			}
+			c.EarlierStop = convFirst(c.EarlierStop, i)
 		}
-		r.fail("C", p.File, c.DivergedText[i])
+		r.fail("C", p.File, text)
 		c.DivergedLive = true
 		if i == r.convLast() {
 			if err := r.convTerminal("C"); err != nil {
@@ -267,7 +303,7 @@ func (r *convRun) convReleases() error {
 		}
 		// A record refused though a looser reading takes it is never the one that shows a release bytes can check.
 		if at > c.ReleaseTop && (!a.Odd || convUnchecked(a.Kind)) {
-			c.ReleaseTop, kind, latest = at, a.Kind, rec
+			c.ReleaseTop, c.ReleaseRec, kind, latest = at, rec, a.Kind, rec
 		}
 	}
 	if ceiling, ok := convReleaseCeiling(r.w); ok && convCeilingHit(c.Releases, ceiling, kind, r.passes[r.convLast()].Verdict) {
@@ -288,13 +324,17 @@ func (r *convRun) convReopened() error {
 		if declared && why == "" {
 			continue
 		}
-		r.core.ReopenLive = true
+		r.core.EarlierReopen = convFirst(r.core.EarlierReopen, i)
 		if declared {
 			r.fail("J", next.File, fmt.Sprintf("the pass re-opens %s, which closed the series, on a record that does not stand: %s", convBase(closed.File), why))
 			continue
 		}
-		r.fail("J", next.File, fmt.Sprintf("%s closed the series on %s and this pass ran after it on other bytes, %s, reporting %s CRITICAL and %s MAJOR; an artifact that moves after its series closed is a re-open. Fix: write a record with `resolution: REOPEN_AFTER_MET` and `resolves: %s` naming what moved, and declare it in this pass's `resolves_divergence:`.",
-			convBase(closed.File), closed.Sha, next.Sha, convOr(next.Crit, "0"), convOr(next.Major, "0"), convBase(closed.File)))
+		fix := r.convPastFix(i, "this pass's")
+		if fix == "" {
+			fix = fmt.Sprintf("Fix: write a record with `resolution: REOPEN_AFTER_MET` and `resolves: %s` naming what moved, and declare it in this pass's `resolves_divergence:`.", convBase(closed.File))
+		}
+		r.fail("J", next.File, fmt.Sprintf("%s closed the series on %s and this pass ran after it on other bytes, %s, reporting %s CRITICAL and %s MAJOR; an artifact that moves after its series closed is a re-open. %s",
+			convBase(closed.File), closed.Sha, next.Sha, convOr(next.Crit, "0"), convOr(next.Major, "0"), fix))
 	}
 	return nil
 }
@@ -329,10 +369,10 @@ func (r *convRun) convCap() error {
 			return err
 		case !declared:
 			r.fail("M", next, fmt.Sprintf("%s is pass %s and stamps %s, which caps the series, and this pass ran after it without declaring `resolves_divergence:`. %s", convBase(p.File), p.Num, convOr(p.Verdict, "<none>"), r.convWriteRecord(i)))
-			c.CapUnresolved = true
+			c.EarlierCap = convFirst(c.EarlierCap, i)
 		case why != "":
 			r.fail("M", next, r.convClaims(i, why))
-			c.CapUnresolved = true
+			c.EarlierCap = convFirst(c.EarlierCap, i)
 		}
 	}
 	if convCapped(r.passes[last]) && r.passes[last].Verdict != convVerdictDivergent {

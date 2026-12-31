@@ -125,6 +125,10 @@ func (r *convRun) convReleaseTimed(rec string, f convRecordFacts, idx int) (conv
 		}
 		return v, err
 	}
+	own := "Fix: put this stop on a DECISION PENDING block of its own, under a new id."
+	if idx < r.convLast() {
+		own = convFixAnswer
+	}
 	others, err := r.convSiblings(rec)
 	if err != nil {
 		return convReleased{}, err
@@ -142,7 +146,7 @@ func (r *convRun) convReleaseTimed(rec string, f convRecordFacts, idx int) (conv
 			return convReleased{}, err
 		}
 		if convTimedSeen(other.Data) == f.Timed {
-			why := fmt.Sprintf("it cites %s, which %s already cites; one decision releases one record. Fix: put this stop on a DECISION PENDING block of its own, under a new id.", f.Timed, convBase(o))
+			why := fmt.Sprintf("it cites %s, which %s already cites; one decision releases one record. %s", f.Timed, convBase(o), own)
 			if convTimedID(other.Data) == f.Timed {
 				return convReleased{Why: why}, nil
 			}
@@ -181,7 +185,7 @@ func (r *convRun) convReleaseTimed(rec string, f convRecordFacts, idx int) (conv
 		}
 		return taken(r.convBlind(rec, what, "the transcripts could not be asked: "+why), nil)
 	case convCiteNo:
-		return convReleased{Why: convTimedRefused(f.Timed, a.Answer, convBase(p.File), f.Kind, corpus.Dir+corpus.Transcript)}, nil
+		return convReleased{Why: convTimedRefused(f.Timed, a.Answer, convBase(p.File), f.Kind, corpus.Dir+corpus.Transcript, idx < r.convLast())}, nil
 	}
 	// Asked while the stop is live only: once a later pass has run no new decision can be dated before it, so the record keeps
 	// the release that let that pass run.

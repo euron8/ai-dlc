@@ -19,6 +19,48 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1576.0] - 2026-12-31
+
+### A review series stays stopped when a later pass ran past an earlier stop
+
+- `round converge-state`, and with it the dispatch check, let a series go on although an earlier pass was a hard block,
+  or a rise in CRITICALs, that no record resolved, as soon as the last pass had a valid record of its own. The gate refused
+  the same series. The state is now `DIVERGENT`, exit 1, until the earlier stop is resolved too.
+- The answer names the earlier pass, also for a cap that a later pass ran past, which was `CAPPED` before and stays so, and
+  for a series that ran on after it had closed, which stays `REOPENED`. The printed line keeps the last pass; the F, C, J or
+  M line beside it speaks of the earlier one. Both hook texts name it, and the pass that ran right after it, which is the
+  one to edit.
+- For such a stop the dispatch refusal and the Stop check print an exit of its own. The old text led nowhere: it asked for a
+  timed decision, and the rule refuses one that is put up after the later pass ran. For `REOPENED` it also left out the
+  kind that is owed, `REOPEN_AFTER_MET`; the new text names it.
+- **What a lead sees after the update.** A live series with such a stop is held at its next dispatch or turn end. Only the
+  operator's answer releases it, typed in 12 characters or more. **An unattended lead waits**: no new timed decision can
+  release it. One that had proceeded before the later pass ran still counts, once its record is declared. With the
+  answer, the lead writes the resolution record of the earlier pass, clears the pause, and adds `resolves_divergence:` to the
+  pass that ran right after it, which is already written. No new pass is run for this.
+- **The text follows what is there already.** A record that stands is only declared, also where the later pass names a file
+  that is not there. One that does not stand is mended. A later pass that names a record already is left alone; a value no
+  record can be named by, such as `none`, is replaced. A later pass that read the same bytes checked no repair, and no
+  record can stand beside it: it is moved into a subdirectory, and the stop is then resolved as that of the last pass.
+  The F, C, J and M lines name the record or the move too.
+- **The cost.** `round` now takes a pass a merge wrote for that merge's own bytes although one line was added by hand. Until
+  now any edit took its discounts and its added scope away, so this very edit could raise a false stop, or make the gate
+  refuse a pass that had closed. It holds for exactly one added `resolves_divergence:` line in the provenance block; any
+  other edit differs as before. The line must be plain text with no control character. The record it names is judged as
+  always, and one that does not stand lifts nothing. For such a pass the line excuses the repair record of the pass before
+  only where that pass is a stop and the named record stands; until now any value did. Passes written by hand, and lines a
+  merge wrote, are read as before. The merge run again over such a pass says `UNCHANGED`; it refused the pass.
+- Where that pass still holds the taught placeholder in `resolves_divergence:`, the F, J or M line says so and names the
+  record to write there. It does the same for a file that is not there, where another record for the pass is there, or no
+  record can have that name. It said that a record of that name does not exist.
+- The line that refuses a record for citing a timed decision no longer asks for a new decision block once a later pass has
+  run. It says that only the operator's answer releases the stop. The line for a record that cites a decision another record
+  already cites says so too.
+- **The answer can then be `CEILING`.** That record is one more release, and a series takes one by default. When the newest
+  record declares `CHANGE_APPROACH` or `RESTART_CYCLE`, resolve that stop again as `CUT_SCOPE` or `REVERT_REPAIR`. Where a
+  later pass ran past that one and its bytes neither fell nor went back, cut or revert now and record that for the last
+  pass; the text names both ways.
+
 ## [0.1575.0] - 2026-12-31
 
 ### A party round that is missing a seat now fails its gate (BL-1620)

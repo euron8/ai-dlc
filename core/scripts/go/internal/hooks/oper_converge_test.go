@@ -158,7 +158,7 @@ func TestOperConvergeLive(t *testing.T) {
 		{"opened again", func(r *operAckRig) {
 			r.pass(1, operMetPass, "0", "0")
 			r.pass(2, operOpenPass, "1", "0")
-		}, "HAS STOPPED (REOPENED)", "- REOPENED at x-adversarial-p2.md", false},
+		}, "HAS STOPPED (REOPENED)", "- REOPENED at x-adversarial-p1.md; a later pass ran past it without a standing record\n", false},
 		{"a count that is read two ways", func(r *operAckRig) { r.pass(1, operOpenPass, "0", "010") }, "CANNOT BE JUDGED AS WRITTEN (UNFILLED)",
 			"- UNFILLED at x-adversarial-p1.md; a pass cannot be judged as written, so the series may stand at a stop\n", false},
 		{"no count at all", func(r *operAckRig) {

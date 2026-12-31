@@ -44,6 +44,10 @@ func ConvStateIsStop(state string) bool {
 const (
 	ConvValueState        = "state"        // one of the nine state words; absent when the series could not be judged
 	ConvValuePass         = "pass"         // the terminal pass file
+	ConvValueEarlier      = "earlier"      // with DIVERGENT, REOPENED or CAPPED: the first pass at that stop a later pass ran past without a standing record; with CEILING: the pass of the newest release, when a later one ran past it
+	ConvValueAfter        = "after"        // with ConvValueEarlier: the pass right after that one, which declares its record
+	ConvValueWay          = "way"          // with ConvValueEarlier: one of the ConvWay words
+	ConvValueRecord       = "record"       // with ConvValueEarlier: the record that way, or the ceiling, is about
 	ConvValueFix          = "fix"          // with UNFILLED: the one instruction that lifts it
 	ConvValueOutcome      = "outcome"      // why there is no state
 	ConvValueUnjudged     = "unjudged"     // lines `<arm>\t<reason word>`: arms that could not judge
@@ -51,6 +55,16 @@ const (
 	ConvValueUnverifiable = "unverifiable" // lines `<record>\t<why>`: citations or timers nothing could check
 	ConvValueLate         = "late"         // a timed decision's late operator record
 	ConvValueUnbounded    = "unbounded"    // times a citation was verified with no time bound
+)
+
+// What stands between a stop that a later pass ran past and its release.
+const (
+	ConvWayWrite   = "write"   // no record: write it and declare it
+	ConvWayMend    = "mend"    // its record is there and does not stand, and is not declared
+	ConvWayDeclare = "declare" // its record is there and stands, and is not declared
+	ConvWayNamed   = "named"   // the later pass declares a record already, which is not there or does not stand
+	ConvWayOther   = "other"   // the later pass declares the record of another pass
+	ConvWayAside   = "aside"   // the later pass read the same bytes, so that no record can stand
 )
 
 // The outcome words.

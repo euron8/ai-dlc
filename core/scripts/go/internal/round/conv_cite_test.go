@@ -40,12 +40,30 @@ func TestConvCiteMeans(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, tok := range []string{steer.TimedNoHeading, steer.TimedNoRecommendation, steer.TimedUnbound, steer.TimedEarly, steer.TimedActedEarly, steer.TimedOperatorSpoke, steer.TimedEntry, steer.TimedPruned, "OTHER"} {
-		s := convTimedRefused("DP-7-2", tok+" v", "x-p2.md", "CUT_SCOPE", "talk")
+		s := convTimedRefused("DP-7-2", tok+" v", "x-p2.md", "CUT_SCOPE", "talk", false)
 		_, why, _ := strings.Cut(s, "searched in talk): ")
 		if seen[why] || why == "" || strings.Count(s, "Fix: ") != 1 {
 			t.Errorf("%s: %q", tok, s)
 		}
 		seen[why] = true
+	}
+}
+
+// After a later pass has run the fix is the operator's answer, never a new block; a decision that is wrong in its entry alone is
+// mended there. For the last pass the fix stays the new block.
+func TestConvTimedRefusedPast(t *testing.T) {
+	for token, block := range map[string]bool{steer.TimedNoHeading: true, steer.TimedNoRecommendation: true, steer.TimedUnbound: true, steer.TimedEarly: true,
+		steer.TimedActedEarly: true, steer.TimedOperatorSpoke: true, steer.TimedPruned: true, "": true, steer.TimedEntry: false} {
+		say := func(past bool) string {
+			return convTimedRefused("DP-7-2", token+" v", "x-p2.md", "CUT_SCOPE", "talk", past)
+		}
+		last, past := say(false), say(true)
+		if strings.Contains(last, convFixAnswer) || (last == past) == block {
+			t.Errorf("%q, the last pass: %s\npast: %s", token, last, past)
+		}
+		if block && (!strings.Contains(last, "block") || !strings.HasSuffix(past, convFixAnswer) || strings.Count(past, "Fix: ") != 1 || strings.Contains(past, "new block") || strings.Contains(past, "new DECISION")) {
+			t.Errorf("%q, past: %s", token, past)
+		}
 	}
 }
 

@@ -21,13 +21,17 @@ func TestConvStateDecide(t *testing.T) {
 		want  string
 	}{
 		{"nothing", f{}, "CONTINUE"},
-		{"a walked after-state outranks all", f{AfterWalked: true, Reopened: true, Ceiling: true, AfterTerminal: true, Divergent: true, Stalled: true, Capped: true, CapUnresolved: true, Met: true, Resolved: true}, "UNFILLED"},
-		{"a re-open next", f{Reopened: true, Ceiling: true, AfterTerminal: true, Divergent: true, Stalled: true, Capped: true, CapUnresolved: true, Met: true, Resolved: true}, "REOPENED"},
-		{"the ceiling next", f{Ceiling: true, AfterTerminal: true, Divergent: true, Stalled: true, Capped: true, CapUnresolved: true, Met: true, Resolved: true}, "CEILING"},
+		{"a walked after-state outranks all", f{AfterWalked: true, Reopened: true, Ceiling: true, AfterTerminal: true, Divergent: true, EarlierStop: true, Stalled: true, Capped: true, CapUnresolved: true, Met: true, Resolved: true}, "UNFILLED"},
+		{"a re-open next", f{Reopened: true, Ceiling: true, AfterTerminal: true, Divergent: true, EarlierStop: true, Stalled: true, Capped: true, CapUnresolved: true, Met: true, Resolved: true}, "REOPENED"},
+		{"the ceiling next", f{Ceiling: true, AfterTerminal: true, Divergent: true, EarlierStop: true, Stalled: true, Capped: true, CapUnresolved: true, Met: true, Resolved: true}, "CEILING"},
 		{"a terminal after-state", f{AfterTerminal: true, Divergent: true, Stalled: true, Capped: true}, "UNFILLED"},
 		{"a terminal after-state beside a valid record", f{AfterTerminal: true, Divergent: true, Resolved: true}, "RESOLVED"},
 		{"a terminal after-state past a walked cap", f{AfterTerminal: true, Capped: true, CapUnresolved: true}, "CAPPED"},
 		{"a terminal after-state past a walked cap, divergent", f{AfterTerminal: true, Divergent: true, CapUnresolved: true}, "DIVERGENT"},
+		{"an earlier stop though the last pass is resolved", f{EarlierStop: true, Divergent: true, Resolved: true}, "DIVERGENT"},
+		{"an earlier stop though the last pass closes", f{EarlierStop: true, Met: true}, "DIVERGENT"},
+		{"an earlier stop past a terminal after-state", f{EarlierStop: true, AfterTerminal: true, Divergent: true}, "DIVERGENT"},
+		{"an earlier stop before a stall and a walked cap", f{EarlierStop: true, Stalled: true, Capped: true, CapUnresolved: true, Resolved: true}, "DIVERGENT"},
 		{"divergent before stalled", f{Divergent: true, Stalled: true, Capped: true, Met: true}, "DIVERGENT"},
 		{"divergent, resolved", f{Divergent: true, Resolved: true}, "RESOLVED"},
 		{"stalled before capped", f{Stalled: true, Capped: true, CapUnresolved: true}, "STALLED"},
@@ -219,12 +223,14 @@ func TestConvStateReopen(t *testing.T) {
 	s.pass(2, "EXIT_CONDITION_MET", 0, 0, "")
 	s.want("no sha to compare", "CONVERGED")
 	s.pass(2, "EXIT_CONDITION_MET", 0, 0, "b")
-	if r := s.want("other bytes", "REOPENED"); convSceneArms(r.Findings) != "j" {
+	if r := s.want("other bytes", "REOPENED"); convSceneArms(r.Findings) != "j" || r.Values[ConvValueEarlier] != s.passAt(1) || r.Values[ConvValuePass] != s.passAt(2) {
 		t.Errorf("findings %+v", r.Findings)
 	}
 	s.rec("REOPEN_AFTER_MET", 1, "a", "b")
 	s.pass(2, "EXIT_CONDITION_MET", 0, 0, "b", "resolves_divergence: x-resolution-p1.md")
-	s.want("other bytes, on the record", "CONVERGED")
+	if r := s.want("other bytes, on the record", "CONVERGED"); r.Values[ConvValueEarlier] != "" {
+		t.Errorf("a re-open that is resolved is named: %q", r.Values[ConvValueEarlier])
+	}
 	s.pass(2, "EXIT_CONDITION_MET", 0, 0, "b", "resolves_divergence: gone.md")
 	if r := s.want("on a record that is not there", "REOPENED"); convSceneArms(r.Findings) != "j" {
 		t.Errorf("findings %+v", r.Findings)
@@ -235,6 +241,10 @@ func TestConvStateReopen(t *testing.T) {
 	s.pass(4, "EXIT_CONDITION_MET", 0, 0, "c", "resolves_divergence: x-resolution-p3.md")
 	s.rec("REOPEN_AFTER_MET", 3, "b", "c")
 	s.want("two re-opens, the later one on the record", "REOPENED")
+	s.pass(4, "EXIT_CONDITION_MET", 0, 0, "c")
+	if r := s.want("two re-opens", "REOPENED"); r.Values[ConvValueEarlier] != s.passAt(1) {
+		t.Errorf("two re-opens: %q", r.Values[ConvValueEarlier])
+	}
 }
 
 func TestConvStateCeiling(t *testing.T) {
@@ -593,7 +603,7 @@ func TestConvStateCapBesideDivergence(t *testing.T) {
 		if r := s.want(verdict+", walked", "DIVERGENT"); convSceneArms(r.Findings) != arm {
 			t.Errorf("%s: %+v", verdict, r.Findings)
 		}
-		if g := s.gate(); g.core.CapUnresolved {
+		if g := s.gate(); g.core.EarlierCap >= 0 {
 			t.Errorf("%s: named by the cap too", verdict)
 		}
 	}

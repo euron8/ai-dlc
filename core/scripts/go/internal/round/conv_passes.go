@@ -45,19 +45,20 @@ type convRecovered struct {
 }
 
 // convAttest is the attestation of the series: per pass whether the merge's newest row in the write ledger
-// records the bytes on disk; for a pass whose bytes differ, the counts of the bytes the row records when
+// records the bytes on disk, or those bytes less the declaration of a record that was added since; for a pass whose bytes differ, the counts of the bytes the row records when
 // history holds them, and the findings the body on disk heads.
 type convAttest struct {
 	Status    []string
 	Recovered map[int]convRecovered
 	Body      map[int]MergeAdvBodyCount
-	Unread    bool // a write ledger is there and is not one JSON object a line: no pass is attested, and Status is AttestDiffers or AttestNone
+	Declared  map[int]bool // the passes mergeAdvOutDeclared lets through
+	Unread    bool         // a write ledger is there and is not one JSON object a line: no pass is attested, and Status is AttestDiffers or AttestNone
 }
 
 // attest asks the write ledger about every pass. With no state directory above the passes, or no ledger in
 // it, no pass has a row. An error is a ledger that is there and cannot be opened.
 func (r *convRun) attest() (convAttest, error) {
-	a := convAttest{Status: make([]string, len(r.ord.Files)), Recovered: map[int]convRecovered{}, Body: map[int]MergeAdvBodyCount{}}
+	a := convAttest{Status: make([]string, len(r.ord.Files)), Recovered: map[int]convRecovered{}, Body: map[int]MergeAdvBodyCount{}, Declared: map[int]bool{}}
 	for i := range a.Status {
 		a.Status[i] = seal.AttestNone
 	}
@@ -90,7 +91,14 @@ func (r *convRun) attest() (convAttest, error) {
 	}
 	var differ []string
 	var at []int
+	matches := seal.AttestAttested
+	if a.Unread {
+		matches = seal.AttestNone // no row of such a ledger attests a pass
+	}
 	for i, row := range rows {
+		if mergeAdvOutDeclared(r.w, row) {
+			row.Status, a.Declared[i] = matches, true
+		}
 		a.Status[i] = row.Status
 		if row.Status != seal.AttestDiffers {
 			continue
@@ -176,7 +184,7 @@ func (r *convRun) readPasses() error {
 		if err != nil {
 			return err
 		}
-		p := convPass{File: f, Data: data, Key: r.ord.Keys[i], Num: convBare(r.ord.Keys[i]), Att: att.Status[i], Unsure: att.Unread}
+		p := convPass{File: f, Data: data, Key: r.ord.Keys[i], Num: convBare(r.ord.Keys[i]), Att: att.Status[i], Declared: att.Declared[i], Unsure: att.Unread}
 		p.RawVerdict = ConvBlockField(data, "verdict")
 		p.Verdict = convNormalizeVerdict(p.RawVerdict)
 		crit, major := ConvSeverityCount(data, "CRITICAL"), ConvSeverityCount(data, "MAJOR")

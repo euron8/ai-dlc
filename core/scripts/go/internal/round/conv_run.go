@@ -42,6 +42,7 @@ type convPass struct {
 	BadLine                   string // what in its block, or above it, cannot be read one way, and why; "" for nothing
 	BadBody                   string // for the gate: the first line below the block that is not; "" for none
 	Att                       string // seal.AttestAttested, AttestDiffers or AttestNone
+	Declared                  bool   // the merge's pass but for a declaration added since
 	Unsure                    bool   // the write ledger is there and is not one JSON object a line
 	SaidUnderived, SaidRepair string // the two discounts as the pass declares them, before the ledger is asked
 	Prov                      bool   // the pass is provisional

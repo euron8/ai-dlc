@@ -31,13 +31,32 @@ func mergeAdvOutAt(m mergeAdvMapped) string {
 	return m.Phys + "/" + name
 }
 
-// mergeAdvOutAttested is what the merge's newest row in the write ledger says of a pass file's bytes.
+// mergeAdvOutAttested is what the merge's newest row in the write ledger says of a pass file's bytes. mergeAdvOutDeclared says which edit it lets
+// through.
 func mergeAdvOutAttested(w base.World, state, file string) (string, *mergeAdvMainStop) {
 	rows, err := seal.ProgramRow(w, state, mergeAdvOutProgram, []string{file})
 	if err != nil {
 		return "", mergeAdvMainCannot("the program row of %s could not be read: %v", file, err)
 	}
+	if mergeAdvOutDeclared(w, rows[0]) {
+		return seal.AttestAttested, nil
+	}
 	return rows[0].Status, nil
+}
+
+// mergeAdvOutDeclared says whether a pass whose bytes differ from the merge's newest row is that merge's pass with one line added to
+// its provenance block, the `resolves_divergence:` that a stop a later pass ran past is lifted by. The record the line names is judged
+// on its own. A file that cannot be read differs.
+func mergeAdvOutDeclared(w base.World, a seal.Attest) bool {
+	if a.Status != seal.AttestDiffers || !a.HasRow {
+		return false
+	}
+	data, err := w.FS.ReadFile(a.File)
+	if err != nil {
+		return false
+	}
+	less, ok := mergeAdvDeclaredLess(data)
+	return ok && seal.Sha(less) == a.Row.SHA256
 }
 
 // mergeAdvOutPublish puts the staged snapshots beside the passes. A failure is noted, and refuses nothing.

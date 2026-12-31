@@ -17,20 +17,21 @@ type convCore struct {
 	DivergedText []string // per pass: the finding for that, "" when Diverged is false
 	DivergedLive bool     // one of them is not resolved on the record
 
-	HardUnresolved bool // a pass ran after a stamped hard block without a valid record
-	Resolved       bool // a valid record resolves the last pass
+	EarlierStop int  // the first hard block or rise a pass ran past without a valid record; -1 when there is none
+	Resolved    bool // a valid record resolves the last pass
 
-	ReopenLive bool // a pass ran on other bytes after the series closed, without a valid record
+	EarlierReopen int // the first closing pass a pass on other bytes ran past without a valid record; -1 when there is none
 
-	Releases    int  // records of this series that release it, one whose only fault is its after-state included
-	ReleaseTop  int  // the pass the latest of them resolves; -1 when there is none
-	ReleaseLast int  // the highest pass any of them resolves; -1 when there is none
-	CeilingLive bool // more releases than the ceiling, the latest of a kind no bytes can check
+	Releases    int    // records of this series that release it, one whose only fault is its after-state included
+	ReleaseTop  int    // the pass the latest of them resolves; -1 when there is none
+	ReleaseRec  string // that record
+	ReleaseLast int    // the highest pass any of them resolves; -1 when there is none
+	CeilingLive bool   // more releases than the ceiling, the latest of a kind no bytes can check
 
-	CapAny        bool    // a pass numbered 3 or more did not close the series and is not provisional
-	Era           ConvEra // the cap's era for this series; State "" when it was not asked, because CapAny is false
-	CapLive       bool    // the last pass is such a pass, in a series the era binds
-	CapUnresolved bool    // a pass ran after such a pass without a valid record
+	CapAny     bool    // a pass numbered 3 or more did not close the series and is not provisional
+	Era        ConvEra // the cap's era for this series; State "" when it was not asked, because CapAny is false
+	CapLive    bool    // the last pass is such a pass, in a series the era binds
+	EarlierCap int     // the first such pass a pass ran past without a valid record; -1 when there is none
 
 	AfterWalked   string // the first after-state failure of a record a pass followed; "" for none
 	AfterTerminal string // the first after-state failure of a record that resolves the last pass; "" for none

@@ -16,7 +16,8 @@ type lifeSeries struct {
 	Exit    int    // 0 another pass is permitted, or there is no series; 1 a stop, or no state; 2 the rule could not run
 	State   string // the state word; "" when there is none
 	GoOn    bool   // State is one of the words that permit another pass; any other word is a stop
-	Pass    string // the last pass's file, with its directory: one name stands in more than one sprint
+	Pass    string // the pass the stop is about, with its directory: one name stands in more than one sprint
+	Past    string // the pass right after Pass, when it ran past the stop at Pass; else ""
 	Outcome string // why there is no state, or why the state is not the record's own
 	Series  string // the series that was judged; "" when none is live
 	Said    string // what the lead is told of the state, or why there is none
@@ -43,17 +44,20 @@ func lifeSeriesLive(w base.World, ask operConvergeAsk) (s lifeSeries) {
 		return out
 	}
 	series, res := operConverge(w, ask)
+	pass, past := operConvergeAt(res)
 	if cut == "" && !ask.Deadline.IsZero() && !w.Now().Before(ask.Deadline) {
 		cut = "the time for this check ran out"
 	}
 	seen := operConvergeOf(series, res)
-	s = lifeSeries{Exit: seen.Exit, State: seen.State, GoOn: operConvergeGoes[seen.State], Pass: res.Values[round.ConvValuePass],
+	s = lifeSeries{Exit: seen.Exit, State: seen.State, GoOn: operConvergeGoes[seen.State], Pass: pass, Past: past,
 		Outcome: seen.Outcome, Series: series, Said: seen.Why}
 	switch what := operConvergeStops[s.State]; {
 	case s.State == lifeSeriesUnfilled:
 		if s.Said = seen.Fix; s.Said == "" {
 			s.Said = "The rule named no fix. Run `" + operAckConfirm(seen.Series) + "` and read the one it prints."
 		}
+	case s.Past != "":
+		s.Said = operConvergePastSaid(seen)
 	case what != "":
 		s.Said = operAckFill(what, "{PASS}", seen.Pass, "{STATE}", s.State, "{CONFIRM}", operAckConfirm(seen.Series))
 	}

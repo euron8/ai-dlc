@@ -1,6 +1,7 @@
 package round
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -57,7 +58,8 @@ func TestConvStatePlaceholderNamesRecord(t *testing.T) {
 	for _, c := range []struct{ line, state string }{
 		{"x-resolution-p2.md", "UNFILLED"},
 		{"<s7>/x-resolution-p2.md", "UNFILLED"},
-		{"<path to the resolution record>", "RESOLVED"},
+		// p3 ran past the hard block p2 and declares no record: that is a stop, and no record is waiting to be filled in.
+		{"<path to the resolution record>", "DIVERGENT"},
 	} {
 		s := convSceneNew(t)
 		s.pass(1, "EXIT_CONDITION_NOT_MET", 1, 0, "a")
@@ -67,5 +69,18 @@ func TestConvStatePlaceholderNamesRecord(t *testing.T) {
 		s.rec("CUT_SCOPE", 3, "c", "d")
 		s.approves(2, 3)
 		s.want(c.line, c.state)
+		if c.state == "UNFILLED" {
+			continue
+		}
+		const fix = "still holds the taught placeholder, so it names no record. Fix: write `resolves_divergence: x-resolution-p2.md` there, the record for x-adversarial-p2.md."
+		if g := s.gate(); !strings.Contains(g.failText, fix) || !strings.Contains(" "+convSceneArms(g.findings)+" ", " f ") {
+			t.Errorf("%s: the gate says %s", c.line, g.failText)
+		}
+		if err := os.Remove(s.recAt(2)); err != nil {
+			t.Fatal(err)
+		}
+		if g := s.gate(); !strings.Contains(g.failText, "Fix: write the record for x-adversarial-p2.md, its name ending `-resolution-p2.md`, and its file name there.") {
+			t.Errorf("%s, no record: the gate says %s", c.line, g.failText)
+		}
 	}
 }
