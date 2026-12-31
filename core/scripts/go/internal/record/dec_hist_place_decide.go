@@ -25,8 +25,9 @@ type DecHistPlaces struct {
 // decHistPlaced is one entry by its lines. A line has the number it has in the file, from 1.
 type decHistPlaced struct {
 	head    int
-	before  []string // the field lines: those above the first body, or up to the next entry, less decHistEarlyText
-	damaged bool     // DecHistEntry's Malformed, or a hash line that is not its text's
+	before  []string // the lines above the first body, or up to the next entry, less decHistEarlyText
+	damaged bool     // DecHistEntry's Malformed, or no hash after its count, or one that is not its text's
+	noHash  bool     // the hash is missing and nothing else is wrong: the entry is not Malformed and has its count
 }
 
 // decHistByPlace is the reading of a caller that asks by line: a line is taken whole, and no entry is left out as the
@@ -35,9 +36,9 @@ var decHistByPlace = decHistReading{decHistAsBytes.seen, func(string, string) bo
 
 // DecHistPlacesOf reads one history. A line ends at LF alone; a last line without one counts.
 //
-// An entry is damaged when the scan finds it malformed or when the hash line it carries is not that of its text. From
-// the first line of its first body to the line before the next entry's heading, every line of a damaged entry is
-// DecHistInDamaged.
+// An entry is damaged when the scan finds it malformed, when it has a body and no hash after its count, or when that
+// hash is not that of its text. Every line of a damaged entry from where its text starts (decHistTextStart, or the
+// first line of its first body where that is above) to the line before the next entry's heading is DecHistInDamaged.
 func DecHistPlacesOf(history []byte) DecHistPlaces {
 	s := decHistScanBy(decHistByPlace, nil, nil, history, nil)
 	lines := s.raw[1:] // the history is all the scan was given: its line n is the file's
@@ -58,7 +59,8 @@ func DecHistPlacesOf(history []byte) DecHistPlaces {
 			end = next
 		}
 		before := lines[at.head : end-1]
-		damaged := at.bad || decHistMisHashed(lines, before, at.bodies)
+		noHash := !at.bad && len(at.bodies) > 0 && decHistHashAfterCount(before) == ""
+		damaged := at.bad || noHash || decHistMisHashed(lines, before, at.bodies)
 		place := DecHistInSound
 		if damaged {
 			place = DecHistInDamaged
@@ -66,34 +68,66 @@ func DecHistPlacesOf(history []byte) DecHistPlaces {
 		for _, b := range at.bodies {
 			mark(b[0], b[1], place)
 		}
-		if damaged && len(at.bodies) > 0 {
-			mark(at.bodies[0][0], next-1, DecHistInDamaged)
+		if damaged {
+			from := decHistTextStart(lines, at.head, next)
+			if len(at.bodies) > 0 {
+				from = min(from, at.bodies[0][0])
+			}
+			mark(from, next-1, DecHistInDamaged)
 		}
 		if from, to := decHistEarlyText(before); to > from {
 			mark(at.head+1+from, at.head+to, place)
 			before = append(slices.Clone(before[:from]), before[to:]...)
 		}
-		p.entries = append(p.entries, decHistPlaced{head: at.head, before: before, damaged: damaged})
+		p.entries = append(p.entries, decHistPlaced{head: at.head, before: before, damaged: damaged, noHash: noHash})
 	}
 	return p
 }
 
-// decHistMisHashed says whether an entry's hash line, the first after its count that holds a value, is that of
-// neither its counted body nor that body with each line cut at a NUL. before is the entry's lines above its first
-// body. An entry with no count, no hash or no body has nothing to compare.
+// decHistTextStart is the number of the line at which the text of the entry headed at line head starts, read from its
+// shape alone: behind the run of "- " lines that stands directly behind the heading, any blank lines and then one
+// opening-fence line. An entry with no "- " line directly behind its heading starts its text there. next is the line
+// of the next entry's heading, or one past the history.
+func decHistTextStart(lines []string, head, next int) int {
+	n := head + 1
+	field := func() bool { return n < next && strings.HasPrefix(lines[n-1], "- ") }
+	if !field() {
+		return head + 1
+	}
+	for field() {
+		n++
+	}
+	for n < next && decHistBlank(lines[n-1]) {
+		n++
+	}
+	if n < next && lines[n-1] == decHistFenceOpen {
+		n++
+	}
+	return n
+}
+
+// decHistHashAfterCount is the first hash value that is not empty below the first count line, over the lines given;
+// "" for none.
+func decHistHashAfterCount(lines []string) string {
+	counted := false
+	for _, l := range lines {
+		if !counted {
+			_, counted = decHistCountOf(l)
+		} else if h, ok := strings.CutPrefix(l, decHistHash); ok && h != "" {
+			return h
+		}
+	}
+	return ""
+}
+
+// decHistMisHashed says whether an entry's hash (decHistHashAfterCount) is that of neither its counted body nor that
+// body with each line cut at a NUL. before is the entry's lines above its first body. An entry with no hash or no body
+// has nothing to compare.
 func decHistMisHashed(lines, before []string, bodies [][2]int) bool {
 	if len(bodies) == 0 {
 		return false
 	}
-	counted, sum := false, ""
-	for _, l := range before {
-		if !counted {
-			_, counted = decHistCountOf(l)
-		} else if h, ok := strings.CutPrefix(l, decHistHash); ok && h != "" {
-			sum = h
-			break
-		}
-	}
+	sum := decHistHashAfterCount(before)
 	if sum == "" {
 		return false
 	}
@@ -148,8 +182,8 @@ func (p DecHistPlaces) entryAt(n int) (e decHistPlaced, ok bool) {
 	return decHistPlaced{}, false
 }
 
-// holder is the last entry headed above line n. It holds a line of its body and, when it is damaged, a line after it or
-// one above its count that is no field line.
+// holder is the last entry headed above line n. It holds a line of its body and, when it is damaged, any line from
+// where its text starts, with a body or without one, and one above its count that is no field line.
 func (p DecHistPlaces) holder(n int) (e decHistPlaced) {
 	for _, x := range p.entries {
 		if x.head < n {

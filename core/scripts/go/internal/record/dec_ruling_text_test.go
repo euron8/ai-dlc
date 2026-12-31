@@ -105,6 +105,10 @@ func TestDecRulingAnswerText(t *testing.T) {
 		{"its question behind its text", first + decHistLineMoved(t, entry("05", decRulingTestText), question) + entry("06", "x"), own("05"), decRulingTestText, noQuestion},
 		{"a heading with no date above its hash", first + insert("## x\n", decRulingSHALine), own("05"), decRulingTestText, noHash},
 		{"another line above its hash", first + insert("### x\n", decRulingSHALine), own("05"), decRulingTestText, ""},
+		{"two hash lines, the first the text's", first + insert(decRulingSHALine+decRulingSHA("other")+"\n", "\n"+decHistFenceOpen), own("05"), decRulingTestText, ""},
+		{"two hash lines, the second the text's", first + insert(decRulingSHALine+decRulingSHA("other")+"\n", "\n"+decHistFenceOpen), own("05"), "other", mismatch},
+		{"an empty hash line", first + strings.Replace(entry("05", decRulingTestText), decRulingSHA(decRulingTestText), "", 1), own("05"), decRulingTestText, noHash},
+		{"no hash and a count one too large", first + strings.Replace(strings.Replace(entry("05", decRulingTestText), count(size), count(size+1), 1), decRulingSHALine+decRulingSHA(decRulingTestText)+"\n", "", 1), own("05"), decRulingTestText, damaged},
 	} {
 		line := decHistLineOf(t, c.hist, c.cited)
 		got := decRulingFindings(t, g, g.Answers+":"+line, c.text, "", c.hist)
@@ -174,6 +178,10 @@ func TestDecRulingRequestText(t *testing.T) {
 		{"a heading with no date above its hash", first + insert("## x\n", decRulingSHALine), decRulingTestText, noHash},
 		{"a heading with no date above its decision", first + insert("## x\n", pending), decRulingTestText, noDec},
 		{"another line above its decision", first + insert("### x\n", pending), decRulingTestText, ""},
+		{"two hash lines, the first the text's", first + insert(decRulingSHALine+decRulingSHA("other")+"\n", "\n"+decHistFenceOpen), decRulingTestText, ""},
+		{"two hash lines, the second the text's", first + insert(decRulingSHALine+decRulingSHA("other")+"\n", "\n"+decHistFenceOpen), "other", mismatch},
+		{"an empty hash line", first + strings.Replace(real, decRulingSHA(decRulingTestText), "", 1), decRulingTestText, noHash},
+		{"no hash and a count one too large", first + strings.Replace(strings.Replace(real, decHistCount+strconv.Itoa(len(decRulingTestText)), decHistCount+strconv.Itoa(len(decRulingTestText)+1), 1), decRulingSHALine+decRulingSHA(decRulingTestText)+"\n", "", 1), decRulingTestText, damaged},
 	} {
 		got := decRulingFindings(t, g, g.Requests+":"+decRulingTestHead, c.text, c.hist, "")
 		var want []string
@@ -312,7 +320,7 @@ func TestDecRulingOldPauseHookFenceAboveTheCount(t *testing.T) {
 			"unsourced: the entry '" + head + "' carries no '- Pending decision:' line (the reply answered no decision block)"},
 		{"a hash above the count alone", swap(swap(old, sha, ""), "- Session: s\n", sha+"- Session: s\n"),
 			"unsourced: the entry '" + head + "' carries no SHA256 line"},
-		{"an empty hash line", swap(old, sha, decRulingSHALine+"\n"), "unsourced: sha256(ruling) does not equal the entry's SHA256 ('" + head + "')"},
+		{"an empty hash line", swap(old, sha, decRulingSHALine+"\n"), "unsourced: the entry '" + head + "' carries no SHA256 line"},
 	} {
 		decRulingAt(t, g, c.name, g.Requests+":"+head, text, HistoryRequestsHeader+c.hist, "", c.want)
 	}

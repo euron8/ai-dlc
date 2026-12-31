@@ -27,7 +27,9 @@ func requirementsHistoryEmpty(text string) bool {
 // Block is the lines from the `## ` heading at or above line from to the line before the first heading below
 // line to. A `## ` line in the body of a sound entry is no heading (DecHistPlaces.Heads). A to past the end is the
 // end. ok is false when the lines name no block: from is no line of the file or stands above its first heading, or
-// to is before from, or the heading the block would start at is no record (UnderStray).
+// to is before from, or the heading the block would start at is no record (UnderStray). A stray section in the block,
+// from a stray line to the line before the next heading that is not stray, is left out, and one line holding a single
+// NUL stands in its place, so that no quote is matched across it.
 func (h RequirementsHistoryLines) Block(from, to int) (lines []string, ok bool) {
 	all := h.Lines()
 	start, ok := h.heading(from, to)
@@ -38,7 +40,22 @@ func (h RequirementsHistoryLines) Block(from, to int) (lines []string, ok bool) 
 	for end < len(all) && !h.places.Heads(end+1) {
 		end++
 	}
-	return all[start-1 : end], true
+	lines, out := make([]string, 0, end-start+1), false
+	for n := start; n <= end; n++ {
+		switch {
+		case h.places.Stray(n):
+			if !out {
+				lines = append(lines, "\x00")
+			}
+			out = true
+		case h.places.Heads(n):
+			out = false
+		}
+		if !out {
+			lines = append(lines, all[n-1])
+		}
+	}
+	return lines, true
 }
 
 // UnderStray says whether Block names no block because the heading at or above from is a stray one

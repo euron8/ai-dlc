@@ -375,9 +375,9 @@ func decRulingFieldLines(e decHistPlaced) []string {
 // decRulingDamaged is why a damaged entry sources nothing.
 const decRulingDamaged = "is damaged (no '- Bytes:' count, no text, a count that does not end where its text does, or a '- SHA256:' line that is not its text's): the operator gives the ruling again, and the row cites the new entry"
 
-// decRulingTaken is the refusal of a source that leads into the text of a damaged entry, its body, what follows up to
-// the next entry or its lines above the count that are no field lines: what stands there can be an entry of its own
-// that the damaged one took in, or words typed in a message.
+// decRulingTaken is the refusal of a source that leads into the text of a damaged entry, any line from where its text
+// starts to the next entry, with a body or without one, or its lines above the count that are no field lines: what
+// stands there can be an entry of its own that the damaged one took in, or words typed in a message.
 func decRulingTaken(what string, h decRulingHistory, line int, file string) []string {
 	at := h.holder(line).head
 	return []string{fmt.Sprintf("unsourced: %s stands in the text of the damaged entry '%s' at line %d of %s", what, h.Lines()[at-1], at, file)}
@@ -445,13 +445,17 @@ func decRulingJudgeRequest(g *decRulingGrammar, r *decRulingRow, src decRulingSo
 	if !found {
 		return []string{fmt.Sprintf("unsourced: no entry headed '%s' in %s", head, g.Requests)}
 	}
+	none := []string{fmt.Sprintf("unsourced: the entry '%s' carries no SHA256 line", head)}
+	if entry.noHash {
+		return none
+	}
 	if entry.damaged {
 		return []string{fmt.Sprintf("unsourced: the entry '%s' %s", head, decRulingDamaged)}
 	}
 	fields := decRulingFieldLines(entry)
-	sha, ok := decRulingLast(fields, decRulingSHALine)
-	if !ok {
-		return []string{fmt.Sprintf("unsourced: the entry '%s' carries no SHA256 line", head)}
+	sha := decHistHashAfterCount(fields)
+	if sha == "" {
+		return none
 	}
 	decision := ""
 	for _, l := range fields {
@@ -527,13 +531,17 @@ func decRulingJudgeAnswer(g *decRulingGrammar, r *decRulingRow, hist decRulingHi
 	if !found || !decRulingAnswerHeading.MatchString(hist.Lines()[n-1]) {
 		return []string{fmt.Sprintf("unsourced: line %s of %s is not an AskUserQuestion entry heading", ln, g.Answers)}
 	}
+	none := []string{fmt.Sprintf("unsourced: the entry at line %s carries no SHA256 line", ln)}
+	if entry.noHash {
+		return none
+	}
 	if entry.damaged {
 		return []string{fmt.Sprintf("unsourced: the entry at line %s %s", ln, decRulingDamaged)}
 	}
 	fields := decRulingFieldLines(entry)
-	sha, ok := decRulingLast(fields, decRulingSHALine)
-	if !ok {
-		return []string{fmt.Sprintf("unsourced: the entry at line %s carries no SHA256 line", ln)}
+	sha := decHistHashAfterCount(fields)
+	if sha == "" {
+		return none
 	}
 	var out []string
 	if decRulingSHA(r.Value[decRulingRuling]) != sha {

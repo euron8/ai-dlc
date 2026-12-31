@@ -26,6 +26,10 @@ func TestDecHistPlaces(t *testing.T) {
 	cutOff := decHistCut(t, DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- cut", Body: "one\ntwo"}), "two")
 	old := DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- /a-command\nsee\n```text\nfoo\n```", Before: []string{"- Session: s"}, Body: "b"})
 	nul := DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- nul", Body: "a\x00b"})
+	pasted := DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- pasted", Body: "- SHA256: " + decRulingSHA("b") + "\n- second point"})
+	fenced := DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- fenced", Body: "above\n```text\nbelow"})
+	typed := DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- typed", Body: "- Bytes: 1\n- SHA256: " + decRulingSHA("b")})
+	ownCount := typed[strings.Index(typed, decHistCount):strings.Index(typed, decHistHash)]
 	for _, c := range []struct{ name, text, want, entries string }{
 		{"no line", "", "", ""},
 		{"no entry", "# T\n\n## x\n- SHA256: z\n", "oooo", ""},
@@ -41,11 +45,17 @@ func TestDecHistPlaces(t *testing.T) {
 		{"no count", strings.Replace(plain, "- Bytes: 1\n", "", 1) + plain, "ooooddd" + "ooooosoo", "1+2! 8+3"},
 		{"a second body behind the first", plain + "```text\nz\n```\n" + plain, "oooooddd" + "ddd" + "ooooosoo", "1+3! 12+3"},
 		{"a hash that is not its text's", strings.Replace(plain, decRulingSHA("b"), decRulingSHA("x"), 1) + plain, "oooooddd" + "ooooosoo", "1+3! 9+3"},
-		{"no hash line", strings.Replace(plain, "- SHA256: "+decRulingSHA("b")+"\n", "", 1) + plain, "oooosoo" + "ooooosoo", "1+2 8+3"},
-		{"an empty hash line", strings.Replace(plain, decRulingSHA("b"), "", 1) + plain, "ooooosoo" + "ooooosoo", "1+3 9+3"},
+		{"no hash line", strings.Replace(plain, "- SHA256: "+decRulingSHA("b")+"\n", "", 1) + plain, "ooooddd" + "ooooosoo", "1+2! 8+3"},
+		{"an empty hash line", strings.Replace(plain, decRulingSHA("b"), "", 1) + plain, "oooooddd" + "ooooosoo", "1+3! 9+3"},
 		{"a NUL in the body, the hash of the text cut there", strings.Replace(nul, decRulingSHA("a\x00b"), decRulingSHA("a"), 1) + plain, "ooooosoo" + "ooooosoo", "1+3 9+3"},
 		{"a fence among the field lines, above the count", old + plain, "oossss" + "oooosoo" + "ooooosoo", "1+4 14+3"},
-		{"the same in a damaged entry", strings.Replace(old, "- Bytes: 1", "- Bytes: 2", 1) + plain, "oodddd" + "ooooddd" + "ooooosoo", "1+4! 14+3"},
+		{"the same in a damaged entry", strings.Replace(old, "- Bytes: 1", "- Bytes: 2", 1) + plain, "odddddddddddd" + "ooooosoo", "1+4! 14+3"},
+		{"no field line behind the heading, a message with a hash line and an altered fence", "## 2030-01-01 -- gone\n\n```txt\nwords\n- SHA256: " + decRulingSHA("b") + "\n## pasted\nship\n", "odddddd", "1+6!"},
+		{"no field line behind the heading, a message with a count and a hash behind its fence", "## 2030-01-01 -- gone\n\n```text\n## pasted\n- Bytes: 1\n- SHA256: " + decRulingSHA("b") + "\nship\n", "odddddd", "1+4!"},
+		{"an altered opening fence", strings.Replace(plain, decHistFenceOpen, "```txt", 1) + plain, "oooodddd" + "ooooosoo", "1+7! 9+3"},
+		{"no opening fence, a message of lines that look like fields", strings.Replace(pasted, decHistFenceOpen+"\n", "", 1) + pasted, "oooodddd" + "ooooossoo", "1+7! 9+3"},
+		{"an altered opening fence, a fence further down in the message", strings.Replace(fenced, decHistFenceOpen, "```txt", 1) + plain, "oooodddddd" + "ooooosoo", "1+5! 11+3"},
+		{"no count of its own, a count and a hash typed in the message", strings.Replace(typed, ownCount, "", 1) + plain, "ooodddd" + "d" + "ooooosoo", "1+6! 9+3"},
 	} {
 		p := DecHistPlacesOf([]byte(c.text))
 		got := ""
