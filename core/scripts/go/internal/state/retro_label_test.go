@@ -166,6 +166,8 @@ func TestRetroLabelText(t *testing.T) {
 	old := record.DecHistFormat(record.DecHistEntry{Heading: "2030-01-02T03:04:07Z -- /a-command\n```text\nfoo\n```",
 		Before: []string{"- Session: s"}, Body: "keep it held please\n```text\nfoo bar\n```"})
 	oldHash := strings.Replace(old, "\n- Session: s", "\n- SHA256: "+typedHash+"\n- Session: s", 1)
+	counted := entry("05", "- Bytes: 1\n- SHA256: "+typedHash)
+	uncounted := strings.Replace(counted, counted[strings.Index(counted, "- Bytes: "):strings.Index(counted, "- SHA256: ")], "", 1)
 	for _, c := range []struct{ name, hist, cited, locator, want string }{
 		{"below a pasted heading", first + typed + next, own("05"), `:@ "keep it held please"`, "backed"},
 		{"below every typed heading", first + typed + next, own("05"), `:@ "last of the words"`, "backed"},
@@ -196,7 +198,8 @@ func TestRetroLabelText(t *testing.T) {
 		{"an entry the old pause hook wrote, with a fence word above its count", first + old + next, "## 2030-01-02T03:04:07Z -- /a-command", `:@ "keep it held please"`, "backed"},
 		{"the hash of that entry", first + old + next, hash(old), " SHA256 #", "backed"},
 		{"a hash among the lines that are no field lines", first + oldHash + next, typedHash, " SHA256 #", "stale"},
-		{"an empty hash line", first + strings.Replace(headed, hash(headed), "", 1), own("05"), `:@ "keep it held please"`, "backed"},
+		{"an empty hash line", first + strings.Replace(headed, hash(headed), "", 1), own("05"), `:@ "keep it held please"`, "stale"},
+		{"a hash typed in an entry that lost its count", first + uncounted + next, typedHash, " SHA256 #", "stale"},
 	} {
 		locator := strings.Replace(c.locator, "#", c.cited, 1)
 		if strings.Contains(locator, "@") {

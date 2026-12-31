@@ -19,6 +19,23 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1578.0] - 2026-12-31
+
+### A damaged history entry is read as damaged with or without a body, and a few more cites are refused (BL-1397)
+
+A project that holds one of the following in an operator history sees a refusal it did not see before. The mend is that the operator gives the words again and the row or cite moves to the new entry. Where the entry's fences are intact, a person can correct the count and the hash instead. Other mends stand with their case below.
+
+- A `## ` line with no date, or a `- SHA256:` line, under a damaged entry with no readable opening fence. The line heads no block and backs no label. A person restores the "```text" line; the count and the hash can already be right.
+- An entry with a body and no hash value after its count. The label check and the requirements precheck now read it as damaged; the ruling judge says `carries no SHA256 line`, also for an empty hash line, where it said the hash did not equal the ruling's.
+- An entry a shell hook wrote where neither `shasum` nor `sha256sum` was on PATH: the count and body are right and the hash line is empty.
+- A hash that stands only above the count line. It is no hash of the entry.
+- The next entry's hash line, where a crash cut an entry inside its fence line or a field line after its count and the next entry runs on from it. The next heading goes back on its own line, and the words of the cut entry are given again.
+- A hand-written dated section with a `## ` line with no date below it. The section is read as a damaged entry, and a cite of that line is no record. Move the cite or change the "## " line.
+- A damaged entry with a readable opening fence and a line that does not begin "- " between its field lines. Its text starts at that line, so the entry's own `- SHA256:` line below it backs no label, and a `## ` line with no date there is no record.
+- A damaged entry that the old pause hook wrote for a command of several lines, with words between the heading and the field lines. Its own hash is no longer accepted for a label.
+
+Two more answers change. A range cite that runs past a stray `## ` line leaves the stray section out and goes on, so a true quote from a later sound entry passes and a quote from the stray section does not. The ruling judge reads the first hash value after the count, where it read the last `- SHA256:` line.
+
 ## [0.1577.0] - 2026-12-31
 
 ### Rules, plan, backlog and one Go comment say that runs wait while the lead holds the box for a push (BL-1618)

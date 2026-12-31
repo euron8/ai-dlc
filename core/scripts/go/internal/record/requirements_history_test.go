@@ -158,3 +158,53 @@ func TestRequirementsHistoryBlockOldPauseHookFenceAboveTheCount(t *testing.T) {
 		t.Errorf("Block(%d, %d) = %q %v, want the whole entry", n, n, got, ok)
 	}
 }
+
+// A range that runs past a `## ` line with no date in a damaged entry leaves that section out, a line holding one NUL
+// in its place, and goes on; the history itself is not changed.
+func TestRequirementsHistoryBlockOverStray(t *testing.T) {
+	entry := func(body string) string {
+		return DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- AskUserQuestion", Body: body})
+	}
+	damaged := func(words string) string {
+		return decHistCut(t, entry(words+"\n```\n## pasted\nstray words\n## again\nmore stray\nafter"), "after")
+	}
+	h := RequirementsHistoryOf(entry("first words") + damaged("taken in") + entry("third words") + damaged("once more") + entry("last words"))
+	whole := slices.Clone(h.Lines())
+	line := func(l string) int { return slices.Index(whole, l) + 1 }
+	var want []string
+	stray := false
+	for _, l := range whole {
+		switch {
+		case l == "## pasted":
+			want, stray = append(want, "\x00"), true
+		case strings.HasPrefix(l, "## 2030"):
+			stray = false
+		}
+		if !stray {
+			want = append(want, l)
+		}
+	}
+	got, ok := h.Block(line("first words"), line("last words"))
+	if !ok || !slices.Equal(got, want) {
+		t.Errorf("a range over two stray sections = %q %v, want %q", got, ok, want)
+	}
+	n := line("taken in")
+	got, ok = h.Block(n, line("stray words"))
+	if !ok || got[len(got)-1] != "\x00" || slices.Contains(got, "stray words") || !slices.Contains(got, "taken in") {
+		t.Errorf("a range that ends in a stray section = %q %v", got, ok)
+	}
+	if !slices.Equal(h.Lines(), whole) {
+		t.Errorf("the history was changed: %q", h.Lines())
+	}
+}
+
+// Behind the field lines of a damaged entry that opens no body, a `## ` line with no date heads no record.
+func TestRequirementsHistoryBlockNoBodyStray(t *testing.T) {
+	typed := DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- AskUserQuestion", Body: "- Bytes: 1\n- SHA256: z\n## pasted\nship it"})
+	own := typed[strings.Index(typed, decHistCount):strings.Index(typed, decHistHash)]
+	h := RequirementsHistoryOf(strings.Replace(typed, own, "", 1))
+	n := slices.Index(h.Lines(), "## pasted") + 1
+	if got, ok := h.Block(n, n); ok || !h.UnderStray(n, n) {
+		t.Errorf("Block = %q %v, UnderStray %v", got, ok, h.UnderStray(n, n))
+	}
+}
