@@ -19,9 +19,10 @@ type closeRow struct {
 	ID, Kind string
 	Entry    string // the project's own entry that defines it; "" for a core check
 	answer
-	Note   string                // what the lead or the transition recorded beside the ledger's word
-	Waiver string                // of a waived row: the waiver it stands on
-	Covers []record.GatelogCover // of a judged failure let through: the SUPPRESSED entries it stands on
+	Note     string                // what the lead or the transition recorded beside the ledger's word
+	Waiver   string                // of a waived row: the waiver it stands on
+	Covers   []record.GatelogCover // of a judged failure let through: the SUPPRESSED entries it stands on
+	Repaired bool                  // of row 2t: close answered it, its repaired checks having passed
 }
 
 // closeRows is every row of the gate as it ends: the record's rows in their order with the adjudicator's, the
@@ -42,6 +43,11 @@ func closeRows(run record.GateRun, judged map[string]closeJudged, ledger []recor
 		l, recorded := said[r.ID]
 		delete(said, r.ID)
 		switch {
+		case r.ID == checkSuppressions && len(run.Repaired) > 0:
+			// The metrics keep the evidence and nothing else of a row, so the checks stand there.
+			named := "repaired=" + strings.Join(run.Repaired, ",")
+			row.answer, row.Repaired = answer{resPass, "-", named, "answered by this close: every named check passed"}, true
+			row.Note = named
 		case r.Kind == KindJudgment:
 			j := judged[r.ID]
 			row.answer = answer{j.Verdict, "-", closeEvidenceVerdict, j.Verdict + ": " + clip(j.Evidence, 300)}
@@ -113,10 +119,13 @@ func closeLedgerWants(rows []closeRow, ledger []record.CheckpointRow) (want []cl
 	}
 	for _, own := range []bool{true, false} {
 		for _, r := range rows {
-			if own != closeAnswers(r.ID) || !own && r.Kind != KindJudgment {
+			if own != (closeAnswers(r.ID) || r.Repaired) || !own && r.Kind != KindJudgment {
 				continue
 			}
 			row := closeLedgerRow{ID: r.ID, Verdict: r.Result}
+			if r.Repaired {
+				row.Note = r.Note
+			}
 			if r.Result == resFailWaived {
 				row.Verdict, row.Note = resPass, resFailWaived+" "+r.Waiver
 			}

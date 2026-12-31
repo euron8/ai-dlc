@@ -2,6 +2,7 @@ package gate
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,6 +19,7 @@ type armsAsk struct {
 	Transcript, TranscriptDir string
 	Worktree, Review          string
 	Stories, Series           []string
+	Repaired                  []string // the checks named as repaired, each once
 }
 
 // armsRow is one row and what it came to.
@@ -37,6 +39,7 @@ type armsOutcome struct {
 	Nonce    string
 	LeadRows []string // the rows the lead owes before close, in order
 	Worklist string   // the worklist's path; "" when no row waits for the adjudicator
+	Notes    []string // what was set aside for this gate, a line each
 }
 
 // row is the row with this id.
@@ -56,7 +59,7 @@ func armsFlags(args []string) (ask armsAsk, root, refused string) {
 	one := map[string]*string{"--gate": &ask.Gate, "--sprint": &ask.Sprint, "--step": &ask.Step, "--base": &ask.Base,
 		"--sha": &ask.Sha, "--transcript": &ask.Transcript, "--transcript-dir": &ask.TranscriptDir,
 		"--worktree": &ask.Worktree, "--review": &ask.Review, "--root": &root}
-	many := map[string]*[]string{"--story": &ask.Stories, "--series": &ask.Series}
+	many := map[string]*[]string{"--story": &ask.Stories, "--series": &ask.Series, armsRepairedFlag: &ask.Repaired}
 	seen := map[string]bool{}
 	for i := 0; i < len(args); i += 2 {
 		name := args[i]
@@ -65,7 +68,9 @@ func armsFlags(args []string) (ask armsAsk, root, refused string) {
 		}
 		value := args[i+1]
 		if to, ok := many[name]; ok && value != "" {
-			*to = append(*to, value)
+			if name != armsRepairedFlag || !slices.Contains(*to, value) {
+				*to = append(*to, value)
+			}
 			continue
 		}
 		to, ok := one[name]
@@ -224,6 +229,7 @@ func armsLines(gate string, o armsOutcome, rerun string) (lines []string) {
 		lines = append(lines, oneLine(fmt.Sprintf("%s%s %s examined=%s evidence=%s %s", record.LookGateResult, r.ID, r.Result, r.Examined, r.Evidence, r.Message)))
 	}
 	lines = append(lines, armsReused(o)...)
+	lines = append(lines, o.Notes...)
 	tally := fmt.Sprintf("pass=%d fail=%d skip=%d pending=%d", armsCount(o.Rows, resPass), armsCount(o.Rows, resFail),
 		armsCount(o.Rows, resSkip), armsCount(o.Rows, resPending))
 	if o.Exit != 0 {

@@ -19,6 +19,17 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1565.0] - 2026-12-30
+
+### A check that was repaired after its suppression ran out can be recorded as passing (BL-819)
+
+- `gate arms` takes `--repaired <check id>`, once for each repaired check, at the planning, story, sprint-review, retro and bug-investigation gates. Until now an expired suppression over a check still recorded failing refused the gate, so the repair could be recorded only under a fresh suppression.
+- The flag takes a core check that an adjudicator judges at the gate, and whose suppression has expired. Anything else is refused with exit 2 and nothing written. Implementation gate 3 does not take it.
+- A check named by `--repaired` is never carried from an earlier pass; an adjudicator judges it at this gate.
+- Row `2t` then reads `PENDING`. `gate close` answers it `PASS`, and its evidence names the repaired checks, only when the verdict reads `PASS` for each of them on evidence that does not open with `SKIPPED:`. Otherwise it writes nothing and prints what to run, with a `<name>` slot for each flag the gate needs and the close does not know; `--series` is written once for every series of the first run.
+- The gate adjudicator now opens the evidence of every self-skipped check with `SKIPPED:`.
+- A gate that was open before the update closes as before.
+
 ## [0.1564.0] - 2026-12-30
 
 ### A damaged operator history no longer releases, or hides an answer, where the damage can be seen (BL-1378)

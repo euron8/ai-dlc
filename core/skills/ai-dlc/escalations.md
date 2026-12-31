@@ -354,8 +354,11 @@ that Check 26 adopted under a `SUPPRESSED` entry, `pending.md` must still hold a
 entry was deleted, archived or rewritten under another status, Check 2t fails and
 names the check, and the archive when it holds the entry. The lead restores the
 entry or moves it back. That clears the FAIL only while the entry is within its
-lifetime; past it, the lead files a NEW entry on fresh authorization, for a
-repaired check too.
+lifetime; past it, the lead files a NEW entry on fresh authorization.
+
+A repaired check that `gate arms --repaired` takes is named to it, with its restored entry left `SUPPRESSED`.
+
+Past its lifetime, any other check needs the new entry, repaired or not.
 
 **A suppression is not extended in place.** The gate that lets a failure through under a
 `SUPPRESSED` entry, by suppression or by waiver, records the entry's heading, lifetime and

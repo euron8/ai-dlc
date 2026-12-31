@@ -679,3 +679,20 @@ func TestAdjudSubjectWent(t *testing.T) {
 		t.Errorf("a file that went while the directory was read: %v %v", files, err)
 	}
 }
+
+// A check `gate arms --repaired` named is judged afresh: a PASS from before the failing row clears nothing.
+func TestAdjudCarryRepaired(t *testing.T) {
+	a := newAdjudTree(t)
+	a.judged()
+	a.armed(adjudNow, `"stories":[]`, `"stories":[],"repaired":["5"]`)
+	a.want(a.run("subjects", "planning", adjudNow), 0, "recorded")
+	a.plans("ADJUDICATE 3 CARRY-REFUSED-CHECK\nADJUDICATE 5 CARRY-REPAIRED\nCARRY 6 " + adjudPrior + "\nADJUDICATE 7 NOT-DECLARED\nUNCARRIED-COUNT 3\n")
+
+	for _, bad := range []string{`null`, `"5"`, `[""]`, `[5]`} {
+		b := newAdjudTree(t)
+		b.judged()
+		b.armed(adjudNow, `"stories":[]`, `"stories":[],"repaired":`+bad)
+		b.want(b.run("subjects", "planning", adjudNow), 0, "recorded")
+		b.want(b.run("carry-plan", "planning", adjudNow), 2, "CARRY-REPAIRED-UNREADABLE")
+	}
+}

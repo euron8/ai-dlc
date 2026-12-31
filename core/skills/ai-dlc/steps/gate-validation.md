@@ -226,6 +226,8 @@ A verdict is valid ONLY for the dispatch that produced it. A re-dispatch takes a
 **Carrying a PASS at a non-implementation gate.** Right after `scripts/ai-dlc/go/ai-dlc gate arms`, at every nonce, run `scripts/ai-dlc/go/ai-dlc check adjudication subjects <gate_type> <gate_nonce>`. On a re-adjudication run `scripts/ai-dlc/go/ai-dlc check adjudication carry-plan <gate_type> <gate_nonce>`: its `CARRY` lines name the checks whose prior PASS stands, its `ADJUDICATE` lines the checks to dispatch (`CARRY none` means every check), and its `UNCARRIED-COUNT` the number to size the shard count N from. Dispatch only the uncarried checks, as `shard: <i>/<N>` parts per `_gate-procedures.md` "Gate-adjudication dispatch" (its shard paragraph), `1/1` included; never one unsharded adjudicator when a carry exists. Check 3 is never carried. A refusal from `subjects` or `carry-plan`, or a missing record, means carry nothing and dispatch every check, its shard commands unchanged, `--nonce` included, as `gate-adjudicator.md` runs them; a CARRY-UNATTESTED refusal is acted on with that refusal's own remedy; the close re-hashes each carried subject, so a remediation that edits a root file takes a fresh nonce (`scripts/ai-dlc/go/ai-dlc gate arms`).
 H1/H2 stay with the lead — a self-test is never escalated into the mechanism it polices.
 
+A check named by `--repaired` is never carried.
+
 ### 1. Validation cycle complete?
 <!-- CHECK_LOADED: 1 -->
 
@@ -343,6 +345,12 @@ Two arms, either satisfies (dual-arm OR):
 - **Second, the suppression lifetimes.** Check 2t decided them at gate entry, before the adjudicator was
   dispatched; do not run the script again. Row `2t` of the same ledger holds the result, except at implementation
   gate 3, where `scripts/ai-dlc/go/ai-dlc gate transition` ran the script before the nonce and the ledger has no row `2t`.
+
+  At a gate opened with `gate arms --repaired`, Check 2t is answered at `gate close` and the ledger has no row `2t`.
+
+  The run record `_bmad-output/gate-run/<gate_nonce>.json` lists the repaired checks under `repaired`.
+
+  Do not run the script there either.
 
   `RESOLVED` and `OVERRIDDEN` close a QUESTION and name no check, so an operator's
   one-time permission to proceed past a failing check has no target and no expiry.
@@ -537,6 +545,8 @@ the gate before any adjudicator is dispatched, and its `REMEDY` line names each 
 entry. Check 2's suppression-lifetime text says what the script judges. This check carries no adjudicator
 verdict.
 
+At a gate opened with `gate arms --repaired`, row `2t` reads `PENDING` until `gate close` answers it.
+
 At implementation gate 3 no row of the table carries this check: `scripts/ai-dlc/go/ai-dlc gate transition` runs the same script before the arms,
 and a FAIL there prints `REFUSED check-2`.
 
@@ -545,15 +555,36 @@ Clear a FAIL by the cure its cause calls for, then re-run the arms:
 1. **An expired suppression.** File a NEW `SUPPRESSED` entry in `pending.md` for the same `[catalog] check`, on a
    fresh operator turn or timed decision with a different timestamp. The prior citation may not be re-cited.
 2. **A failure that can be repaired.** Fix the underlying failure. The script reads the check's last recorded
-   verdict, so the FAIL stands until a gate records the check not failing: file the entry of cure 1 as well, to
-   cover the gate that records it.
+   verdict, so the FAIL stands until a gate records the check not failing.
+
+   Where the suppression is past its lifetime and the check is a core check that an adjudicator judges at the gate, run `gate arms` again with `--repaired <check id>`, once for each repaired check.
+
+   Row `2t` then reads `PENDING`, and `gate close` answers it `PASS` once the verdict reads `PASS` for every named check.
+
+   A named check whose evidence starts `SKIPPED:` also stops the close, whatever its verdict reads.
+
+   `--repaired` does not take a script check, a lead check or a project's own check.
+
+   Implementation gate 3 does not take it.
+
+   A gate that does not load the check cannot record it.
+
+   A gate that fails elsewhere writes no metrics, so a new entry by cure 1 is still needed there.
+
+   Leave the expired entry `SUPPRESSED` until the gate closes.
+
+   In every other case, file the entry of cure 1 as well, to cover the gate that records the repair.
 3. **A malformed entry.** Correct the entry the `REMEDY` line names: its status, its `**Suppresses:**` target, its
    `**Expires after:**` count of 1 to 3, or its authorization line and timestamp. A `RESOLVED` or `OVERRIDDEN`
    entry that names a failing check becomes a `SUPPRESSED` entry carrying those fields.
 4. **A removed suppression.** The `REMEDY` line names a check whose last recorded `FAIL` passed under a `SUPPRESSED`
    entry that `pending.md` no longer holds. The lead restores that entry, moving it back when the FAIL names the
    archive. This clears the FAIL only while the entry is within its lifetime; past it, the lead files the NEW entry of
-   cure 1, on the fresh authorization cure 1 requires, for a repaired check too.
+   cure 1, on the fresh authorization cure 1 requires.
+
+   A repaired check that `--repaired` of cure 2 takes is named to it, with its restored entry left `SUPPRESSED`.
+
+   Past its lifetime, any other check needs the new entry of cure 1, repaired or not.
 5. **A suppression that was changed.** Write back what the finding names: the lifetime, the authorization time or the
    status. For more time, file a NEW entry by cure 1, under a heading of its own.
 
