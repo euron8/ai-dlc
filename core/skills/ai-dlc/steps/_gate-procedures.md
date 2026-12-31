@@ -1078,12 +1078,37 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    the records. Past the first, the newest one must declare `CUT_SCOPE` or `REVERT_REPAIR` —
    the two kinds whose claim is checked against the reviewed text in the table above. A second
    `CHANGE_APPROACH` or `RESTART_CYCLE` is the cycle trying again at the same size, nothing
-   can check the claim, and the hooks deny every dispatch until the kind changes.
+   can check the claim, and the hooks deny every dispatch until the kind changes and the record counts as made or
+   still to come.
 
    The block lifts on the same pass the moment it does — it never denies the verification pass
    a record was written to authorize — and it does not apply once the series stamps
    `EXIT_CONDITION_MET`. If a document genuinely needs more, file the raise of
    `AI_DLC_RESOLUTION_CEILING` as a timed pending decision.
+
+   **The newest release is a record for the newest pass that has a counted one, and past the first release it must also be MADE.**
+   Of two records for that pass, one that was made is taken. A record for an earlier pass never stands in for one that
+   was not made. Every counted record stays counted.
+   - For the last pass, every file `artifact_sha_after` names is on disk with that sha256, no file the
+     pass reviewed is left out while it is still there, and at least one file differs from what the pass reviewed. A
+     `CUT_SCOPE` shown by its byte counts also has fewer bytes on disk than the pass reviewed. `REVERT_REPAIR` for the
+     last pass is not held against the disk.
+   - For an earlier pass, of any kind, `artifact_sha_after` is the `artifact_sha` of the pass right after it, whether that
+     pass declares the record or not. For a kind other than `REVERT_REPAIR` that pass also reviewed other bytes than the
+     resolved one, and for a `CUT_SCOPE` shown by its byte counts fewer. A next pass that names no sha is not compared.
+   - A file that cannot be found or read counts as not made. A listed story is looked for in the sprint's
+     stories directory; any other artifact by the `artifact:` of the pass, then by the record's own.
+     Correct `artifact:` in the record when the stop says so. A file of the requirements subject that the subject
+     manifest no longer lists cannot be looked for, and is not taken as gone.
+   - A record that is refused and still counted as a release counts as not made, `REVERT_REPAIR` too, such as one refused
+     for how a line is written, a cut whose snapshot file holds other bytes than those it is named for, a cut that leaves
+     out of `artifact_sha_after` a reviewed file which is still on disk and still holds the quoted span, or one whose
+     `timed_decision:` another record may already cite. Make the fix the stop prints.
+
+   **`PENDING` lifts this stop before the change is made.** On a `CHANGE_APPROACH` or `CUT_SCOPE` record for the
+   last pass it says that the repair is still to come, so a `CUT_SCOPE` record with `PENDING` in its after fields lets the
+   cut be dispatched. A filled value is held against the disk, as above. A `CHANGE_APPROACH` past the ceiling stays
+   stopped, filled in or not.
 
    **`EXIT_CONDITION_MET` IS A FREEZE POINT, AND THE CYCLE IS ORDERED.** Rule 8's intensity
    arrow is a sequence — Party Mode → Advanced Elicitation → Adversarial Review — so

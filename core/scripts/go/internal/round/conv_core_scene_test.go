@@ -130,6 +130,14 @@ func (s *convScene) rec(kind string, n int, from, to string, more ...string) {
 	s.put(s.recAt(n), convSceneRecord(kind, n, from, to, more...))
 }
 
+// cut writes a cut for pass n, reviewed at one made-up sha, that was made: the record names the artifact as it is on disk.
+func (s *convScene) cut(n int, from string, more ...string) {
+	s.t.Helper()
+	const left = "what is left of the plan\n"
+	s.put(s.w.Root+"/docs/plan.md", left)
+	s.rec("CUT_SCOPE", n, from, "", append([]string{"artifact: docs/plan.md", "artifact_sha_after: " + convSha([]byte(left))}, more...)...)
+}
+
 type convSceneJSON map[string]any
 
 // typed is an operator message at a time.

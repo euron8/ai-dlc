@@ -60,6 +60,7 @@ func (r *convRun) convJudgeAll() error {
 			return err
 		}
 	}
+	r.convCeiling()
 	if r.full() {
 		// An after-state failure no finding above names is said here, once.
 		for _, m := range c.after {
@@ -275,7 +276,6 @@ func (r *convRun) convReleases() error {
 	if err != nil {
 		return err
 	}
-	kind, latest := "", ""
 	for _, rec := range recs {
 		if convRecordUnusable(rec) != "" {
 			r.convUnusable("I", rec, -1)
@@ -301,17 +301,48 @@ func (r *convRun) convReleases() error {
 		if at > c.ReleaseLast {
 			c.ReleaseLast = at
 		}
-		// A record refused though a looser reading takes it is never the one that shows a release bytes can check.
-		if at > c.ReleaseTop && (!a.Odd || convUnchecked(a.Kind)) {
-			c.ReleaseTop, c.ReleaseRec, kind, latest = at, rec, a.Kind, rec
-		}
-	}
-	if ceiling, ok := convReleaseCeiling(r.w); ok && convCeilingHit(c.Releases, ceiling, kind, r.passes[r.convLast()].Verdict) {
-		c.CeilingLive = true
-		r.fail("I", latest, fmt.Sprintf("this series was released %d times, over the ceiling of %s, and the latest release, for %s, declares %s, which no bytes can check. Fix: resolve it again as CUT_SCOPE, where the bytes fall or `scope_delta:` quotes %d or more removed bytes, or as REVERT_REPAIR, back to bytes an earlier pass reviewed.",
-			c.Releases, ceiling, convBase(r.passes[c.ReleaseTop].File), kind, convCutSpanFloor))
+		c.counted = append(c.counted, convRelease{rec, at, a})
 	}
 	return nil
+}
+
+// convCeiling judges the newest release. It comes last: what the other arms found of the last pass's record says whether its after-state
+// is theirs to report.
+func (r *convRun) convCeiling() {
+	c, newest := &r.core, convNewest(r.core.counted)
+	if len(newest) == 0 {
+		return
+	}
+	one, why, fix := newest[0], "", ""
+	ceiling, ok := convReleaseCeiling(r.w)
+	over := ok && convCeilingOver(c.Releases, ceiling, r.passes[r.convLast()].Verdict)
+	if over {
+		why, fix = r.convMade(one)
+		for _, other := range newest[1:] {
+			if why == "" {
+				break
+			}
+			if still, _ := r.convMade(other); still == "" {
+				one, why = other, ""
+			}
+		}
+	}
+	c.ReleaseTop, c.ReleaseRec = one.At, one.Rec
+	switch kind := one.A.Kind; {
+	case !over:
+	case convUnchecked(kind):
+		c.CeilingLive = true
+		r.fail("I", one.Rec, fmt.Sprintf("this series was released %d times, over the ceiling of %s, and the latest release, for %s, declares %s, which no bytes can check. Fix: resolve it again as CUT_SCOPE, where the bytes fall or `scope_delta:` quotes %d or more removed bytes, or as REVERT_REPAIR, back to bytes an earlier pass reviewed.",
+			c.Releases, ceiling, convBase(r.passes[c.ReleaseTop].File), kind, convCutSpanFloor))
+	case why != "":
+		c.CeilingLive = true
+		pass, next := convBase(r.passes[one.At].File), ""
+		if one.At < r.convLast() {
+			next = convBase(r.passes[one.At+1].File)
+		}
+		r.fail("I", one.Rec, fmt.Sprintf("this series was released %d times, over the ceiling of %s, and the latest release, %s for %s, declares %s, which does not count: %s. Fix: %s.",
+			c.Releases, ceiling, convBase(one.Rec), pass, kind, strings.TrimSuffix(why, "."), convOr(fix, convMadeFix(kind, pass, next, convBase(r.passes[r.convLast()].File)))))
+	}
 }
 
 func (r *convRun) convReopened() error {

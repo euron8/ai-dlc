@@ -709,7 +709,7 @@ var operConvergeStops = map[string]string{
 	round.ConvStateDivergent: `~{PASS}~ stamps ~verdict: DIVERGENT_HARD_BLOCK~ -- it found CRITICALs in scope a previous pass had ALREADY cleared. Those are defects the REPAIR injected. The next pass finds the next wave.`,
 	round.ConvStateReopened:  `This series had CLOSED with ~EXIT_CONDITION_MET~, and a pass after that ` + operConvergeReopened,
 	round.ConvStateStalled:   `The cycle has held a blocking MAJOR count above ~MAJOR_EXIT_CEILING~, at no more than ~CRITICAL_EXIT_CEILING~ CRITICAL, without reducing it across more than ~STALL_THRESHOLD~ consecutive passes (through ~{PASS}~). It is neither converging nor diverging -- it is STALLED. Each repair rewrites the prose around a claim nobody verified; the next pass falsifies the rewrite with one more counterexample.`,
-	round.ConvStateCeiling:   `This series has taken the sanctioned resolution exit more times than ~RESOLUTION_CEILING~ allows without converging (through ~{PASS}~), and its newest record declares an UNANCHORED kind -- ~CHANGE_APPROACH~ or ~RESTART_CYCLE~, which no byte-level predicate can check. The cycle is not being stopped too late; it is being RELEASED too cheaply. Another record of either unanchored kind does NOT lift this: re-adjudicate to ~CUT_SCOPE~ (the artifact shrinks, or scope_delta quotes a removed span of reviewed bytes this checkout still holds) or ~REVERT_REPAIR~ (~artifact_sha_after~ must match bytes an earlier pass notarized).`,
+	round.ConvStateCeiling:   `This series has taken the sanctioned resolution exit more times than ~RESOLUTION_CEILING~ allows without converging (through ~{PASS}~), and its newest record does not count. Either it declares an UNANCHORED kind -- ~CHANGE_APPROACH~ or ~RESTART_CYCLE~, which no byte-level predicate can check -- or the change it records is NOT THERE: the files it says the artifact became are not the ones on disk, or cannot be found or read -- or the record is refused as it is written. ~{CONFIRM}~ prints which of these it is, and the fix, on its I line. The cycle is not being stopped too late; it is being RELEASED too cheaply. Another record of either unanchored kind does NOT lift this: re-adjudicate to ~CUT_SCOPE~ (the artifact shrinks, or scope_delta quotes a removed span of reviewed bytes this checkout still holds) or ~REVERT_REPAIR~ (~artifact_sha_after~ must match bytes an earlier pass notarized). A cut that was not made does not count: it counts once the artifact on disk is what the record says, or while both after fields read PENDING, which lets the cut be dispatched. Where the record is there already and only its change is not, mend it as the I line says and write no second one.`,
 	round.ConvStateCapped:    `The series is CAPPED at p3: ~{PASS}~ is pass 3 or later and does not stamp ~EXIT_CONDITION_MET~. A series is bounded at p3; another repair-and-review pass is not the remedy. Adjudicate on a timed DECISION PENDING block (step 2 below), write ~s<N>/<artifact>-resolution-p<M>.md~ resolving the capped pass (~CUT_SCOPE~, ~REVERT_REPAIR~, or ~CHANGE_APPROACH~ for a ruled repair-once-more, which ~RESOLUTION_CEILING~ counts), and have the next pass declare it in ~resolves_divergence:~.`,
 }
 
@@ -720,7 +720,7 @@ var operConvergePast = map[string]struct{ what, ask, log string }{
 	round.ConvStateDivergent: {`~{PASS}~ stopped the series: it stamps ~verdict: DIVERGENT_HARD_BLOCK~, or it reports more CRITICALs than the pass before it in scope that pass had ALREADY reviewed.`, operConvergeAskKinds, operConvergePastLog},
 	round.ConvStateReopened:  {`~{PASS}~ CLOSED this series with ~EXIT_CONDITION_MET~, and ~{LATER}~ ` + operConvergeReopened, operConvergeAskReopen, operConvergePastLog},
 	round.ConvStateCapped:    {`~{PASS}~ CAPPED the series: it is pass 3 or later and does not stamp ~EXIT_CONDITION_MET~.`, operConvergeAskKinds, operConvergePastLog},
-	round.ConvStateCeiling: {`This series was released more often than ~RESOLUTION_CEILING~ allows without closing. Its newest release is ~{RECORD}~, for ~{PASS}~, by ~CHANGE_APPROACH~ or ~RESTART_CYCLE~, which no bytes can check.`, "",
+	round.ConvStateCeiling: {`This series was released more often than ~RESOLUTION_CEILING~ allows without closing. Its newest release is ~{RECORD}~, for ~{PASS}~, and it does not count: it is by ~CHANGE_APPROACH~ or ~RESTART_CYCLE~, which no bytes can check, or the change it records is not what ~{LATER}~ read, or it is refused as it is written. ~{CONFIRM}~ prints which, on its I line.`, "",
 		"released more often than the ceiling allows, the newest release for a pass a later one ran past"},
 }
 
@@ -828,8 +828,9 @@ came back to bytes a pass before ~{PASS}~ had reviewed. ELSE TAKE B.
 A. RESOLVE THAT RELEASE AGAIN. Ask the operator, in the text of the reply, with one option line per kind that fits
    and one badged ~(Recommended)~, end the turn, and wait for an answer typed in 12 characters or more. Then
    write in ~{RECORD}~ the kind, ~CUT_SCOPE~ (its ~scope_delta:~ quotes the lost bytes) or
-   ~REVERT_REPAIR~, and the answer as ~operator_authorization:~, with no ~timed_decision:~. Leave ~{LATER}~ as
-   it is, and go to CONFIRM.
+   ~REVERT_REPAIR~, as ~artifact_sha_after~ the ~artifact_sha~ of ~{LATER}~, as ~artifact_bytes_after~ the byte
+   count of what it reviewed, and the answer as ~operator_authorization:~, with no ~timed_decision:~. Leave
+   ~{LATER}~ as it is, and go to CONFIRM.
 
 B. CUT OR REVERT NOW, after ~{LAST}~:
    1. DECIDE. Put it as a TIMED decision (rule-bodies/rule-11.md, the timed route) whose DECISION PENDING block names

@@ -66,7 +66,7 @@ func TestConvStatePlaceholderNamesRecord(t *testing.T) {
 		s.pass(2, "DIVERGENT_HARD_BLOCK", 2, 0, "b")
 		s.rec("CUT_SCOPE", 2, "b", "e")
 		s.pass(3, "DIVERGENT_HARD_BLOCK", 1, 0, "c", "resolves_divergence: "+c.line)
-		s.rec("CUT_SCOPE", 3, "c", "d")
+		s.cut(3, "c")
 		s.approves(2, 3)
 		s.want(c.line, c.state)
 		if c.state == "UNFILLED" {

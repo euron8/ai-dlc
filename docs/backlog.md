@@ -4574,6 +4574,20 @@ verify: manual
 
 ## BL-1622 — a release recorded for the last pass of a review series is not compared with the artifact on disk
 
+**PARTIAL (v0.1579.0).** batch 286. Over the ceiling, with the last pass not `EXIT_CONDITION_MET`, `convCeiling` (`conv_arms_series.go`, `conv_made.go`, `conv_made_decide.go`) takes the records for the newest pass that has a counted one and prefers one that was made. An older release never stands in for it, and every record counted before is still counted.
+
+- A record for the last pass is held against the disk: every file `artifact_sha_after` names has that raw sha, no reviewed file is left out while it is there, at least one differs from what the pass reviewed, and a `CUT_SCOPE` shown by its counts has fewer bytes. A file that cannot be found or read counts as not made, and the finding says to correct `artifact:` in the record; for a requirements subject file that its manifest no longer lists it says to put that line back into the manifest.
+- A record for an earlier pass, of any kind, is held against the sha the next pass reviewed, declared or not. For a kind other than `REVERT_REPAIR` those bytes also differ from the resolved pass's, and a `CUT_SCOPE` shown by its counts fell.
+- `PENDING` in the after fields of a `CHANGE_APPROACH` or `CUT_SCOPE` record for the last pass means the repair is to come. On `CUT_SCOPE` it lifts `CEILING` before the cut is made; `_gate-procedures.md` says so.
+- A record that is refused and still counted as a release (such as for a stray byte, a blank `scope_delta:`, options that only a loose reading takes for two, a cut whose snapshot file holds other bytes, a cut that leaves out of `artifact_sha_after` a reviewed file which is still on disk and still holds the quoted span, a decision another record may already cite) counts as not made, whatever its kind.
+- `CHANGE_APPROACH` and `RESTART_CYCLE` stop at `CEILING` whether the change was made or not.
+
+OPEN:
+
+1. Below the ceiling a `CUT_SCOPE` for the last pass that was not made still resolves its F, C, E or M stop.
+2. A `REVERT_REPAIR` for the last pass is not compared, over the ceiling either: the exit the stop prints writes the record before the restore is dispatched, `REVERT_REPAIR` takes no `PENDING`, and the lead may not repair the artifact itself. Once a next pass is there it is compared with what that pass reviewed.
+3. A record for an earlier pass whose next pass names no `artifact_sha` is not compared. Such a pass is correct older data: `core/schemas/provenance-block.json` marks the field `required: false` and `required_for_verdict: false`, and `convReopens` takes such a pass as not comparable, not as wrong.
+
 **DEFECT.** Filed 2026-12-31 (batch 286, cluster HARDBLOCK). Owner: `core/scripts/go/internal/round/conv_arms_series.go` (`convReleases`, `convWalked`).
 
 Goal: a cut or a revert that was never made does not lift `CEILING`. One done condition: a release recorded for the last pass is compared with the artifact on disk, and one whose `artifact_sha_after` is not the artifact's does not count as the newest release; and the rule says what `PENDING` in the after fields of a record for the last pass means, whether it lifts `CEILING` before the change is made or not.

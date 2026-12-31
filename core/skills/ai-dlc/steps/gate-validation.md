@@ -2495,7 +2495,8 @@ claim is checked against the bytes — `CUT_SCOPE` (the artifact shrinks, or `sc
 `REVERT_REPAIR` (`artifact_sha_after` must match a sha an earlier pass notarized).
 `CHANGE_APPROACH` and `RESTART_CYCLE` cannot be anchored arithmetically, as arm F5 says of
 them, so a second one of those is the cycle trying again at the same size. The block lifts
-on the same pass the moment the kind changes — it never denies the verification pass a
+on the same pass the moment the kind changes and the record counts as made or still to come
+(`steps/_gate-procedures.md` § *Divergence resolution dispatch*) — it never denies the verification pass a
 record was written to authorize — and it is suppressed entirely once the series stamps
 `EXIT_CONDITION_MET`, so no converged cycle fails a gate retroactively. Operator override:
 `AI_DLC_RESOLUTION_CEILING`.

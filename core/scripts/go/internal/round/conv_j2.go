@@ -144,6 +144,30 @@ func convJ2Looked(n convJ2Noted) bool {
 	return n.Stem != "" && !strings.Contains(n.Stem, "/") && convJ2IsSha(n.Sha)
 }
 
+// convStoriesOf is the stories directory of the sprint a pass stands in, where the schema declares it. placed says the pass stands in a
+// sprint directory.
+func (r *convRun) convStoriesOf(file string) (stories string, placed bool, err error) {
+	// The sprint is taken from the directory's last name. The path is read as spelled, so that a link on the way keeps
+	// the names above it; where that names no sprint directory, the path with its links resolved is read.
+	dir, err := convSpelledDir(r.w, file)
+	if err != nil {
+		return "", false, err
+	}
+	if !convKSprint.MatchString(convBase(dir)) {
+		dirs, err := convDirBoth(r.w, file)
+		if err != nil {
+			return "", false, fmt.Errorf("the directory of %s cannot be resolved: %w", file, err)
+		}
+		if dir = convEither(dirs, convKSprint.MatchString); dir == "" {
+			dir = dirs[1]
+		}
+	}
+	if stories, err = mergeAdvStoriesDir(r.w, dir, mergeAdvStories); err != nil {
+		return "", false, fmt.Errorf("the stories %s lists cannot be read: %w", convBase(file), err)
+	}
+	return stories, convKSprint.MatchString(convBase(dir)), nil
+}
+
 // convJ2Listing judges each story of a list against its file under the stories directory of the pass's sprint.
 func (r *convRun) convJ2Listing(last convPass, noted []convJ2Noted) *base.Result {
 	name := convBase(last.File)
@@ -151,27 +175,10 @@ func (r *convRun) convJ2Listing(last convPass, noted []convJ2Noted) *base.Result
 	stories := ""
 	placed := false
 	if slices.ContainsFunc(noted, convJ2Looked) {
-		// The sprint is taken from the directory's last name. The path is read as spelled, so that a link on the way keeps
-		// the names above it; where that names no sprint directory, the path with its links resolved is read.
-		dir, err := convSpelledDir(r.w, last.File)
-		if err != nil {
+		var err error
+		if stories, placed, err = r.convStoriesOf(last.File); err != nil {
 			return r.convHFault("%v", err)
 		}
-		if !convKSprint.MatchString(convBase(dir)) {
-			dirs, err := convDirBoth(r.w, last.File)
-			if err != nil {
-				return r.convHFault("the directory of %s cannot be resolved: %v", last.File, err)
-			}
-			if dir = convEither(dirs, convKSprint.MatchString); dir == "" {
-				dir = dirs[1]
-			}
-		}
-		placed = convKSprint.MatchString(convBase(dir))
-		at, err := mergeAdvStoriesDir(r.w, dir, mergeAdvStories)
-		if err != nil {
-			return r.convHFault("the stories %s lists cannot be read: %v", name, err)
-		}
-		stories = at
 	}
 	for _, n := range noted {
 		if !convJ2Looked(n) {
