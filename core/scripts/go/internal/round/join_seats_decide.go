@@ -523,7 +523,7 @@ func joinSeatSkipUndatable(step string, seats int) string {
 }
 
 func joinSeatSkipNone(step, seatDir string) string {
-	return "SEAT-ROWS: SKIP no-sharded-seats " + step + " -- " + seatDir + " holds no sharded seat file of that step (an unsharded round has no per-seat spawn row)"
+	return "SEAT-ROWS: SKIP no-sharded-seats " + step + " -- " + seatDir + " holds no sharded seat file of that step (an unsharded round has no per-seat spawn row; gate row 20a checks its seat files)"
 }
 
 func joinSeatRefuseNoLedger(ledger string) string {

@@ -41,7 +41,7 @@ func (a pullApprovalAnswer) line() string {
 		return "MERGE-PREAPPROVED form=" + a.Form + " source=" + a.Source
 	}
 	// A reason may carry a path or a heading, and the answer stays one line.
-	return "MERGE-NOT-PREAPPROVED " + strings.NewReplacer("\n", " ", "\r", " ").Replace(a.Reason)
+	return "MERGE-NOT-PREAPPROVED " + base.ShownName(strings.NewReplacer("\n", " ", "\r", " ").Replace(a.Reason))
 }
 
 func pullApprovalNo(reason string) pullApprovalAnswer {

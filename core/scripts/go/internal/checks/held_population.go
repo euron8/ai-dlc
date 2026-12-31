@@ -49,7 +49,7 @@ func heldPopulate(w base.World, path string) (res base.Result, printed string, e
 	var ruled []string
 	unruled := 0
 	for _, m := range members {
-		label, is := m.ID+" (-)", false
+		label, is := base.ShownName(m.ID)+" (-)", false
 		if m.Story >= 0 {
 			label = stories[m.Story].label()
 			if is, err = heldRuled(w, rulings, stories, m); err != nil {
@@ -136,9 +136,9 @@ func heldReleased(w base.World, id, key string) bool {
 	case res.Exit == 0 && res.Values["outcome"] == record.DecReleased:
 		return true
 	case res.Exit == 1:
-		fmt.Fprintf(w.Stderr, "timed decision %s does not release HOLD %s: %s\n", id, key, line)
+		checksSay(w.Stderr, "timed decision %s does not release HOLD %s: %s", id, key, line)
 	default:
-		fmt.Fprintf(w.Stderr, "timed decision %s could not be verified for HOLD %s: %s\n", id, key, line)
+		checksSay(w.Stderr, "timed decision %s could not be verified for HOLD %s: %s", id, key, line)
 	}
 	return false
 }

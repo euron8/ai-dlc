@@ -65,7 +65,8 @@ func OwnGitDir(w World, root string) (string, error) {
 // GitSaid is why a git call failed, to end a sentence with.
 func GitSaid(out Out) string {
 	if out.Err != nil {
-		return ": " + out.Err.Error()
+		first, _, _ := strings.Cut(TrimSpaceC(out.Err.Error()), "\n")
+		return ": " + ShownName(first)
 	}
 	first, _, _ := strings.Cut(TrimSpaceC(string(out.Stderr)), "\n")
 	if first == "" {

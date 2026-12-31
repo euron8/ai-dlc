@@ -389,8 +389,52 @@ func TestHandoffReplayQuotes(t *testing.T) {
 		{run + `$'a -k x\047 or b`, 1},
 		{run + `'a$' -k foo or bar 'b'`, 1},
 		{run + `$'a\047' -k x\047 or b`, 1},
-		// A line that does not open so is matched as it stands.
-		{`$ p $'\011pytest -k \047a or b\047'`, 1},
+		// On a line that does not open so, a quoted word that is no shell text passes nothing: the first row holds
+		// its -k inside such a word.
+		{`$ p $'\011pytest -k \047a or b\047'`, 0},
+		{`$ echo 'x -k a or b'`, 0},
+		{`$ echo "x -k a or b"`, 0},
+		{`$ echo $'x -k a or b'`, 0},
+		{`$ python -c 'x -k a or b'`, 0},
+		{`$ echo 'x'-k a or b`, 0},
+		{`$ echo x -k a or b`, 1},
+		{`$ echo 'x' -k a or b`, 1},
+		{`$ echo 'x -k a or b`, 1},
+		// The word after a shell's -c, after eval or after ssh is shell text, and so is a command substitution in
+		// double quotes. The shell's name may stand before other options.
+		{`$ bash -e -c 'pytest -k a or b'`, 1},
+		{`$ bash -o pipefail -c 'pytest -k a or b'`, 1},
+		{`$ bash -ec 'pytest -k a or b'`, 1},
+		{`$ env bash -c 'pytest -k a or b'`, 1},
+		{`$ ssh host 'pytest -k a or b'`, 1},
+		{`$ cd x && ssh h 'pytest -k a or b'`, 1},
+		// Shell text is every quoted piece of its word and of the words after it in the same command, and nothing is masked
+		// from a command substitution in double quotes on.
+		{`$ echo "$(pytest "$DIR" -k a or b)"`, 1},
+		{`$ bash -c 'pytest '"$X"' -k a or b'`, 1},
+		{`$ bash -c pytest' -k a or b'`, 1},
+		{`$ bash -c $"pytest -k a or b"`, 1},
+		{`$ bash -c -e 'pytest -k a or b'`, 1},
+		{`$ bash -c -- 'pytest -k a or b'`, 1},
+		{`$ eval 'cd x;' 'pytest -k a or b'`, 1},
+		{`$ bash -c ls; echo 'x -k a or b'`, 0},
+		// The words before a parenthesis count again after it closes, and an option that is quoted is read as one.
+		{`$ ssh $(cat host) 'pytest -k a or b'`, 1},
+		{`$ eval $(cat env) 'pytest -k a or b'`, 1},
+		{`$ eval $(printf %s 'pytest -k a or b')`, 1},
+		{`$ eval $(cd x; printf %s 'pytest -k a or b')`, 1},
+		{`$ ssh h $(echo 'x -k a or b')`, 1},
+		{`$ (bash -c ls); echo 'x -k a or b'`, 0},
+		{`$ bash '-c' 'pytest -k a or b'`, 1},
+		// A redirection ends no command.
+		{`$ ssh h 2>&1 'pytest -k a or b'`, 1},
+		{`$ ssh h &>log 'pytest -k a or b'`, 1},
+		{`$ bash -c ls && echo 'x -k a or b'`, 0},
+		{`$ bash -c 'pytest -k a or b'`, 1},
+		{`$ cd x;/bin/bash -lc 'pytest -k a or b'`, 1},
+		{`$ sh -c $'pytest -k a or b'`, 1},
+		{`$ eval 'pytest -k a or b'`, 1},
+		{`$ echo "$(pytest -k a or b)"`, 1},
 	} {
 		lines := []string{c.line}
 		if got := handoffUnquoted(lines); got != c.want {

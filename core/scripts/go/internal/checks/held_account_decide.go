@@ -160,7 +160,7 @@ func heldDecide(in heldInput) heldAccount {
 				h.branches = append(h.branches, b)
 			}
 			if len(in.Edges) > 0 && !declared(s.Key, b) {
-				add("UNDECLARED-HOLD %s %s", s.Key, b)
+				add("UNDECLARED-HOLD %s %s", base.ShownName(s.Key), b)
 				if l := heldCloseCommand(it, in.Snap.Raw, in.On); !closed[l] {
 					closed[l] = true
 					add("%s", l)

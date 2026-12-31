@@ -27,22 +27,36 @@ func requirementsHistoryEmpty(text string) bool {
 // Block is the lines from the `## ` heading at or above line from to the line before the first heading below
 // line to. A `## ` line in the body of a sound entry is no heading (DecHistPlaces.Heads). A to past the end is the
 // end. ok is false when the lines name no block: from is no line of the file or stands above its first heading, or
-// to is before from.
+// to is before from, or the heading the block would start at is no record (UnderStray).
 func (h RequirementsHistoryLines) Block(from, to int) (lines []string, ok bool) {
 	all := h.Lines()
-	if from < 1 || from > len(all) || to < from {
+	start, ok := h.heading(from, to)
+	if !ok || h.places.Stray(start) {
 		return nil, false
-	}
-	start := from
-	for !h.places.Heads(start) {
-		if start == 1 {
-			return nil, false
-		}
-		start--
 	}
 	end := min(to, len(all))
 	for end < len(all) && !h.places.Heads(end+1) {
 		end++
 	}
 	return all[start-1 : end], true
+}
+
+// UnderStray says whether Block names no block because the heading at or above from is a stray one
+// (DecHistPlaces.Stray).
+func (h RequirementsHistoryLines) UnderStray(from, to int) bool {
+	start, ok := h.heading(from, to)
+	return ok && h.places.Stray(start)
+}
+
+// heading is the line of the heading at or above from; ok is false as in Block, stray headings apart.
+func (h RequirementsHistoryLines) heading(from, to int) (start int, ok bool) {
+	if from < 1 || from > len(h.Lines()) || to < from {
+		return 0, false
+	}
+	for start = from; !h.places.Heads(start); start-- {
+		if start == 1 {
+			return 0, false
+		}
+	}
+	return start, true
 }

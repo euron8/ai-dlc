@@ -125,10 +125,14 @@ func joinRulingUnreleased(c joinRulingCite, record, line string) string {
 }
 
 // joinRulingLate is the note for a decision that releases while an operator message came after its act; ""
-// when none did.
+// when none did. Each line of the record that would not print as one is quoted.
 func joinRulingLate(c joinRulingCite, late string) string {
 	if !strings.HasPrefix(late, "LATE-OPERATOR-RECORD ") && !strings.Contains(late, "\nLATE-OPERATOR-RECORD ") {
 		return ""
 	}
-	return "NOTE: " + c.File + ": " + c.Cite + ": " + late + " -- read that message; when it answers this decision write **Reversed:** in its entry"
+	lines := strings.Split(late, "\n")
+	for i, l := range lines {
+		lines[i] = base.ShownName(l)
+	}
+	return "NOTE: " + base.ShownName(c.File) + ": " + base.ShownName(c.Cite) + ": " + strings.Join(lines, "\n") + " -- read that message; when it answers this decision write **Reversed:** in its entry"
 }

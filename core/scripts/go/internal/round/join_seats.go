@@ -127,29 +127,14 @@ func joinSeatRowCheck(w base.World, seatDir, state, sprint string, seats []joinS
 	if len(seats) == 0 {
 		return nil, nil, ""
 	}
-	if w, err = base.OwnGitWorld(w, w.Root); err != nil {
-		return nil, nil, err.Error()
-	}
-	has, fault := joinGitHistory(w, w.Root, w.Env("GIT_DIR") != "", func(args ...string) base.Out { return base.Git(w, w.Root, args...) })
+	w, since, fault := joinSeatSince(w, joinSeatRowToken)
 	if fault != "" {
 		return nil, nil, fault
 	}
-	if !has {
-		return []string{joinSeatSkipInstall(w.Root, false)}, nil, ""
+	if !since.History || !since.Dated {
+		return []string{joinSeatSkipInstall(w.Root, since.Shallow)}, nil, ""
 	}
-	log, fault := joinGitAsk(w, "log", "-S"+joinSeatRowToken, "--format=%H %ct", "--", joinSeatRulebook)
-	if fault != "" {
-		return nil, nil, fault
-	}
-	shallow, fault := joinGitAsk(w, "rev-parse", "--is-shallow-repository")
-	if fault != "" {
-		return nil, nil, fault
-	}
-	isShallow := strings.TrimRight(shallow, "\n") == "true"
-	installSHA, install, ok := joinSeatInstall(log)
-	if !ok || isShallow {
-		return []string{joinSeatSkipInstall(w.Root, isShallow)}, nil, ""
-	}
+	installSHA, install := since.SHA, since.At
 	ledger := state + "/spawn-ledger" + ".jsonl"
 	data, there, err := joinSeatRead(w, ledger)
 	if err != nil {
@@ -165,7 +150,7 @@ func joinSeatRowCheck(w base.World, seatDir, state, sprint string, seats []joinS
 		if r.Dated && r.At >= install {
 			continue
 		}
-		era, fault := joinSeatRoundEra(w, seatDir, r.Files, installSHA, install)
+		era, fault := joinSeatRoundEra(w, seatDir, r.Files, installSHA, install, "--diff-filter=A")
 		if fault != "" {
 			return nil, nil, fault
 		}
@@ -189,8 +174,8 @@ func joinSeatRowCheck(w base.World, seatDir, state, sprint string, seats []joinS
 }
 
 // joinSeatRoundEra dates a round by its seat files: git's word on whether they stand as committed, and the
-// commits that added them.
-func joinSeatRoundEra(w base.World, seatDir string, files []string, installSHA string, install int64) (joinSeatEra, string) {
+// commits that added them, or with no filter in only every commit that changed them.
+func joinSeatRoundEra(w base.World, seatDir string, files []string, installSHA string, install int64, only ...string) (joinSeatEra, string) {
 	var paths []string
 	for _, f := range files {
 		paths = append(paths, seatDir+"/"+f)
@@ -205,7 +190,8 @@ func joinSeatRoundEra(w base.World, seatDir string, files []string, installSHA s
 		}
 		return joinSeatUndatable, fault
 	}
-	log, fault := joinGitAsk(w, append([]string{"--literal-pathspecs", "log", "--diff-filter=A", "--format=@%ct %H", "--name-only", "--"}, paths...)...)
+	ask := append([]string{"--literal-pathspecs", "log"}, only...)
+	log, fault := joinGitAsk(w, append(append(ask, "--format=@%ct %H", "--name-only", "--"), paths...)...)
 	if fault != "" {
 		return joinSeatUndatable, fault
 	}
@@ -294,4 +280,41 @@ func joinSeatShown(names []string) []string {
 
 func joinSeatUnread(what string, err error) string {
 	return "the " + what + " cannot be read: " + err.Error()
+}
+
+// joinSeatInstalled is when a sentence was committed to the installed rulebook. History says the project has a
+// commit to ask about; Dated that SHA and At name the install, which a shallow clone's boundary commit does not.
+type joinSeatInstalled struct {
+	History, Dated, Shallow bool
+	SHA                     string
+	At                      int64
+}
+
+// joinSeatSince asks git when token was installed into the rulebook, and returns the World git is asked through.
+func joinSeatSince(w base.World, token string) (base.World, joinSeatInstalled, string) {
+	var s joinSeatInstalled
+	own, err := base.OwnGitWorld(w, w.Root)
+	if err != nil {
+		return w, s, err.Error()
+	}
+	w = own
+	has, fault := joinGitHistory(w, w.Root, w.Env("GIT_DIR") != "", func(args ...string) base.Out { return base.Git(w, w.Root, args...) })
+	if fault != "" || !has {
+		return w, s, fault
+	}
+	s.History = true
+	log, fault := joinGitAsk(w, "log", "-S"+token, "--format=%H %ct", "--", joinSeatRulebook)
+	if fault != "" {
+		return w, s, fault
+	}
+	shallow, fault := joinGitAsk(w, "rev-parse", "--is-shallow-repository")
+	if fault != "" {
+		return w, s, fault
+	}
+	s.Shallow = strings.TrimRight(shallow, "\n") == "true"
+	sha, at, ok := joinSeatInstall(log)
+	if ok && !s.Shallow {
+		s.Dated, s.SHA, s.At = true, sha, at
+	}
+	return w, s, ""
 }

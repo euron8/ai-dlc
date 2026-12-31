@@ -524,7 +524,7 @@ type closeMandRef struct {
 // closeMandFresh is check 7. A fetch that failed never fails the check: the ref this checkout has is judged,
 // and the line says that it may be stale.
 func closeMandFresh(in closeMandRef) closeMandCheck {
-	ref := "origin/" + in.Trunk
+	ref := "origin/" + base.ShownName(in.Trunk)
 	c := closeMandCheck{N: 7, Title: "Retro branch not behind " + ref, Rule: "Check7_BRANCH_BEHIND_MAIN"}
 	how := ref + " not refreshed: no remote named origin"
 	switch {
@@ -545,7 +545,7 @@ func closeMandFresh(in closeMandRef) closeMandCheck {
 	case in.Behind == "0":
 		return c.pass("HEAD contains " + ref + " (" + how + ")")
 	}
-	return c.fail("HEAD is "+in.Behind+" commit(s) behind "+ref+" ("+how+")", closeMandWhy{Path: ref, Text: "HEAD is " + in.Behind + " commit(s) behind " + ref + ". The retro branch was not cut from the merged trunk (retro.md Step 1), so its PR will re-include every commit " + ref + " has that this branch lacks. Remedy, cheapest first: re-cut the branch from the fast-forwarded " + in.Trunk + " and cherry-pick this branch's own retro commits onto it; or merge " + ref + " into this branch, resolving in its favour for every file the retro did not touch. Then re-run this check."})
+	return c.fail("HEAD is "+in.Behind+" commit(s) behind "+ref+" ("+how+")", closeMandWhy{Path: ref, Text: "HEAD is " + in.Behind + " commit(s) behind " + ref + ". The retro branch was not cut from the merged trunk (retro.md Step 1), so its PR will re-include every commit " + ref + " has that this branch lacks. Remedy, cheapest first: re-cut the branch from the fast-forwarded " + base.ShownName(in.Trunk) + " and cherry-pick this branch's own retro commits onto it; or merge " + ref + " into this branch, resolving in its favour for every file the retro did not touch. Then re-run this check."})
 }
 
 // closeMandPositionText is the snapshot cut down to its Pipeline Position sections, so that the position

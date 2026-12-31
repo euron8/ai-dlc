@@ -19,6 +19,41 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1575.0] - 2026-12-31
+
+### A party round that is missing a seat now fails its gate (BL-1620)
+
+For projects that use AI/DLC: the planning, story and sprint-review gates now work out which seat files the step's party round owes and fail when one is missing or unfinished.
+
+- New gate row 20a (`round seats-owed`). It derives the expected files from the step's seats, sharded or not, at the intensity the sprint records and on the architecture fast track. The story validation round and the carry-over evaluation round are owed at every intensity, `lightweight` too.
+- The row reads what a round covered from the round's own records: a sharded round owes every seat at every part that the spawn rows and closing lines of the seat files that are there state, and an unsharded round one file per seat, all closed under one `1/1 <story file name>`. Story files those records do not name are listed in a NOTE that does not change the result.
+- Known limit: an unsharded round over one story passes at a sprint with two or more stories, and a sharded round recorded as two parts (`/2`) passes at a sprint of three stories, with a NOTE where its spawn rows name the stories. Nothing the row reads says which stories a round should have covered.
+- A sharded round run after an unsharded one is refused while both sets of seat files are there: commit and delete the earlier files first.
+- A carry-over or story round finished and committed before this update under the step file's name is not judged.
+- An unsharded round now leaves two things: each seat's file, closed under `1/1 <story file name>` or `none (serial-document)`, and the round record `_bmad-output/party-mode/s<N>/<step>-round.md` with its provenance block.
+- A round finished and committed before this update is not judged. A round finished before the install with only some of its seat files (4 of 5) is skipped, not failed, as a consequence of that skip.
+- The sprint-review gate now also runs row 17 (no party-mode provenance block outside its homes).
+- `story integrate` no longer reports the engine's own tests under `scripts/ai-dlc/` or the archived copies under `docs/pre-ai-dlc/` as unregistered.
+- `steps/sprint-review.md` states its one-story round apart from the sharded instructions.
+
+### A `- SHA256:` line or an undated `## ` line in a damaged history entry, behind the "```text" line that opens its text, is no longer read as a record
+
+In an operator history entry that is damaged, a `- SHA256:` line behind the "```text" line that opens its text no longer backs a held or deferred label, and an undated `## ` line behind it is no record for a label or a quoted requirement: the requirements precheck now reports such a cite, where it passed it before. A whole dated entry pasted there is still read as an entry. The sound entries after it are read as before. A damaged entry with no such line is read as before. An entry whose `- SHA256:` line no longer matches its text, as after a hand edit, now counts as damaged: a standing ruling that cites it is refused until the operator gives the ruling again (or the count and hash are corrected), and an undated `## ` line in its text now also ends the block, for labels and for the requirements precheck. Entries the older pause hook wrote with a code fence among their field lines are still read.
+
+### A printed command word keeps its one line, and a refusal quotes an odd name (BL-1459)
+
+For projects that use AI/DLC: more of the commands and refusals the programs print stay on one line when a name or a value in them holds a line end or another character that does not print, and the handoff check no longer refuses a `-k` expression written inside a quoted text.
+
+- What a failed git call is reported with is its first line only, quoted when it would not print, also when git did not start.
+- A word of a printed command that holds such a character is written in the shell's `$'...'` form: the command that records an in-flight row, the commit guard's commands, the commands of the sprint view writer, the held-story line and the command that puts the story views back. In the recorded invocation of a canonical test run a line feed and a tab inside an argument are blanks, so a script given to a shell stays one single-quoted word and a `-k` inside it is still refused; an argument holding any other character that does not print is refused with exit 1 and nothing is recorded. An invocation recorded before is compared as it was.
+- The handoff check reads a line of a capture without what stands inside its quotes, unless that word is shell text: every word after `eval`; every word after a shell's `-c` in the same command (other options, `--` and `env` may stand before it); the words after `ssh`; and, from a double-quoted word holding a command substitution on, the rest of the line. A word of shell text is read whole, however many quoted pieces it has. So `$ echo 'x -k a or b'` passes, and `$ bash -c 'pytest -k a or b'` is still refused. A hand-typed line such as `$ p $'\011pytest -k \047a or b\047'` moves from refused to accepted. The command line of a mutation replay is read as before, because the replay runs its words.
+- The held-stories check quotes a story key that would not print, in its labels and its hold findings.
+- Every reason a partition verb refuses with is one line.
+- A gate run record whose `story` or `repaired` value is written over several lines is refused with that value quoted.
+- The update's self-update rows, classify rows and refused preapproval reason quote a field that would not print on one line, and a report ref that would not print is not taken.
+- The close checks, the spawn check, the held-stories list and the carry templates quote or refuse a name that would not print: sprint, ref, branch, trunk, path, key or template.
+- The round join quotes a worklist fragment, a cited line, a gap fill's heading and the note of a late reply, refuses a subject split that names a section copy or a file no line can hold, naming that path, and refuses a route line whose files field would not print.
+
 ## [0.1574.0] - 2026-12-31
 
 ### A teammate dispatched into a worktree is given the lead's engine by the program (BL-1621)

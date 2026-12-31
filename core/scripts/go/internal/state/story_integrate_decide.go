@@ -389,10 +389,18 @@ func storyIntegrateNames(text, file string) bool {
 	}
 }
 
-// storyIntegrateUnregistered is the test files among added, and those of them the registry does not name.
+// storyIntegrateNotOurs says whether a path added to a branch is a file an install or an update put there: the
+// installed engine, whose tests are not the project's, or an archived copy.
+func storyIntegrateNotOurs(p string) bool {
+	engine, _ := base.MapToInstalled("core/scripts/")
+	return strings.HasPrefix(p, engine) || strings.HasPrefix(p, base.ArchiveDir+"/")
+}
+
+// storyIntegrateUnregistered is the test files among added, and those of them the registry does not name. A file an
+// install or an update put there is not counted.
 func storyIntegrateUnregistered(added []string, registry string) (tests int, missing []string) {
 	for _, p := range added {
-		if !storyIntegrateIsTest(p) {
+		if storyIntegrateNotOurs(p) || !storyIntegrateIsTest(p) {
 			continue
 		}
 		tests++

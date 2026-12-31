@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
 )
 
@@ -525,6 +526,15 @@ func joinLaneUnedited(g *joinLaneGraph, in joinLaneIn, named map[string][]string
 	return made
 }
 
+// joinLaneQuoted is a text of a document between double quotes; one that would not print on one line is written in
+// its quoted form, which has its own.
+func joinLaneQuoted(text string) string {
+	if shown := base.ShownName(text); shown != text {
+		return shown
+	}
+	return "\"" + text + "\""
+}
+
 // joinLaneItems is the worklist as the plan prints it, one item for each fragment that still stands somewhere
 // and one for each moved cite. With sections, each line of the document is spelled in the copy that holds it.
 func joinLaneItems(w joinLaneWork, sections *joinLaneSections) (hits, moves []joinLaneItem) {
@@ -542,7 +552,7 @@ func joinLaneItems(w joinLaneWork, sections *joinLaneSections) (hits, moves []jo
 			at = append(at, s.File+":"+strconv.Itoa(s.Line))
 		}
 		text, _, _ := strings.Cut(h.Text, "\t") // the plan's item ends where the fragment's first tab stands
-		i.text = "HIT \"" + text + "\" at " + strings.Join(at, ", ")
+		i.text = "HIT " + joinLaneQuoted(text) + " at " + strings.Join(at, ", ")
 		hits = append(hits, i)
 	}
 	for _, m := range w.Moved {
@@ -626,7 +636,7 @@ func (s *joinLaneSections) move(m joinLaneMove, to string) (moved joinLaneMove, 
 		return m, to, ""
 	}
 	if m.At.Line >= 1 && m.At.Line <= len(s.lines) {
-		quote = " \"" + strings.ReplaceAll(strings.TrimSuffix(s.lines[m.At.Line-1], "\r"), "\t", " ") + "\""
+		quote = " " + joinLaneQuoted(strings.ReplaceAll(strings.TrimSuffix(s.lines[m.At.Line-1], "\r"), "\t", " "))
 	}
 	by, ok := s.holds(m.At.Line, false)
 	into, had := s.holds(m.From, true)

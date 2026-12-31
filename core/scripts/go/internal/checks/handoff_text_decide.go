@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
 )
 
@@ -294,16 +295,134 @@ func handoffDecoded(line string) string {
 // handoffReplayLine is how the command line of a mutation replay opens in its capture.
 const handoffReplayLine = "$ " + mutateProgram + " " + MutateVerb + " "
 
+// handoffShells are the shells whose -c takes a word of shell text.
+var handoffShells = map[string]bool{"bash": true, "sh": true, "dash": true, "zsh": true, "ksh": true, "ash": true}
+
+// handoffQuoteEnd is the place of the quote that closes the quoted piece opening at line[i] with ', ", $' or $"; false
+// when nothing closes it. A backslash pairs with the next byte inside double quotes and inside a dollar-quoted piece.
+func handoffQuoteEnd(line string, i int) (int, bool) {
+	closing, from, escapes := line[i], i+1, line[i] == '"'
+	if closing == '$' {
+		closing, from, escapes = line[i+1], i+2, true
+	}
+	for j := from; j < len(line); j++ {
+		switch {
+		case line[j] == closing:
+			return j, true
+		case escapes && line[j] == '\\':
+			j++
+		}
+	}
+	return 0, false
+}
+
+// handoffShellText says whether a word that stands after these words of its command is read by a shell: after eval;
+// after a single-dash option holding c when a shell is named before that option; and after ssh, whose remote command
+// a shell reads. It stays so for every later word of the command.
+func handoffShellText(words []string) bool {
+	shell := false
+	for _, w := range words {
+		name, option := strings.Trim(handoffBase(w), `"'\`), strings.Trim(w, `"'\`)
+		dashC := len(option) > 1 && option[0] == '-' && option[1] != '-' && strings.IndexByte(option, 'c') > 0
+		if name == "eval" || name == "ssh" || dashC && shell {
+			return true
+		}
+		shell = shell || handoffShells[name]
+	}
+	return false
+}
+
+// handoffCommandEnd says whether the byte at line[i] ends a command: ; ( ) and, where it is no part of a
+// redirection, & or |. An & beside a < or a >, as in 2>&1 and &>, and a | after a >, as in >|, are a redirection's.
+func handoffCommandEnd(line string, i int) bool {
+	after := i > 0 && (line[i-1] == '>' || line[i-1] == '<')
+	switch line[i] {
+	case ';', '(', ')':
+		return true
+	case '|':
+		return !after
+	case '&':
+		return !after && !(i+1 < len(line) && line[i+1] == '>')
+	}
+	return false
+}
+
+// handoffMasked is a line with the inside of every quoted piece that is no shell text blanked, the quotes kept and
+// the length unchanged, so a -k written there is not read as one passed to a command. Whether a word is shell text is
+// decided where it opens, by handoffShellText over the words of its command, and holds for every quoted piece of it; a
+// command ends where handoffCommandEnd says, outside quotes. What stands in parentheses is read with the words before
+// them: a command that ends inside goes back to those words, and after the closing one they alone count again. From a
+// double-quoted piece holding a command substitution on, the line is left as written: its quotes cannot be paired here.
+// A line with a quote nothing closes is given back as it is.
+func handoffMasked(line string) string {
+	out := []byte(line)
+	var words []string   // the words of this command before this one
+	var outer [][]string // the words before each parenthesis that is open
+	start := -1          // where this one opens; -1 between words
+	text := false        // whether this one is shell text
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if base.IsSpaceC(c) || strings.IndexByte(";|&()`", c) >= 0 {
+			if start >= 0 {
+				words, start = append(words, line[start:i]), -1
+			}
+			switch {
+			case !handoffCommandEnd(line, i):
+			case c == '(':
+				outer, words = append(outer, words), words[:len(words):len(words)]
+			case c == ')' && len(outer) > 0:
+				words, outer = outer[len(outer)-1], outer[:len(outer)-1]
+			case c != ')' && len(outer) > 0:
+				top := outer[len(outer)-1]
+				words = top[:len(top):len(top)]
+			default:
+				words = nil
+			}
+			continue
+		}
+		if start < 0 {
+			start, text = i, handoffShellText(words)
+		}
+		dollar := c == '$' && i+1 < len(line) && (line[i+1] == '\'' || line[i+1] == '"')
+		switch {
+		case c == '\\':
+			i++
+		case c == '\'' || c == '"' || dollar:
+			end, ok := handoffQuoteEnd(line, i)
+			if !ok {
+				return line
+			}
+			double := c == '"' || dollar && line[i+1] == '"'
+			if double && (strings.Contains(line[i:end], "$(") || strings.IndexByte(line[i:end], '`') >= 0) {
+				return string(out)
+			}
+			if !text {
+				if dollar {
+					out[i], out[i+1] = line[i+1], ' '
+				}
+				for k := i + 1; k < end; k++ {
+					out[k] = ' '
+				}
+			}
+			i = end
+		}
+	}
+	return string(out)
+}
+
 // handoffUnquoted is the first line that passes -k an expression of several words with no quotes; 0 for none.
 //
 // Each line that opens with handoffReplayLine is matched as handoffDecoded reads it, wherever it stands: the replay
 // writes a single quote in a dollar-quoted word as \047, and the pattern stops at a quote. That reading can only take a
 // match away: all it does is put a quote where \047 stood, and from the blank before -k on the pattern matches no quote.
-// Every other line is matched as it stands.
+// Every other line is matched as handoffMasked reads it: a quoted word that is no shell text passes nothing. A
+// replay line is not masked, for the replay runs its words as its command.
 func handoffUnquoted(lines []string) int {
 	for i, l := range lines {
 		if strings.HasPrefix(l, handoffReplayLine) {
 			l = handoffDecoded(l)
+		} else {
+			l = handoffMasked(l)
 		}
 		if handoffUnquotedRE.MatchString(l) {
 			return i + 1

@@ -373,10 +373,11 @@ func decRulingFieldLines(e decHistPlaced) []string {
 }
 
 // decRulingDamaged is why a damaged entry sources nothing.
-const decRulingDamaged = "is damaged (no '- Bytes:' count, no text, or a count that does not end where its text does)"
+const decRulingDamaged = "is damaged (no '- Bytes:' count, no text, a count that does not end where its text does, or a '- SHA256:' line that is not its text's): the operator gives the ruling again, and the row cites the new entry"
 
-// decRulingTaken is the refusal of a source that leads into the body of a damaged entry: what stands there can be an
-// entry of its own that the damaged one took in, or words typed in a message.
+// decRulingTaken is the refusal of a source that leads into the text of a damaged entry, its body, what follows up to
+// the next entry or its lines above the count that are no field lines: what stands there can be an entry of its own
+// that the damaged one took in, or words typed in a message.
 func decRulingTaken(what string, h decRulingHistory, line int, file string) []string {
 	at := h.holder(line).head
 	return []string{fmt.Sprintf("unsourced: %s stands in the text of the damaged entry '%s' at line %d of %s", what, h.Lines()[at-1], at, file)}

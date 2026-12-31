@@ -372,9 +372,9 @@ func closeTrunkFill(c closeTrunkClass, lines, paths []string) (filled, whys []st
 		case len(vals) == 0 || len(vals) == 1 && vals[0] == "":
 			whys = append(whys, fmt.Sprintf("capture '%s' took a value from none of this commit's %d changed path(s), so {%s} has no value and the class's obligation could not be built. Either this commit belongs to a class you have not declared, or the pattern does not describe the paths this class changes", k.Name, len(paths), k.Name))
 		case len(vals) > 1:
-			whys = append(whys, fmt.Sprintf("capture '%s' took %d different values from one commit ('%s'), so {%s} is ambiguous here and none is picked", k.Name, len(vals), strings.Join(vals, "' '"), k.Name))
+			whys = append(whys, fmt.Sprintf("capture '%s' took %d different values from one commit ('%s'), so {%s} is ambiguous here and none is picked", k.Name, len(vals), base.ShownName(strings.Join(vals, "' '")), k.Name))
 		case !closeTrunkValueOK(vals[0]):
-			whys = append(whys, fmt.Sprintf("capture '%s' took '%s', which is outside [A-Za-z0-9._-]. The value goes into a command, so narrow the group to the part you need", k.Name, vals[0]))
+			whys = append(whys, fmt.Sprintf("capture '%s' took '%s', which is outside [A-Za-z0-9._-]. The value goes into a command, so narrow the group to the part you need", k.Name, base.ShownName(vals[0])))
 		default:
 			for i := range filled {
 				filled[i] = strings.ReplaceAll(filled[i], "{"+k.Name+"}", vals[0])

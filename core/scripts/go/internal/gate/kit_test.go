@@ -33,7 +33,7 @@ func setRules(t *testing.T, f func(w base.World, verb string, args []string) bas
 // projectRules are the rules that judge more of a project than a test of the gate builds.
 var projectRules = []string{ruleEscalations, ruleEscalationSet, ruleDraftStamps, ruleSpecAdoption, ruleSpecShape, ruleRequests, ruleScope,
 	ruleLockedAnchor, ruleSpecJoin, ruleFalsifiable, ruleInvocations, ruleTrunkAudit, ruleRetroEvidence, ruleAuditEntries,
-	ruleConservation, ruleConverge, ruleBudget, ruleLogEvidence, ruleRetroGate}
+	ruleConservation, ruleConverge, ruleBudget, ruleLogEvidence, ruleRetroGate, ruleSeatsOwed}
 
 // everyRulePasses makes each of them answer a pass that names its rule.
 func everyRulePasses(t *testing.T) {

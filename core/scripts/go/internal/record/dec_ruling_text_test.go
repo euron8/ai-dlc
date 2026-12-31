@@ -100,6 +100,7 @@ func TestDecRulingAnswerText(t *testing.T) {
 		{"an entry with a count one too large", first + strings.Replace(entry("05", decRulingTestText), count(size), count(size+1), 1), own("05"), decRulingTestText, damaged},
 		{"an entry with no count", first + strings.Replace(entry("05", decRulingTestText), count(size), "", 1) + entry("06", "x"), own("05"), decRulingTestText, damaged},
 		{"an entry with no text", first + decHistCut(t, entry("05", decRulingTestText), "\n"+decHistFenceOpen) + entry("06", "x"), own("05"), decRulingTestText, damaged},
+		{"an entry whose text was edited", first + strings.Replace(entry("05", decRulingTestText), "\nAlways.\n", "\nAlways!\n", 1), own("05"), decRulingTestText, damaged},
 		{"its hash behind its text", first + decHistLineMoved(t, entry("05", decRulingTestText), decRulingSHALine+decRulingSHA(decRulingTestText)) + entry("06", "x"), own("05"), decRulingTestText, noHash},
 		{"its question behind its text", first + decHistLineMoved(t, entry("05", decRulingTestText), question) + entry("06", "x"), own("05"), decRulingTestText, noQuestion},
 		{"a heading with no date above its hash", first + insert("## x\n", decRulingSHALine), own("05"), decRulingTestText, noHash},
@@ -166,6 +167,7 @@ func TestDecRulingRequestText(t *testing.T) {
 		{"the first of two taken in", first + cutOff + other + real, decRulingTestText, taken},
 		{"an entry with no count", first + strings.Replace(real, decHistCount+strconv.Itoa(len(decRulingTestText))+"\n", "", 1) + entry("06", "x"), decRulingTestText, damaged},
 		{"the lines of a second entry inside its text", first + decHistMixed(t, real, "Always.", entry("06", "x", pending)), decRulingTestText, damaged},
+		{"an entry whose text was edited", first + strings.Replace(real, "\nAlways.\n", "\nAlways!\n", 1), decRulingTestText, damaged},
 		{"that second entry behind it", first + real + entry("06", "x", pending), decRulingTestText, ""},
 		{"its hash behind its text", first + decHistLineMoved(t, real, decRulingSHALine+decRulingSHA(decRulingTestText)) + entry("06", "x"), decRulingTestText, noHash},
 		{"its decision behind its text", first + decHistLineMoved(t, real, pending) + entry("06", "x"), decRulingTestText, noDec},
@@ -239,5 +241,79 @@ func TestDecRulingUndatedHeading(t *testing.T) {
 		if got := decRulingFindings(t, g, g.Requests+":## "+request, decRulingTestText, requests, ""); !reflect.DeepEqual(got, wantRequest) {
 			t.Errorf("%s, a request:\n got %q\nwant %q", c.name, got, wantRequest)
 		}
+	}
+}
+
+// decRulingAt judges a row that cites source against one history of each kind and wants the one finding, "" for none.
+func decRulingAt(t *testing.T, g *decRulingGrammar, name, source, text, requests, answers, want string) {
+	t.Helper()
+	var wanted []string
+	if want != "" {
+		wanted = []string{"SR-1: " + want}
+	}
+	if got := decRulingFindings(t, g, source, text, requests, answers); !reflect.DeepEqual(got, wanted) {
+		t.Errorf("%s:\n got %q\nwant %q", name, got, wanted)
+	}
+}
+
+// What stands behind a fence in the text of a damaged entry is refused; the sound entry behind that one is read.
+func TestDecRulingBehindADamagedFence(t *testing.T) {
+	g := decRulingReal(t)
+	question := decRulingQuestionLine + g.needle(decRulingTestHeader) + "pipeline-family"
+	const pasted = "## x -- AskUserQuestion"
+	body := "x\n```\n" + pasted + "\n" + decRulingSHALine + decRulingSHA(decRulingTestText) + "\nafter"
+	answer := func(second, body string) string {
+		return DecHistFormat(DecHistEntry{Heading: "2030-01-02T03:04:" + second + "Z -- AskUserQuestion", Before: []string{question}, Body: body})
+	}
+	answers := HistoryAnswersHeader + decHistCut(t, answer("04", body), "after") + answer("05", decRulingTestText)
+	damagedAt := decHistLineOf(t, answers, "## 2030-01-02T03:04:04Z -- AskUserQuestion")
+	for _, l := range []string{pasted, decRulingSHALine + decRulingSHA(decRulingTestText)} {
+		hist := HistoryAnswersHeader + decHistCut(t, answer("04", body), "after")
+		line := decHistLineOf(t, hist, l)
+		decRulingAt(t, g, l, g.Answers+":"+line, decRulingTestText, "", answers,
+			"unsourced: line "+line+" stands in the text of the damaged entry '## 2030-01-02T03:04:04Z -- AskUserQuestion' at line "+damagedAt+" of "+g.Answers)
+	}
+	sound := decHistLineOf(t, answers, "## 2030-01-02T03:04:05Z -- AskUserQuestion")
+	decRulingAt(t, g, "the sound answer", g.Answers+":"+sound, decRulingTestText, "", answers, "")
+
+	request := func(second, body string) string {
+		return DecHistFormat(DecHistEntry{Heading: "2030-01-02T03:04:" + second + "Z -- UserPromptSubmit", After: []string{"- Pending decision: DP-7-1"}, Body: body})
+	}
+	requests := HistoryRequestsHeader + decHistCut(t, request("04", body), "after") + request("05", decRulingTestText)
+	at := decHistLineOf(t, requests, "## 2030-01-02T03:04:04Z -- UserPromptSubmit")
+	decRulingAt(t, g, "a pasted heading", g.Requests+":"+pasted, decRulingTestText, requests, "",
+		"unsourced: '"+pasted+"' stands in the text of the damaged entry '## 2030-01-02T03:04:04Z -- UserPromptSubmit' at line "+at+" of "+g.Requests)
+	decRulingAt(t, g, "the sound request", g.Requests+":"+decRulingTestHead, decRulingTestText, requests, "", "")
+}
+
+func TestDecRulingOldPauseHookFenceAboveTheCount(t *testing.T) {
+	g := decRulingReal(t)
+	const head = "## 2030-01-02T03:04:05Z -- /a-command"
+	text := "see this\n```text\n" + decRulingTestText + "\n```"
+	heading := strings.TrimPrefix(head, "## ")
+	for _, l := range strings.Split(text, "\n")[1:] {
+		first, _, _ := strings.Cut(l, " ")
+		heading += "\n" + first
+	}
+	old := DecHistFormat(DecHistEntry{Heading: heading,
+		Before: []string{"- Session: s"}, After: []string{"- Pending decision: DP-7-1"}, Body: text})
+	swap := func(s, old, with string) string {
+		t.Helper()
+		if strings.Count(s, old) != 1 {
+			t.Fatalf("%q does not stand once in %q", old, s)
+		}
+		return strings.Replace(s, old, with, 1)
+	}
+	sha := decRulingSHALine + decRulingSHA(text) + "\n"
+	const pending = "- Pending decision: DP-7-1\n"
+	for _, c := range []struct{ name, hist, want string }{
+		{"the hook's shape", old, ""},
+		{"a decision above the count alone", swap(swap(old, pending, ""), "- Session: s\n", pending+"- Session: s\n"),
+			"unsourced: the entry '" + head + "' carries no '- Pending decision:' line (the reply answered no decision block)"},
+		{"a hash above the count alone", swap(swap(old, sha, ""), "- Session: s\n", sha+"- Session: s\n"),
+			"unsourced: the entry '" + head + "' carries no SHA256 line"},
+		{"an empty hash line", swap(old, sha, decRulingSHALine+"\n"), "unsourced: sha256(ruling) does not equal the entry's SHA256 ('" + head + "')"},
+	} {
+		decRulingAt(t, g, c.name, g.Requests+":"+head, text, HistoryRequestsHeader+c.hist, "", c.want)
 	}
 }

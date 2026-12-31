@@ -251,7 +251,7 @@ func closeRetroReport(f closeRetroFacts, size closeRetroSize, failed bool) []str
 	}
 	return []string{
 		closeRetroVerdict(verdict),
-		"  Sprint " + f.Sprint + " / " + f.Ref,
+		"  Sprint " + f.Sprint + " / " + base.ShownName(f.Ref),
 		"  merge-base: " + mb,
 		fmt.Sprintf("  retro doc citation (%s): %s line %d", f.DocPath, mark(f.CiteLine != 0), f.CiteLine),
 		"  transcript committed (" + f.Path + "): " + mark(f.BranchBlob != ""),

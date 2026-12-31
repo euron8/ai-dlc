@@ -405,7 +405,7 @@ spawns every one of those rounds' members itself, as Rule 28 "Requirements and c
   single adversary writes it directly, notarizing the subject manifest. Check 24 arm K3 holds
   the series to the subject shape. No `--document` merge of a subject file (SPEC, `prd.md`) runs while `s<N>/requirements-subject.md` exists — no
   `prd-adversarial-p*` series — and `scripts/ai-dlc/go/ai-dlc round merge adversarial` refuses one.
-- **party-mode seats / subject:** Architect, Dev, PM, TEA — walk every part of the subject. The Architect
+- **party-mode seats / subject:** Architect, Dev, PM, TEA (seat word `requirements`) — walk every part of the subject. The Architect
   seat challenges every `architecture_impact: none` line in `architecture-impact.md` (section 4). The round
   is seats x subject-parts (Rule 28, "Split dispatch"), and its seats record findings without
   editing; the party repair applies them (`_gate-procedures.md`, "Validation cycle" item 1).

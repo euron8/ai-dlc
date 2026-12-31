@@ -2,10 +2,12 @@ package state
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 )
 
@@ -421,6 +423,25 @@ func TestStoryIntegrateCopied(t *testing.T) {
 	} {
 		if got := storyIntegrateCopied(c.was, c.sprint, c.tip, c.held); got != c.want {
 			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// The engine's own tests and the archived copies an update commits are not counted; the project's tests are, one
+// whose directory only begins like the engine's too.
+func TestStoryIntegrateInstalledFiles(t *testing.T) {
+	added := []string{"scripts/ai-dlc/go/internal/state/a_test.go", "docs/pre-ai-dlc/20300101/x_test.go", "scripts/ai-dlc-local/x_test.go", "tests/b_test.go"}
+	tests, missing := storyIntegrateUnregistered(added, "")
+	if tests != 2 || strings.Join(missing, ",") != "scripts/ai-dlc-local/x_test.go,tests/b_test.go" {
+		t.Errorf("%d %q", tests, missing)
+	}
+	install, err := os.ReadFile("../../../../../scripts/install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, named := range []string{"\"$PROJECT_ROOT/" + base.ArchiveDir + "/", "\"$PROJECT_ROOT/scripts/ai-dlc\""} {
+		if !strings.Contains(string(install), named) {
+			t.Errorf("install.sh names no %s", named)
 		}
 	}
 }

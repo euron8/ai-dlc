@@ -12,6 +12,7 @@ import (
 
 	"ai-dlc/internal/checks"
 	"ai-dlc/internal/gate"
+	"ai-dlc/internal/round"
 )
 
 // These tests hold rules that stand in prose only, over the files the installer ships.
@@ -222,6 +223,10 @@ func fastTrackWrong(t *testing.T, command string) []string {
 			got = exit.ExitCode()
 		} else if err != nil {
 			t.Fatal(err)
+		}
+		// The seats row of the gates asks the same question in Go.
+		if c.want >= 0 && round.FastTrackNone([]byte(c.text)) != (c.want == 0) {
+			wrong = append(wrong, c.label+": round.FastTrackNone differs")
 		}
 		if c.want < 0 && got == 0 || c.want >= 0 && got != c.want {
 			wrong = append(wrong, fmt.Sprintf("%s: exit %d", c.label, got))

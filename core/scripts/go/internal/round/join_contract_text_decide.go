@@ -1,6 +1,10 @@
 package round
 
-import "fmt"
+import (
+	"fmt"
+
+	"ai-dlc/internal/base"
+)
 
 // joinContractReport is what a scan's rows say, in words. Refusals carry no leading `REFUSED: `; every other
 // line is whole. The report is built whether or not anything is refused.
@@ -52,7 +56,7 @@ func joinContractTell(c joinContractRows, recordMode bool, where func(cite strin
 		case joinContractRuling:
 			r.Rulings = append(r.Rulings, joinRulingCite{File: w.File, Part: w.Part, Entry: w.Entry, Cite: w.Value, ID: w.ID, Other: w.Other, Record: recordMode})
 		case joinContractGapFill:
-			r.Gaps = append(r.Gaps, "GAPFILL: "+w.File+" "+w.Entry+" -- repaired while its claim calls the fix a gap fill or offers it for veto; a rule the decision's own words do not state is the operator's, so this entry should be escalated with options and the artifact keep the decision's words (team-roles/remediator.md, \"Applying such a decision\")"+where(w.Value))
+			r.Gaps = append(r.Gaps, "GAPFILL: "+base.ShownName(w.File)+" "+base.ShownName(w.Entry)+" -- repaired while its claim calls the fix a gap fill or offers it for veto; a rule the decision's own words do not state is the operator's, so this entry should be escalated with options and the artifact keep the decision's words (team-roles/remediator.md, \"Applying such a decision\")"+where(w.Value))
 		}
 	}
 	return r

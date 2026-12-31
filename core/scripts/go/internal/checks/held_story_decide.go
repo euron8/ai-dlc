@@ -40,13 +40,14 @@ func (s heldStory) record() string {
 }
 
 func (s heldStory) label() string {
+	key := base.ShownName(s.Key)
 	if s.Stem == "" {
-		return s.Key + " (-)"
+		return key + " (-)"
 	}
 	if s.Dotted == "" {
-		return s.Key + " (" + s.dashed() + ")"
+		return key + " (" + s.dashed() + ")"
 	}
-	return s.Key + " (" + s.Dotted + ")"
+	return key + " (" + s.Dotted + ")"
 }
 
 // answers says whether an id names the story. A dispatch name of another sprint does not.

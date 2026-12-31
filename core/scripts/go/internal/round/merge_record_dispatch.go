@@ -3,6 +3,7 @@ package round
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
@@ -18,9 +19,14 @@ func mergeRecordRefuse(w base.World, exit int, format string, a ...any) base.Res
 	return base.Result{Exit: exit}
 }
 
-// mergeRecordRefuseBreak refuses an argument that holds a line break: a record's line is one line.
+// mergeRecordRefuseBreak refuses an argument a record's line cannot take, a record's line being one line. It names a
+// line break when line feeds, carriage returns and tabs are all the argument holds that does not print.
 func mergeRecordRefuseBreak(w base.World, verb, argument string) base.Result {
-	return mergeRecordRefuse(w, 1, "%s: the argument %q holds a line break; the lead record keeps one line per key", verb, argument)
+	holds := "a line break"
+	if rest := strings.ReplaceAll(mergeRecordRunFlat.Replace(argument), "\r", " "); base.ShownName(rest) != rest {
+		holds = "a character that does not print on one line"
+	}
+	return mergeRecordRefuse(w, 1, "%s: the argument %q holds %s; the lead record keeps one line per key", verb, argument, holds)
 }
 
 func mergeRecordRefuseErr(w base.World, err error) base.Result {

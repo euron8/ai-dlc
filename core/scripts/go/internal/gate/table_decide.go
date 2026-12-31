@@ -8,6 +8,7 @@ import (
 	"ai-dlc/internal/derive"
 	"ai-dlc/internal/prov"
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/round"
 	"ai-dlc/internal/state"
 	"ai-dlc/internal/steer"
 )
@@ -76,6 +77,7 @@ const (
 	ruleBudget        = checks.ArtifactBudgetVerb
 	ruleConverge      = steer.VerbRoundConverge
 	ruleRetroGate     = state.RetroGateVerb
+	ruleSeatsOwed     = round.OwedVerb
 	// ruleLogEvidence is a function with no verb: the evidence of a gate log's newest entry.
 	ruleLogEvidence = "ArtifactBudgetEvidence"
 )
@@ -128,6 +130,12 @@ func rowsSteering() []Row {
 	return script("25", steer.VerbAudit, "--transcript {TRANSCRIPT} --count", skipEmpty)
 }
 
+// rowSeatsOwed derives the seat files the step's party rounds owe.
+func rowSeatsOwed() []Row {
+	return script("20a", ruleSeatsOwed, "--sprint {SPRINT} --step {STEP}", round.OwedSkipNoParty,
+		round.OwedSkipLightweight, round.OwedSkipFastTrack, round.OwedSkipPreAdoption)
+}
+
 func rowsLead() []Row { return lead("12", "13", "14", "15") }
 
 // rowsClosing is the end of every gate's universal part: the row close answers, the attestation, the failure.
@@ -154,6 +162,7 @@ func rowsPlanning() []Row {
 	return joinRows(rowsUniversal(), judgment("1c"),
 		script("17", prov.StraysVerb, ""),
 		judgment("20"),
+		rowSeatsOwed(),
 		script("23", ruleDraftStamps, ""),
 		rowConverge(),
 		judgment("27"),
@@ -177,6 +186,7 @@ func rowsStory() []Row {
 		script("3b", ruleLockedAnchor, "{STORY}", skipNoStories),
 		judgment("5"),
 		script("17", prov.StraysVerb, ""),
+		rowSeatsOwed(),
 		rowConverge(),
 		script("30", ruleSpecJoin, "--spec "+outDir+"/specs/s{SPRINT}/* --prd "+planDir+"/prd.md {STORIES:--story} --spine "+
 			slot+"architecture-spine/ARCHITECTURE-SPINE.md --spine-lint "+slot+"architecture-spine-lint.json --locked-requirements "+
@@ -187,7 +197,10 @@ func rowsStory() []Row {
 func rowsSprintReview() []Row {
 	return joinRows(rowsUniversal(),
 		script("18", ruleAuditEntries, outDir+"/audit-anchors.md"),
-		judgment("20", "21"))
+		judgment("20"),
+		rowSeatsOwed(),
+		judgment("21"),
+		script("17", prov.StraysVerb, ""))
 }
 
 func rowsRetro() []Row {

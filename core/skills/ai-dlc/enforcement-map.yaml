@@ -459,7 +459,7 @@ checks:
 
   - id: "17"
     title: Skill-invocation provenance
-    gate_types: [planning, story, implementation, retro]
+    gate_types: [planning, story, implementation, sprint-review, retro]
     adjudication: script
     enforcer:
       - ai-dlc provenance strays
@@ -541,6 +541,20 @@ checks:
     carry_by_gate: [planning, sprint-review]
     enforcer: []
     ci_workflow: ~
+
+  - id: "20a"
+    title: Party-round seat files
+    gate_types: [planning, story, sprint-review]
+    adjudication: script
+    hard_block: true
+    enforcer:
+      - ai-dlc round seats-owed
+    call_sites:
+      - site: gate-validation.md Check 20a
+        posture: FAILS the gate (exit 0 required)
+        why: a party round with a seat missing was caught only by an adjudicator's reading
+    ci_workflow: ~
+    fixtures: []
 
   - id: "21"
     title: Test-strategy deliverable presence

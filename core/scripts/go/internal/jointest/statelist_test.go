@@ -100,6 +100,7 @@ var statelistDirs = map[string]int{
 	"round/join_spec.go":                 1,
 	"round/join_tree.go":                 1,
 	"round/join_writers.go":              1,
+	"round/owed.go":                      1,
 	"round/wait_mark.go":                 6,
 	"round/wait_progress.go":             2,
 	"round/wait_statedir.go":             1,

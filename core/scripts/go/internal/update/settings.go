@@ -26,7 +26,7 @@ const settingsFrom = "[--settings <file>] (--template <file> [--prior-template <
 const (
 	settingsPath         = ".claude/settings.json"
 	settingsTemplatePath = "templates/settings.json.template"
-	settingsArchives     = "docs/pre-ai-dlc"
+	settingsArchives     = base.ArchiveDir
 	settingsArchived     = "_divergence/" + settingsPath
 )
 

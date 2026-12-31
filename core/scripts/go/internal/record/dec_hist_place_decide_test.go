@@ -16,13 +16,16 @@ func decHistCut(t *testing.T, entry, at string) string {
 	return entry[:i]
 }
 
-// Every line of a history has one place. In want o is outside, s in a sound entry's body, d in a damaged one's; an
-// entry is its heading's line, the count of lines before its body, and ! when it is damaged.
+// Every line of a history has one place. In want o is outside; s is in a sound entry's body, or one of its lines above
+// the count that are no field lines; d is in the text of a damaged entry or after it, up to the next entry. An entry is
+// its heading's line, the count of its field lines, and ! when it is damaged.
 func TestDecHistPlaces(t *testing.T) {
 	plain := DecHistFormat(DecHistEntry{Heading: "2029-01-01 -- plain", Body: "b"})
 	holds := DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- holds", Before: []string{"- Session: s"}, After: []string{"- Pending decision: DP-7-1"},
 		Body: "a\n\n## 2031-01-01 -- x\n```\n- SHA256: z\n## y\n"})
 	cutOff := decHistCut(t, DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- cut", Body: "one\ntwo"}), "two")
+	old := DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- /a-command\nsee\n```text\nfoo\n```", Before: []string{"- Session: s"}, Body: "b"})
+	nul := DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- nul", Body: "a\x00b"})
 	for _, c := range []struct{ name, text, want, entries string }{
 		{"no line", "", "", ""},
 		{"no entry", "# T\n\n## x\n- SHA256: z\n", "oooo", ""},
@@ -30,13 +33,19 @@ func TestDecHistPlaces(t *testing.T) {
 		{"the same entry twice", plain + plain, "ooooosoo" + "ooooosoo", "1+3 9+3"},
 		{"a body with a CR, a NUL and bytes that are no text", DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- odd", Body: "a\x00b\r\n\xff"}) + plain, "ooooossoo" + "ooooosoo", "1+3 10+3"},
 		{"an empty body", DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- none"}), "ooooosoo", "1+3"},
-		{"an entry cut off in its body takes in the next", cutOff + plain, "ooooo" + "ddddddd" + "oo", "1+3!"},
-		{"the one after that is read again", cutOff + plain + plain, "ooooo" + "ddddddd" + "oo" + "ooooosoo", "1+3! 15+3"},
+		{"an entry cut off in its body takes in the next", cutOff + plain, "ooooo" + "ddddddddd", "1+3!"},
+		{"the one after that is read again", cutOff + plain + plain, "ooooo" + "ddddddddd" + "ooooosoo", "1+3! 15+3"},
 		{"an entry cut off in its last line", decHistCut(t, plain, "b\n"), "ooooo", "1+3!"},
 		{"an entry cut off before its body", decHistCut(t, plain, "\n"+decHistFenceOpen) + plain, "ooo" + "ooooosoo", "1+2! 4+3"},
-		{"a count that is one too large", strings.Replace(plain, "- Bytes: 1\n", "- Bytes: 2\n", 1) + plain, "ooooodoo" + "ooooosoo", "1+3! 9+3"},
-		{"no count", strings.Replace(plain, "- Bytes: 1\n", "", 1) + plain, "oooodoo" + "ooooosoo", "1+2! 8+3"},
-		{"a second body behind the first", plain + "```text\nz\n```\n" + plain, "ooooodoo" + "odo" + "ooooosoo", "1+3! 12+3"},
+		{"a count that is one too large", strings.Replace(plain, "- Bytes: 1\n", "- Bytes: 2\n", 1) + plain, "oooooddd" + "ooooosoo", "1+3! 9+3"},
+		{"no count", strings.Replace(plain, "- Bytes: 1\n", "", 1) + plain, "ooooddd" + "ooooosoo", "1+2! 8+3"},
+		{"a second body behind the first", plain + "```text\nz\n```\n" + plain, "oooooddd" + "ddd" + "ooooosoo", "1+3! 12+3"},
+		{"a hash that is not its text's", strings.Replace(plain, decRulingSHA("b"), decRulingSHA("x"), 1) + plain, "oooooddd" + "ooooosoo", "1+3! 9+3"},
+		{"no hash line", strings.Replace(plain, "- SHA256: "+decRulingSHA("b")+"\n", "", 1) + plain, "oooosoo" + "ooooosoo", "1+2 8+3"},
+		{"an empty hash line", strings.Replace(plain, decRulingSHA("b"), "", 1) + plain, "ooooosoo" + "ooooosoo", "1+3 9+3"},
+		{"a NUL in the body, the hash of the text cut there", strings.Replace(nul, decRulingSHA("a\x00b"), decRulingSHA("a"), 1) + plain, "ooooosoo" + "ooooosoo", "1+3 9+3"},
+		{"a fence among the field lines, above the count", old + plain, "oossss" + "oooosoo" + "ooooosoo", "1+4 14+3"},
+		{"the same in a damaged entry", strings.Replace(old, "- Bytes: 1", "- Bytes: 2", 1) + plain, "oodddd" + "ooooddd" + "ooooosoo", "1+4! 14+3"},
 	} {
 		p := DecHistPlacesOf([]byte(c.text))
 		got := ""

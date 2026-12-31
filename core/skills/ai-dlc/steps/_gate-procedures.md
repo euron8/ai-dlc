@@ -382,7 +382,7 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
    when it has finished and only then, close it with ONE Bash call,
    `<lead engine>/go/ai-dlc round mark <file> <step> <seat> <shard> findings=<n>`,
    which appends `seat-complete: <step> <seat> <shard> key=<k> sha=<hex> findings=<n>` (`key=<k>` on a review shard only), where `<shard>`
-   is the brief's `shard:` value (for an adversary shard or a review shard, the shard file's own key, its basename
+   is the brief's `shard:` value, or for a seat of an unsharded party round the word the unsharded-round paragraph below states (for an adversary shard or a review shard, the shard file's own key, its basename
    without `.md`: `<ordinal>` or `cross`; for a repair part under `shards/<dir>-repair[-p<M>]/`, any words: `round mark` ignores `<step> <seat> <shard>` and writes `<dir>` without its `-repair[-p<M>]` suffix, `remediator` and the part's file name from the path), `<n>` the number of findings in the file, and `sha=` the digest
    of every line above the marker. A code-review or QA shard checks itself first with
    `scripts/ai-dlc/go/ai-dlc round merge check-shard <shard dir> --gate <gate> <shard file>`
@@ -452,6 +452,16 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
    carrying `source:`. No join runs, so the lead runs
    `scripts/ai-dlc/go/ai-dlc round join-sources --sprint <N> <that record>`; a refusal
    re-dispatches that remediator.
+
+   **An unsharded round leaves a record of every seat.** The `/bmad-party-mode` call carries, for each seat, its
+   deliverable path `_bmad-output/party-mode/s<N>/<step>-<seat>.md` and its whole line
+   `<lead engine>/go/ai-dlc round mark <file> <step> <seat> <shard> findings=<n>`, `<step>` being the step's seat word and
+   `<shard>`, quoted as one word, `'1/1 <story file name>'` on the files axis (`stories/` holding one file) and
+   `'none (serial-document)'` on the document and subject axes. When the seats have returned, the lead writes the
+   round's `SKILL_INVOCATION_PROVENANCE` block to `_bmad-output/party-mode/s<N>/<step>-round.md`, with
+   `skill: bmad-party-mode`, `mode: subagent`, the three `findings_` counts and `lead_role:` set to the step file's name with `.md` and no directory
+   (as `stories-test-strategy.md`).
+   **The expected seat files of a party round are derived by gate row 20a**, from the step's seat word and seats.
 
    **Every seat brief of a sharded round is generated, never written by hand.** The lead, or
    the lead-written Members table of a round-dispatcher, takes every part and cross seat brief
@@ -544,7 +554,8 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
    **Every per-seat deliverable this round produces is written under
    `_bmad-output/party-mode/s<N>/`**, one file per seat, named
    `<step>-<seat>.md`, or when sharded one per (seat, ordinal), named `<step>-<seat>-<ordinal>.md`
-   and one cross file per seat, named `<step>-<seat>-cross.md`. That directory is the declared area for it
+   and one cross file per seat, named `<step>-<seat>-cross.md`. On every axis `<step>` here is the seat word the step
+   file states (`seat word`), which is what `round brief party --step` takes. That directory is the declared area for it
    (`artifact-path-grammar.md`, "Areas"); anything written elsewhere blocks the
    consumer's push at `check artifact-paths`, because a sprint token in
    any other position is outside the reserved slot. The retro TRANSCRIPT is a
@@ -578,7 +589,7 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
    `scripts/ai-dlc/go/ai-dlc round merge map <shards-dir>` prints, `<shards-dir>` being
    the path `scripts/ai-dlc/go/ai-dlc part dir <artifact path> <M> [--sprint <N>]` prints for the next review pass (shaped `s<N>/shards/<artifact>-p<M>/`), which the lead runs first and from which it builds every brief output path, `round merge map` argument, beat-join path and merge argument, never typing a shard dir name; `round merge map` refuses the `<artifact>-elicitation/` directory, whose name is
    not `<artifact>-p<M>`. A `stories/` holding ONE file is ONE `adversary` briefed
-   `shard: 1/1 <story-index>` (Rule 28, files axis) with no cross shard, never `shard: none (…)`.
+   `shard: 1/1 <story file name>` (Rule 28, files axis) with no cross shard, never `shard: none (…)`.
    One document that `part map` partitions
    (the sections axis): one `adversary` per part plus ONE cross-part `adversary` writing `cross.md`;
    a `SERIAL:` answer is ONE `adversary` under `shard: none (serial-document)` (Rule 28 exception

@@ -165,6 +165,9 @@ func sprintEdgesDecide(entries []sprintEdgeEntry, place StoriesPlace) (edges []S
 func sprintHoldLine(e SprintEdge, epoch int64) string {
 	program := strings.Join([]string{"scripts", "ai-dlc", "go", "ai-dlc"}, "/")
 	item := fmt.Sprintf("held: %s until %s since %d", e.Key, e.Branch, epoch)
+	if base.ShownName(item) != item {
+		return program + " " + "snapshot" + " " + "update" + " --open-item " + base.ShellControlWord(item)
+	}
 	return program + " " + "snapshot" + " " + "update" + " --open-item '" + strings.ReplaceAll(item, "'", `'\''`) + "'"
 }
 

@@ -114,7 +114,9 @@ the fact is a forged record, never a remediation. Procedure: `_gate-procedures.m
 **Provenance block.** Every invocation of shapes (i) to (iii) MUST emit a
 `SKILL_INVOCATION_PROVENANCE v1` block into the artifact it produces,
 **including `findings_critical` / `findings_major` / `findings_minor` —
-what this evaluation actually found, at each severity.** All five owe the
+what this evaluation actually found, at each severity.** An unsharded party
+round's block goes into `_bmad-output/party-mode/s<N>/<step>-round.md`
+(`_gate-procedures.md`, "Validation cycle" item 1). All five owe the
 counts, not only the convergence review; zero is a valid reading and the
 honest one when nothing surfaced. Do NOT stamp a `verdict` unless you are
 a Rule 8 convergence pass: a verdict enrols the block in a pass series

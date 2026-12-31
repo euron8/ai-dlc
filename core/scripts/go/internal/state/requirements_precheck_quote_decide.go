@@ -95,7 +95,8 @@ func requirementsPrecheckSpan(from, to string) (first, last int) {
 
 // requirementsPrecheckWords are the QUOTE findings of the documents and the ATTRIB findings of the slot, in the
 // order of their lines. A cite of a line that is in no block (no such file, past its end, above its first
-// heading) is not judged and covers no quote.
+// heading) is not judged and covers no quote. A cite under a stray heading (record.DecHistPlaces.Stray) covers its
+// quotes and is a finding for each.
 func requirementsPrecheckWords(docs []requirementsPrecheckDoc, slot string, answers, requests record.RequirementsHistoryLines) (out []requirementsPrecheckFinding) {
 	allAnswers := requirementsPrecheckFlat(strings.Join(answers.Lines(), " "))
 	allRequests := requirementsPrecheckFlat(strings.Join(requests.Lines(), " "))
@@ -113,7 +114,8 @@ func requirementsPrecheckWords(docs []requirementsPrecheckDoc, slot string, answ
 				}
 				first, last := requirementsPrecheckSpan(l[m[2]:m[3]], to)
 				block, ok := answers.Block(first, last)
-				if !ok {
+				stray := !ok && answers.UnderStray(first, last)
+				if !ok && !stray {
 					continue
 				}
 				held := requirementsPrecheckFlat(strings.Join(block, " "))
@@ -125,7 +127,11 @@ func requirementsPrecheckWords(docs []requirementsPrecheckDoc, slot string, answ
 						continue
 					}
 					covered[k] = true
-					if !requirementsPrecheckHeld(q.Text, held) {
+					switch {
+					case stray:
+						out = append(out, requirementsPrecheckFinding{requirementsPrecheckQuote, doc.Rel, i + 1,
+							fmt.Sprintf("\"%s\" cites :%d, which stands under a ## line inside a damaged entry and is no record; cite the heading of a sound entry, or have the operator give the words again", q.Text, first)})
+					case !requirementsPrecheckHeld(q.Text, held):
 						out = append(out, requirementsPrecheckFinding{requirementsPrecheckQuote, doc.Rel, i + 1,
 							fmt.Sprintf("\"%s\" is not in the %s entry holding :%d", q.Text, record.HistoryAnswersName, first)})
 					}

@@ -112,7 +112,7 @@ order, before the resume list above is applied: (1) record
 `fan-out round sprint-review p<P> since <epoch>` in Open Items in place of the earlier round's line, `<P>`
 being the new round's, even when the adversary runs alone; (2) `TaskStop` every member dispatched before
 that epoch that is still live, a round-dispatcher included, and delete its In-Flight Teammates row, never
-re-arming it; (3) commit the earlier round's seat files, then delete every one of them and that round's
+re-arming it; (3) commit the earlier round's seat files and its `sprint-review-round.md`, then delete every one of them and that round's
 `.return` file in a second commit; (1) to (3) come before the tree moves and are never repeated after it;
 (4) dispatch the adversary under that `<P>` and every seat again. An adversary or disposition file of a
 lower `<P>` is never this pass's. No review or disposition file written before that epoch counts as joined
@@ -156,7 +156,7 @@ not skipped, and gate-validation Check 20 resolves the sprint-review minimum by
 reading this gate.
 
 PM, Architect, Dev, TEA and QA walk through the
-entire sprint implementation. The round is sharded per `_gate-procedures.md`, "Validation
+entire sprint implementation (seat word `sprint-review`). With two or more story files the round is sharded per `_gate-procedures.md`, "Validation
 cycle" item 1 (Rule 28, "Split dispatch": seats x parts axis), so it is that item's per-seat
 role-bound `Agent` spawns, never the `/bmad-party-mode` Skill. That means one role-bound agent per
 (seat, story ordinal) from `round merge map <shard-dir>` over the sprint's stories, plus
@@ -164,8 +164,8 @@ one cross-story agent per seat that reads every story, every seat writing early,
 one final `seat-complete: ... sha=<hex> findings=<n>` line appended by `round mark`, and its join beat passing `--complete`. The lead's join counts the per-seat files against that map before
 dispositioning, and it counts only the files that item names. That item's seats x sections axis
 is for a single-document subject, not this one.
-The round goes out in waves bounded by the waves sentence of `_gate-procedures.md`, "Validation cycle" item 1, and Rule 28's Waves paragraph, never as one unbounded fan-out.
-The message that launches it also carries the Step 1 adversary.
+The sharded round goes out in waves bounded by the waves sentence of `_gate-procedures.md`, "Validation cycle" item 1, and Rule 28's Waves paragraph, never as one unbounded fan-out.
+The message that launches the round, sharded or not, also carries the Step 1 adversary.
 - Does the implementation match the requirements?
 - Are there cross-cutting concerns?
 - Is the test coverage adequate across the sprint as a whole?
@@ -175,7 +175,10 @@ The message that launches it also carries the Step 1 adversary.
 
 **One story is not a sharded subject.** When the sprint's `stories/` holds one story file the
 round is `_gate-procedures.md`, "Validation cycle" item 1's unsharded round, not its seats x
-parts round, and `round merge map` is not run.
+parts round, and `round merge map` is not run. It runs through `/bmad-party-mode` as that item states;
+the per-seat `Agent` shape and the map count do not apply. The expected seat files are
+`sprint-review-pm.md`, `sprint-review-architect.md`, `sprint-review-dev.md`, `sprint-review-tea.md`
+and `sprint-review-qa.md`, and the round record is `sprint-review-round.md`.
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: a defect only the whole sprint shows, such
 as a capital path left without its halt after a burn or a funds destination reachable through a
@@ -184,7 +187,7 @@ False-positive cost: one agent per (seat, story) plus one cross agent per seat. 
 condition: measured sprints in which this round carries no unique MAJOR or CRITICAL catch that
 reaches the merged code.
 
-**Seat dispatch.** After each wave's join beat, run `scripts/ai-dlc/go/ai-dlc review seats <seat-dir> <each expected seat file>`.
+**Seat dispatch.** After the join beat (in a sharded round, each wave's), run `scripts/ai-dlc/go/ai-dlc review seats <seat-dir> <each expected seat file>`.
 It prints `REDISPATCH <seat>` for every expected seat whose file does not end in a `seat-complete:` line,
 a seat whose spawn errored (rate limit, capacity, API failure) included, and exits 1 while any remain. The
 lead re-dispatches each `REDISPATCH` seat with the same brief and deliverable path and runs the command

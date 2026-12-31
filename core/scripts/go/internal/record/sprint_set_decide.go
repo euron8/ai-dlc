@@ -86,6 +86,9 @@ func sprintSetWord(value string) string {
 	if sprintSetPlain.MatchString(value) {
 		return value
 	}
+	if base.ShownName(value) != value {
+		return base.ShellControlWord(value)
+	}
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 

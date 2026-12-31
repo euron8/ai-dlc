@@ -13,7 +13,7 @@ const tableOverride = "core/skills/ai-dlc/overrides/ours.md"
 func TestCheckTable(t *testing.T) {
 	for name, opts := range map[string][]basetest.Option{"distribution": nil, "installed": {basetest.Installed()}} {
 		w, c := armsProject(t, opts...)
-		if res := CheckTable(w, nil); res.Exit != 0 || res.Values["examined"] != "156" || !strings.Contains(c.Stdout(), "PASS 156 row(s) of 6 gate(s)") {
+		if res := CheckTable(w, nil); res.Exit != 0 || res.Values["examined"] != "160" || !strings.Contains(c.Stdout(), "PASS 160 row(s) of 6 gate(s)") {
 			t.Errorf("%s: %+v %s", name, res, c.Stderr())
 		}
 	}

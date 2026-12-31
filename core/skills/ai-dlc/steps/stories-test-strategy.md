@@ -709,7 +709,7 @@ call for each fix story's file: `scripts/ai-dlc/go/ai-dlc sprint set --story <st
 Run the validation cycle (`_gate-procedures.md`, "Validation cycle") on the
 sprint's stories — its passes use the **Adversarial review dispatch** and
 **Adversarial repair dispatch** sub-routines. Parameters:
-- **party-mode seats / subject:** SM, Dev, Architect, TEA — every story: every
+- **party-mode seats / subject:** SM, Dev, Architect, TEA (seat word `stories`) — every story: every
   acceptance criterion, every edge case, every dependency. `stories/` is a files-axis
   subject (Rule 28, "Split dispatch"), so the round, each review pass and each repair
   are sharded per story ordinal plus ONE cross-story part (one per seat in the round), as the "Validation cycle", "Adversarial

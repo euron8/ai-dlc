@@ -285,6 +285,9 @@ func storyTransitionUndo(wt string, views []string) string {
 }
 
 func storyTransitionAt(wt string) string {
+	if base.ShownName(wt) != wt {
+		return "git -C " + base.ShellControlWord(wt)
+	}
 	return "git -C '" + strings.ReplaceAll(wt, "'", `'\''`) + "'"
 }
 

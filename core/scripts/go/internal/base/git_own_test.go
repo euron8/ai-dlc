@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -22,6 +23,19 @@ var committedWithWorktree = basetest.Prepare(func(m *basetest.Making) error {
 	}
 	return nil
 }, basetest.Installed())
+
+// A failure that stands on several lines, or holds a byte that does not print, ends the sentence with one line.
+func TestGitSaidOneLine(t *testing.T) {
+	for text, want := range map[string]string{
+		"git failed": ": git failed",
+		"a\nb":       ": a",
+		"x\x01y":     ": " + strconv.Quote("x\x01y"),
+	} {
+		if got := base.GitSaid(base.Out{Err: errors.New(text)}); got != want {
+			t.Errorf("%q: %s, want %s", text, got, want)
+		}
+	}
+}
 
 // The worktree's own GIT_DIR passes, as a git hook exports it; another repository's, or none, is refused by name.
 func TestOwnGitDir(t *testing.T) {
