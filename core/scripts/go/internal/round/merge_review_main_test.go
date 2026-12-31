@@ -66,32 +66,28 @@ func mergeReviewMainOnlyReads(argv []string) bool {
 	return len(words) > 0 && (slices.Contains(reads, words[0]) || words[0] == "diff" && strings.Contains(words[len(words)-1], ".."))
 }
 
-// mergeReviewMainReads answers git's reads of a repository nothing has changed from the first answer. Any other git
-// command makes every read ask again, and so does forget; a read that failed is never kept. A time limit on a git becomes an
-// hour, so that a busy machine does not decide a test.
+// mergeReviewMainReads keeps git's reads (basetest.Answers) of a repository nothing has changed. Any other git command
+// clears them, a diff that is not between two commits among them, and so does forget. A time limit on a git becomes an
+// hour, so that a busy machine does not decide a test. No test passes --output to diff, log, show or rev-list.
 func mergeReviewMainReads(run func(base.Cmd) base.Out) (reads func(base.Cmd) base.Out, forget func()) {
-	kept := map[string]base.Out{}
-	return func(c base.Cmd) base.Out {
-		if len(c.Argv) == 0 || c.Argv[0] != "git" {
-			return run(c)
-		}
-		if c.Timeout > 0 {
+	untimed := func(c base.Cmd) base.Out {
+		if len(c.Argv) > 0 && c.Argv[0] == "git" && c.Timeout > 0 {
 			c.Timeout = time.Hour
 		}
-		if !mergeReviewMainOnlyReads(c.Argv) {
-			clear(kept)
-			return run(c)
+		return run(c)
+	}
+	var kept func(base.Cmd) base.Out
+	forget = func() {
+		kept = basetest.Answers(untimed, []string{"rev-parse", "show", "ls-tree", "merge-base", "cat-file", "log", "rev-list", "diff"}, nil)
+	}
+	forget()
+	return func(c base.Cmd) base.Out {
+		if words := basetest.Subcommand(c.Argv); len(words) > 0 && words[0] == "diff" && !mergeReviewMainOnlyReads(c.Argv) {
+			forget()
+			return untimed(c)
 		}
-		key := fmt.Sprintf("%q %q %q %q %q", c.Dir, c.Argv, c.Stdin, c.Env, c.Unset)
-		out, ok := kept[key]
-		if !ok {
-			if out = run(c); c.Stdout == nil && c.Stderr == nil && out.Err == nil && out.Exit == 0 {
-				kept[key] = out
-			}
-		}
-		out.Stdout, out.Stderr = slices.Clone(out.Stdout), slices.Clone(out.Stderr)
-		return out
-	}, func() { clear(kept) }
+		return kept(c)
+	}, forget
 }
 
 // newMergeReviewMainFx makes the fixture with as many parts as asked. change is what the story's commit writes beside

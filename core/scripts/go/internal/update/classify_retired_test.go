@@ -18,7 +18,7 @@ const (
 )
 
 // retiredManifest is this repository's own list of core files.
-func retiredManifest(t *testing.T) string {
+func retiredManifest(t testing.TB) string {
 	t.Helper()
 	text, err := os.ReadFile("../../../../skills/ai-dlc/core-manifest.md")
 	must(t, err)
@@ -135,8 +135,14 @@ func retiredLayers() classifyFiles {
 }
 
 func retiredPair(t *testing.T) (base.World, *basetest.Control, ClassifyRefs) {
-	return classifyPair(t, classifyFiles{
-		classifyRulebookManifest: retiredManifest(t),
+	t.Helper()
+	return retiredRelease.pair(t, retiredLayers())
+}
+
+// retiredRelease is the release of retiredPair.
+var retiredRelease = shareRelease(func() []classifyFiles {
+	return []classifyFiles{{
+		classifyRulebookManifest: retiredManifest(preparing{}),
 		retiredSkill + "steps/a.md": "# Title went\n1. The **lead** reads the file.\n- Run: `/old-cmd now`\nuses {gone_token} and {kept_token}\n" +
 			"-- a line that opens with two dashes\n---\n```bash\nx\n```\n| a | went |\n\n\u00c9t\u00c9 of letters\n\xc9t\xc9 of bytes\nkept\n",
 		retiredSkill + "steps/deep/n.md":  "Deep line went.\n- Deep: `/deep`\nstays\n",
@@ -148,7 +154,7 @@ func retiredPair(t *testing.T) (base.World, *basetest.Control, ClassifyRefs) {
 		"core/team-roles/tea.md":          "- Tea: `/tea`\n",
 		"core/fixtures/x/run.sh":          "1\n",
 		"core/skills/ai-dlc/steps/b.list": "Not a rulebook line.\n",
-	}, classifyFiles{
+	}, {
 		retiredSkill + "steps/a.md":       "kept\nnew {kept_token}\n",
 		retiredSkill + "steps/deep/n.md":  "stays\n",
 		retiredSkill + "steps/gone.md":    "-",
@@ -158,8 +164,8 @@ func retiredPair(t *testing.T) (base.World, *basetest.Control, ClassifyRefs) {
 		retiredSkill + "templates/no.md":  "-",
 		"core/team-roles/tea.md":          "-",
 		"core/skills/ai-dlc/steps/b.list": "-",
-	}, retiredLayers())
-}
+	}}
+})
 
 func TestClassifyRetiredLayersAgainstTheShell(t *testing.T) {
 	w, _, r := retiredPair(t)

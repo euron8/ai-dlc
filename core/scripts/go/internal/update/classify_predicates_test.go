@@ -257,6 +257,7 @@ func TestClassifyPredicatesWithoutARun(t *testing.T) {
 	basetest.Beside(t)
 	tree := classifyRuleTree("provenance check\n", "exit 0")
 	project := classifyFiles{classifyOut + "a-adversarial-p1.md": "x"}
+	dist := "" // the release of "only a schema moved", which "no record" reads too
 	for _, c := range []struct {
 		name         string
 		from, theirs classifyFiles
@@ -271,7 +272,19 @@ func TestClassifyPredicatesWithoutARun(t *testing.T) {
 		{"theirs does not build", tree, classifyFiles{incomingGo + "/ai-dlc.broken": "x"}, project, ClassifyPredicateUndecidable + "the Go programs of the incoming release do not build, so its rules cannot be asked", 1},
 		{"no record", tree, classifyFiles{"core/schemas/a.json": "1"}, nil, ClassifyPredicateUndecidable + "not the same as no verdict changing", -1},
 	} {
-		w, _, r := classifyPair(t, c.from, c.theirs, c.project)
+		var w base.World
+		var r ClassifyRefs
+		if c.name == "no record" {
+			w, _ = basetest.World(t, basetest.Installed())
+			var err error
+			r, err = ClassifyOpen(w, dist, "HEAD~1", "HEAD", w.Root)
+			must(t, err)
+		} else {
+			w, _, r = classifyPair(t, c.from, c.theirs, c.project)
+		}
+		if c.name == "only a schema moved" {
+			dist = r.Dist.Dir()
+		}
 		a := ClassifyPredicates(w, r)
 		must(t, a.Err())
 		if len(a.Rows) != len(classifyRules) {

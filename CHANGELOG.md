@@ -19,6 +19,15 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1573.0] - 2026-12-31
+
+### Tests of `checks` and `round` keep no failed git answer, and tests of `update` share equal releases (BL-1585)
+
+For someone who works on this repository. Only tests of packages `checks`, `round` and `update` changed; no program that a project receives behaves differently.
+
+- Tests of `checks` and `round` that kept git's answers now keep them in one of the two bounded ways, and a failed answer is never kept. Some tests may therefore start git more often.
+- Tests of `update` that began from equal pairs of releases now read one shared read-only release for each of five groups. Two tests that need no release make none, and three more tests of `update` commit or change less with git.
+
 ## [0.1572.0] - 2026-12-31
 
 ### A push's "runs ..." line compares with a pass of your own inputs when there is one, and a package keeps one record for one state (BL-1591)

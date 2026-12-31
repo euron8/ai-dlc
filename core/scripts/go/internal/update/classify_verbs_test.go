@@ -283,9 +283,12 @@ func TestClassifyExitsOfOneDetector(t *testing.T) {
 	}
 }
 
+// classifyOneRule is a release of one rule that the second commit leaves as it was.
+var classifyOneRule = shareRelease(func() []classifyFiles { return []classifyFiles{{"core/rules/a.md": "1"}, nil} })
+
 // A release directory given relative to where the caller stands is printed so that it holds from anywhere.
 func TestClassifyOpenFromBelow(t *testing.T) {
-	w, _, r := classifyPair(t, classifyFiles{"core/rules/a.md": "1"}, nil, nil)
+	w, _, r := classifyOneRule.pair(t, nil)
 	w.Cwd = filepath.Dir(r.Dist.Dir())
 	got, err := ClassifyOpen(w, filepath.Base(r.Dist.Dir()), r.Base, r.Theirs, w.Root)
 	must(t, err)

@@ -82,7 +82,11 @@ func TestClassifyMachineryIsTheKeptList(t *testing.T) {
 // A verb started in one project and asked about another works in the other.
 func TestClassifyWorldIsTheProjects(t *testing.T) {
 	basetest.Beside(t)
-	_, _, r := classifyPair(t, nil, nil, classifyFiles{"x": "1"})
+	project, _ := basetest.World(t, basetest.Installed())
+	put(t, project.Root, "x", "1")
+	p, err := ProjOpen(project, project.Root)
+	must(t, err)
+	r := ClassifyRefs{Proj: p}
 	other, _ := basetest.World(t)
 	w := classifyWorld(other, r)
 	out := w.Run(base.Cmd{Argv: []string{"git", "rev-parse", "--show-toplevel"}, Env: nil})

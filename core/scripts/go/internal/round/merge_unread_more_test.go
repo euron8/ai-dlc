@@ -33,7 +33,7 @@ func mergeUnreadTestMore() (map[string]mergeUnreadTestScene, []mergeUnreadTest) 
 		s.marks()
 		s.save()
 		one := s.Shards[0]
-		return &s.w, func() base.Result {
+		return mergeUnreadTestKept(&s.w), func() base.Result {
 			return MergeAdvCheckShard(s.w, s.w.Root+"/"+s.dir()+"/"+one.Name, []byte(one.Text), 2)
 		}
 	}
@@ -41,21 +41,21 @@ func mergeUnreadTestMore() (map[string]mergeUnreadTestScene, []mergeUnreadTest) 
 		f := newMergeRecordFx(t, "")
 		file := "_bmad" + "-output/planning-artifacts/s9/stories-adversarial-p2.md"
 		mergeAdvKeysTestPut(t, f.w, file, "## Findings\n\n### CRITICAL\n\n#### nope\n")
-		return &f.w, func() base.Result { return MergeCheckKeys(f.w, []string{f.w.Root + "/" + file}) }
+		return mergeUnreadTestKept(&f.w), func() base.Result { return MergeCheckKeys(f.w, []string{f.w.Root + "/" + file}) }
 	}
 	inside := func(t *testing.T) (*base.World, func() base.Result) {
 		s := mergeAdvMainTestNew(t, mergeAdvDeriveSubject, "1", 0)
 		s.save()
 		dir := mergeAdvMainTestSprint + "/shards/prd-p1"
 		s.write(dir+"/1.md", "x")
-		return &s.w, func() base.Result { return MergeAdversarial(s.w, []string{"--document", "d/prd.md", dir}) }
+		return mergeUnreadTestKept(&s.w), func() base.Result { return MergeAdversarial(s.w, []string{"--document", "d/prd.md", dir}) }
 	}
 	two := func(t *testing.T) (*base.World, func() base.Result) {
 		s := mergeAdvMainTestNew(t, mergeAdvDeriveFiles, "1", 2)
 		s.marks()
 		s.save()
 		one := s.Shards[0]
-		return &s.w, func() base.Result {
+		return mergeUnreadTestKept(&s.w), func() base.Result {
 			return MergeAdvCheckShard(s.w, s.w.Root+"/"+s.dir()+"/"+one.Name, []byte(one.Text), 2)
 		}
 	}
@@ -66,13 +66,13 @@ func mergeUnreadTestMore() (map[string]mergeUnreadTestScene, []mergeUnreadTest) 
 			if disk {
 				mergeRecordPut(t, filepath.Join(f.tree, mergeRecordRole), mergeRecordHeldRole)
 			}
-			return &f.w, func() base.Result { r, _ := f.run(MergeRecordPartition, dir); return r }
+			return mergeUnreadTestKept(&f.w), func() base.Result { r, _ := f.run(MergeRecordPartition, dir); return r }
 		}
 	}
 	sent := func(t *testing.T) (*base.World, func() base.Result) {
 		f := newMergeRecordFx(t, "")
 		f.w.Cwd = f.w.Root
-		return &f.w, func() base.Result { r, _ := f.run(MergeRecordDispatch, "s1-1-1", "HEAD"); return r }
+		return mergeUnreadTestKept(&f.w), func() base.Result { r, _ := f.run(MergeRecordDispatch, "s1-1-1", "HEAD"); return r }
 	}
 	beside := func(t *testing.T) (*base.World, func() base.Result) {
 		f := newMergeReviewMainFx(t, "code-review", 3, mergeReviewMainInstall(), nil)
@@ -118,7 +118,7 @@ func mergeUnreadTestMore() (map[string]mergeUnreadTestScene, []mergeUnreadTest) 
 		return func(t *testing.T) (*base.World, func() base.Result) {
 			s := mergeAdvMainTestNew(t, mergeAdvDeriveFiles, "1", 2).merged().next("2", mergeAdvMainTestSame).merged()
 			s.save()
-			return &s.w, func() base.Result { return run(s) }
+			return mergeUnreadTestKept(&s.w), func() base.Result { return run(s) }
 		}
 	}
 	repair := func(s *mergeAdvMainTestScene) base.Result { return MergeRepairIntroduced(s.w, []string{s.out()}) }
@@ -127,7 +127,7 @@ func mergeUnreadTestMore() (map[string]mergeUnreadTestScene, []mergeUnreadTest) 
 		return func(t *testing.T) (*base.World, func() base.Result) {
 			s := mergeAdvMainTestNew(t, mode, "1", 0)
 			s.save()
-			return &s.w, func() base.Result { r, _ := s.merge(); return r }
+			return mergeUnreadTestKept(&s.w), func() base.Result { r, _ := s.merge(); return r }
 		}
 	}
 	serial := func(t *testing.T) (*base.World, func() base.Result) {

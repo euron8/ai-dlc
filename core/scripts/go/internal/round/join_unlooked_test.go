@@ -362,7 +362,10 @@ func TestJoinUnlooked(t *testing.T) {
 				}
 				f = &joinUnlookedFS{FS: w.FS, spell: spell}
 				w.FS = f
-				start := w.Run
+				// git's reads are kept within one scene's project (basetest.Answers), inside what notes and refuses a command, which so
+				// sees each. `status` is not listed. What a run writes is files of the project, which none of the four looks at, and no
+				// scene passes --output to log or show.
+				start := basetest.Answers(w.Run, []string{"rev-parse", "log", "show", "ls-tree"}, nil)
 				w.Run = func(c base.Cmd) base.Out {
 					q := spell(strings.Join(c.Argv, " "))
 					if !slices.Contains(gits, q) {

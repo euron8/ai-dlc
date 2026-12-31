@@ -70,6 +70,13 @@ func classifyPairOver(t *testing.T, release basetest.WhyChange, from, theirs, pr
 	return w, c, r
 }
 
+// pair is classifyPair with a shared release, for tests that begin from the same two commits.
+func (s *sharedRelease) pair(t *testing.T, project classifyFiles) (base.World, *basetest.Control, ClassifyRefs) {
+	t.Helper()
+	w, c := basetest.World(t, basetest.Installed())
+	return w, c, s.over(t, w, project)
+}
+
 // classifyKeptList is one list of the shell engine's setup-sites.md, as it stands there.
 func classifyKeptList(t *testing.T, key string) (out []string) {
 	t.Helper()

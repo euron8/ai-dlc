@@ -287,7 +287,7 @@ func TestClassifyCoreDriftRefuses(t *testing.T) {
 	if ClassifyCoreDrift(w, bad, nil).Err() == nil {
 		t.Error("a commit that is not there gives no refusal")
 	}
-	w, _, r = classifyPair(t, classifyFiles{"core/rules/a.md": "1"}, nil, nil)
+	w, _, r = classifyOneRule.pair(t, nil)
 	if ClassifyCoreDrift(w, r, nil).Err() == nil {
 		t.Error("a base with nothing to look at reads as clean")
 	}

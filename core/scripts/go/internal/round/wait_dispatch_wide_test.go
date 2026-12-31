@@ -1,7 +1,6 @@
 package round
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -334,21 +333,18 @@ func waitDispatchWideScene(t *testing.T, w base.World, control *basetest.Control
 	return s
 }
 
-// waitDispatchWideWorld is a project whose repository answers each question once: the cases ask it the same one, and
-// none of them changes the repository. A command that is no question to git fails the test.
+// waitDispatchWideWorld is a project whose repository's answers are kept (basetest.Answers): the cases ask it the same
+// question, and none of them changes the repository. A failure is not kept. A command that is no question to git fails
+// the test.
 func waitDispatchWideWorld(t *testing.T) (base.World, *basetest.Control) {
 	t.Helper()
 	w, control := basetest.World(t)
-	run, known := w.Run, map[string]base.Out{}
+	answered := basetest.Answers(w.Run, []string{"rev-parse"}, nil)
 	w.Run = func(c base.Cmd) base.Out {
 		if len(c.Argv) < 2 || c.Argv[0] != "git" || c.Argv[1] != "rev-parse" {
 			t.Errorf("started %q", c.Argv)
 		}
-		key := fmt.Sprintf("%q %q", c.Dir, c.Argv)
-		if _, asked := known[key]; !asked {
-			known[key] = run(c)
-		}
-		return known[key]
+		return answered(c)
 	}
 	return w, control
 }
