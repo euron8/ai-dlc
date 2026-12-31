@@ -376,3 +376,151 @@ func TestConvStateReleaseHistory(t *testing.T) {
 		t.Errorf("a git that fails: %+v", r.Findings)
 	}
 }
+
+// Below the ceiling a cut recorded for the last pass resolves its stop only when it was made, whichever arm the stop is of. One that was not
+// made is answered UNFILLED with the way out, and without a record the stop has its own name.
+func TestConvStateReleaseStopMade(t *testing.T) {
+	basetest.Beside(t)
+	const wayOut = "write PENDING alone in both after fields and dispatch the cut the record authorizes, or make the cut"
+	pass := func(s *convScene, n, crit, major int) {
+		s.pass(n, convVerdictNotMet, crit, major, "", "artifact: "+convMadeArt, "artifact_sha: "+convSha([]byte(convMadeTwo)))
+	}
+	hard := func(t *testing.T) (*convScene, int) {
+		s := convSceneNew(t)
+		s.madePass(1, convVerdictDivergent, 2, convMadeTwo)
+		return s, 1
+	}
+	unfilled := func(name string, s *convScene, says ...string) {
+		t.Helper()
+		r := s.want(name, ConvStateUnfilled)
+		for _, want := range says {
+			if fix := r.Values[ConvValueFix]; !strings.Contains(fix, want) {
+				t.Errorf("%s: no %q in the fix %q", name, want, fix)
+			}
+		}
+	}
+	for _, c := range []struct {
+		name, bare, made string // the stop, its state with no record, and with a cut that was made
+		scene            func(t *testing.T) (s *convScene, last int)
+	}{
+		{"a hard block", ConvStateDivergent, ConvStateResolved, hard},
+		{"a rise", ConvStateDivergent, ConvStateResolved, func(t *testing.T) (*convScene, int) {
+			s := convSceneNew(t)
+			pass(s, 1, 2, 0)
+			pass(s, 2, 3, 0)
+			return s, 2
+		}},
+		{"a rise at a pass that closes the series", ConvStateDivergent, ConvStateConverged, func(t *testing.T) (*convScene, int) {
+			s := convSceneNew(t)
+			pass(s, 1, 2, 0)
+			s.madePass(2, convVerdictMet, 3, convMadeTwo)
+			return s, 2
+		}},
+		{"a stall", ConvStateStalled, ConvStateResolved, func(t *testing.T) (*convScene, int) {
+			s := convSceneNew(t)
+			for n, major := range []int{4, 4, 5} {
+				pass(s, n+1, 0, major)
+			}
+			return s, 3
+		}},
+		{"a cap", ConvStateCapped, ConvStateResolved, func(t *testing.T) (*convScene, int) {
+			s := convSceneRuled(t)
+			for n := 1; n <= 3; n++ {
+				pass(s, n, 1, 0)
+			}
+			return s, 3
+		}},
+	} {
+		s, last := c.scene(t)
+		s.approves(last)
+		s.madeDisk(convMadeTwo)
+		s.madeKept(convSha([]byte(convMadeTwo)), convMadeTwo)
+		s.want(c.name+", no record", c.bare)
+		s.madeRec("CUT_SCOPE", last, convMadeTwo, convMadeThree)
+		unfilled(c.name+", not made", s, s.recAt(last)+" declares CUT_SCOPE for "+convBase(s.passAt(last))+", which does not count: ", "and on disk it is "+convSha([]byte(convMadeTwo)), wayOut)
+		if g := s.gate(); g.core.Releases != 1 || g.core.Resolved || g.core.CeilingLive {
+			t.Errorf("%s, not made, the gate: releases %d, resolved %v, ceiling %v", c.name, g.core.Releases, g.core.Resolved, g.core.CeilingLive)
+		}
+		if r := ConvHookState(s.w, s.args()); r.Exit != 1 || r.Values[ConvValueState] != ConvStateUnfilled || !strings.Contains(r.Values[ConvValueFix], wayOut) {
+			t.Errorf("%s, not made, the hook: %+v", c.name, r)
+		}
+		s.madeDisk(convMadeThree)
+		s.want(c.name+", made", c.made)
+	}
+
+	// What stands in the after fields, and the kinds that are not held against the disk.
+	for _, c := range []struct {
+		name, kind, state string
+		more              []string
+	}{
+		{"both to come", "CUT_SCOPE", ConvStateResolved, []string{"artifact_sha_after: PENDING", "artifact_bytes_after: PENDING"}},
+		{"the sha to come, a count", "CUT_SCOPE", ConvStateResolved, []string{"artifact_sha_after: PENDING"}},
+		{"a sha, the count to come", "CUT_SCOPE", ConvStateUnfilled, []string{"artifact_bytes_after: PENDING"}},
+		{"another approach", "CHANGE_APPROACH", ConvStateResolved, nil},
+	} {
+		s, last := hard(t)
+		s.approves(last)
+		s.madeDisk(convMadeTwo)
+		s.madeRec(c.kind, last, convMadeTwo, convMadeThree, c.more...)
+		if r := s.want(c.name, c.state); c.state == ConvStateUnfilled && !strings.Contains(r.Values[ConvValueFix], wayOut) {
+			t.Errorf("%s: %+v", c.name, r.Values)
+		}
+	}
+
+	// Current behaviour, pinned: a revert recorded for the last pass is not held against the disk.
+	s := convSceneNew(t)
+	s.approves(2)
+	s.madePass(1, convVerdictNotMet, 1, convMadeOne)
+	s.madePass(2, convVerdictDivergent, 2, convMadeTwo)
+	s.madeDisk(convMadeTwo)
+	s.madeRec("REVERT_REPAIR", 2, convMadeTwo, convMadeOne)
+	s.want("a revert not made", ConvStateResolved)
+
+	// Of two records beside the last pass the one that was made resolves it, though it is read second.
+	s, _ = hard(t)
+	s.approves(1)
+	s.c.SetEnv(ConvReleaseCeilingEnv, "5")
+	s.madeDisk(convMadeThree)
+	s.madeRec("CUT_SCOPE", 1, convMadeTwo, convMadeOne, "artifact_bytes_after: 5")
+	unfilled("one record, not made", s, wayOut)
+	s.put(s.dir+"/x-resolution-p1b.md", convSceneRecord("CUT_SCOPE", 1, "a", "b", "artifact: "+convMadeArt, "artifact_sha_before: "+convSha([]byte(convMadeTwo)), "artifact_sha_after: "+convSha([]byte(convMadeThree)),
+		"artifact_bytes_before: "+convItoa(len(convMadeTwo)), "artifact_bytes_after: "+convItoa(len(convMadeThree))))
+	s.want("a second record, made", ConvStateResolved)
+
+	// Over the ceiling the answer stays CEILING, and the gate names the stall beside it.
+	s = convSceneNew(t)
+	s.approves(1, 3)
+	for n, major := range []int{4, 4, 5} {
+		pass(s, n+1, 0, major)
+	}
+	s.madeDisk(convMadeTwo)
+	s.madeRec("CUT_SCOPE", 1, convMadeTwo, convMadeThree)
+	s.madeRec("CUT_SCOPE", 3, convMadeTwo, convMadeThree)
+	s.want("a stall over the ceiling", ConvStateCeiling)
+	if g := s.gate(); convSceneArms(g.findings) != "e i" {
+		t.Errorf("a stall over the ceiling, the gate: %+v", g.findings)
+	}
+	s.madeDisk(convMadeThree)
+	s.want("a stall over the ceiling, the cut made", ConvStateResolved)
+
+	// A reviewed file that is gone, where the stories directory cannot be known: the way out is that directory, below the ceiling and over it.
+	const one, two = "one\n", "two, with a part to cut\n"
+	s = convSceneNew(t)
+	s.approves(1)
+	s.put(s.w.Root+"/st/one.md", one)
+	list := "one=" + convSha([]byte(one)) + " two=" + convSha([]byte(two))
+	s.pass(1, convVerdictDivergent, 2, 0, "", "artifact: st", "artifact_sha: "+list)
+	s.rec("CUT_SCOPE", 1, "b", "c", "artifact_sha_before: "+list, "artifact_sha_after: one="+convSha([]byte(one)),
+		"artifact_bytes_before: "+convItoa(len(one)+len(two)), "artifact_bytes_after: "+convItoa(len(one)))
+	const place = "Fix: make the stories directory named by `sprint-status.json` resolvable and readable, restoring that schema if it is missing."
+	unfilled("no stories directory", s, "two, which artifact_sha_after leaves out, cannot be looked for", place)
+	s.c.SetEnv(ConvReleaseCeilingEnv, "0")
+	if r := s.want("no stories directory, over the ceiling", ConvStateCeiling); !strings.Contains(fmt.Sprint(r.Findings), place) {
+		t.Errorf("no stories directory, over the ceiling: %+v", r.Findings)
+	}
+	schema, _ := base.InLayout(s.w.Layout, "core/schemas/sprint-status.json")
+	s.put(s.w.Root+"/"+schema, convSceneSchema(t, "sprint-status.json"))
+	s.want("the schema put back, over the ceiling", ConvStateResolved)
+	s.c.SetEnv(ConvReleaseCeilingEnv, "1")
+	s.want("the schema put back", ConvStateResolved)
+}

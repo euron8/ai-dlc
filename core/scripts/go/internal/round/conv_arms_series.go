@@ -72,9 +72,9 @@ func (r *convRun) convJudgeAll() error {
 	return nil
 }
 
-// convTerminal looks for a record that resolves the last pass. Why a record is refused is said once when its
-// `resolves:` names that pass, whatever refuses it. One that resolves another pass says nothing
-// here. A record unusable by its path is a finding of the arm that asks.
+// convTerminal looks for a record that resolves the last pass: a sound one, and a sound CUT_SCOPE must also have been made.
+// Why a record is refused, or why its cut does not count, is said once when its `resolves:` names that pass, whatever
+// refuses it. One that resolves another pass says nothing here. A record unusable by its path is a finding of the arm that asks.
 func (r *convRun) convTerminal(arm string) error {
 	c, last := &r.core, r.convLast()
 	recs, err := r.convSiblings(r.passes[last].File)
@@ -91,6 +91,21 @@ func (r *convRun) convTerminal(arm string) error {
 			return err
 		}
 		if a.OK {
+			c.Sound = true
+			if a.Kind == "CUT_SCOPE" {
+				if why, fix := r.convMade(convRelease{Rec: rec, At: last, A: a}); why != "" {
+					pass := convBase(r.passes[last].File)
+					note := fmt.Sprintf("%s declares CUT_SCOPE for %s, which does not count: %s. Fix: %s.", rec, pass, strings.TrimSuffix(why, "."), convOr(fix, convMadeFix(a.Kind, pass, "", pass)))
+					if !c.noted[note] {
+						r.convNote(note)
+						r.say("NOTE (RESOLUTION): %s", note)
+					}
+					if c.AfterTerminal == "" {
+						c.AfterTerminal = note
+					}
+					continue
+				}
+			}
 			c.Resolved = true
 			return nil
 		}

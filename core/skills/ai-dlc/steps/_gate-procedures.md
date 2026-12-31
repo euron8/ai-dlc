@@ -1116,6 +1116,13 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    cut be dispatched. A filled value is held against the disk, as above. A `CHANGE_APPROACH` past the ceiling stays
    stopped, filled in or not.
 
+   **A `CUT_SCOPE` record for the last pass must be MADE at every release, the first one too.** Wherever a sound one would
+   resolve an F, C, E or M stop, it is held against the disk as above. When the cut was not made the stop stands:
+   `round converge-state` answers `UNFILLED` (exit 1) with the fix, and every dispatch is denied until the record matches the
+   disk or the cut is made. `PENDING` alone in both after fields still lifts the stop before the cut. Where a reviewed file is
+   gone and the stories directory cannot be resolved, the record does not count, and the fix, past the first release too,
+   is to make that directory readable.
+
    **`EXIT_CONDITION_MET` IS A FREEZE POINT, AND THE CYCLE IS ORDERED.** Rule 8's intensity
    arrow is a sequence — Party Mode → Advanced Elicitation → Adversarial Review — so
    elicitation runs BEFORE the convergence cycle, never after it. Once a series stamps
