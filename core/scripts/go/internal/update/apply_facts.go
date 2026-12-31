@@ -224,7 +224,11 @@ func (a *applyPull) mergeFacts(x *applyFile) error {
 		return fmt.Errorf("whether %s still uses something retired was not told: %w", base.ShownName(x.Core), err)
 	}
 	for _, r := range retired.Rows {
-		x.Retired = append(x.Retired, fmt.Sprintf("line %d, %s", r.Line, r.Detail))
+		said := r.Detail // a retired place is a matter of the whole file, and has no line
+		if r.Line > 0 {
+			said = fmt.Sprintf("line %d, %s", r.Line, r.Detail)
+		}
+		x.Retired = append(x.Retired, said)
 	}
 	if !x.Sited || len(x.Retired) > 0 || x.Ours.Mode == "" || x.Base.Mode == "" || x.Theirs.Mode == "" {
 		return nil

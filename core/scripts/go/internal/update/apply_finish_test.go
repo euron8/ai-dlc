@@ -171,6 +171,8 @@ func applyKitFiles(t testing.TB) (from, theirs classifyFiles) {
 		"core/skills/ai-dlc/core-manifest.md": string(list),
 		"core/skills/ai-dlc/steps/both.md":    "a\nb\nc\nd\ne\nf\ng\n",
 		"core/skills/ai-dlc/steps/plain.md":   "plain 1\n",
+		// A release whose rulebook holds no status word is refused. No release of the kit changes this file.
+		"core/skills/ai-dlc/rule-authoring.md": "KEPT-STATE\n",
 	}
 	theirs = classifyFiles{
 		"VERSION":                           "1.1.0\n",

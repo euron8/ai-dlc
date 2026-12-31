@@ -91,38 +91,181 @@ func (l *classifyLooker) installed(n classifyRetiredTable, at string) []Classify
 	return n.uses(classifyRetiredText{at, text}, strings.HasSuffix(at, ".md"))
 }
 
-// ClassifyRetiredNames finds every use in the project's own files of a program that a release replaced: in its
-// layer files, and in its copies of the core files that both it and the pull changed. Nothing else is opened, so a
-// closed sprint's records are never judged.
+// paths finds the places under a variable that the pull stopped using in one core file and the project's copy of it
+// still names. A file that either release does not hold has nothing to compare.
+func (l *classifyLooker) paths(core, at string) []ClassifyFinding {
+	var sides [2]string
+	for i, ref := range []string{l.r.Base, l.r.Theirs} {
+		data, there, err := l.r.Dist.Show(ref, core)
+		if err != nil {
+			l.refuse("release-unreadable", "%v", err)
+		}
+		if err != nil || !there {
+			return nil
+		}
+		sides[i] = string(data)
+	}
+	if _, there, err := l.r.Proj.Stat(at); err == nil && !there {
+		return nil
+	}
+	ours, _ := l.text(at)
+	return classifyRetiredPathRows(core, sides[0], sides[1], ours)
+}
+
+// words is the status words of the rulebook files of one release. A release that shows none was not read: nothing
+// retired and nothing seen would look the same.
+func (l *classifyLooker) words(globs []string, ref string) classifyRetiredSet {
+	set := classifyRetiredSet{}
+	files, err := l.r.Dist.Files(ref)
+	if err != nil {
+		l.refuse("release-unreadable", "%v", err)
+		return set
+	}
+	for _, f := range files {
+		if classifyRulebookHas(globs, f.Path) {
+			classifyRetiredWords(set, l.show(ref, f.Path))
+		}
+	}
+	if len(set) == 0 {
+		l.refuse("release-unreadable", "no status word was read in the rulebook files of %s, so what the pull retires is not known", ref)
+	}
+	return set
+}
+
+// retiredWords is the status words the pull retires: gone from the rulebook, and either joined by their form or
+// shown to have been a status by a program that lost them too. let is the words that left the rulebook and that no
+// program showed to be a status; it is empty when that could not be judged.
+func (l *classifyLooker) retiredWords() (retired, let classifyRetiredSet) {
+	globs := l.rulebook()
+	if len(globs) == 0 {
+		return nil, nil
+	}
+	before := len(l.refusals)
+	was, is := l.words(globs, l.r.Base), l.words(globs, l.r.Theirs)
+	if len(l.refusals) > before {
+		return nil, nil
+	}
+	retired, plain := classifyRetiredJoined(was.without(is))
+	if len(plain) == 0 {
+		return retired, nil
+	}
+	witnessed := l.witnessed(plain)
+	for w := range witnessed {
+		retired[w] = true
+	}
+	if len(l.refusals) > before {
+		return retired, nil
+	}
+	return retired, plain.without(witnessed)
+}
+
+// witnessed is the plain words that some program held at base and does not hold at theirs. A program the pull does
+// not change can show nothing, so only the changed and the deleted ones are read.
+func (l *classifyLooker) witnessed(plain classifyRetiredSet) classifyRetiredSet {
+	out := classifyRetiredSet{}
+	files, err := l.r.Dist.Files(l.r.Base)
+	if err != nil {
+		l.refuse("release-unreadable", "%v", err)
+		return out
+	}
+	if !slices.ContainsFunc(files, func(f DistFile) bool { return classifyRetiredProgram(f.Path) }) {
+		l.refuse("release-unreadable", "%s holds no program, so whether a plain word that left the rulebook was a status cannot be told: %s",
+			l.r.Base, strings.Join(plain.list(), " "))
+		return out
+	}
+	changes, err := l.r.Dist.Changes(l.r.Base, l.r.Theirs, "core")
+	if err != nil {
+		l.refuse("release-unreadable", "%v", err)
+	}
+	var to map[string]string
+	for _, c := range changes {
+		if c.Status == 'A' || !classifyRetiredProgram(c.Path) {
+			continue
+		}
+		held := classifyRetiredCodeWords(l.show(l.r.Base, c.Path))
+		for w := range held {
+			if !plain[w] {
+				delete(held, w)
+			}
+		}
+		if len(held) == 0 {
+			continue
+		}
+		at := c.Path
+		if c.Status == 'D' {
+			if to == nil {
+				if to, err = l.renames("core"); err != nil {
+					l.refuse("release-unreadable", "which programs were renamed could not be told: %v", err)
+					return out
+				}
+			}
+			at = to[c.Path]
+			if at == "" && classifyRetiredDeletionSkipped(c.Path, base.ReplacedAll()) {
+				continue
+			}
+		}
+		now := ""
+		if at != "" {
+			now = l.show(l.r.Theirs, at)
+		}
+		for w := range held.without(classifyRetiredCodeWords(now)) {
+			out[w] = true
+		}
+	}
+	return out
+}
+
+// ClassifyRetiredNames finds, in the project's own files, every name the pull leaves behind: a program that a
+// release replaced and a status word the pull retires, in its layer files; a replaced program and a place under a
+// variable that core stopped using, in its copies of the core files that both it and the pull changed. Nothing else
+// is opened, so a closed sprint's records are never judged.
 func ClassifyRetiredNames(w base.World, r ClassifyRefs) ClassifyAnswer[ClassifyFinding] {
 	l := &classifyLooker{r: r, detector: "retired-names"}
 	n, ok := l.table()
 	if !ok {
 		return ClassifyAnswer[ClassifyFinding]{Refusals: l.refusals}
 	}
-	if len(n.rows) == 0 {
-		return classifyAnswered[ClassifyFinding](l, nil, []string{"the release still holds every program the table of replaced ones names, so no file was opened"})
+	retired, let := l.retiredWords()
+	var files []classifyRetiredText
+	if len(n.rows) > 0 || len(retired) > 0 {
+		files = l.layers(".md", ".json")
 	}
 	var rows []ClassifyFinding
-	files := l.layers(".md", ".json")
 	for _, f := range files {
 		rows = append(rows, n.uses(f, true)...)
 	}
+	rows = append(rows, classifyRetiredWordRows(retired, files)...)
 	buckets, seen := ClassifyBuckets(w, r), classifyRetiredSet{}
+	compared := map[classifyRetiredPair]bool{}
 	if err := buckets.Err(); err != nil {
 		l.refuse("buckets-unknown", "which core files the project changed is not known: %v", err)
 	}
 	for _, f := range buckets.Rows {
-		if strings.Contains(f.Bucket, "CLASSIFY") && f.Project != "" && !seen[f.Project] {
+		if !strings.Contains(f.Bucket, "CLASSIFY") || f.Project == "" {
+			continue
+		}
+		if !seen[f.Project] {
 			seen[f.Project] = true
 			rows = append(rows, l.installed(n, f.Project)...)
 		}
+		pair := classifyRetiredPair{Core: f.Core, Project: f.Project}
+		if !compared[pair] {
+			compared[pair] = true
+			rows = append(rows, l.paths(f.Core, f.Project)...)
+		}
 	}
 	var notes []string
-	if len(rows) == 0 {
-		notes = []string{fmt.Sprintf("%d replaced program(s) looked for in %d layer file(s) and %d changed core file(s); no use found", len(n.rows), len(files), len(seen))}
+	if len(let) > 0 {
+		notes = append(notes, fmt.Sprintf("%d%s%s", len(let), classifyRetiredLetGo, strings.Join(let.list(), " ")))
 	}
-	return classifyAnswered(l, classifyRetiredSort(rows), notes)
+	if len(rows) == 0 {
+		notes = append(notes, fmt.Sprintf("%d replaced program(s) and %d retired status word(s) looked for in %d layer file(s); "+
+			"replaced programs and retired paths looked for in %d changed core file(s); no use found", len(n.rows), len(retired), len(files), len(seen)))
+	}
+	if len(notes) > 0 {
+		notes = append(notes, classifyRetiredWordLimit)
+	}
+	return classifyAnswered(l, classifyRetiredDedupe(classifyRetiredSort(rows)), notes)
 }
 
 // ClassifyRetiredNamesIn answers for the installed copy of one core file.
@@ -137,7 +280,7 @@ func ClassifyRetiredNamesIn(w base.World, r ClassifyRefs, core string) ClassifyA
 	if !ok {
 		return ClassifyAnswer[ClassifyFinding]{Refusals: l.refusals}
 	}
-	return classifyAnswered(l, classifyRetiredSort(l.installed(n, at)), nil)
+	return classifyAnswered(l, classifyRetiredSort(append(l.installed(n, at), l.paths(core, at)...)), nil)
 }
 
 // ClassifyRetiredTests finds installed core tests that theirs no longer ships. Those that went with the shell
@@ -315,6 +458,22 @@ func ClassifyRetiredPassage(w base.World, r ClassifyRefs) ClassifyAnswer[Classif
 	return classifyAnswered(l, rows, notes)
 }
 
+// renames is where each file of one pattern that the pull renamed went.
+func (l *classifyLooker) renames(spec string) (map[string]string, error) {
+	out := l.r.Dist.Git(nil, "diff", "--name-status", "-z", "-M", "-l0", "--diff-filter=R", "--no-relative", "--no-ext-diff", "--no-textconv",
+		"-O/dev/null", l.r.Base, l.r.Theirs, "--", spec)
+	err := out.Err
+	if err != nil {
+		err = shownErr(err)
+	} else if out.Exit != 0 {
+		err = fmt.Errorf("git failed%s", distSaid(out))
+	}
+	if err != nil {
+		return nil, err
+	}
+	return classifyRetiredRenames(string(out.Stdout))
+}
+
 // passages adds to gone the lines the pull deletes from the files of one pattern. A file that moved within the
 // pattern is compared with where it went.
 func (l *classifyLooker) passages(w base.World, glob string, changes []DistChange, gone classifyRetiredSet) {
@@ -328,16 +487,8 @@ func (l *classifyLooker) passages(w base.World, glob string, changes []DistChang
 	}
 	to := map[string]string{}
 	if came && left {
-		out := l.r.Dist.Git(nil, "diff", "--name-status", "-z", "-M", "-l0", "--diff-filter=R", "--no-relative", "--no-ext-diff", "--no-textconv",
-			"-O/dev/null", l.r.Base, l.r.Theirs, "--", glob)
-		err := out.Err
-		if out.Exit != 0 && err == nil {
-			err = fmt.Errorf("git failed%s", distSaid(out))
-		}
-		if err == nil {
-			to, err = classifyRetiredRenames(string(out.Stdout))
-		}
-		if err != nil {
+		var err error
+		if to, err = l.renames(glob); err != nil {
 			l.refuse("release-unreadable", "which files of %s were renamed could not be told: %v", glob, err)
 			return
 		}
