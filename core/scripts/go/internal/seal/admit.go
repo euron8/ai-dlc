@@ -41,7 +41,7 @@ func AdmitMarker(w base.World, files []string) ([]Admission, error) {
 
 func admitOne(w base.World, b books, file string) (Admission, error) {
 	admitted := Admission{File: file, Admitted: true}
-	noDir := Admission{File: file, Text: file + ": its directory does not exist, so no marker on it can be admitted"}
+	noDir := Admission{File: file, Text: base.ShownName(file) + ": its directory does not exist, so no marker on it can be admitted"}
 	// A spelling with a ".." in it is read as text only where the system opens the same file for it;
 	// where a link before the ".." makes the two differ, the text names one file and the bytes come from
 	// another, and nothing sealed is admitted so: not a path that reads as sealed, and not a file the
@@ -50,14 +50,14 @@ func admitOne(w base.World, b books, file string) (Admission, error) {
 	if climbs {
 		phys, opened, err := physicalNamed(w, file)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return Admission{}, fault(CauseEnvironment, "%s cannot be placed, so its marker cannot be judged: %v", file, err)
+			return Admission{}, fault(CauseEnvironment, "%s cannot be placed, so its marker cannot be judged: %v", base.ShownName(file), err)
 		}
 		if err != nil {
 			return noDir, nil
 		}
 		_, named, nerr := physicalNamed(w, logical)
 		if nerr != nil && !base.NothingThere(nerr) {
-			return Admission{}, fault(CauseEnvironment, "%s cannot be placed as its path reads, so its marker cannot be judged: %v", file, nerr)
+			return Admission{}, fault(CauseEnvironment, "%s cannot be placed as its path reads, so its marker cannot be judged: %v", base.ShownName(file), nerr)
 		}
 		if nerr != nil || named != opened {
 			sealed := readsSealed(logical) || readsSealed(opened) || readsSealed(phys)
@@ -65,12 +65,12 @@ func admitOne(w base.World, b books, file string) (Admission, error) {
 				// The file the system opens is asked, as it was named: the text names another.
 				j, err := b.judge(w, file, file)
 				if err != nil {
-					return Admission{}, fault(CauseOf(err), "%s: the content-seal comparison could not run, so no marker on it is admitted: %v", file, err)
+					return Admission{}, fault(CauseOf(err), "%s: the content-seal comparison could not run, so no marker on it is admitted: %v", base.ShownName(file), err)
 				}
 				sealed = j.sealed()
 			}
 			if sealed {
-				return Admission{File: file, Text: file + ": its \"..\" follows a link, so the path names one file and the system opens another; no marker on it can be admitted. Name the file without the \"..\"."}, nil
+				return Admission{File: file, Text: base.ShownName(file) + ": its \"..\" follows a link, so the path names one file and the system opens another; no marker on it can be admitted. Name the file without the \"..\"."}, nil
 			}
 			// Neither is of the sealed set: judged below as any file outside it, by the path as it reads.
 		}
@@ -82,7 +82,7 @@ func admitOne(w base.World, b books, file string) (Admission, error) {
 	for _, at := range []string{read, given + "/."} {
 		dir, err := isDir(w, at)
 		if err != nil {
-			return Admission{}, fault(CauseEnvironment, "the directory of %s cannot be looked at, so no marker on it can be judged: %v", file, err)
+			return Admission{}, fault(CauseEnvironment, "the directory of %s cannot be looked at, so no marker on it can be judged: %v", base.ShownName(file), err)
 		}
 		if !dir {
 			return noDir, nil
@@ -103,13 +103,13 @@ func admitOne(w base.World, b books, file string) (Admission, error) {
 	// answer about the file the system opens: there is no second one here.
 	j, err := b.judge(w, logical, file)
 	if err != nil {
-		return Admission{}, fault(CauseOf(err), "%s: the content-seal comparison for its %s: marker could not run, so it is not admitted: %v", file, orWord(m.Kind, "closing"), err)
+		return Admission{}, fault(CauseOf(err), "%s: the content-seal comparison for its %s: marker could not run, so it is not admitted: %v", base.ShownName(file), orWord(m.Kind, "closing"), err)
 	}
 	if !j.sealed() {
 		return admitted, nil
 	}
 	if rerr != nil {
-		return Admission{}, fault(CauseEnvironment, "%s cannot be read, so its marker cannot be judged: %v", file, rerr)
+		return Admission{}, fault(CauseEnvironment, "%s cannot be read, so its marker cannot be judged: %v", base.ShownName(file), rerr)
 	}
 	if garbled {
 		return Admission{File: file, Text: garbledText(file, m)}, nil
@@ -129,7 +129,7 @@ func admitOne(w base.World, b books, file string) (Admission, error) {
 				role, err = w.FS.ReadFile(c)
 			}
 			if err != nil {
-				return Admission{}, fault(CauseEnvironment, "the role file %s cannot be read, so the bare %s: marker of %s cannot be judged: %v", c, m.Kind, file, err)
+				return Admission{}, fault(CauseEnvironment, "the role file %s cannot be read, so the bare %s: marker of %s cannot be judged: %v", base.ShownName(c), m.Kind, base.ShownName(file), err)
 			}
 			if windowClosed(m.Kind, string(role)) {
 				return Admission{File: file, Text: closedText(file, m, c)}, nil
@@ -208,7 +208,7 @@ func (b books) judge(w base.World, logical, given string) (judged, error) {
 	}
 	crossed, readings, err := statesCrossed(kept(w), given)
 	if err != nil {
-		return j, fault(CauseEnvironment, "%s cannot be followed to the file it opens: %v", given, err)
+		return j, fault(CauseEnvironment, "%s cannot be followed to the file it opens: %v", base.ShownName(given), err)
 	}
 	states := append(append(statesSpelled(logical), record.OutputDir(w)), crossed...)
 	seen := map[string]bool{}
@@ -359,7 +359,7 @@ func admitSealed(w base.World, file string, j judged, data []byte, m marker) (Ad
 		return Admission{File: file, Text: bodyDiffersText(file, m, have)}, nil
 	}
 	if j.status == StatusMismatch {
-		return Admission{File: file, Text: file + " " + j.text}, nil
+		return Admission{File: file, Text: base.ShownName(file) + " " + j.text}, nil
 	}
 	if j.spelled != "" && !j.named {
 		// Spelled under a state directory of another name: its ledger is not one this package reads, and a
@@ -367,10 +367,10 @@ func admitSealed(w base.World, file string, j judged, data []byte, m marker) (Ad
 		at := j.spelled + strings.TrimPrefix(record.ArtifactLedgerPath(base.World{Root: "/"}), "/"+record.OutputName)
 		_, err := w.FS.Lstat(at)
 		if err != nil && !base.NothingThere(err) {
-			return Admission{}, fault(CauseEnvironment, "%s: whether %s is there cannot be told, so its marker cannot be judged: %v", file, at, err)
+			return Admission{}, fault(CauseEnvironment, "%s: whether %s is there cannot be told, so its marker cannot be judged: %v", base.ShownName(file), base.ShownName(at), err)
 		}
 		if err == nil {
-			return Admission{File: file, Text: file + ": its state directory " + j.spelled + " is not named " + record.OutputName + " and holds a write ledger (" + at + "), which cannot be compared under that name; its marker is not admitted. Name the file under " + record.OutputName + "."}, nil
+			return Admission{File: file, Text: base.ShownName(file) + ": its state directory " + base.ShownName(j.spelled) + " is not named " + record.OutputName + " and holds a write ledger (" + base.ShownName(at) + "), which cannot be compared under that name; its marker is not admitted. Name the file under " + record.OutputName + "."}, nil
 		}
 	}
 	if j.unplaced {
@@ -382,5 +382,5 @@ func admitSealed(w base.World, file string, j judged, data []byte, m marker) (Ad
 }
 
 func unplacedText(file, state string) string {
-	return file + ": it is a sealed file of " + state + ", and the row it would be compared with cannot be established: the file the system opens is not where its path reads and no row of the ledger names it, or a row for its path names a tree that is not there. Its marker is not admitted. Write the file again where the state directory itself holds it, which seals it."
+	return base.ShownName(file) + ": it is a sealed file of " + base.ShownName(state) + ", and the row it would be compared with cannot be established: the file the system opens is not where its path reads and no row of the ledger names it, or a row for its path names a tree that is not there. Its marker is not admitted. Write the file again where the state directory itself holds it, which seals it."
 }

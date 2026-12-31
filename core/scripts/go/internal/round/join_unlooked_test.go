@@ -2,6 +2,7 @@ package round
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/seal"
 )
 
 // joinUnlookedFS notes every question put to the file system and refuses one of them.
@@ -91,6 +93,72 @@ func joinUnlookedParty(t *testing.T) *joinTestScene {
 	return s
 }
 
+// joinSecondRootMark stands for the project's place in the first round's filed plan while it is prepared.
+const joinSecondRootMark = "<root>"
+
+// joinSecondRespell writes the filed plan of the repair directory dir with from spelled as to.
+func joinSecondRespell(w base.World, dir, from, to string) error {
+	at := record.JoinPlanPath(dir)
+	plan, err := w.FS.ReadFile(at)
+	if err != nil {
+		return err
+	}
+	if !bytes.Contains(plan, []byte(from)) {
+		return errors.New(at + " does not name " + from)
+	}
+	return w.FS.WriteFile(at, bytes.ReplaceAll(plan, []byte(from), []byte(to)), 0o644)
+}
+
+// joinSecondMade is a project whose first round is joined and committed, with the parts of the second written. The join's
+// seal of its record and its filed plan name the project's place: the seal is left out here and the plan respelled, and
+// joinSecondRound writes both for the copy.
+var joinSecondMade = basetest.Prepare(func(m *basetest.Making) error {
+	w := m.World
+	slot, dir, args := joinTestLaid(w)
+	put := func(path, text string) error {
+		if err := w.FS.Mkdir(path[:strings.LastIndexByte(path, '/')], 0o755); err != nil {
+			return err
+		}
+		return w.FS.WriteFile(path, []byte(text), 0o644)
+	}
+	if err := errors.Join(put(dir+"/1.md", joinPartTestGood), joinTestWrote(w, "a1", "tree/a.md", joinTestFirstWrite(w)),
+		put(slot+"/stories-adversarial-p1.md", "# review\n"+base.EraToken+"\n")); err != nil {
+		return err
+	}
+	ledger, err := w.FS.ReadFile(record.ArtifactLedgerPath(w))
+	if err != nil {
+		return err
+	}
+	if res := Join(w, args); res.Exit != 0 {
+		return errors.New("the first round: " + m.Control.Stderr())
+	}
+	if err := errors.Join(w.FS.WriteFile(record.ArtifactLedgerPath(w), ledger, 0o644), put(slot+"/shards/stories-repair-p2/1.md", joinPartTestGood),
+		joinSecondRespell(w, dir, w.Root, joinSecondRootMark), joinSeatTestGit(w, 1000, "add", "-A")); err != nil {
+		return err
+	}
+	return joinSeatTestGit(w, 1000, "commit", "-q", "--allow-empty", "-m", "x")
+})
+
+// joinSecondRound is a copy of joinSecondMade, its seal and its plan written for this place.
+func joinSecondRound(t *testing.T) *joinTestScene {
+	t.Helper()
+	w, c, _ := joinSecondMade.Copy(t)
+	s := &joinTestScene{t: t, w: w, c: c}
+	s.slot, s.dir, s.args = joinTestLaid(w)
+	if err := joinSecondRespell(w, s.dir, joinSecondRootMark, w.Root); err != nil {
+		t.Fatal(err)
+	}
+	out := s.slot + "/stories-repair-p1.md"
+	body, err := w.FS.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := seal.Record(w, record.OutputDir(w), joinProgram, seal.Sha(body), out); err != nil || got.Status != seal.RecordAppended {
+		t.Fatalf("the seal of the first round's record: %+v, %v", got, err)
+	}
+	return s
+}
+
 var joinUnlookedScenes = map[string]joinUnlookedScene{
 	"files": func(t *testing.T) (*base.World, func() base.Result) {
 		s := joinTestNew(t)
@@ -152,13 +220,7 @@ var joinUnlookedScenes = map[string]joinUnlookedScene{
 		return &w, func() base.Result { return joinWlVerb(w, []string{"r", "--record", "rec.md"}) }
 	},
 	"second round": func(t *testing.T) (*base.World, func() base.Result) {
-		s := joinTestNew(t)
-		joinPartTestPut(t, s.w, s.slot+"/stories-adversarial-p1.md", "# review\n"+base.EraToken+"\n")
-		if res := Join(s.w, s.args); res.Exit != 0 {
-			t.Fatal(s.c.Stderr())
-		}
-		joinPartTestPut(t, s.w, s.slot+"/shards/stories-repair-p2/1.md", joinPartTestGood)
-		(&joinSeatScene{t: t, w: s.w}).commit(1000)
+		s := joinSecondRound(t)
 		return &s.w, func() base.Result { return Join(s.w, append(slices.Clone(s.args), "--pass", "2")) }
 	},
 	"restarted review": func(t *testing.T) (*base.World, func() base.Result) {
@@ -199,10 +261,7 @@ var joinUnlookedScenes = map[string]joinUnlookedScene{
 		}
 	},
 	"spec": func(t *testing.T) (*base.World, func() base.Result) {
-		r := joinSpecTestNew(t)
-		r.memlog(joinSpecTestRender)
-		r.commitMemlog(joinSpecTestDay)
-		r.ledger("")
+		r := joinSpecTestCommitted(t)
 		return &r.w, func() base.Result { return joinUnlookedFault(r.records("x").Fault) }
 	},
 	"seat round": func(t *testing.T) (*base.World, func() base.Result) {
@@ -295,7 +354,12 @@ func TestJoinUnlooked(t *testing.T) {
 					t.Fatal(err)
 				}
 				root := w.Root
-				spell := func(p string) string { return strings.ReplaceAll(strings.ReplaceAll(p, real, "P"), root, "R") }
+				// Each world stands in a directory of its own name: what is asked of it has one spelling in all of them.
+				above := real[:strings.LastIndexByte(real, '/')]
+				spell := func(p string) string {
+					p = strings.ReplaceAll(strings.ReplaceAll(p, real, "P"), root, "R")
+					return strings.ReplaceAll(p, above, "U")
+				}
 				f = &joinUnlookedFS{FS: w.FS, spell: spell}
 				w.FS = f
 				start := w.Run

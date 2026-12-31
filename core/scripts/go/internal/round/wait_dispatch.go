@@ -381,7 +381,7 @@ func waitDispatchTsRun(w base.World, args []string) base.Result {
 	}
 	d, cause := waitDispatchAsk(w, id, ledger, new(string))
 	if d.Note != "" {
-		fmt.Fprintf(w.Stderr, "%s: %s\n", WaitDispatchTsVerb, d.Note)
+		fmt.Fprintf(w.Stderr, "%s: %s\n", WaitDispatchTsVerb, base.ShownName(d.Note))
 	}
 	if !d.Found {
 		return refuse(cause, base.Refuse(w, "%s: %q: %s. %s", WaitDispatchTsVerb, id, d.Why, d.Remedy))

@@ -1,6 +1,8 @@
 package round
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"ai-dlc/internal/base"
@@ -87,3 +89,41 @@ var convJoinedProjects = basetest.Prepare(func(m *basetest.Making) error {
 	}
 	return nil
 }, basetest.Installed())
+
+// convRuledMade is a project whose rulebook, holding the sentence that dates a round, was committed at 2026-05-01T00:30:00Z.
+var convRuledMade = basetest.Prepare(func(m *basetest.Making) error {
+	return convMadeCommit(m.World, m.World.Root, "2026-05-01T00:30:00Z", convEraRulebook, "rule: "+ConvEraToken+" caps.\n")
+})
+
+// convSceneRuled is convSceneNew in a copy of convRuledMade.
+func convSceneRuled(t *testing.T) *convScene {
+	t.Helper()
+	w, c, _ := convRuledMade.Copy(t)
+	return convSceneOver(t, w, c)
+}
+
+// convSceneRuledToChange is convSceneRuled for a test that then changes the repository with git.
+func convSceneRuledToChange(t *testing.T, why basetest.WhyChange) *convScene {
+	t.Helper()
+	w, c, _ := convRuledMade.CopyToChange(t, why)
+	return convSceneOver(t, w, c)
+}
+
+// convPreparedCommit writes one file of the project and commits it at a time, under the names and the settings convTestGit commits with.
+func convPreparedCommit(w base.World, at, rel, text, message string) error {
+	path := w.Root + "/" + rel
+	if err := w.FS.Mkdir(path[:strings.LastIndexByte(path, '/')], 0o755); err != nil {
+		return err
+	}
+	if err := w.FS.WriteFile(path, []byte(text), 0o644); err != nil {
+		return err
+	}
+	for _, args := range [][]string{{"add", "-f", rel}, {"-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-q", "-m", message}} {
+		out := w.Run(base.Cmd{Dir: w.Root, Env: []string{"GIT_COMMITTER_DATE=" + at, "GIT_AUTHOR_DATE=2020-01-01T00:00:00Z"},
+			Argv: append([]string{"git", "-c", "user.name=t", "-c", "user.email=t@localhost"}, args...)})
+		if out.Err != nil || out.Exit != 0 {
+			return fmt.Errorf("git %v: %v %s", args, out.Err, out.Stderr)
+		}
+	}
+	return nil
+}

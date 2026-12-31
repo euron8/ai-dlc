@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
-	"strings"
 
 	"ai-dlc/internal/base"
 )
@@ -28,7 +27,7 @@ func decRulingLoadGrammar(w base.World) (*decRulingGrammar, error) {
 	}
 	g, err := decRulingParseGrammar(data)
 	if err != nil {
-		return nil, fmt.Errorf("the schema %s: %w", p, err)
+		return nil, fmt.Errorf("the schema %s: %w", base.ShownName(p), err)
 	}
 	return g, nil
 }
@@ -46,7 +45,7 @@ func decRulingRead(w base.World, rel string) (data []byte, present bool, err err
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("cannot read %s: %w", rel, err)
+		return nil, false, fmt.Errorf("cannot read %s: %w", base.ShownName(rel), err)
 	}
 	return data, true, nil
 }
@@ -95,7 +94,7 @@ func decRulingLoad(w base.World) (g *decRulingGrammar, rec decRulingRecord, find
 
 // decRulingRefuse is exit 2 with the reason on one line.
 func decRulingRefuse(w base.World, verb, what string, err error) base.Result {
-	return base.Refuse(w, "%s: %s%s", verb, what, strings.ReplaceAll(err.Error(), "\n", " "))
+	return base.Refuse(w, "%s: %s%s", verb, what, base.ShownName(err.Error()))
 }
 
 // DecRulingLookup is the verb: exit 0 and the row for exactly this header that is active, sourced and not

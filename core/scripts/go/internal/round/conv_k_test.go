@@ -30,13 +30,58 @@ type convKScene struct {
 	w base.World
 }
 
+// convKTestShared is each install history that more than one caller of convKTestScene asks for, prepared.
+var convKTestShared = func() map[string]*basetest.Prepared {
+	made := map[string]*basetest.Prepared{}
+	for _, installs := range [][]string{
+		{"0.600.0", convKDay1, "0.663.0", convKDay3},
+		{"0.665.0", convKDay1, "9999.0.0", convKDay2},
+		{"0.700.0", convKDay1},
+		{"0.700.0", convKDay1, "9999.0.0", convKDay2},
+		{"0.700.0", convKDay1, "9999.0.0", convKDay3},
+		{"0.735.0", convKDay1, "0.744.0", convKDay2, "0.952.0", convKDay3, "9999.0.0", convKDay4},
+		{"0.948.0", convKDay1, "0.949.0", convKDay3},
+		{"0.952.0", convKDay1, "9999.0.0", convKDay3},
+	} {
+		made[strings.Join(installs, " ")] = basetest.Prepare(func(m *basetest.Making) error {
+			for i := 0; i < len(installs); i += 2 {
+				if err := convPreparedCommit(m.World, installs[i+1], convKVersionFile, "version: "+installs[i]+"\n", "install"); err != nil {
+					return err
+				}
+			}
+			return nil
+		}, basetest.Installed())
+	}
+	return made
+}()
+
 // convKTestScene is a project whose history installs each version at its time: version, time, version, time.
 func convKTestScene(t *testing.T, installs ...string) *convKScene {
 	t.Helper()
-	w, _ := basetest.World(t, basetest.Installed())
+	if made := convKTestShared[strings.Join(installs, " ")]; made != nil {
+		w, _, _ := made.Copy(t)
+		return &convKScene{t, w}
+	}
+	var w base.World
+	if len(installs) > 0 {
+		w, _ = basetest.WorldToChange(t, basetest.OtherChange("the scene commits the versions its caller names as the install history"), basetest.Installed())
+	} else {
+		w, _ = basetest.World(t, basetest.Installed())
+	}
 	s := &convKScene{t, w}
 	s.install(installs...)
 	return s
+}
+
+// convKTestSceneToChange is convKTestScene, over a history in convKTestShared, for a test that then commits to the project.
+func convKTestSceneToChange(t *testing.T, why basetest.WhyChange, installs ...string) *convKScene {
+	t.Helper()
+	made := convKTestShared[strings.Join(installs, " ")]
+	if made == nil {
+		t.Fatalf("no prepared history %q", installs)
+	}
+	w, _, _ := made.CopyToChange(t, why)
+	return &convKScene{t, w}
 }
 
 func (s *convKScene) install(installs ...string) {

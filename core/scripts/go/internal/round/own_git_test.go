@@ -13,7 +13,7 @@ import (
 // A seat with no spawn row is refused by the project's own history. In a repository that never held the rulebook the
 // round could not be dated and was skipped by name; that repository's GIT_DIR is a fault, and no answer.
 func TestJoinSeatRowsAskTheProjectsRepository(t *testing.T) {
-	s := joinSeatTestScene(t)
+	s := joinSeatTestSceneToChange(t, basetest.OnlyThisTest)
 	twin := basetest.Twin(t, s.w) // before the first commit: it holds no history of the rulebook
 	s.seat("z-tea-1.md", "x")
 	s.commit(900)
@@ -57,7 +57,7 @@ func TestMergeOwedSetReadsTheProjectsRefs(t *testing.T) {
 		{mergeAdvDeriveDocument, mergeAdvMainTestLastPart},
 		{mergeAdvDeriveSubject, mergeAdvMainTestSame},
 	} {
-		s := mergeAdvMainTestNarrow(t, tc.mode, tc.change)
+		s := mergeAdvMainTestRuledToChange(t, basetest.BetweenRuns, tc.mode, "1", 0).narrowed(tc.change) // commit-tree, below
 		if tc.mode == mergeAdvDeriveDocument {
 			s.owe("2", s.Shards[s.K-1].Key)
 		} else {

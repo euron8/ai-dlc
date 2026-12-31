@@ -578,7 +578,7 @@ func (a *applyPull) refileOwed() ([]string, error) {
 	}
 	drift := ClassifyCoreDrift(a.w, a.refs, nil)
 	if err := drift.Err(); err != nil {
-		return nil, fmt.Errorf("whether %s was changed in place was not told: %w", rel, err)
+		return nil, fmt.Errorf("whether %s was changed in place was not told: %w", base.ShownName(rel), err)
 	}
 	if !slices.ContainsFunc(drift.Rows, func(d ClassifyDrift) bool { return d.Status == applyDrifted && d.Core == applySkillSchema }) {
 		return nil, nil
@@ -593,7 +593,7 @@ func (a *applyPull) refileOwed() ([]string, error) {
 	}
 	owed, err := applySkillsOwed(applyRefileIn{Base: was, Theirs: theirs, Project: ours, Extension: list, HasExtension: there})
 	if err != nil {
-		return nil, fmt.Errorf("which skills the project added to %s was not told: %w", rel, err)
+		return nil, fmt.Errorf("which skills the project added to %s was not told: %w", base.ShownName(rel), err)
 	}
 	return owed, nil
 }

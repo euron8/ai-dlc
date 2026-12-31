@@ -52,7 +52,9 @@ type joinSubjTestSetup struct {
 	brief      bool // the brief is a long file too, two of its sections changed
 	flat       bool // the PRD is too short to be cut
 	linked     bool // the state directory is a link into the project
-	opts       []basetest.Option
+	installed  bool
+	commits    bool              // the test commits after the scene is made
+	opts       []basetest.Option // of this test's copy
 }
 
 func joinSubjTestDoc() string {
@@ -66,35 +68,84 @@ func joinSubjTestDoc() string {
 	return doc
 }
 
+// joinSubjTestDocuments is what the base commit holds, by path from the project root.
+func joinSubjTestDocuments(flat, long bool) map[string]string {
+	prd, brief := joinSubjTestDoc(), "# Brief\n\nwhy the product is wanted at all\n"
+	if flat {
+		prd = "# PRD\n\nwhat is built, in short\n"
+	}
+	if long {
+		brief = joinSubjTestDoc()
+	}
+	return map[string]string{
+		joinSubjTestPRD:                 prd,
+		joinSubjTestSpec:                "# Spec\n\nwhat is wanted, said once and said in full here\n",
+		joinSubjTestLog:                 joinSubjTestLogOld,
+		joinSubjTestBrief:               brief,
+		joinSubjTestImpact:              "# Impact\n\nwhat the product does to the rest\n",
+		joinSubjTestSlot + "/notes.txt": "the sprint's directory\n",
+	}
+}
+
+// joinSubjMade is the project with the default documents committed. A scene that is not flat, not of a long brief, not linked and not installed
+// begins from it.
+var joinSubjMade = basetest.Prepare(func(m *basetest.Making) error {
+	w := m.World
+	for rel, text := range joinSubjTestDocuments(false, false) {
+		path := w.Root + "/" + rel
+		if err := w.FS.Mkdir(path[:strings.LastIndexByte(path, '/')], 0o755); err != nil {
+			return err
+		}
+		if err := w.FS.WriteFile(path, []byte(text), 0o644); err != nil {
+			return err
+		}
+	}
+	date := "2020-01-01T00:00:00Z"
+	for _, args := range [][]string{{"add", "-A", "-f"}, {"commit", "-q", "-m", "x"}} {
+		out := w.Run(base.Cmd{Dir: w.Root, Env: []string{"GIT_COMMITTER_DATE=" + date, "GIT_AUTHOR_DATE=" + date},
+			Argv: append([]string{"git", "-c", "user.name=t", "-c", "user.email=t@localhost"}, args...)})
+		if out.Err != nil || out.Exit != 0 {
+			return fmt.Errorf("git %v: %v %s", args, out.Err, out.Stderr)
+		}
+	}
+	return nil
+})
+
 func joinSubjTestNew(t *testing.T, in joinSubjTestSetup) *joinSubjTestScene {
 	t.Helper()
-	w, c := basetest.World(t, in.opts...)
+	var w base.World
+	var c *basetest.Control
+	shared := !in.flat && !in.brief && !in.linked && !in.installed
+	switch {
+	case !shared:
+		opts := in.opts
+		if in.installed {
+			opts = append(opts, basetest.Installed())
+		}
+		w, c = basetest.WorldToChange(t, basetest.OnlyThisTest, opts...)
+	case in.commits:
+		w, c, _ = joinSubjMade.CopyToChange(t, basetest.OnlyThisTest, in.opts...)
+	default:
+		w, c, _ = joinSubjMade.Copy(t, in.opts...)
+	}
 	s := &joinSubjTestScene{t: t, w: w, c: c, name: in.name, pass: in.pass, extra: in.extra}
 	if s.name == "" {
 		s.name, s.pass = "requirements-repair-p1", "1"
 	}
-	if in.linked {
-		if err := w.FS.Mkdir(s.at(joinSubjTestLinked), 0o755); err != nil {
-			t.Fatal(err)
+	if !shared {
+		if in.linked {
+			if err := w.FS.Mkdir(s.at(joinSubjTestLinked), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(joinSubjTestLinked, s.at(record.OutputName)); err != nil {
+				t.Fatal(err)
+			}
 		}
-		if err := os.Symlink(joinSubjTestLinked, s.at(record.OutputName)); err != nil {
-			t.Fatal(err)
+		for rel, text := range joinSubjTestDocuments(in.flat, in.brief) {
+			s.put(rel, text)
 		}
+		s.commit()
 	}
-	prd, brief := joinSubjTestDoc(), "# Brief\n\nwhy the product is wanted at all\n"
-	if in.flat {
-		prd = "# PRD\n\nwhat is built, in short\n"
-	}
-	if in.brief {
-		brief = joinSubjTestDoc()
-	}
-	s.put(joinSubjTestPRD, prd)
-	s.put(joinSubjTestSpec, "# Spec\n\nwhat is wanted, said once and said in full here\n")
-	s.put(joinSubjTestLog, joinSubjTestLogOld)
-	s.put(joinSubjTestBrief, brief)
-	s.put(joinSubjTestImpact, "# Impact\n\nwhat the product does to the rest\n")
-	s.put(joinSubjTestSlot+"/notes.txt", "the sprint's directory\n")
-	s.commit()
 	s.head = joinTrimEnd(string(base.Git(w, w.Root, "rev-parse", "HEAD").Stdout))
 	// The reviewed text: two sections of each long file and, unless told otherwise, the spec.
 	copies := 0
@@ -322,9 +373,9 @@ func TestJoinSubjRound(t *testing.T) {
 		name string
 		opts []basetest.Option
 		dir  string // before the repair directory, as the caller names it
-	}{{"from the root", nil, ""}, {"from a subdirectory", []basetest.Option{basetest.In("sub/dir")}, "../../"}, {"installed", []basetest.Option{basetest.Installed()}, ""}} {
+	}{{"from the root", nil, ""}, {"from a subdirectory", []basetest.Option{basetest.In("sub/dir")}, "../../"}, {"installed", nil, ""}} {
 		t.Run(c.name, func(t *testing.T) {
-			s := joinSubjTestNew(t, joinSubjTestSetup{four: true, opts: c.opts})
+			s := joinSubjTestNew(t, joinSubjTestSetup{four: true, installed: c.name == "installed", opts: c.opts})
 			s.repaired("")
 			// The brief and the impact are the base's, so no part owns them.
 			sha := func(rel string) string { return seal.Sha([]byte(s.read(rel))) }
@@ -396,7 +447,7 @@ func TestJoinSubjNamedRounds(t *testing.T) {
 	})
 	t.Run("a gate's second repair", func(t *testing.T) {
 		for _, era := range []bool{true, false} {
-			s := joinSubjTestNew(t, joinSubjTestSetup{name: "gate-prd-repair-p2", pass: "2", extra: []string{"--artifact", "gate-prd"}})
+			s := joinSubjTestNew(t, joinSubjTestSetup{name: "gate-prd-repair-p2", pass: "2", extra: []string{"--artifact", "gate-prd"}, commits: true})
 			prev := joinSubjTestSlot + "/gate-prd-repair-p1" + ".md"
 			s.put(prev, "one\n")
 			if era {
@@ -447,7 +498,7 @@ func TestJoinSubjWrites(t *testing.T) {
 
 func TestJoinSubjSplitRefusals(t *testing.T) {
 	basetest.Beside(t)
-	s := joinSubjTestNew(t, joinSubjTestSetup{})
+	s := joinSubjTestNew(t, joinSubjTestSetup{commits: true})
 	s.repaired("")
 	at, mf := s.dir()+"/.subject", s.read(joinSubjTestMF)
 	split := s.read(at)

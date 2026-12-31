@@ -333,13 +333,13 @@ func gather(w base.World, o options) (*study, []string, error) {
 			continue
 		}
 		if sure, unsure := s.moves(t, did, may); sure+unsure > 0 {
-			wrong = append(wrong, fmt.Sprintf("agent %s of session %s made %d calls that moved the pipeline and %d that may have: they are in no step, gate or sprint edge", t.Agent, t.Session, sure, unsure))
+			wrong = append(wrong, fmt.Sprintf("agent %s of session %s made %d calls that moved the pipeline and %d that may have: they are in no step, gate or sprint edge", base.ShownName(t.Agent), base.ShownName(t.Session), sure, unsure))
 		}
 		a.By, a.Role, a.Desc = meta.ToolUseID, meta.CustomAgentType, meta.Description
 		if a.By == "" { // a teammate's own file names no call
 			var several bool
 			if a.By, several = started.of(t.Agent, t.Session); several {
-				wrong = append(wrong, fmt.Sprintf("agent %s of session %s is named by several calls as the one they started: it is in no step", t.Agent, t.Session))
+				wrong = append(wrong, fmt.Sprintf("agent %s of session %s is named by several calls as the one they started: it is in no step", base.ShownName(t.Agent), base.ShownName(t.Session)))
 			}
 		}
 		if a.Role == "" {
@@ -356,7 +356,7 @@ func gather(w base.World, o options) (*study, []string, error) {
 		}
 		walk := walkLead(l, s.Line, s.Sprints, running[i], raised[l.Session], func(id string) bool { return uuid[id] != i }, func(msg string) bool { return writer[msg] != i })
 		if gone := walk.lost(l); gone != 0 {
-			wrong = append(wrong, fmt.Sprintf("session %s: %.3f h of its time are in no class", l.Session, hours(gone)))
+			wrong = append(wrong, fmt.Sprintf("session %s: %.3f h of its time are in no class", base.ShownName(l.Session), hours(gone)))
 		}
 		s.Leads = append(s.Leads, walk)
 		back += walk.Back

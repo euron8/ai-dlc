@@ -1,6 +1,8 @@
 package checks
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,13 +13,14 @@ import (
 // gitCommit makes dir a repository, if it is none, and commits all that stands in it. It gives the commit.
 func gitCommit(t *testing.T, dir, date string) string {
 	t.Helper()
-	run := base.OSRunEnv(dir, func() []string {
-		return append(basetest.CleanEnv(), "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
-	})
+	w, _ := basetest.WorldToChange(t, basetest.OtherChange("a repository at the directory that the caller names, committed to at the date it names"))
+	if _, err := os.Lstat(filepath.Join(dir, ".git")); err != nil {
+		basetest.EmptyAt(t, w, dir)
+	}
 	var out base.Out
-	for _, args := range [][]string{{"init", "-q"}, {"add", "-A", "-f"}, {"commit", "-q", "--allow-empty", "-m", "x"}, {"rev-parse", "HEAD"}} {
+	for _, args := range [][]string{{"add", "-A", "-f"}, {"commit", "-q", "--allow-empty", "-m", "x"}, {"rev-parse", "HEAD"}} {
 		argv := append([]string{"git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)
-		if out = run(base.Cmd{Argv: argv}); out.Err != nil || out.Exit != 0 {
+		if out = w.Run(base.Cmd{Dir: dir, Argv: argv, Env: []string{"GIT_AUTHOR_DATE=" + date, "GIT_COMMITTER_DATE=" + date}}); out.Err != nil || out.Exit != 0 {
 			t.Fatalf("git %q in %s: %v %s", args, dir, out.Err, out.Stderr)
 		}
 	}

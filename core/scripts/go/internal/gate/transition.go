@@ -299,7 +299,7 @@ func (t *transitionRun) commit(ref string) (sha string, there bool, err error) {
 	case out.Err == nil && out.Exit == 1:
 		return "", false, nil
 	}
-	return "", false, fmt.Errorf("git could not say which commit %s is in %s%s", ref, t.tree, transitionGitSaid(out))
+	return "", false, fmt.Errorf("git could not say which commit %s is in %s%s", ref, base.ShownName(t.tree), transitionGitSaid(out))
 }
 
 // ancestor says whether commit a is b or in its history. Any end of git but yes and no is an error.

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/shard"
 )
@@ -26,15 +27,37 @@ type tBriefSubject struct {
 	base     string
 }
 
+// tBriefMade is the project at the base of the subject: the requirements file differs from it in both its sections later.
+var tBriefMade = basetest.Prepare(tBriefBase, basetest.Installed())
+
+// tBriefBase commits the base of the subject.
+func tBriefBase(m *basetest.Making) error {
+	w := m.World
+	if err := w.FS.Mkdir(w.Root+"/specs", 0o755); err != nil {
+		return err
+	}
+	if err := w.FS.WriteFile(w.Root+"/specs/prd.md", []byte("# P\n\n## One\n\nold one\n\n## Two\n\nold two\n"), 0o644); err != nil {
+		return err
+	}
+	if err := joinSeatTestGit(w, 1000, "add", "-A"); err != nil {
+		return err
+	}
+	return joinSeatTestGit(w, 1000, "commit", "-q", "--allow-empty", "-m", "x")
+}
+
 func tBriefSubjectScene(t *testing.T) *tBriefSubject {
 	t.Helper()
-	s := joinSeatTestScene(t)
-	b := &tBriefSubject{w: s.w, said: &bytes.Buffer{}, printed: &bytes.Buffer{}}
+	w, _, _ := tBriefMade.Copy(t)
+	return tBriefSubjectOver(t, w, "HEAD")
+}
+
+// tBriefSubjectOver is the subject in a copy whose base is the commit rev.
+func tBriefSubjectOver(t *testing.T, w base.World, rev string) *tBriefSubject {
+	t.Helper()
+	b := &tBriefSubject{w: w, said: &bytes.Buffer{}, printed: &bytes.Buffer{}}
 	b.w.Stderr, b.w.Stdout = b.said, b.printed
 	// The requirements file is at the base and differs from it in both its sections; the spec is new.
-	tWaitPut(t, b.w, "specs/prd.md", "# P\n\n## One\n\nold one\n\n## Two\n\nold two\n")
-	s.commit(1000)
-	o := b.w.Run(base.Cmd{Dir: b.w.Root, Argv: []string{"git", "rev-parse", "HEAD"}})
+	o := b.w.Run(base.Cmd{Dir: b.w.Root, Argv: []string{"git", "rev-parse", rev}})
 	if o.Err != nil || o.Exit != 0 {
 		t.Fatalf("git rev-parse: %v %s", o.Err, o.Stderr)
 	}

@@ -209,7 +209,7 @@ func (r *briefRound) fullMap(in *briefAdvIn) *briefNo {
 		}
 	}
 	if len(lines) == 0 {
-		return briefRefuse(BriefRefusedMap, "the partitioner gave no full map of %s", what)
+		return briefRefuse(BriefRefusedMap, "the partitioner gave no full map of %s", base.ShownName(what))
 	}
 	for _, row := range r.rows {
 		if !briefHas(lines, row.Line) {
@@ -225,13 +225,13 @@ func (r *briefRound) fullMap(in *briefAdvIn) *briefNo {
 func briefMapNo(what string, err error) *briefNo {
 	var r *shard.PartDocRefusal
 	if errors.As(err, &r) && r.Exit == 1 {
-		return briefRefuse(BriefRefusedMap, "the partitioner gave no full map of %s: %s", what, r.Reason)
+		return briefRefuse(BriefRefusedMap, "the partitioner gave no full map of %s: %s", base.ShownName(what), base.ShownName(r.Reason))
 	}
-	return briefCannot("the full map of %s could not be made: %v", what, err)
+	return briefCannot("the full map of %s could not be made: %v", base.ShownName(what), base.ShownName(err.Error()))
 }
 
 func briefSerialNo(what, reason string) *briefNo {
-	return briefRefuse(BriefRefusedSerial, "%s does not partition (%s); it is reviewed by one adversary with `shard: none (serial-document)`, never by round briefs", what, reason)
+	return briefRefuse(BriefRefusedSerial, "%s does not partition (%s); it is reviewed by one adversary with `shard: none (serial-document)`, never by round briefs", base.ShownName(what), base.ShownName(reason))
 }
 
 // briefSameFiles: the manifest's file rows read the same by this unit's line rule and by the record's own.

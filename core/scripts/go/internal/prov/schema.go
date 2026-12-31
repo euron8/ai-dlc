@@ -88,15 +88,15 @@ func SchemaPath(w base.World) (path string, ok bool) {
 func LoadSchema(w base.World) (Schema, error) {
 	p, ok := SchemaPath(w)
 	if !ok {
-		return Schema{}, fmt.Errorf("%s not found under %s (core/schemas or .claude/schemas). The schema is the source of truth; nothing here holds a copy of it", SchemaFile, w.Root)
+		return Schema{}, fmt.Errorf("%s not found under %s (core/schemas or .claude/schemas). The schema is the source of truth; nothing here holds a copy of it", SchemaFile, base.ShownName(w.Root))
 	}
 	data, err := w.FS.ReadFile(p)
 	if err != nil {
-		return Schema{}, fmt.Errorf("%s: %v", p, err)
+		return Schema{}, fmt.Errorf("%s: %v", base.ShownName(p), err)
 	}
 	s, err := ParseSchema(data)
 	if err != nil {
-		return Schema{}, fmt.Errorf("%s: %v", p, err)
+		return Schema{}, fmt.Errorf("%s: %v", base.ShownName(p), err)
 	}
 	s.Path = p
 	return s, nil

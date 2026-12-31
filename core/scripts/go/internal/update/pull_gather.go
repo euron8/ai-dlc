@@ -122,7 +122,7 @@ func pullIgnoredThen(w base.World, gitDir string, snap pullSnapshot) ([]string, 
 	}
 	r, err := pullIgnoredRecord(text)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", base.ShownName(path), err)
 	}
 	if r.Theirs != snap.Theirs || r.Run != snap.Run {
 		return nil, nil

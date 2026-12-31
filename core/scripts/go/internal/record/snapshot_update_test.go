@@ -63,6 +63,18 @@ type snapshotUpdateFx struct {
 func snapshotUpdateWorld(t *testing.T, opts ...basetest.Option) *snapshotUpdateFx {
 	t.Helper()
 	w, c := basetest.World(t, opts...)
+	return snapshotUpdateOver(t, w, c)
+}
+
+// snapshotUpdateWorldToChange is snapshotUpdateWorld for a test that then changes the repository with git itself.
+func snapshotUpdateWorldToChange(t *testing.T, why basetest.WhyChange) *snapshotUpdateFx {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, why)
+	return snapshotUpdateOver(t, w, c)
+}
+
+func snapshotUpdateOver(t *testing.T, w base.World, c *basetest.Control) *snapshotUpdateFx {
+	t.Helper()
 	c.SetEnv(SnapshotLockTenthsEnv, "2")
 	if err := os.MkdirAll(OutputDir(w), 0o755); err != nil {
 		t.Fatal(err)
@@ -742,7 +754,7 @@ func TestSnapshotUpdateWhichTree(t *testing.T) {
 }
 
 func TestSnapshotUpdateGatePassed(t *testing.T) {
-	f := snapshotUpdateWorld(t)
+	f := snapshotUpdateWorldToChange(t, basetest.BetweenRuns)
 	f.run(0, "--init", "sprint.md", "3")
 	args := []string{"--gate-passed", "gate-2", "n-1", "2026-01-02T03:04:05Z", "build.md"}
 	f.run(0, args...)

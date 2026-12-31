@@ -161,7 +161,7 @@ func readDoc(fsys base.FS, p string) ([]byte, error) {
 		return nil, err
 	}
 	if !st.IsRegular {
-		return nil, fmt.Errorf("%s is not a regular file", p)
+		return nil, fmt.Errorf("%s is not a regular file", base.ShownName(p))
 	}
 	return fsys.ReadFile(p)
 }
@@ -177,7 +177,7 @@ func targets(w base.World, o Options) ([]target, []Exclusion, string) {
 	for _, t := range o.Targets {
 		st, err := w.FS.Stat(t)
 		if err != nil {
-			return nil, nil, "no such file or directory: " + t
+			return nil, nil, "no such file or directory: " + base.ShownName(t)
 		}
 		if !st.IsDir {
 			out = append(out, target{name: t, files: []string{t}})
@@ -189,7 +189,7 @@ func targets(w base.World, o Options) ([]target, []Exclusion, string) {
 		}
 		files, err := walkMarkdown(w.FS, top)
 		if err != nil {
-			return nil, nil, fmt.Sprintf("could not list the markdown files under %s (%v), so its derivations were never read; no verdict. Re-run once the fault is gone.", t, err)
+			return nil, nil, fmt.Sprintf("could not list the markdown files under %s (%v), so its derivations were never read; no verdict. Re-run once the fault is gone.", base.ShownName(t), err)
 		}
 		sort.Strings(files)
 		if !o.All {
@@ -237,7 +237,7 @@ func Run(w base.World, o Options) Report {
 	var real []Pair
 	if o.SupersedeFrom != "" {
 		if len(ts) != 1 || len(o.Targets) != 1 || len(ts[0].files) != 1 || ts[0].files[0] != o.Targets[0] {
-			return refusedRun("a supersession source (" + o.SupersedeFrom + ") needs exactly one file target; no verdict.")
+			return refusedRun("a supersession source (" + base.ShownName(o.SupersedeFrom) + ") needs exactly one file target; no verdict.")
 		}
 		st, err := w.FS.Stat(o.SupersedeFrom)
 		var b []byte
@@ -245,7 +245,7 @@ func Run(w base.World, o Options) Report {
 			b, err = readDoc(w.FS, o.SupersedeFrom)
 		}
 		if err != nil || st.IsDir {
-			return refusedRun("the supersession source " + o.SupersedeFrom + " is not a readable file; no verdict.")
+			return refusedRun("the supersession source " + base.ShownName(o.SupersedeFrom) + " is not a readable file; no verdict.")
 		}
 		real = allPairs(Blocks(b))
 	}
@@ -255,7 +255,7 @@ func Run(w base.World, o Options) Report {
 		for _, f := range t.files {
 			b, err := readDoc(w.FS, f)
 			if err != nil {
-				return refusedRun(fmt.Sprintf("could not read %s (%v), so its derivations were never read; no verdict.", f, err))
+				return refusedRun(fmt.Sprintf("could not read %s (%v), so its derivations were never read; no verdict.", base.ShownName(f), err))
 			}
 			blocks, lines := walkBlocks(string(b))
 			pairs := allPairs(blocks)
@@ -264,7 +264,7 @@ func Run(w base.World, o Options) Report {
 				// Every command of the masked target must be a command of the real file, same line, same
 				// bytes, or which of them a later copy supersedes is unknown.
 				if !carries(real, pairs) {
-					return refusedRun(fmt.Sprintf("the supersession source %s does not carry the commands of %s at the same lines, so which of them a later copy supersedes is unknown; no verdict.", o.SupersedeFrom, f))
+					return refusedRun(fmt.Sprintf("the supersession source %s does not carry the commands of %s at the same lines, so which of them a later copy supersedes is unknown; no verdict.", base.ShownName(o.SupersedeFrom), base.ShownName(f)))
 				}
 				from, later = o.SupersedeFrom, real
 			}
@@ -382,7 +382,7 @@ func List(w base.World, o Options) ([]Listed, error) {
 		for _, f := range t.files {
 			b, err := readDoc(w.FS, f)
 			if err != nil {
-				return nil, fmt.Errorf("could not read %s: %v", f, err)
+				return nil, fmt.Errorf("could not read %s: %v", base.ShownName(f), err)
 			}
 			for _, p := range allPairs(Blocks(b)) {
 				out = append(out, Listed{Path: f, Line: p.Line, Command: p.Command})

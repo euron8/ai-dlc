@@ -122,7 +122,7 @@ func (ci *citer) pair(quote, authorizedAt string, acceptCaptured bool) CiteAnswe
 			return CiteAnswer{Exit: 2, Notes: []string{err.Error()}}
 		}
 		if found := firstCarrier(cands, needle, ci.own, ci.since, at); found.hit != nil {
-			return matched(found.hit, fmt.Sprintf("cite: scanned %d transcript(s) from %s, of %d", len(set), o.id, len(o.files)))
+			return matched(found.hit, fmt.Sprintf("cite: scanned %d transcript(s) from %s, of %d", len(set), base.ShownName(o.id), len(o.files)))
 		}
 	}
 	count, cands, err := ci.rd.candidates(o.files, false)
@@ -131,7 +131,7 @@ func (ci *citer) pair(quote, authorizedAt string, acceptCaptured bool) CiteAnswe
 	}
 	found := firstCarrier(cands, needle, ci.own, ci.since, at)
 	if found.hit != nil {
-		return matched(found.hit, fmt.Sprintf("cite: scanned %d transcript(s) from %s", len(o.files), o.id))
+		return matched(found.hit, fmt.Sprintf("cite: scanned %d transcript(s) from %s", len(o.files), base.ShownName(o.id)))
 	}
 	if found.open != nil {
 		return CiteAnswer{Exit: 2, Unread: true, Notes: []string{fmt.Sprintf("%s. The message at %s holds the cited words, which may be quoted from an older entry there. Fix: make each file named here readable, then run the command again.", strings.ReplaceAll(found.unread.Error(), "\n", "; "), found.open.stamp)}}
@@ -142,7 +142,7 @@ func (ci *citer) pair(quote, authorizedAt string, acceptCaptured bool) CiteAnswe
 	// No record at all is a fact about the corpus, and only when files were read: an empty list is a
 	// fact about the lower bound, which the lead writes, and keeps the plain answer.
 	if count == 0 {
-		report := fmt.Sprintf("cite: 0 records across %d transcript(s) from %s", len(o.files), o.id) + left
+		report := fmt.Sprintf("cite: 0 records across %d transcript(s) from %s", len(o.files), base.ShownName(o.id)) + left
 		token := CiteNoMatch
 		if len(o.files) > 0 {
 			token = CiteNoRecords
@@ -156,7 +156,7 @@ func (ci *citer) pair(quote, authorizedAt string, acceptCaptured bool) CiteAnswe
 	case at.set:
 		window = fmt.Sprintf(" within +/-%ds of the cited authorization time %s", CiteToleranceSeconds, authorizedAt)
 	}
-	report := fmt.Sprintf("cite: scanned %d transcript(s) from %s, no genuine operator message carried it%s", len(o.files), o.id, window)
+	report := fmt.Sprintf("cite: scanned %d transcript(s) from %s, no genuine operator message carried it%s", len(o.files), base.ShownName(o.id), window)
 	ans := CiteAnswer{Exit: 1, Answer: CiteNoMatch, Report: report + left, Notes: []string{report + left}}
 
 	// The words may have been captured in a session whose transcript is gone. That is a diagnosis and
@@ -201,13 +201,13 @@ func (ci *citer) pair(quote, authorizedAt string, acceptCaptured bool) CiteAnswe
 		}
 		_, _, counted := captured(hist.Entries, needle, at.ms, onDisk)
 		if stamp, session, ok := captured(byHeading, needle, at.ms, onDisk); ok && counted {
-			note := fmt.Sprintf("cite: accepted as captured: %s holds it at %s in session %s, whose transcript is not on disk in %s", log, stamp, session, o.beside)
+			note := fmt.Sprintf("cite: accepted as captured: %s holds it at %s in session %s, whose transcript is not on disk in %s", base.ShownName(log), stamp, session, base.ShownName(o.beside))
 			return CiteAnswer{Answer: CiteMatch + " " + stamp, MatchedAt: stamp, Route: RouteCaptured, Report: report,
 				Notes: []string{report, note}}
 		}
 	}
 	ans.Answer = CitePruned
-	ans.Notes = append(ans.Notes, fmt.Sprintf("cite: %s captured it in session(s) %s, whose transcript is not on disk in %s: pruned, so the words cannot be verified either way", log, strings.Join(pruned, ", "), o.beside))
+	ans.Notes = append(ans.Notes, fmt.Sprintf("cite: %s captured it in session(s) %s, whose transcript is not on disk in %s: pruned, so the words cannot be verified either way", base.ShownName(log), strings.Join(pruned, ", "), base.ShownName(o.beside)))
 	return ans
 }
 

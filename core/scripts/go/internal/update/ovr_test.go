@@ -125,7 +125,7 @@ func TestOvrRecordAgainstTheShell(t *testing.T) {
 
 func TestOvrRecordAlone(t *testing.T) {
 	basetest.Beside(t)
-	w, p := openProj(t)
+	w, p := openProjToChange(t, basetest.BetweenRuns)
 	r := p.Root()
 	put(t, r, ovrName, ovrText("H"))
 	put(t, r, "second", ovrText("H"))
@@ -264,7 +264,7 @@ func TestOvrRecordBelowTheTop(t *testing.T) {
 // The version ahead of a write may go after the opening that stored it has read it: a row that named it would be wrong.
 func TestOvrRecordWithoutTheVersionAhead(t *testing.T) {
 	basetest.Beside(t)
-	w, p := openProj(t)
+	w, p := openProjToChange(t, basetest.OnlyThisTest)
 	r := p.Root()
 	put(t, r, ovrName, ovrText("H"))
 	git(t, w, r, "add", "-A")

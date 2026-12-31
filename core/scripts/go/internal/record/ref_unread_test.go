@@ -13,7 +13,7 @@ import (
 // A branch whose file git cannot read is told from a name that no branch has, whatever the name is.
 func TestRefUnread(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.BetweenRuns)
 	git := func(args ...string) base.Out {
 		return w.Run(base.Cmd{Dir: w.Root, Argv: append([]string{"git"}, args...), Unset: base.GitVars()})
 	}

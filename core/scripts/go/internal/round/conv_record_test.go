@@ -252,8 +252,7 @@ func TestConvRecordCutShown(t *testing.T) {
 	basetest.Beside(t)
 	const span = "the export path that nobody asked for"
 	before, after := "# doc\n"+span+"\n", "# doc\nsomething longer than the text it replaces, by far\n"
-	build := func(delta string) *convScene {
-		s := convSceneNew(t)
+	build := func(s *convScene, delta string) *convScene {
 		s.approves(2)
 		art := s.w.Root + "/plan/doc.md"
 		s.put(art, after)
@@ -270,23 +269,23 @@ func TestConvRecordCutShown(t *testing.T) {
 		}
 		s.put(p, data)
 	}
-	s := build(span)
+	s := build(convSceneNew(t), span)
 	s.want("the bytes before are nowhere", "DIVERGENT")
 	snap(s, before)
 	s.want("from the snapshot", "RESOLVED")
 	snap(s, before+"moved")
 	s.want("a snapshot of other bytes", "DIVERGENT")
-	s = build(span)
+	s = build(convSceneNewToChange(t, basetest.OnlyThisTest), span)
 	s.put(s.w.Root+"/plan/doc.md", before)
 	convTestGit(t, s.w, s.w.Root, "2026-05-01T00:00:00Z", "add", "-f", "plan/doc.md")
 	convTestGit(t, s.w, s.w.Root, "2026-05-01T00:00:00Z", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-q", "-m", "doc")
 	s.want("the bytes after are nowhere", "DIVERGENT")
 	s.put(s.w.Root+"/plan/doc.md", after)
 	s.want("from a commit", "RESOLVED")
-	s = build("words that were never in the file")
+	s = build(convSceneNew(t), "words that were never in the file")
 	snap(s, before)
 	s.want("a span the pass did not review", "DIVERGENT")
-	s = build("# doc and more than twenty bytes")
+	s = build(convSceneNew(t), "# doc and more than twenty bytes")
 	snap(s, before+"# doc and more than twenty bytes\n")
 	s.want("a snapshot under another sha", "DIVERGENT")
 

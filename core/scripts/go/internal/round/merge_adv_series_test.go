@@ -24,13 +24,6 @@ type mergeAdvMainTestSeries struct {
 	Exit  int
 }
 
-// rulebook commits the rules an owed set is bound by, before any pass opened.
-func (s *mergeAdvMainTestScene) rulebook() {
-	convTestWrite(s.t, s.w, s.w.Root+"/"+convEraRulebook, ConvEraToken+"\n"+ConvNarrowEraToken+"\n")
-	convTestGit(s.t, s.w, s.w.Root, "2028-01-01T00:00:00Z", "add", "-f", convEraRulebook)
-	convTestGit(s.t, s.w, s.w.Root, "2028-01-01T00:00:00Z", "commit", "-q", "-m", "rule")
-}
-
 // merged saves a scene and merges it.
 func (s *mergeAdvMainTestScene) merged() *mergeAdvMainTestScene {
 	s.t.Helper()
@@ -74,8 +67,12 @@ func mergeAdvMainTestRepaired(t *testing.T, before *mergeAdvMainTestScene, pass,
 // alone, and last has moved since.
 func mergeAdvMainTestNarrow(t *testing.T, mode string, change func(map[string]string)) *mergeAdvMainTestScene {
 	t.Helper()
-	s := mergeAdvMainTestNew(t, mode, "1", 0)
-	s.rulebook()
+	return mergeAdvMainTestRuled(t, mode, "1", 0).narrowed(change)
+}
+
+// narrowed leaves s, a first pass under the rulebook, a MAJOR in part 2 alone, merges it and gives the pass after.
+func (s *mergeAdvMainTestScene) narrowed(change func(map[string]string)) *mergeAdvMainTestScene {
+	s.t.Helper()
 	for _, one := range s.Shards {
 		if one.Key != "2" {
 			s.minor(one.Key)
@@ -92,8 +89,7 @@ func mergeAdvMainTestPairs() []mergeAdvMainTestSeries {
 	files := func(t *testing.T) *mergeAdvMainTestScene { return mergeAdvMainTestNew(t, mergeAdvDeriveFiles, "1", 3) }
 	return []mergeAdvMainTestSeries{
 		{Name: "a later pass over every story", Want: " verdict=EXIT_CONDITION_NOT_MET shards=4 ", Note: "each is unjoinable and blocks", Build: func(t *testing.T) *mergeAdvMainTestScene {
-			s := files(t)
-			s.rulebook()
+			s := mergeAdvMainTestRuled(t, mergeAdvDeriveFiles, "1", 3)
 			return s.merged().next("2", mergeAdvMainTestSame).saved()
 		}},
 		{Name: "more criticals than the pass before", Want: " verdict=DIVERGENT_HARD_BLOCK shards=4 critical=1 ", Note: "NOTE: ", Build: func(t *testing.T) *mergeAdvMainTestScene {
@@ -364,8 +360,7 @@ func TestMergeMap(t *testing.T) {
 	if want := "2\n" + s.Shards[s.K-1].Key; r.Values["ordinals"] != want || r.Values["full"] != "" {
 		t.Errorf("derived, the sprint directory a link out: %+v, want %q; %q", r, want, s.ctl.Stderr())
 	}
-	s = mergeAdvMainTestNew(t, mergeAdvDeriveFiles, "1", 3)
-	s.rulebook()
+	s = mergeAdvMainTestRuled(t, mergeAdvDeriveFiles, "1", 3)
 	s = s.merged().next("2", mergeAdvMainTestSame).saved()
 	r = MergeMap(s.w, []string{s.dir(), "--derived"})
 	if r.Values["ordinals"] != "1\n2\n3" || !strings.HasPrefix(s.ctl.Stderr(), "# derived from stories-adversarial-p1.md (full width: ") {

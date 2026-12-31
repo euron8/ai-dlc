@@ -113,6 +113,9 @@ func TestRemedProductPaths(t *testing.T) {
 
 func remedGit(t *testing.T, w base.World, dir string, args ...string) {
 	t.Helper()
+	if basetest.MakeRefusal(append([]string{"git"}, args...)) != "" {
+		t.Fatalf("git %v: call remedMake (docs/go-unit-standards.md 5.10)", args)
+	}
 	if out := base.Git(w, dir, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...); out.Err != nil || out.Exit != 0 {
 		t.Fatalf("git %v: exit %d, %v: %s", args, out.Exit, out.Err, out.Stderr)
 	}

@@ -74,9 +74,9 @@ func RetroFalsifiers(w base.World, args []string) base.Result {
 			ran := derive.RunCommand(w, "", f.Command, w.Now().Add(retroFalseWait))
 			switch {
 			case ran.Refused != "":
-				f.Kind, f.Detail = retroFalseNotRun, "allowlist: "+ran.Refused
+				f.Kind, f.Detail = retroFalseNotRun, "allowlist: "+base.ShownName(ran.Refused)
 			case ran.Unrun != "":
-				f.Kind, f.Detail = retroFalseNotRun, "unrun: "+ran.Unrun
+				f.Kind, f.Detail = retroFalseNotRun, "unrun: "+base.ShownName(ran.Unrun)
 			default:
 				exit, body = ran.Status, retroFalseBody(ran.Output)
 			}

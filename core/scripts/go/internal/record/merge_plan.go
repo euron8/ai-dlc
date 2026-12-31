@@ -31,7 +31,7 @@ func MergePlanList(w base.World, sprint string) ([]MergePlan, error) {
 			continue
 		}
 		if mergePlanName.MatchString(p.Index) {
-			return nil, fmt.Errorf("the plan %s is named for more than one gate", p.Path)
+			return nil, fmt.Errorf("the plan %s is named for more than one gate", base.ShownName(p.Path))
 		}
 		st, err := w.FS.Stat(p.Path)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {

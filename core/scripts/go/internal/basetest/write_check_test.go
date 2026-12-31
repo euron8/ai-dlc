@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest/routine"
+	"ai-dlc/internal/basetest/share"
 )
 
 // Each command that goes by its arguments has a line on both sides.
@@ -153,7 +155,7 @@ func TestWhoSaysTheWord(t *testing.T) {
 }
 
 func TestWherePackagesAreHeld(t *testing.T) {
-	for dir, want := range map[string]bool{"/x/internal/state": true, "/x/internal/state/y": false, "/x/internal/estate": false, "/x/internal/round": false, "": false} {
+	for dir, want := range map[string]bool{"/x/internal/state": true, "/x/internal/state/y": false, "/x/internal/estate": false, "/x/internal/round": true, "/x/internal/unheld": false, "": false} {
 		if guardIn(t, dir).words != want {
 			t.Errorf("%q: %v", dir, !want)
 		}
@@ -162,6 +164,29 @@ func TestWherePackagesAreHeld(t *testing.T) {
 		if files, err := filepath.Glob("../../" + p + "/*_test.go"); err != nil || len(files) == 0 {
 			t.Errorf("wordsHeldIn names %s, which has no tests", p)
 		}
+	}
+	// Every package with tests is held. One that share.Table names runs the tests of internal/update.
+	found := 0
+	err := filepath.WalkDir("..", func(at string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && d.Name() == "testdata" {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(d.Name(), "_test.go") {
+			return nil
+		}
+		found++
+		p := "internal" + strings.TrimPrefix(filepath.ToSlash(filepath.Dir(at)), "..")
+		below, under := strings.CutPrefix(p, "internal/update/")
+		if _, shared := share.Table[below]; !(under && shared) && !slices.Contains(wordsHeldIn, p) {
+			t.Errorf("%s has tests, and wordsHeldIn does not name it", p)
+		}
+		return nil
+	})
+	if err != nil || found == 0 {
+		t.Errorf("walked for test files: %d found, %v", found, err)
 	}
 }
 

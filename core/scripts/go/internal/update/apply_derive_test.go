@@ -171,7 +171,7 @@ func TestApplyDeriveLog(t *testing.T) {
 // The incoming release's program is started, in the project; which examples git ignores is asked of the project.
 func TestApplyDeriveRun(t *testing.T) {
 	basetest.Beside(t)
-	w, c, r := classifyPair(t, classifyFiles{}, classifyFiles{}, classifyFiles{})
+	w, c, r := classifyPairToChange(t, basetest.BetweenRuns, classifyFiles{}, classifyFiles{}, classifyFiles{})
 	c.SetNow(time.Date(2030, 1, 2, 3, 4, 5, 0, time.FixedZone("x", 3600)))
 	at := t.TempDir()
 	put(t, at, "launch", `#!/bin/bash

@@ -54,12 +54,12 @@ func SprintUnroll(w base.World, tree string, n int) (u SprintUnrolled, err error
 		back := f.HasSprint && f.Sprint == n
 		switch {
 		case back && f.Status != "done":
-			return u, sprintRefused("", "%s holds sprint %d with status '%s': it is not closed, so it was not rolled", got.Path, n, f.Status)
+			return u, sprintRefused("", "%s holds sprint %d with status '%s': it is not closed, so it was not rolled", base.ShownName(got.Path), n, f.Status)
 		case back:
 		case !f.HasSprint || f.Sprint != n+1:
-			return u, sprintRefused("", "%s holds neither sprint %d nor sprint %d", got.Path, n, n+1)
+			return u, sprintRefused("", "%s holds neither sprint %d nor sprint %d", base.ShownName(got.Path), n, n+1)
 		case string(got.Data) != sprintEnvelope(n+1, "", "", ""):
-			return u, sprintRefused("", "sprint %d has begun: %s no longer holds only what the roll wrote there", n+1, got.Path)
+			return u, sprintRefused("", "sprint %d has begun: %s no longer holds only what the roll wrote there", n+1, base.ShownName(got.Path))
 		}
 		freeze, err := look(tree + "/" + sprintSlotRel(view, n))
 		if err != nil {
@@ -83,13 +83,13 @@ func SprintUnroll(w base.World, tree string, n int) (u SprintUnrolled, err error
 			continue
 		}
 		if freeze.Kind != sprintIsAFile {
-			return u, sprintRefused("", "%s has no freeze of sprint %d to be given back from", got.Path, n)
+			return u, sprintRefused("", "%s has no freeze of sprint %d to be given back from", base.ShownName(got.Path), n)
 		}
 		if f, err = sprintParsed(s, freeze.Data, freeze.Path); err != nil {
 			return u, err
 		}
 		if !f.HasSprint || f.Sprint != n || f.Status != "done" {
-			return u, sprintRefused("", "%s is no freeze of a closed sprint %d", freeze.Path, n)
+			return u, sprintRefused("", "%s is no freeze of a closed sprint %d", base.ShownName(freeze.Path), n)
 		}
 		steps = append(steps, step{view, got.Path, freeze.Path, freeze.Data, true})
 		u.Back, u.Drop = append(u.Back, got.Path), append(u.Drop, freeze.Path)
@@ -121,10 +121,10 @@ func SprintUnroll(w base.World, tree string, n int) (u SprintUnrolled, err error
 				return err
 			}
 			if live.Kind != sprintIsAFile || !bytes.Equal(live.Data, st.data) {
-				return sprintBroken("%s changed while this ran; its freeze %s was not removed. Re-run.", st.path, st.freeze)
+				return sprintBroken("%s changed while this ran; its freeze %s was not removed. Re-run.", base.ShownName(st.path), base.ShownName(st.freeze))
 			}
 			if err := w.FS.Remove(st.freeze); err != nil {
-				return sprintBroken("cannot remove %s: %v", st.freeze, err)
+				return sprintBroken("cannot remove %s: %v", base.ShownName(st.freeze), err)
 			}
 		}
 		return nil

@@ -3,6 +3,8 @@ package record
 import (
 	"strings"
 	"testing"
+
+	"ai-dlc/internal/basetest"
 )
 
 // `sprint check`, `roll`, `close`, `set` and SprintUnroll refuse a view with a NUL byte, exit 2, and write nothing.
@@ -42,7 +44,7 @@ func TestSprintNulViewIsRefused(t *testing.T) {
 // At a commit: the frozen or handoff read refuses a NUL byte, on one line that says the way out, and a later commit
 // that mends the view passes. A base and the parent of the creating commit, which nothing can mend, are read.
 func TestSprintNulAtACommit(t *testing.T) {
-	x := newWorld(t)
+	x := newWorldToChange(t, basetest.OnlyThisTest)
 	root := x.w.Root
 	old, alpha := x.storyRel(2, "story-2-1-old.md"), x.storyRel(3, "story-3-1-alpha.md")
 	x.commit("empty")

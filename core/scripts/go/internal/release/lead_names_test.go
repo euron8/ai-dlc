@@ -60,6 +60,16 @@ func TestLeadOneNameOneRelease(t *testing.T) {
 	}
 }
 
+// leadForeign is another repository than a lab's desk, with one commit and a detached linked worktree: a shape.
+var leadForeign = basetest.Prepare(func(m *basetest.Making) error {
+	if err := layFiles(m.World.Root, map[string]string{"f": "f\n"}); err != nil {
+		return err
+	}
+	_, err := gitRuns(m.World, []string{"add", "-A"}, []string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "f"},
+		[]string{"worktree", "add", "-q", "--detach", m.Place(labTree)})
+	return err
+})
+
 // What stands where a stamp's worktree goes, and is a link or another repository's, is left as it is.
 func TestLeadLeavesWhatItDidNotMake(t *testing.T) {
 	t.Parallel()
@@ -73,21 +83,24 @@ func TestLeadLeavesWhatItDidNotMake(t *testing.T) {
 		{"a worktree of another repository", true, false, ""},
 		{"a release directory that is a link", false, true, "r"},
 	} {
-		l := newLeadLab(t)
-		repo := l.w
-		if c.foreign {
-			repo, _ = basetest.World(t)
-			put(t, repo, "f", "f\n")
-			git(t, repo, "add", "-A")
-			git(t, repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "f")
-		}
 		dir, err := filepath.EvalSymlinks(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}
 		tree, to := dir+"/tree", dir+"/tree"
-		if !c.link {
-			tree = l.home + "/r/tree"
+		// The worktree where a stamp would make its own, of this repository or of another, comes with a prepared copy.
+		place := func(home string) string {
+			if !c.link {
+				tree = labStampTree(home)
+			}
+			return tree
+		}
+		var l *leadLab
+		if c.foreign {
+			l = newLeadLab(t)
+			leadForeign.Copy(t, basetest.At(labTree, place(l.home)))
+		} else {
+			l = newLeadLabLinked(t, place)
 		}
 		if c.at == "r" {
 			to = dir
@@ -95,7 +108,6 @@ func TestLeadLeavesWhatItDidNotMake(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(l.home+"/"+c.at+"x"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		git(t, repo, "worktree", "add", "-q", "--detach", tree, "HEAD")
 		if c.link {
 			if err := os.Symlink(to, l.home+"/"+c.at); err != nil {
 				t.Fatal(err)

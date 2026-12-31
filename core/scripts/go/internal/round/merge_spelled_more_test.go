@@ -165,7 +165,12 @@ func TestMergeSpelledEraUnread(t *testing.T) {
 		{kind: "head without its commit", merge: 2, derive: 2},
 		{kind: "a file on the way", merge: 1},
 	} {
-		s := mergeAdvMainTestNarrow(t, mergeAdvDeriveDocument, mergeAdvMainTestLastPart)
+		var s *mergeAdvMainTestScene
+		if c.legacy { // its history is taken away below
+			s = mergeAdvMainTestRuledToChange(t, basetest.OnlyThisTest, mergeAdvDeriveDocument, "1", 0).narrowed(mergeAdvMainTestLastPart)
+		} else {
+			s = mergeAdvMainTestNarrow(t, mergeAdvDeriveDocument, mergeAdvMainTestLastPart)
+		}
 		book := s.w.Root + "/" + convEraRulebook
 		switch {
 		case c.legacy:
@@ -250,7 +255,7 @@ func TestMergeSpelledSubjectFile(t *testing.T) {
 func TestMergeSpelledSubjectRoot(t *testing.T) {
 	basetest.Beside(t)
 	s := mergeSpelledTestScene(t, mergeAdvDeriveSubject, nil)
-	alt := mergeSpelledTestAlt(t, s.w.Root, "TestMerge", "testmerge")
+	alt := mergeSpelledTestAlt(t, s.w.Root, "/copy", "/COPY") // the directory of the copy, above the project
 	for _, root := range []string{s.w.Root, alt} {
 		had := len(s.ctl.Stdout())
 		if r := MergeMap(s.w, append(append([]string{}, s.Args...), root+"/"+s.dir())); r.Exit != 0 || len(s.ctl.Stdout()) == had {

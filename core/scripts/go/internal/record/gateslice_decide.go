@@ -342,12 +342,12 @@ func gateslicePlan(file, text, gateType string, doneIDs []string, extensions, ov
 		return none, fmt.Errorf("gate-slice: FAIL -- no standalone '<!-- CHECK_LOADED: <id> -->' anchor lines in\n"+
 			"  %s.\n"+
 			"  Every required id would resolve to no span and the plan would be the preamble\n"+
-			"  alone, which reads as a working narrow slice.", file)
+			"  alone, which reads as a working narrow slice.", base.ShownName(file))
 	}
 	block, ok := gatesliceManifest(text)
 	if !ok {
 		return none, fmt.Errorf("gate-slice: FAIL -- no 'GATE_MANIFEST v1' ... 'GATE_MANIFEST_END' region in %s.\n"+
-			"  The required set is unresolvable; a plan built without it would be a guess.", file)
+			"  The required set is unresolvable; a plan built without it would be a guess.", base.ShownName(file))
 	}
 	p := GateslicePlanResult{File: file, GateType: gateType, ManifestSource: "core"}
 	step := "steps/" + file[strings.LastIndexByte(file, '/')+1:]
@@ -360,7 +360,7 @@ func gateslicePlan(file, text, gateType string, doneIDs []string, extensions, ov
 		}
 		if b, has := gatesliceManifest(o.Text); has {
 			bearers++
-			bearing += "    " + o.Path + "\n"
+			bearing += "    " + base.ShownName(o.Path) + "\n"
 			block, p.ManifestSource = b, o.Path
 		}
 	}
@@ -377,7 +377,7 @@ func gateslicePlan(file, text, gateType string, doneIDs []string, extensions, ov
 	}
 	if len(table) == 0 {
 		return none, fmt.Errorf("gate-slice: FAIL -- GATE_MANIFEST parsed zero rows from %s. The required set\n"+
-			"  would be empty and the plan would cover the preamble alone.", p.ManifestSource)
+			"  would be empty and the plan would cover the preamble alone.", base.ShownName(p.ManifestSource))
 	}
 	if _, has := table[gatesliceUniversal]; !has {
 		return none, errors.New("gate-slice: FAIL -- GATE_MANIFEST has no 'universal' row. The always-loaded set\n" +
@@ -394,7 +394,7 @@ func gateslicePlan(file, text, gateType string, doneIDs []string, extensions, ov
 		return none, fmt.Errorf("gate-slice: FAIL -- unknown gate type %s.\n"+
 			"  The rendered manifest at %s declares: %s\n"+
 			"  ('universal' is the always-loaded row, never a declarable type.)",
-			gatesliceQuote(gateType), p.ManifestSource, strings.Join(declared, ", "))
+			gatesliceQuote(gateType), base.ShownName(p.ManifestSource), strings.Join(declared, ", "))
 	}
 	for _, id := range append(slices.Clone(table[gatesliceUniversal]), table[gateType]...) {
 		if !slices.Contains(p.Required, id) {
@@ -438,7 +438,7 @@ func gateslicePlan(file, text, gateType string, doneIDs []string, extensions, ov
 			"  This is H1's FAIL condition at derivation time. A plan omitting them would be\n"+
 			"  rejected by H1 one step later and the failure would be attributed to the\n"+
 			"  loader instead of to the manifest.",
-			len(missing), gatesliceQuote(gateType), file, strings.Join(missing, ", "))
+			len(missing), gatesliceQuote(gateType), base.ShownName(file), strings.Join(missing, ", "))
 	}
 
 	p.Omitted = gatesliceList(strings.Join(doneIDs, ","))
@@ -458,7 +458,7 @@ func gateslicePlan(file, text, gateType string, doneIDs []string, extensions, ov
 	if len(empty) > 0 {
 		return none, fmt.Errorf("gate-slice: FAIL -- %d planned check(s) have an anchor with no lines of its own in %s: %s\n"+
 			"  A plan would list them and read none of their text. Give each check its own heading.",
-			len(empty), file, strings.Join(empty, ", "))
+			len(empty), base.ShownName(file), strings.Join(empty, ", "))
 	}
 
 	// Ids of another gate type are what a changed gate type looks like on a resume: said, never fatal.

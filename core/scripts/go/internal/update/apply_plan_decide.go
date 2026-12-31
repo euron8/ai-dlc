@@ -191,7 +191,7 @@ func applyPlanOf(f applyFacts) (applyPlan, error) {
 			continue
 		}
 		if f.Refile == nil {
-			return applyPlan{}, fmt.Errorf("%s was changed in place and that change was not judged", core)
+			return applyPlan{}, fmt.Errorf("%s was changed in place and that change was not judged", base.ShownName(core))
 		}
 		if !refiled {
 			row(ApplyDecide, "drift", core, "%s: move the change out of core, or take the release's file", f.Refile.Reason)
@@ -199,7 +199,7 @@ func applyPlanOf(f applyFacts) (applyPlan, error) {
 		}
 		file, ok := applyFind(f.Files, core)
 		if !ok {
-			return applyPlan{}, fmt.Errorf("%s was changed in place and its copies were not read", core)
+			return applyPlan{}, fmt.Errorf("%s was changed in place and its copies were not read", base.ShownName(core))
 		}
 		s := done(file, applyStepRefile, "drift-refile", "-> extensions/known-skills.json ("+strings.Join(f.Refile.Names, " ")+")")
 		s.Data, s.List = f.Refile.Extension, f.List

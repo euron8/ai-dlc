@@ -185,7 +185,7 @@ func (r *storyIntegrateRun) mergeOne(b, sha string, under *atomic.Pointer[storyI
 			line += " " + base.ShownName(f)
 		}
 	} else { // no file is in conflict: git's own words are the only account of it
-		fmt.Fprintf(r.w.Stderr, "%s: git merge %s: %s%s", StoryIntegrateVerb, b, out.Stdout, out.Stderr)
+		fmt.Fprintf(r.w.Stderr, "%s: git merge %s: %s\n", StoryIntegrateVerb, b, base.ShownName(strings.TrimRight(string(out.Stdout)+string(out.Stderr), "\n")))
 	}
 	r.finding(line)
 	return false, nil

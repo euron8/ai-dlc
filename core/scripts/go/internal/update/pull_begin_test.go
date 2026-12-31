@@ -77,7 +77,7 @@ func TestPullBegin(t *testing.T) {
 
 func TestPullStatusNow(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	p, err := ProjOpen(w, w.Root)
 	if err != nil {
 		t.Fatal(err)

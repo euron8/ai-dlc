@@ -10,13 +10,13 @@ import (
 	"ai-dlc/internal/base"
 )
 
-// at is the desk's World standing in a linked worktree checked out at a commit.
+// at is the desk's World standing in its linked worktree checked out at a commit. There is one such worktree: an earlier
+// World of at then stands at this commit too.
 func (l *leadLab) at(sha string) base.World {
 	l.t.Helper()
-	dir := l.t.TempDir() + "/tree"
-	l.git("worktree", "add", "-q", "--detach", dir, sha)
+	l.move(sha)
 	w := l.w
-	w.Root, w.Cwd = dir, dir
+	w.Root, w.Cwd = l.tree, l.tree
 	return w
 }
 
@@ -33,7 +33,7 @@ func (l *leadLab) release(parent, version, message string) string {
 
 func TestClaimOnCommits(t *testing.T) {
 	t.Parallel()
-	l := newLeadLab(t)
+	l := newLeadLabLinked(t, nil)
 	one := l.release(l.base, "1.6.0", "1.6.0: one\n")
 	two := l.release(one, "1.7.0", "1.7.0: two\n")
 	lost := l.commit(l.base, "a\n", map[string]string{leadChangelogPath: "# Changes\n\n## [1.5.0] - x\n"})
@@ -122,7 +122,7 @@ func TestClaimOnCommits(t *testing.T) {
 // main that was not pushed.
 func TestClaimOnABranch(t *testing.T) {
 	t.Parallel()
-	l := newLeadLab(t)
+	l := newLeadLabLinked(t, nil)
 	callersGit(l)
 	one := l.release(l.base, "1.6.0", "1.6.0: one\n")
 	local := l.commit(l.base, "kept local\n", map[string]string{"l": "l\n"})
@@ -197,7 +197,7 @@ func TestClaimBundleOnCommits(t *testing.T) {
 
 func TestClaimPushedTree(t *testing.T) {
 	t.Parallel()
-	l := newLeadLab(t)
+	l := newLeadLabLinked(t, nil)
 	callersGit(l)
 	one, zeros := l.release(l.base, "1.6.0", "1.6.0: one\n"), strings.Repeat("0", 40)
 	line := func(sha string) string { return "x " + sha + " refs/heads/x " + zeros + "\n" }
@@ -481,7 +481,7 @@ func TestLeadStampAcrossARename(t *testing.T) {
 // in the changelog's own bytes.
 func TestClaimReadsTheCommitItself(t *testing.T) {
 	t.Parallel()
-	l := newLeadLab(t)
+	l := newLeadLabLinked(t, nil)
 	good, bad := l.release(l.base, "1.6.0", "1.6.0: one\n"), l.release(l.base, "1.6.0", "1.7.0: one\n")
 	w := l.at(bad)
 	l.git("replace", bad, good)
@@ -509,7 +509,7 @@ func TestClaimReadsTheCommitItself(t *testing.T) {
 	if _, r := l.claimed(l.at(tip), "--range", l.base+"..HEAD"); r.Exit != 1 || r.Values["checked"] != "3" {
 		t.Errorf("a range behind a grafts file: exit %d, %s commit(s) judged, want 1 and 3", r.Exit, r.Values["checked"])
 	}
-	l = newLeadLab(t)
+	l = newLeadLabLinked(t, nil)
 	l.git("config", "diff.blank.textconv", "true")
 	put(t, l.w, ".git/info/attributes", "*"+backlogMD+" diff=blank\n")
 	lost := l.commit(l.base, "a\n", map[string]string{leadChangelogPath: "# Changes\n\n## [1.5.0] - x\n"})
@@ -523,7 +523,7 @@ func TestClaimReadsTheCommitItself(t *testing.T) {
 // read first.
 func TestClaimReadsEachNameOnce(t *testing.T) {
 	t.Parallel()
-	l := newLeadLab(t)
+	l := newLeadLabLinked(t, nil)
 	local := l.commit(l.base, "kept local\n", map[string]string{"l": "l\n"})
 	l.git("branch", "main", local)
 	mark := strings.Repeat("<", 7) + " a\n" + strings.Repeat(">", 7) + " b\n"

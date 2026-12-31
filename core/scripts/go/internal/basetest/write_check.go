@@ -22,8 +22,14 @@ import (
 // git write with no word, in every package; and "unused", package directory and test of each World that took a word and in which no write of the
 // test's was seen. One made while a verb runs is not seen, so such a word can be right all the same.
 
-// wordsHeldIn is the packages whose tests are converted. It ends when it names every package.
-var wordsHeldIn = []string{"internal/base", "internal/derive", "internal/jointest", "internal/push", "internal/seal", "internal/state"}
+// wordsHeldIn is every package that has tests, but for those below internal/update: they run the tests of internal/update, so its entry
+// covers their writes. TestWherePackagesAreHeld holds the list to the tree.
+var wordsHeldIn = []string{
+	"internal/base", "internal/base/lazyre", "internal/basetest", "internal/basetest/routine", "internal/basetest/share", "internal/checks",
+	"internal/derive", "internal/extract", "internal/gate", "internal/hooks", "internal/jointest", "internal/prov", "internal/push",
+	"internal/record", "internal/release", "internal/round", "internal/seal", "internal/shard", "internal/state", "internal/steer",
+	"internal/update",
+}
 
 // passOn is the functions of the program that run whatever git words a caller hands them. Tests hand them writes, so they do not make a start
 // the program's: below a verb the verb is on the stack too.

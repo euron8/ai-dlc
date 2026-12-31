@@ -426,7 +426,7 @@ func syncPathsCollide(moves []SyncPathsMove, folds bool) (kept []SyncPathsMove, 
 		k := key(m.Dest)
 		if with := append(append([]string(nil), at[k]...), crossed[k]...); len(with) > 1 {
 			refused = append(refused, base.Finding{Rule: syncPathsCollision, Path: base.ShownName(m.Src),
-				Text: fmt.Sprintf("its destination %s is wanted by more than one file: %s; decide which is the artifact", m.Dest, strings.Join(with, " "))})
+				Text: fmt.Sprintf("its destination %s is wanted by more than one file: %s; decide which is the artifact", base.ShownName(m.Dest), strings.Join(strategyShown(with), " "))})
 			continue
 		}
 		kept = append(kept, m)

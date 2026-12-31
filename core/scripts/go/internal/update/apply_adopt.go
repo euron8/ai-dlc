@@ -202,7 +202,7 @@ func (r *applyAdoptRun) check(rel, text string) (map[string]string, error) {
 	w.Stdout, w.Stderr = io.Discard, &said
 	res := checks.Manifest(w, []string{r.gate})
 	if res.Exit == 2 || res.Values["rows"] == "" {
-		return nil, fmt.Errorf("the gate manifest cannot be read: %s", base.TrimSpaceC(said.String()))
+		return nil, fmt.Errorf("the gate manifest cannot be read: %s", base.ShownName(base.TrimSpaceC(said.String())))
 	}
 	return res.Values, nil
 }
@@ -370,7 +370,7 @@ func applyAdoptWalk(w base.World, skill, name string) (files []*applyAdoptEntry,
 		return nil, nil, false, nil
 	}
 	if err != nil {
-		return nil, nil, false, fmt.Errorf("%s cannot be read: %w", name, err)
+		return nil, nil, false, fmt.Errorf("%s cannot be read: %w", base.ShownName(name), err)
 	}
 	var walk func(dir string) error
 	walk = func(dir string) error {

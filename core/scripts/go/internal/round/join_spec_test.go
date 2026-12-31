@@ -1,6 +1,7 @@
 package round
 
 import (
+	"fmt"
 	"io/fs"
 	"strings"
 	"testing"
@@ -24,6 +25,46 @@ type joinSpecTestTree struct{ mergeReviewTestTree }
 
 func joinSpecTestNew(t *testing.T, opts ...basetest.Option) joinSpecTestTree {
 	w, _ := basetest.World(t, opts...)
+	return joinSpecTestTree{mergeReviewTestTree{t, w}}
+}
+
+// joinSpecTestNewToChange is joinSpecTestNew for a test that then commits to the project.
+func joinSpecTestNewToChange(t *testing.T, why basetest.WhyChange) joinSpecTestTree {
+	w, _ := basetest.WorldToChange(t, why)
+	return joinSpecTestTree{mergeReviewTestTree{t, w}}
+}
+
+// joinSpecMade is a project whose memlog, holding joinSpecTestRender, was committed on joinSpecTestDay, with an empty ledger.
+var joinSpecMade = basetest.Prepare(func(m *basetest.Making) error {
+	w := m.World
+	for path, text := range map[string]string{w.Root + "/" + joinSpecTestOwn: joinSpecTestRender, record.ArtifactLedgerPath(w): ""} {
+		if err := w.FS.Mkdir(path[:strings.LastIndexByte(path, '/')], 0o755); err != nil {
+			return err
+		}
+		if err := w.FS.WriteFile(path, []byte(text), 0o644); err != nil {
+			return err
+		}
+	}
+	for _, args := range [][]string{{"add", "-f", "--", joinSpecTestOwn}, {"commit", "-q", "-m", "m", "--date=" + joinSpecTestDay, "--", joinSpecTestOwn}} {
+		args = append([]string{"-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"}, args...)
+		if out := mergeGitPlain(w, w.Root, args...); out.Err != nil || out.Exit != 0 {
+			return fmt.Errorf("git %v: %v %s", args, out.Err, out.Stderr)
+		}
+	}
+	return nil
+})
+
+// joinSpecTestCommitted is a scene in a copy of joinSpecMade.
+func joinSpecTestCommitted(t *testing.T) joinSpecTestTree {
+	t.Helper()
+	w, _, _ := joinSpecMade.Copy(t)
+	return joinSpecTestTree{mergeReviewTestTree{t, w}}
+}
+
+// joinSpecTestCommittedToChange is joinSpecTestCommitted for a test that then changes the repository with git.
+func joinSpecTestCommittedToChange(t *testing.T, why basetest.WhyChange) joinSpecTestTree {
+	t.Helper()
+	w, _, _ := joinSpecMade.CopyToChange(t, why)
 	return joinSpecTestTree{mergeReviewTestTree{t, w}}
 }
 
@@ -81,7 +122,7 @@ const joinSpecTestCite = "- edit: specs/s7/k/SPEC.md\n"
 // The memlog's last commit is the floor: what it holds is never judged, and its author time bounds the writes.
 func TestJoinSpecCheckFloor(t *testing.T) {
 	basetest.Beside(t)
-	r := joinSpecTestNew(t)
+	r := joinSpecTestNewToChange(t, basetest.BetweenRuns)
 	const a = "- (decision) a\n"
 	r.memlog(joinSpecTestFM + a + joinSpecTestRender)
 	r.ledger(r.row("2030-01-02T00:00:00Z", joinSpecTestOwn, "Edit"))
@@ -190,10 +231,7 @@ func TestJoinSpecCheckUnreadable(t *testing.T) {
 // Every git the check starts reads the repository its directory is in, whatever repository was inherited.
 func TestJoinSpecCheckInheritedRepository(t *testing.T) {
 	basetest.Beside(t)
-	r := joinSpecTestNew(t)
-	r.memlog(joinSpecTestRender)
-	r.commitMemlog(joinSpecTestDay)
-	r.ledger("")
+	r := joinSpecTestCommitted(t)
 	run, n := r.w.Run, 0
 	r.w.Run = func(c base.Cmd) base.Out {
 		n++

@@ -25,23 +25,42 @@ func joinTestNew(t *testing.T, opts ...basetest.Option) *joinTestScene {
 	return joinTestOver(t, w, c)
 }
 
+// joinTestNewToChange is joinTestNew for a test that then commits to the project.
+func joinTestNewToChange(t *testing.T, why basetest.WhyChange, opts ...basetest.Option) *joinTestScene {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, why, opts...)
+	return joinTestOver(t, w, c)
+}
+
+// joinTestLaid is where a scene's sprint and repair directory are, and the words of its first join.
+func joinTestLaid(w base.World) (slot, dir string, args []string) {
+	slot = record.OutputPath(w, "planning-artifacts/s7")
+	at := w.Now().UTC()
+	since, until := at.Add(-3600e9).Format(joinStamp), at.Add(-60e9).Format(joinStamp)
+	return slot, slot + "/shards/stories-repair-p1", []string{"--sprint", "7", "--artifact", "stories", "--pass", "1",
+		"--artifact-path", record.OutputName + "/planning-artifacts/s7", "--since", since, "--until", until}
+}
+
+// joinTestFirstWrite is when the scene's first write was.
+func joinTestFirstWrite(w base.World) string { return w.Now().UTC().Add(-1800e9).Format(joinStamp) }
+
+func joinTestWrote(w base.World, agent, file, ts string) error {
+	return record.ArtifactWriteAppend(w, record.ArtifactWrite{TS: ts, Path: record.OutputName + "/planning-artifacts/s7/" + file, AgentID: agent, Tool: "Write"})
+}
+
 // joinTestOver is the scene in a project that is there.
 func joinTestOver(t *testing.T, w base.World, c *basetest.Control) *joinTestScene {
 	t.Helper()
-	s := &joinTestScene{t: t, w: w, c: c, slot: record.OutputPath(w, "planning-artifacts/s7")}
-	s.dir = s.slot + "/shards/stories-repair-p1"
-	at := w.Now().UTC()
-	since, until := at.Add(-3600e9).Format(joinStamp), at.Add(-60e9).Format(joinStamp)
-	s.args = []string{"--sprint", "7", "--artifact", "stories", "--pass", "1",
-		"--artifact-path", record.OutputName + "/planning-artifacts/s7", "--since", since, "--until", until}
+	s := &joinTestScene{t: t, w: w, c: c}
+	s.slot, s.dir, s.args = joinTestLaid(w)
 	joinPartTestPut(t, w, s.dir+"/1.md", joinPartTestGood)
-	s.wrote("a1", "tree/a.md", at.Add(-1800e9).Format(joinStamp))
+	s.wrote("a1", "tree/a.md", joinTestFirstWrite(w))
 	return s
 }
 
 func (s *joinTestScene) wrote(agent, file, ts string) {
 	s.t.Helper()
-	err := record.ArtifactWriteAppend(s.w, record.ArtifactWrite{TS: ts, Path: record.OutputName + "/planning-artifacts/s7/" + file, AgentID: agent, Tool: "Write"})
+	err := joinTestWrote(s.w, agent, file, ts)
 	if err != nil {
 		s.t.Fatal(err)
 	}

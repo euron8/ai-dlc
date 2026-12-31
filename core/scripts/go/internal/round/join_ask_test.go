@@ -4,6 +4,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"ai-dlc/internal/base"
@@ -11,14 +12,41 @@ import (
 	"ai-dlc/internal/record"
 )
 
+// joinAskMade is the project of joinAskTestSeats: a seat and its row committed at second 900, the rulebook at 1000.
+var joinAskMade = basetest.Prepare(func(m *basetest.Making) error {
+	w := m.World
+	seats := record.OutputPath(w, joinSeatParty+"/s7")
+	put := func(path, text string) error {
+		if err := w.FS.Mkdir(path[:strings.LastIndexByte(path, '/')], 0o755); err != nil {
+			return err
+		}
+		return w.FS.WriteFile(path, []byte(text), 0o644)
+	}
+	commit := func(at int) error {
+		if err := joinSeatTestGit(w, at, "add", "-A"); err != nil {
+			return err
+		}
+		return joinSeatTestGit(w, at, "commit", "-q", "--allow-empty", "-m", "x")
+	}
+	if err := put(seats+"/p-tea-1.md", "x"); err != nil {
+		return err
+	}
+	if err := joinSeatTestDispatch(w, seats, "tea", "1/1", "", 900); err != nil {
+		return err
+	}
+	if err := commit(900); err != nil {
+		return err
+	}
+	if err := put(w.Root+"/"+joinSeatRulebook, "x\nThe "+joinSeatRowToken+".\n"); err != nil {
+		return err
+	}
+	return commit(1000)
+}, basetest.Installed())
+
 // joinAskTestSeats is a scene whose one round is judged by git: its seat was added before the install.
 func joinAskTestSeats(t *testing.T) *joinSeatScene {
-	s := joinSeatTestScene(t)
-	s.seat("p-tea-1.md", "x")
-	s.row("tea", "1/1", "", 900)
-	s.commit(900)
-	s.rulebook()
-	s.commit(1000)
+	w, _, _ := joinAskMade.Copy(t)
+	s := &joinSeatScene{t: t, w: w, seats: record.OutputPath(w, joinSeatParty+"/s7")}
 	s.want("readable", []string{joinSeatSkipLegacy("p")}, nil, "")
 	return s
 }
@@ -216,10 +244,7 @@ func TestJoinDamaged(t *testing.T) {
 // and no round to commit.
 func TestJoinGitAnswersNo(t *testing.T) {
 	basetest.Beside(t)
-	r := joinSpecTestNew(t)
-	r.memlog(joinSpecTestRender)
-	r.commitMemlog(joinSpecTestDay)
-	r.ledger("")
+	r := joinSpecTestCommittedToChange(t, basetest.OnlyThisTest)
 	r.git("rm", "-q", "--cached", "--", joinSpecTestOwn)
 	r.git("commit", "-q", "-m", "gone")
 	r.want("taken out of the last commit", r.records("x"), "", 1, "1 uncorrected")

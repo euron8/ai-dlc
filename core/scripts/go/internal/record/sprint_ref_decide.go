@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // SprintPair is one entry key with the story file it declares.
@@ -189,13 +191,13 @@ type sprintRowHit struct {
 func sprintRowDecide(at *SprintStoryAt, hits []sprintRowHit, viewRel, storyRel, short string, sprint int) {
 	switch {
 	case len(hits) == 0:
-		at.RowWhy = fmt.Sprintf("no entry of %s (sprint %d) names %s at %s", viewRel, sprint, storyRel, short)
+		at.RowWhy = fmt.Sprintf("no entry of %s (sprint %d) names %s at %s", base.ShownName(viewRel), sprint, base.ShownName(storyRel), short)
 	case len(hits) > 1:
 		keys := make([]string, len(hits))
 		for i, h := range hits {
 			keys[i] = h.Key
 		}
-		at.RowWhy = fmt.Sprintf("%d entries of %s name %s (%s)", len(hits), viewRel, storyRel, strings.Join(keys, ", "))
+		at.RowWhy = fmt.Sprintf("%d entries of %s name %s (%s)", len(hits), base.ShownName(viewRel), base.ShownName(storyRel), strings.Join(keys, ", "))
 	case !hits[0].HasStatus:
 		at.RowWhy = fmt.Sprintf("entry %s carries no `status:` (line %d)", hits[0].Key, hits[0].Line)
 	default:

@@ -122,7 +122,7 @@ func replacedMine(name string) bool {
 }
 
 // replacedRoot walks up from the test's directory to the distribution's root, the directory holding core/scripts.
-func replacedRoot(t *testing.T) string {
+func replacedRoot(t testing.TB) string {
 	t.Helper()
 	dir, err := os.Getwd()
 	if err != nil {

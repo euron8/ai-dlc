@@ -62,14 +62,14 @@ func decEntriesLoad(w base.World, files []string) ([]DecEntry, map[string][]byte
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
-			return nil, nil, fmt.Errorf("%s could not be read", f)
+			return nil, nil, fmt.Errorf("%s could not be read", base.ShownName(f))
 		}
 		if st.IsDir {
 			continue
 		}
 		b, err := w.FS.ReadFile(f)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s could not be read", f)
+			return nil, nil, fmt.Errorf("%s could not be read", base.ShownName(f))
 		}
 		raw[f] = b
 		out = append(out, DecEntriesParse(f, b)...)
@@ -220,7 +220,7 @@ func (r *decRun) recordsNaming() (named []string, err error) {
 	dir := OutputPath(r.w, decAuthDir)
 	names, err := r.w.FS.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, errors.New("the authorization files in " + dir + " could not be listed")
+		return nil, errors.New("the authorization files in " + base.ShownName(dir) + " could not be listed")
 	}
 	for _, name := range names {
 		if !strings.HasSuffix(name, decAuthSuffix) {
@@ -229,7 +229,7 @@ func (r *decRun) recordsNaming() (named []string, err error) {
 		f := filepath.Join(dir, name)
 		b, err := base.ReadPlain(r.w.FS, f)
 		if err != nil {
-			return nil, errors.New(f + " could not be read")
+			return nil, errors.New(base.ShownName(f) + " could not be read")
 		}
 		for _, l := range splitLines(b) {
 			if m := decAuthRe.FindStringSubmatch(l); m != nil && m[1] == r.id {
@@ -406,7 +406,7 @@ func (r *decRun) corpus(want string) (flag, val string, err error) {
 	if r.cflag != "--dir" {
 		dir = dirAsNamed(r.cval)
 	}
-	unreadable := fmt.Errorf("the transcript %s is not readable", r.cval)
+	unreadable := fmt.Errorf("the transcript %s is not readable", base.ShownName(r.cval))
 	if st, err := w.FS.Stat(dir); err != nil || !st.IsDir {
 		return "", "", unreadable
 	}
@@ -422,7 +422,7 @@ func (r *decRun) corpus(want string) (flag, val string, err error) {
 		if name == "" {
 			name = dir
 		}
-		return "", "", fmt.Errorf("the transcript directory %s is another project's, not %s's", name, w.Root)
+		return "", "", fmt.Errorf("the transcript directory %s is another project's, not %s's", base.ShownName(name), base.ShownName(w.Root))
 	}
 	return r.cflag, r.cval, nil
 }
@@ -839,7 +839,7 @@ func DecEntryWrite(w base.World, file, id string, decided []byte, may func(e Dec
 	for attempt := 0; attempt < 3; attempt++ {
 		out, ok := DecEntryInsert(on, id, lines...)
 		if !ok {
-			return nil, fmt.Errorf("no entry of %s is decision %s", file, id)
+			return nil, fmt.Errorf("no entry of %s is decision %s", base.ShownName(file), id)
 		}
 		now, err := w.FS.ReadFile(file)
 		if err != nil {
@@ -861,7 +861,7 @@ func DecEntryWrite(w base.World, file, id string, decided []byte, may func(e Dec
 		// Another writer got in. What it wrote may have settled the decision: decide again on its bytes.
 		e, n := decOne(DecEntriesParse(file, on), id)
 		if n != 1 {
-			return nil, fmt.Errorf("%d entries of %s are decision %s", n, file, id)
+			return nil, fmt.Errorf("%d entries of %s are decision %s", n, base.ShownName(file), id)
 		}
 		if may != nil {
 			if err := may(e); err != nil {

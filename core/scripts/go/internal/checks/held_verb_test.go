@@ -67,9 +67,9 @@ func heldCopy(t *testing.T, made *basetest.Prepared) *heldTree {
 	return heldOver(t, w, c)
 }
 
-func heldToChange(t *testing.T, made *basetest.Prepared, why basetest.WhyChange) *heldTree {
+func heldToChange(t *testing.T, made *basetest.Prepared, why basetest.WhyChange, opts ...basetest.Option) *heldTree {
 	t.Helper()
-	w, c, _ := made.CopyToChange(t, why)
+	w, c, _ := made.CopyToChange(t, why, opts...)
 	return heldOver(t, w, c)
 }
 
@@ -81,25 +81,6 @@ func heldOver(t *testing.T, w base.World, c *basetest.Control) *heldTree {
 	x.tree, x.record = x.recorded("s7-1-1"), ".git/ai-dlc/stories/s7-1-1"
 	x.hold(heldBranch11)
 	return x
-}
-
-func heldTreeIn(h *heldWorld) *heldTree {
-	x := &heldTree{heldWorld: h, branch: heldBranch11}
-	x.sprint(heldTwoStories...)
-	x.git("", "add", "-A")
-	x.git("", "commit", "-q", "-m", "base")
-	x.dispatch = testTip(x.t, x.w.Root, "")
-	x.tree = x.predecessor(x.branch, "s7-1-1")
-	x.record = ".git/ai-dlc/stories/s7-1-1"
-	x.hold(heldBranch11)
-	return x
-}
-
-// predecessor makes a branch in a worktree of its own and its lead record.
-func (x *heldTree) predecessor(branch, name string) string {
-	x.t.Helper()
-	x.git("", "worktree", "add", "-q", "-b", branch, heldWorktreeAt(x.w.Root, name), x.dispatch)
-	return x.recorded(name)
 }
 
 // recorded writes the lead record of a branch's worktree.

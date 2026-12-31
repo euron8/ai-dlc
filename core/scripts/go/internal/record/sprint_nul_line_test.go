@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"ai-dlc/internal/basetest"
 )
 
 // NulLine is set by a NUL byte that leaves the sprint unread: on a `sprint:` line at column 0 ahead of the first line
@@ -89,7 +91,7 @@ func TestSprintNextDecideNul(t *testing.T) {
 // The parent of the commit that created the stories directory is history nobody can mend: a NUL byte on its
 // `sprint:` line leaves it with no number, and the history is read all the same.
 func TestSprintNulSprintLineAtTheParent(t *testing.T) {
-	x := newWorld(t)
+	x := newWorldToChange(t, basetest.OnlyThisTest)
 	old, alpha := x.storyRel(2, "story-2-1-old.md"), x.storyRel(3, "story-3-1-alpha.md")
 	x.commit("empty")
 	x.put(implView, "sprint: 2\x00\nstatus: done\nstories:\n"+entry("story-2-1", "done", "story-2-1-old.md"))

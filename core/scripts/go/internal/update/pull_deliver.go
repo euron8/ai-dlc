@@ -254,7 +254,7 @@ func (d *pullDelivery) decide() error {
 		}
 	}
 	if err != nil {
-		fmt.Fprintf(d.W.Stderr, "pull: the rows of the layer verdicts were NOT rendered from %s: %v\npull: FALLBACK: add the row of each verdict on an override or an extension to %s yourself (six columns, a tab between them, decider model) before you run %s\n", KeyRegisterRel, err, KeyDecisionsRel, pullDeliverAgain(d.pair, d.ask.Whole))
+		fmt.Fprintf(d.W.Stderr, "pull: the rows of the layer verdicts were NOT rendered from %s: %v\npull: FALLBACK: add the row of each verdict on an override or an extension to %s yourself (six columns, a tab between them, decider model) before you run %s\n", KeyRegisterRel, shownErr(err), KeyDecisionsRel, pullDeliverAgain(d.pair, d.ask.Whole))
 	}
 	d.approval = pullApproval(d.W, d.Proj, d.GitDir, d.pair.theirs)
 	var row *ApplyDecision
@@ -391,7 +391,7 @@ func (d *pullDelivery) leftNotes(g pullGathered) (notes []string, err error) {
 	}
 	owed, err := record.OwedText(d.W, record.OwedPath(d.W))
 	if err != nil && !errors.Is(err, record.ErrOwedAbsent) {
-		fmt.Fprintf(d.W.Stderr, "pull: whether the commit leaves out a file with an owed derivation could not be told: %v\n", err)
+		fmt.Fprintf(d.W.Stderr, "pull: whether the commit leaves out a file with an owed derivation could not be told: %v\n", shownErr(err))
 	}
 	if left := pullOwedLeft(record.OwedParseLoose(owed), g.Now, g.Selected.Take, d.pair.theirs); len(left) > 0 {
 		if err := list("deliver.stateskip", left); err != nil {
@@ -461,7 +461,7 @@ func (d *pullDelivery) pullRequest() error {
 	default:
 		var urls []string
 		for _, o := range open {
-			urls = append(urls, o.URL)
+			urls = append(urls, base.ShownName(o.URL))
 		}
 		return pullNo("deliver-gh-pr-multiple", "the branch has %d open pull requests (%s): close all but the one to update, then run %s. Nothing was written.", len(open), strings.Join(urls, " "), pullDeliverAgain(d.pair, d.ask.Whole))
 	}
@@ -576,7 +576,7 @@ func (d *pullDelivery) put(rel string, text []byte) error {
 		err = d.W.FS.WriteFile(at, text, 0o644)
 	}
 	if err != nil {
-		return fmt.Errorf("%s could not be written: %w", rel, err)
+		return fmt.Errorf("%s could not be written: %w", base.ShownName(rel), err)
 	}
 	return nil
 }

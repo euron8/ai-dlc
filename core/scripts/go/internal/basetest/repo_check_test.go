@@ -45,6 +45,16 @@ func TestWhatMakesARepository(t *testing.T) {
 	}
 }
 
+func TestTheRefusalOfAHelper(t *testing.T) {
+	want := "git worktree add started past the World: call basetest.MadeByGit (docs/go-unit-standards.md 5.10)"
+	if got := MakeRefusal([]string{"git", "-C", "dir", "worktree", "add", "y"}); got != want {
+		t.Errorf("a command that makes a worktree: %q, want %q", got, want)
+	}
+	if got := MakeRefusal([]string{"git", "status"}); got != "" {
+		t.Errorf("a command that makes no repository: %q, want %q", got, "")
+	}
+}
+
 // aMaker is a function of the program that calls what it is handed. These tests take it for one that has git make a repository.
 const aMaker = "ai-dlc/internal/record.TranscriptEachLine"
 

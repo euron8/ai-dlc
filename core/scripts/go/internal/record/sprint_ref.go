@@ -42,11 +42,11 @@ func sprintRefOpen(w base.World, tree, ref string) (*sprintRef, error) {
 	}
 	r := &sprintRef{w: w, s: s, tree: tree, known: map[string]bool{}, listed: map[string][]string{}}
 	if ref == "" || strings.HasPrefix(ref, "-") {
-		return nil, sprintBroken("ref does not resolve in %s: %q", tree, ref)
+		return nil, sprintBroken("ref does not resolve in %s: %q", base.ShownName(tree), ref)
 	}
 	full, ok := r.words("rev-parse", "--verify", "--quiet", ref+"^{commit}")
 	if !ok || len(full) != 1 {
-		return nil, sprintBroken("ref does not resolve in %s: %s", tree, ref)
+		return nil, sprintBroken("ref does not resolve in %s: %s", base.ShownName(tree), base.ShownName(ref))
 	}
 	r.full = full[0]
 	return r, nil
@@ -63,7 +63,7 @@ func (r *sprintRef) objects(specs []string, content bool) ([]sprintRefObject, er
 	}
 	out, ok := r.git([]byte(strings.Join(specs, "\n")+"\n"), "cat-file", mode)
 	if !ok {
-		return nil, sprintBroken("git cat-file failed in %s", r.tree)
+		return nil, sprintBroken("git cat-file failed in %s", base.ShownName(r.tree))
 	}
 	objs, err := sprintBatchParse(out, len(specs), content)
 	if err != nil {
@@ -108,7 +108,7 @@ func (r *sprintRef) names(dir string) []string {
 	out, ok := r.git(nil, "ls-tree", "-z", r.full, "--", dir+"/")
 	if !ok {
 		if r.unread == nil {
-			r.unread = sprintBroken("git ls-tree of %s failed in %s", dir, r.tree)
+			r.unread = sprintBroken("git ls-tree of %s failed in %s", base.ShownName(dir), base.ShownName(r.tree))
 		}
 		return nil
 	}
@@ -168,11 +168,11 @@ func (r *sprintRef) listable(parsed sprintReader) (SprintFile, error) {
 	case err != nil:
 		return f, err
 	case !found:
-		return f, sprintRefused("", "no %s view tracked at %s (%s)", SprintImplementation, short, rel)
+		return f, sprintRefused("", "no %s view tracked at %s (%s)", SprintImplementation, short, base.ShownName(rel))
 	case !f.HasSprint:
-		return f, sprintRefused("", "%s carries no `sprint:` at %s", rel, short)
+		return f, sprintRefused("", "%s carries no `sprint:` at %s", base.ShownName(rel), short)
 	case f.StoriesState != SprintOK:
-		return f, sprintRefused("", "%s `stories:` is %s at %s", rel, f.StoriesState, short)
+		return f, sprintRefused("", "%s `stories:` is %s at %s", base.ShownName(rel), f.StoriesState, short)
 	}
 	return f, nil
 }
@@ -281,15 +281,15 @@ func SprintViewHistory(w base.World, tree, ref, baseRef string, sprint int, stor
 	// A shallow boundary reads as a root, so the history is unknown there.
 	shallow, ok := r.words("rev-parse", "--is-shallow-repository")
 	if !ok || len(shallow) != 1 {
-		return h, sprintBroken("cannot tell whether %s is a shallow repository", tree)
+		return h, sprintBroken("cannot tell whether %s is a shallow repository", base.ShownName(tree))
 	}
 	if shallow[0] != "false" {
-		return h, sprintRefused("", "%s is a shallow repository; its boundary reads as a root", tree)
+		return h, sprintRefused("", "%s is a shallow repository; its boundary reads as a root", base.ShownName(tree))
 	}
 	if baseRef != "" {
 		b, ok := r.words("rev-parse", "--verify", "--quiet", baseRef+"^{commit}")
 		if strings.HasPrefix(baseRef, "-") || !ok || len(b) != 1 {
-			return h, sprintBroken("the base does not resolve in %s: %s", tree, baseRef)
+			return h, sprintBroken("the base does not resolve in %s: %s", base.ShownName(tree), base.ShownName(baseRef))
 		}
 		baseRef = b[0]
 	}
@@ -330,13 +330,13 @@ func SprintViewHistory(w base.World, tree, ref, baseRef string, sprint int, stor
 	story = path.Clean(story)
 	sdir := path.Clean(r.s.StoriesDir(sprint))
 	if path.Dir(story) != sdir {
-		return h, sprintRefused("", "%s is not in sprint %d's stories directory %s", story, sprint, sdir)
+		return h, sprintRefused("", "%s is not in sprint %d's stories directory %s", base.ShownName(story), sprint, base.ShownName(sdir))
 	}
 
 	// The creation, by ancestry: a commit adding a file under the directory whose first parent has none.
 	adds, ok := r.words("log", "--full-history", "--no-renames", "--diff-filter=A", "--format=%H", full, "--", sdir)
 	if !ok {
-		return h, sprintBroken("git log over %s failed at %s", sdir, short)
+		return h, sprintBroken("git log over %s failed at %s", base.ShownName(sdir), short)
 	}
 	parents := make([]string, len(adds))
 	for i, c := range adds {
@@ -353,7 +353,7 @@ func SprintViewHistory(w base.World, tree, ref, baseRef string, sprint int, stor
 		}
 	}
 	if len(born) == 0 {
-		return h, sprintRefused("", "no commit reachable from %s created %s", short, sdir)
+		return h, sprintRefused("", "no commit reachable from %s created %s", short, base.ShownName(sdir))
 	}
 	if len(born) > 1 {
 		low, _ := r.words(append([]string{"merge-base", "--octopus"}, born...)...)
@@ -362,7 +362,7 @@ func SprintViewHistory(w base.World, tree, ref, baseRef string, sprint int, stor
 			for i, c := range born {
 				shorts[i] = sprintShort(c)
 			}
-			return h, sprintRefused("", "%d commits reachable from %s created %s and none is an ancestor of the others (%s)", len(born), short, sdir, strings.Join(shorts, ", "))
+			return h, sprintRefused("", "%d commits reachable from %s created %s and none is an ancestor of the others (%s)", len(born), short, base.ShownName(sdir), strings.Join(shorts, ", "))
 		}
 		born = low
 	}
@@ -381,14 +381,14 @@ func SprintViewHistory(w base.World, tree, ref, baseRef string, sprint int, stor
 			case "":
 				out[i] = map[SprintPair]bool{}
 			default:
-				return nil, sprintBroken("%s is a %s, not a file", specs[i], o.Kind)
+				return nil, sprintBroken("%s is a %s, not a file", base.ShownName(specs[i]), o.Kind)
 			}
 		}
 		return out, nil
 	}
 	walk, ok := r.words("rev-list", "--full-history", full, "--not", h.Since+"^@", "--", viewRel)
 	if !ok {
-		return h, sprintBroken("git rev-list over %s failed between %s and %s", viewRel, sprintShort(h.Since), short)
+		return h, sprintBroken("git rev-list over %s failed between %s and %s", base.ShownName(viewRel), sprintShort(h.Since), short)
 	}
 	var specs []string
 	for _, c := range walk {
@@ -451,7 +451,7 @@ func SprintViewHistory(w base.World, tree, ref, baseRef string, sprint int, stor
 	if baseRef != "" {
 		wwalk, ok := r.words("rev-list", "--full-history", full, "--not", baseRef, "--", viewRel)
 		if !ok {
-			return h, sprintBroken("git rev-list over %s failed between %s and %s", viewRel, sprintShort(baseRef), short)
+			return h, sprintBroken("git rev-list over %s failed between %s and %s", base.ShownName(viewRel), sprintShort(baseRef), short)
 		}
 		specs = nil
 		for _, c := range append([]string{baseRef}, wwalk...) {

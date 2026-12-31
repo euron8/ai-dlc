@@ -55,11 +55,15 @@ func TestShcmdJoinBuiltProgram(t *testing.T) {
 		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "init.defaultBranch=main"}, args...)...)
 		cmd.Dir = dir
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + fp.home, "GIT_CONFIG_GLOBAL=" + basetest.GitConfig(), "GIT_CONFIG_NOSYSTEM=1"}
+		if refusal := basetest.MakeRefusal(cmd.Args); refusal != "" {
+			t.Fatal(refusal)
+		}
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
-	git("init", "-q")
+	w, _ := basetest.World(t)
+	basetest.EmptyAtToChange(t, w, dir, basetest.OtherChange("the project of the built hook program, which this test builds and commits in"))
 	git("commit", "-q", "--allow-empty", "-m", "base")
 
 	put := func(path, text string) {

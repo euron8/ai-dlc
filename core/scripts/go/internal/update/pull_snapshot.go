@@ -63,7 +63,7 @@ func pullKeptRead(w base.World, gitDir string) (k pullKept, err error) {
 		}
 		if there {
 			if err := r.parse(text); err != nil {
-				return pullKept{}, fmt.Errorf("%s: %w", path, err)
+				return pullKept{}, fmt.Errorf("%s: %w", base.ShownName(path), err)
 			}
 		}
 	}
@@ -186,7 +186,7 @@ func pullSnapshotTake(r *pullRun, k pullKept, theirs, again, deliver string, mar
 	writes = append(writes, write{"dirty-snapshot", pullSnapshotFormat(pullSnapshot{Theirs: theirs, Run: r.Name, Rows: rows})})
 	for _, x := range writes {
 		if err := w.FS.WriteFile(file(x.name), x.text, 0o644); err != nil {
-			return t, fmt.Errorf("%s could not be written: %w", file(x.name), err)
+			return t, fmt.Errorf("%s could not be written: %w", base.ShownName(file(x.name)), err)
 		}
 	}
 	if carry {
@@ -209,7 +209,7 @@ func pullSnapshotTake(r *pullRun, k pullKept, theirs, again, deliver string, mar
 func pullDeliveredGone(r *pullRun, took pullSnapTaken) error {
 	for _, name := range took.Gone {
 		if err := r.W.FS.Remove(pullRunsFile(r.GitDir, name)); err != nil {
-			return fmt.Errorf("%s could not be removed: %w", pullRunsFile(r.GitDir, name), err)
+			return fmt.Errorf("%s could not be removed: %w", base.ShownName(pullRunsFile(r.GitDir, name)), err)
 		}
 	}
 	return nil

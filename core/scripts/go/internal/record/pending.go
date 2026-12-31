@@ -59,7 +59,7 @@ func PendingMark(w base.World, gate, session, toolUse string) (PendingHold, erro
 		return h, err
 	}
 	if !info.IsDir {
-		return h, fmt.Errorf("gate marker: %s is not a directory", OutputDir(w))
+		return h, fmt.Errorf("gate marker: %s is not a directory", base.ShownName(OutputDir(w)))
 	}
 	file := filepath.Join(PendingDir(w), name)
 	g := &pendingGuard{}

@@ -31,7 +31,7 @@ func StatefileSchemaRead(w base.World) (StatefileSchema, error) {
 	}
 	s, err := StatefileSchemaParse(data)
 	if err != nil {
-		return StatefileSchema{}, fmt.Errorf("%s: %w", p, err)
+		return StatefileSchema{}, fmt.Errorf("%s: %w", base.ShownName(p), err)
 	}
 	return s, nil
 }

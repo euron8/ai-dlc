@@ -18,7 +18,7 @@ func TranscriptSubagentMeta(w base.World, transcript, agentID string) (Transcrip
 	}
 	s, ok := TranscriptSubagentParse(agentID, data)
 	if !ok {
-		return s, errors.New(path + ": not a JSON object")
+		return s, errors.New(base.ShownName(path) + ": not a JSON object")
 	}
 	return s, nil
 }

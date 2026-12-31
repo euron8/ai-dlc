@@ -12,7 +12,7 @@ import (
 
 func TestPullRecord(t *testing.T) {
 	basetest.Beside(t)
-	w, c := basetest.World(t, basetest.Installed())
+	w, c := basetest.WorldToChange(t, basetest.BetweenRuns, basetest.Installed())
 	u := newPullUp(t)
 	_, err := CloneFetch(w, CloneSpec{Project: w.Root, Upstream: u.dir})
 	must(t, err)

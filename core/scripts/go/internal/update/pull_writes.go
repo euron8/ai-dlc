@@ -211,7 +211,7 @@ func pullWritesSave(w base.World, p Proj, gitDir string, g pullGathered, snap pu
 	var was pullWrites
 	if there {
 		if was, err = pullWritesParse(text); err != nil {
-			return 0, fmt.Errorf("%s: %w", file, err)
+			return 0, fmt.Errorf("%s: %w", base.ShownName(file), err)
 		}
 	}
 	if was.Theirs != g.Theirs {
@@ -230,7 +230,7 @@ func pullWritesSave(w base.World, p Proj, gitDir string, g pullGathered, snap pu
 		r.Rows = append(r.Rows, pullWrite{Path: path, Blob: id})
 	}
 	if err := w.FS.WriteFile(file, pullWritesFormat(r), 0o644); err != nil {
-		return 0, fmt.Errorf("%s could not be written: %w", file, err)
+		return 0, fmt.Errorf("%s could not be written: %w", base.ShownName(file), err)
 	}
 	return len(r.Rows), w.FS.Remove(file + ".delivered")
 }

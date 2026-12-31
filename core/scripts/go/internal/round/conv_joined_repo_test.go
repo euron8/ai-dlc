@@ -68,7 +68,7 @@ func convJoinedDrop(s *convScene, path string) {
 func TestConvJoinedInstallHistory(t *testing.T) {
 	basetest.Beside(t)
 	for _, a := range convJoinedArms {
-		s := convSceneNew(t, basetest.Installed())
+		s := convSceneNewToChange(t, basetest.BetweenRuns, basetest.Installed())
 		ask := func(name, root, at, word string) {
 			t.Helper()
 			j := convJoined{s, a.Seed(s, root, at)}
@@ -104,9 +104,9 @@ func TestConvJoinedInstallHistory(t *testing.T) {
 // A repository named by the inherited environment is not the one that dates the series.
 func TestConvJoinedInheritedRepository(t *testing.T) {
 	basetest.Beside(t)
-	s := convJoinedOpenSeries(t, basetest.Installed())
+	s := convJoinedOpenSeries(t, true)
 	// The other repository installed the release, and committed the rulebook, long after the series opened.
-	other := convSceneNew(t, basetest.Installed())
+	other := convSceneNewToChange(t, basetest.OnlyThisTest, basetest.Installed())
 	other.commits("2029-01-01T00:00:00Z", convEraRulebook, "rule: "+ConvEraToken+" caps.\n")
 	other.installs("0.960.0", "2029-01-01T00:00:00Z")
 

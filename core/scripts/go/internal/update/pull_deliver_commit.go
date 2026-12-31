@@ -34,14 +34,14 @@ func (d *pullDelivery) stillHooked() error {
 	}
 	r, err := pullCommitParse(text)
 	if err != nil {
-		return pullUnknown("deliver-records", fmt.Errorf("%s: %w", d.commitFile(), err))
+		return pullUnknown("deliver-records", fmt.Errorf("%s: %w", base.ShownName(d.commitFile()), err))
 	}
 	if r.Theirs != d.pair.theirs {
 		return nil // another pull's: nothing it says is of this one's commit
 	}
 	d.record = r
 	if d.hooked, err = pullHookedNow(d.Proj, r); err != nil {
-		return pullUnknown("deliver-hook-check", fmt.Errorf("what a commit hook of this project added to the update's commit could not be told (%s): %w", d.commitFile(), err))
+		return pullUnknown("deliver-hook-check", fmt.Errorf("what a commit hook of this project added to the update's commit could not be told (%s): %w", base.ShownName(d.commitFile()), err))
 	}
 	return d.hookedStop()
 }
@@ -553,7 +553,7 @@ func (d *pullDelivery) overrideNotes(g pullGathered, m pullMerged) (int, error) 
 		rows := append(append([]pullOverride(nil), g.Overrides.Side...), said.Join...)
 		path := pullRunsFile(d.GitDir, "dirty-snapshot.overrides")
 		if err := d.W.FS.WriteFile(path, pullOverridesFormat(pullOverridesRecord{Theirs: snap.Theirs, Run: snap.Run, Rows: rows}), 0o644); err != nil {
-			return 0, fmt.Errorf("%s could not be written: %w", path, err)
+			return 0, fmt.Errorf("%s could not be written: %w", base.ShownName(path), err)
 		}
 	}
 	d.note(said.Notes...)
@@ -590,7 +590,7 @@ func (d *pullDelivery) delivered() {
 	w, theirs := d.W, d.pair.theirs
 	tell := func(name, effect string, err error) {
 		if err != nil {
-			fmt.Fprintf(w.Stderr, "pull: %s could not be changed; %s: %v\n", pullRunsFile(d.GitDir, name), effect, err)
+			fmt.Fprintf(w.Stderr, "pull: %s could not be changed; %s: %v\n", base.ShownName(pullRunsFile(d.GitDir, name)), effect, err)
 		}
 	}
 	tell("pull-writes.delivered", "the next pull may read this delivered pull as unfinished", w.FS.WriteFile(pullRunsFile(d.GitDir, "pull-writes.delivered"), []byte(theirs+"\n"), 0o644))
@@ -660,7 +660,7 @@ func (d *pullDelivery) publish() base.Result {
 			return d.stop(pullUnknown("deliver-push", err), "")
 		}
 		if url := d.merged[head]; url != "" { // a squash leaves no trace in the branch it went into
-			return d.stop(pullNo("deliver-no-commit", "the pull request %s of this branch is merged, and this branch holds no commit after it, so there is nothing to deliver. Nothing was pushed, and no pull request was opened.", url), "")
+			return d.stop(pullNo("deliver-no-commit", "the pull request %s of this branch is merged, and this branch holds no commit after it, so there is nothing to deliver. Nothing was pushed, and no pull request was opened.", base.ShownName(url)), "")
 		}
 	}
 	if d.open.Number == "" && d.cut != "" {
@@ -675,32 +675,32 @@ func (d *pullDelivery) publish() base.Result {
 	push := d.Proj.Run(base.Cmd{Argv: []string{"git", "push", "-u", "origin", ref + ":" + ref}, OutputFile: log})
 	switch {
 	case push.Err != nil:
-		return d.stop(pullUnknown("deliver-push", fmt.Errorf("the update is committed, and the push did not run. Run %s: %w", pullDeliverAgain(d.pair, d.ask.Whole), push.Err)), "")
+		return d.stop(pullUnknown("deliver-push", fmt.Errorf("the update is committed, and the push did not run. Run %s: %w", pullDeliverAgain(d.pair, d.ask.Whole), shownErr(push.Err))), "")
 	case push.Exit != 0:
-		fmt.Fprintf(d.W.Stderr, "pull: git push ended with %d; what it and the hook said is in %s\n", push.Exit, log)
-		return d.pending("DECIDE push-red "+log, "push-red")
+		fmt.Fprintf(d.W.Stderr, "pull: git push ended with %d; what it and the hook said is in %s\n", push.Exit, base.ShownName(log))
+		return d.pending("DECIDE push-red "+base.ShownName(log), "push-red")
 	}
 
 	if d.open.Number != "" {
 		if _, ok := d.ghSays("pr", "edit", d.open.Number, "--body-file", bodyFile); !ok {
-			return d.pending("DECIDE pr-failed "+d.Dir+"/pr.err", "pr-failed")
+			return d.pending("DECIDE pr-failed "+base.ShownName(d.Dir+"/pr.err"), "pr-failed")
 		}
 		return d.done(d.open.URL, "updated")
 	}
 	if d.cut == "" {
 		return d.pending(fmt.Sprintf("ASK base-confirm %s - No reflog line names the branch this one was cut from: which branch should the pull request merge into? Then: `gh pr create --base <that branch> --head %s --title %s --body-file %s` (premise: %s/logs/HEAD:1)",
-			base.ShownName(d.branch), nextQuote(d.branch), nextQuote(d.subject), nextQuote(bodyFile), d.GitDir), "base-confirm")
+			base.ShownName(d.branch), nextQuote(d.branch), nextQuote(d.subject), nextQuote(bodyFile), base.ShownName(d.GitDir)), "base-confirm")
 	}
 	url, ok := d.ghSays("pr", "create", "--base", d.cut, "--head", d.branch, "--title", d.subject, "--body-file", bodyFile)
 	if !ok {
-		return d.pending("DECIDE pr-failed "+d.Dir+"/pr.err", "pr-failed")
+		return d.pending("DECIDE pr-failed "+base.ShownName(d.Dir+"/pr.err"), "pr-failed")
 	}
 	if at := strings.LastIndexByte(url, '\n'); at >= 0 {
 		url = url[at+1:]
 	}
 	if !pullPlainWord(url) {
 		fmt.Fprintf(w.Stderr, "pull: gh opened a pull request and printed no address: %q\n", url)
-		return d.pending("DECIDE pr-failed "+d.Dir+"/pr.err", "pr-failed")
+		return d.pending("DECIDE pr-failed "+base.ShownName(d.Dir+"/pr.err"), "pr-failed")
 	}
 	return d.done(url, "opened")
 }
@@ -713,7 +713,7 @@ func (d *pullDelivery) ghSays(args ...string) (said string, ok bool) {
 		told = append(told, (out.Err.Error() + "\n")...)
 	}
 	if err := d.W.FS.WriteFile(d.Dir+"/pr.err", told, 0o644); err != nil {
-		fmt.Fprintf(d.W.Stderr, "pull: what gh printed could not be kept (%v): %s\n", err, told)
+		fmt.Fprintf(d.W.Stderr, "pull: what gh printed could not be kept (%v): %s\n", err, base.ShownName(base.TrimSpaceC(string(told))))
 	}
 	return strings.TrimRight(string(out.Stdout), "\r\n"), out.Err == nil && out.Exit == 0
 }
@@ -727,9 +727,9 @@ func (d *pullDelivery) pending(line, outcome string) base.Result {
 func (d *pullDelivery) done(url, how string) base.Result {
 	if len(d.hooked.Paths) > 0 { // its edits are in the pull request now, as the operator asked
 		if err := d.W.FS.Remove(d.commitFile()); err != nil {
-			fmt.Fprintf(d.W.Stderr, "pull: %s could not be removed; a later pull may stop on it: %v\n", d.commitFile(), err)
+			fmt.Fprintf(d.W.Stderr, "pull: %s could not be removed; a later pull may stop on it: %v\n", base.ShownName(d.commitFile()), err)
 		}
 	}
-	fmt.Fprintf(d.W.Stdout, "DECIDE pr %s %s\n", url, how)
+	fmt.Fprintf(d.W.Stdout, "DECIDE pr %s %s\n", base.ShownName(url), how)
 	return base.Result{Values: map[string]string{"outcome": "delivered"}}
 }

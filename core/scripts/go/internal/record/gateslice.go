@@ -81,7 +81,7 @@ func gatesliceOpen(w base.World, req GatesliceRequest) (file, text string, err e
 		}
 	}
 	return "", "", fmt.Errorf("gate-slice: FAIL -- gate-validation.md is not readable in either layout under %s.\n"+
-		"  Looked for .claude/skills/ai-dlc/steps/ and core/skills/ai-dlc/steps/.", root)
+		"  Looked for .claude/skills/ai-dlc/steps/ and core/skills/ai-dlc/steps/.", base.ShownName(root))
 }
 
 // gatesliceBuild reads the layers beside the gate file, wherever it is, and makes the plan.
@@ -120,7 +120,7 @@ func gatesliceLayers(w base.World, skill, name string) ([]gatesliceLayer, error)
 	}
 	fail := func(p string, err error) error {
 		return fmt.Errorf("gate-slice: FAIL -- %s cannot be read: %w\n"+
-			"  Its checks would be missing from the plan unseen.", p, err)
+			"  Its checks would be missing from the plan unseen.", base.ShownName(p), err)
 	}
 	if err != nil {
 		return nil, fail(gatesliceJoin(skill, name), err)

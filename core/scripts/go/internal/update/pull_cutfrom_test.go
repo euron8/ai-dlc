@@ -21,7 +21,7 @@ func pullTestGit(t *testing.T, w base.World, args ...string) string {
 
 func TestPullCutFrom(t *testing.T) {
 	basetest.Beside(t)
-	w, c := basetest.World(t)
+	w, c := basetest.WorldToChange(t, basetest.BetweenRuns)
 
 	if r := PullCutFrom(w, []string{"work"}); r.Exit != 2 {
 		t.Errorf("a repository whose reflog cannot be listed: %+v", r)

@@ -34,6 +34,13 @@ func convSceneNew(t *testing.T, opts ...basetest.Option) *convScene {
 	return convSceneOver(t, w, c)
 }
 
+// convSceneNewToChange is convSceneNew for a test that then commits to the project.
+func convSceneNewToChange(t *testing.T, why basetest.WhyChange, opts ...basetest.Option) *convScene {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, why, opts...)
+	return convSceneOver(t, w, c)
+}
+
 // convSceneOver is the scene in a project that is there.
 func convSceneOver(t *testing.T, w base.World, c *basetest.Control) *convScene {
 	t.Helper()

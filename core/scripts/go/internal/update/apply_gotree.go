@@ -72,7 +72,7 @@ func applyGoRead(p Proj, rel string) (have map[string]incomingFile, present bool
 	}
 	have, err = incomingHave(p, rel)
 	if err != nil {
-		return nil, false, fmt.Errorf("%s could not be read: %w", rel, err)
+		return nil, false, fmt.Errorf("%s could not be read: %w", base.ShownName(rel), err)
 	}
 	return have, true, nil
 }

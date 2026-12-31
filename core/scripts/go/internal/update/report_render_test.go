@@ -15,7 +15,7 @@ import (
 // What the head says of the stamp and the release, and what a file to be merged is read as, in one repository.
 func TestReportReadsBothSides(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t, basetest.Installed())
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest, basetest.Installed())
 	repo := w.Root
 	put(t, repo, "core/a b", "same\nold\n")
 	put(t, repo, "core/gone", "x\n")
@@ -125,7 +125,7 @@ func TestReportVerbsRefuse(t *testing.T) {
 // One pull rendered whole, the release and the project in repositories of their own.
 func TestReportRenderWhole(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t, basetest.Installed())
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest, basetest.Installed())
 	dist, project := filepath.Join(w.Root, "a dist"), filepath.Join(w.Root, "a project")
 	commit := func(dir, msg string) string {
 		git(t, w, dir, "add", "-A")

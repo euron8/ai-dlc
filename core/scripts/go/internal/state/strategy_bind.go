@@ -44,7 +44,7 @@ func StrategyBind(w base.World, args []string) base.Result {
 		}
 		wr, err := strategyPlace(w, st.Path)
 		if err != nil {
-			return base.Refuse(w, "%s: nothing is written: %v", StrategyBindVerb, err)
+			return base.Refuse(w, "%s: nothing is written: %v", StrategyBindVerb, base.ShownName(err.Error()))
 		}
 		wr.Data = text
 		writes = append(writes, wr)
@@ -52,7 +52,7 @@ func StrategyBind(w base.World, args []string) base.Result {
 	var done []string
 	for _, wr := range writes {
 		if err := w.FS.WriteFile(wr.At, wr.Data, wr.Mode); err != nil {
-			fmt.Fprintf(w.Stderr, "%s: %s: %v; written before it: %s\n", StrategyBindVerb, base.ShownName(wr.Path), err, strings.Join(strategyShown(done), " "))
+			fmt.Fprintf(w.Stderr, "%s: %s: %v; written before it: %s\n", StrategyBindVerb, base.ShownName(wr.Path), base.ShownName(err.Error()), strings.Join(strategyShown(done), " "))
 			return base.Result{Exit: 2, Findings: bad}
 		}
 		done = append(done, wr.Path)

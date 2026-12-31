@@ -35,7 +35,7 @@ func (f pullFailFS) Remove(path string) error {
 
 func TestPullSnapshotTake(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.BetweenRuns)
 	id := func(c string) string { return strings.Repeat(c, 40) }
 	t1, t2, t3 := id("1"), id("2"), id("3")
 	state := w.Root + "/.git/ai-dlc-pull"
@@ -237,7 +237,7 @@ func TestPullSnapshotTake(t *testing.T) {
 // What decides whether a remedy goes over to the next theirs, one fact changed at a time.
 func TestPullSnapshotCarry(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.BetweenRuns)
 	t1, t2 := strings.Repeat("1", 40), strings.Repeat("2", 40)
 	pullTestFiles(t, w, w.Root, map[string]string{"remedy": "1\n"})
 	pullTestGit(t, w, "add", "-A")

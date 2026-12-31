@@ -23,7 +23,7 @@ func StatefileStampRead(w base.World) (StatefileStamp, error) {
 	}
 	s, err := StatefileStampParse(data)
 	if err != nil {
-		return StatefileStamp{}, fmt.Errorf("%s: %w", p, err)
+		return StatefileStamp{}, fmt.Errorf("%s: %w", base.ShownName(p), err)
 	}
 	return s, nil
 }

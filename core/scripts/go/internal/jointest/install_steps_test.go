@@ -2,10 +2,12 @@ package jointest
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"ai-dlc/internal/base"
@@ -36,6 +38,92 @@ case "$verb" in
 esac
 `
 
+// linkedShape is a repository with one commit and a linked worktree of it, detached: what a test that needs a linked worktree
+// begins from. A test that has made further commits moves the worktree with checkout.
+var linkedShape = basetest.Prepare(func(m *basetest.Making) error {
+	repo := m.Place("repo")
+	return stepsMake(m.World, []stepsCall{
+		{m.World.Root, []string{"init", "-q", repo}},
+		{repo, []string{"commit", "-q", "--allow-empty", "-m", "a commit"}},
+		{repo, []string{"worktree", "add", "-q", "--detach", m.Place("linked")}},
+	})
+})
+
+// unbornShape is a repository with no commit and a linked worktree of it, on an unborn branch: what a test begins from that
+// runs its subject before the first commit and needs a second worktree after it, which checkout moves there.
+var unbornShape = basetest.Prepare(func(m *basetest.Making) error {
+	repo := m.Place("repo")
+	return stepsMake(m.World, []stepsCall{
+		{m.World.Root, []string{"init", "-q", repo}},
+		{repo, []string{"worktree", "add", "-q", "--orphan", "-b", "second", m.Place("linked")}},
+	})
+})
+
+type stepsCall struct {
+	dir  string
+	args []string
+}
+
+// stepsMake runs git for a preparation, call by call.
+func stepsMake(w base.World, calls []stepsCall) error {
+	for _, c := range calls {
+		if o := w.Run(base.Cmd{Dir: c.dir, Argv: append(slices.Clone(stepsGit), c.args...)}); o.Err != nil || o.Exit != 0 {
+			return fmt.Errorf("git %q: exit %d, %v: %s", c.args, o.Exit, o.Err, o.Stderr)
+		}
+	}
+	return nil
+}
+
+// stepsTracked is where the distribution is and which of its files the stand-in takes. The first test that asks reads it, for a
+// preparation is given no test.
+var stepsTracked struct {
+	once       sync.Once
+	from, list string
+}
+
+// stepsMade is the two committed repositories every stepsWorld begins from: the stand-in distribution, and another one.
+var stepsMade = basetest.Prepare(func(m *basetest.Making) error {
+	dist, other := m.Place("dist"), m.Place("other")
+	put := func(path string, b []byte, mode os.FileMode) error {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
+		return errors.Join(os.WriteFile(path, b, 0o644), os.Chmod(path, mode))
+	}
+	if err := errors.Join(os.MkdirAll(filepath.Join(other, "project"), 0o755), os.MkdirAll(filepath.Join(other, "un-works"), 0o755)); err != nil {
+		return err
+	}
+	n := 0
+	for _, p := range strings.Split(strings.TrimSuffix(stepsTracked.list, "\x00"), "\x00") {
+		b, err := os.ReadFile(filepath.Join(stepsTracked.from, p))
+		if err != nil {
+			return fmt.Errorf("tracked and unreadable: %w", err)
+		}
+		if err := put(filepath.Join(dist, p), b, 0o644); err != nil {
+			return err
+		}
+		n++
+	}
+	if n < 50 {
+		return fmt.Errorf("the distribution tracks %d files the installer copies", n)
+	}
+	if err := errors.Join(
+		put(filepath.Join(dist, "core/scripts/plain.txt"), []byte("plain\n"), 0o644),
+		put(filepath.Join(dist, "core/scripts/go/go.mod"), []byte("module stand-in\n"), 0o644),
+		put(filepath.Join(dist, "core/scripts/go/ai-dlc"), []byte(stepsStub), 0o755),
+		put(filepath.Join(dist, "core/scripts/go/ai-dlc-update"), []byte(stepsStub), 0o755),
+	); err != nil {
+		return err
+	}
+	return stepsMake(m.World, []stepsCall{
+		{m.World.Root, []string{"init", "-q", other}},
+		{other, []string{"commit", "-q", "--allow-empty", "-m", "other"}},
+		{m.World.Root, []string{"init", "-q", dist}},
+		{dist, []string{"add", "-A"}},
+		{dist, []string{"commit", "-q", "-m", "stand-in"}},
+	})
+})
+
 // stepsWorld is a small distribution of its own: every tracked file the three scripts copy, with the Go tree cut
 // down to stand-ins, committed. It lets a verb fail on demand, which the real programs do not.
 type stepsWorld struct {
@@ -48,7 +136,12 @@ var stepsGit = []string{"git", "-c", "init.defaultBranch=main", "-c", "user.name
 
 func newStepsWorld(t *testing.T) *stepsWorld {
 	t.Helper()
-	from := installDistRoot(t)
+	stepsTracked.once.Do(func() {
+		from := installDistRoot(t)
+		stepsTracked.from = from
+		stepsTracked.list = installMust(t, installEnv(t, t.TempDir(), t.TempDir()), from, "git", "ls-files", "-z", "--", "VERSION", "scripts", "templates", "patterns", "core",
+			":(exclude)core/scripts", ":(exclude)core/fixtures")
+	})
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -56,37 +149,9 @@ func newStepsWorld(t *testing.T) *stepsWorld {
 	s := &stepsWorld{t: t, tmp: tmp, dist: filepath.Join(tmp, "dist"), stub: filepath.Join(tmp, "stub")}
 	s.env = append(installEnv(t, tmp, filepath.Join(tmp, "programs")), "STEPS_DIR="+s.stub)
 	s.mkdir(s.stub)
-	tracked := installMust(t, s.env, from, "git", "ls-files", "-z", "--", "VERSION", "scripts", "templates", "patterns", "core",
-		":(exclude)core/scripts", ":(exclude)core/fixtures")
 	other := filepath.Join(tmp, "other") // another repository, and a directory where the project's name leads as well
-	s.mkdir(filepath.Join(other, "project"))
-	s.mkdir(filepath.Join(other, "un-works"))
-	s.git(tmp, "init", "-q", other)
-	s.git(other, "commit", "-q", "--allow-empty", "-m", "other")
+	stepsMade.Copy(t, basetest.At("dist", s.dist), basetest.At("other", other))
 	s.caller = []string{"CDPATH=" + other, "GIT_DIR=" + filepath.Join(other, ".git")}
-	n := 0
-	for _, p := range strings.Split(strings.TrimSuffix(tracked, "\x00"), "\x00") {
-		b, err := os.ReadFile(filepath.Join(from, p))
-		if err != nil {
-			t.Fatalf("tracked and unreadable: %v", err)
-		}
-		s.write(filepath.Join(s.dist, p), string(b))
-		n++
-	}
-	if n < 50 {
-		t.Fatalf("the distribution tracks %d files the installer copies", n)
-	}
-	s.write(filepath.Join(s.dist, "core/scripts/plain.txt"), "plain\n")
-	s.write(filepath.Join(s.dist, "core/scripts/go/go.mod"), "module stand-in\n")
-	for _, p := range []string{"ai-dlc", "ai-dlc-update"} {
-		s.write(filepath.Join(s.dist, "core/scripts/go", p), stepsStub)
-		if err := os.Chmod(filepath.Join(s.dist, "core/scripts/go", p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	s.git(tmp, "init", "-q", s.dist)
-	s.git(s.dist, "add", "-A")
-	s.git(s.dist, "commit", "-q", "-m", "stand-in")
 	return s
 }
 
@@ -196,10 +261,9 @@ func TestGitVarsAreDropped(t *testing.T) {
 func TestInstallBelowTheTop(t *testing.T) {
 	basetest.Beside(t)
 	s := newStepsWorld(t)
-	top := filepath.Join(s.tmp, "larger")
+	top, tree := filepath.Join(s.tmp, "larger"), filepath.Join(s.tmp, "tree")
+	linkedShape.Copy(t, basetest.At("repo", top), basetest.At("linked", tree))
 	below := s.project("larger/it's a sub")
-	s.git(s.tmp, "init", "-q", top)
-	s.git(top, "commit", "-q", "--allow-empty", "-m", "first")
 	refused := func(name, want string, args ...string) {
 		t.Helper()
 		before := installListing(t, top)
@@ -227,8 +291,7 @@ func TestInstallBelowTheTop(t *testing.T) {
 	}
 	s.write(filepath.Join(top, ".git/config"), config)
 
-	tree, link := filepath.Join(s.tmp, "tree"), filepath.Join(s.tmp, "link")
-	s.git(top, "worktree", "add", "-q", "--detach", tree)
+	link := filepath.Join(s.tmp, "link")
 	s.mkdir(filepath.Join(tree, "_bmad"))
 	if err := os.Symlink(tree, link); err != nil {
 		t.Fatal(err)

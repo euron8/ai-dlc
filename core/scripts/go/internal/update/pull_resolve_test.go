@@ -57,13 +57,13 @@ func newPullUp(t *testing.T) pullUp {
 	return u
 }
 
-// newPullUpToChange is a copy of the prepared releases for a test that then changes them with git.
-func newPullUpToChange(t *testing.T, why basetest.WhyChange) pullUp {
+// newPullUpToChange is a copy of the prepared releases for a test that then changes them with git, through the World given.
+func newPullUpToChange(t *testing.T, why basetest.WhyChange) (pullUp, base.World) {
 	t.Helper()
-	_, _, places := pullUpMade.CopyToChange(t, why)
+	w, _, places := pullUpMade.CopyToChange(t, why)
 	u := pullUpHeld
 	u.dir = places[basetest.Project]
-	return u
+	return u, w
 }
 
 // pullStamp writes the project's stamp: the lines given, after the version.

@@ -18,14 +18,83 @@ const tBriefFindHead = "Apply ALL of these findings; read each finding's full te
 // finding. It answers the repair directory, the out directory, the cross token and the arguments.
 func tBriefRepair(t *testing.T, w base.World) (rd, out, cross string, args []string) {
 	t.Helper()
-	_, out = tBriefFiles(t, w)
-	rd = tBriefShards("stories-repair-p1")
+	for rel, text := range tBriefRepairText() {
+		tWaitPut(t, w, rel, text)
+	}
+	return tBriefRepairAsk()
+}
+
+// tBriefRepairText is what tBriefRepair writes, by path from the project root.
+func tBriefRepairText() map[string]string {
+	_, _, cross, _ := tBriefRepairAsk()
+	files := tBriefFilesText()
+	files["in/find/1.txt"] = tBriefShards("stories-p1") + "/1.md#F-1 the gap\n\n"
+	files["in/find/cross.txt"] = cross + " the seam\n"
+	return files
+}
+
+// tBriefRepairAsk is what tBriefRepair answers.
+func tBriefRepairAsk() (rd, out, cross string, args []string) {
+	rd, out = tBriefShards("stories-repair-p1"), tBriefRounds("r1")
 	cross = tBriefShards("stories-p1") + "/cross.md#F-9"
-	tWaitPut(t, w, "in/find/1.txt", tBriefShards("stories-p1")+"/1.md#F-1 the gap\n\n")
-	tWaitPut(t, w, "in/find/cross.txt", cross+" the seam\n")
 	args = []string{"--axis", "files", "--sprint", tBriefSprint, "--artifact", "stories", "--pass", "1", "--shard-dir", rd,
 		"--map", "in/map.tsv", "--findings-dir", "in/find", "--out-dir", out, "--subject-dir", "stories"}
 	return rd, out, cross, args
+}
+
+// tBriefRuledMade is an installed project holding the files of tBriefRepair and the rulebook, committed at second 1000;
+// tBriefSeatedMade goes on to commit one seat of step stories at second 1200, and tBriefMarkedMade one marked seat
+// of step prd.
+var tBriefRuledMade, tBriefSeatedMade, tBriefMarkedMade = tBriefSeatState("", ""), tBriefSeatState("stories-pm-1.md", "# pm 1\n"),
+	tBriefSeatState("prd-pm-1.md", "# pm 1\n\n"+waitMarkLine(WaitSeatToken, "prd pm 1", strings.Repeat("0123456789abcdef", 4), WaitFindingsField+"1")+"\n")
+
+func tBriefSeatState(seat, text string) *basetest.Prepared {
+	return basetest.Prepare(func(m *basetest.Making) error {
+		w := m.World
+		commit := func(at int, files map[string]string) error {
+			for path, text := range files {
+				if err := w.FS.Mkdir(path[:strings.LastIndexByte(path, '/')], 0o755); err != nil {
+					return err
+				}
+				if err := w.FS.WriteFile(path, []byte(text), 0o644); err != nil {
+					return err
+				}
+			}
+			if err := joinSeatTestGit(w, at, "add", "-A"); err != nil {
+				return err
+			}
+			return joinSeatTestGit(w, at, "commit", "-q", "--allow-empty", "-m", "x")
+		}
+		ruled := map[string]string{w.Root + "/" + joinSeatRulebook: "x\nThe " + joinSeatRowToken + ".\n"}
+		for rel, text := range tBriefRepairText() {
+			ruled[w.Root+"/"+rel] = text
+		}
+		if err := commit(1000, ruled); err != nil || seat == "" {
+			return err
+		}
+		return commit(1200, map[string]string{record.OutputPath(w, joinSeatParty+"/s7") + "/" + seat: text})
+	}, basetest.Installed())
+}
+
+// tBriefSeatScene is the seat scene in a copy of tBriefSeatedMade, for a test that commits nothing more.
+func tBriefSeatScene(t *testing.T) *joinSeatScene {
+	t.Helper()
+	w, _, _ := tBriefSeatedMade.Copy(t)
+	return &joinSeatScene{t: t, w: w, seats: record.OutputPath(w, joinSeatParty+"/s7")}
+}
+
+// tBriefMarkedScene is the seat scene in a copy of tBriefMarkedMade, for a test that commits nothing more.
+func tBriefMarkedScene(t *testing.T) *joinSeatScene {
+	t.Helper()
+	w, _, _ := tBriefMarkedMade.Copy(t)
+	return &joinSeatScene{t: t, w: w, seats: record.OutputPath(w, joinSeatParty+"/s7")}
+}
+
+// tBriefRuledSceneToChange is the seat scene in a copy of tBriefRuledMade, for a test that then commits.
+func tBriefRuledSceneToChange(t *testing.T) *joinSeatScene {
+	t.Helper()
+	w, _, _ := tBriefRuledMade.CopyToChange(t, basetest.OnlyThisTest)
+	return &joinSeatScene{t: t, w: w, seats: record.OutputPath(w, joinSeatParty+"/s7")}
 }
 
 func TestBriefRepairWritesAPartBriefAndRoutesTheCrossFinding(t *testing.T) {
@@ -314,7 +383,7 @@ func TestBriefCrossRefusesAPlanThatDoesNotOwnEachFindingOnce(t *testing.T) {
 }
 
 func TestBriefPartyRepairAsksTheJoinForItsSeats(t *testing.T) {
-	s := joinSeatTestScene(t)
+	s := joinSeatTestSceneToChange(t, basetest.BetweenRuns)
 	var said bytes.Buffer
 	w := s.w
 	w.Stderr = &said
@@ -351,17 +420,13 @@ func TestBriefPartyRepairAsksTheJoinForItsSeats(t *testing.T) {
 
 // The step whose seats are checked is the one the cited seat files' markers carry, not the artifact's.
 func TestBriefPartyRepairChecksTheStepItsCitedSeatsAreMarkedWith(t *testing.T) {
-	s := joinSeatTestScene(t)
+	s := tBriefMarkedScene(t)
 	var said bytes.Buffer
 	w := s.w
 	w.Stderr = &said
 	tBriefCurrent(t, false)
-	_, _, _, args := tBriefRepair(t, w)
+	_, _, _, args := tBriefRepairAsk()
 	party := tBriefSet(args, "--artifact", "stories-party")
-	s.rulebook()
-	s.commit(1000)
-	s.seat("prd-pm-1.md", "# pm 1\n\n"+waitMarkLine(WaitSeatToken, "prd pm 1", strings.Repeat("0123456789abcdef", 4), WaitFindingsField+"1")+"\n")
-	s.commit(1200)
 	if step, marked := JoinSeatMarked([]byte(tWaitRead(t, s.seats+"/prd-pm-1.md"))); !marked || step != "prd" {
 		t.Fatalf("the seat file does not end in a marker of step prd: %q %v", step, marked)
 	}
@@ -468,17 +533,13 @@ func TestBriefPartyRepairIsNotWrittenWhenItsSeatsCouldNotBeChecked(t *testing.T)
 
 // A spawn ledger that is there and cannot be read is no ground to write a party repair on.
 func TestBriefPartyRepairIsNotWrittenOverALedgerThatCannotBeRead(t *testing.T) {
-	s := joinSeatTestScene(t)
+	s := tBriefSeatScene(t)
 	var said bytes.Buffer
 	w := s.w
 	w.Stderr = &said
 	tBriefCurrent(t, false)
-	_, _, _, args := tBriefRepair(t, w)
+	_, _, _, args := tBriefRepairAsk()
 	party := tBriefSet(args, "--artifact", "stories-party")
-	s.rulebook()
-	s.commit(1000)
-	s.seat("stories-pm-1.md", "# pm 1\n")
-	s.commit(1200)
 	ledger := record.SpawnLedgerPath(w)
 	s.put(ledger, "")
 	before := tWaitTree(t, w)

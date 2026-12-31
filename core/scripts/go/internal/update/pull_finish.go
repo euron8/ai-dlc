@@ -140,7 +140,7 @@ func pullRowsKeep(r *pullRun, name string, rows []ApplyRow) (at string, err erro
 		err = r.W.FS.WriteFile(at, []byte(text), 0o644)
 	}
 	if err != nil {
-		return at, fmt.Errorf("%s could not be written: %w", at, err)
+		return at, fmt.Errorf("%s could not be written: %w", base.ShownName(at), err)
 	}
 	return at, nil
 }

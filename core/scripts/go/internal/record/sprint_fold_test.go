@@ -254,7 +254,7 @@ func TestSprintAbsoluteDeclaredFile(t *testing.T) {
 	if in.Paths[0] != "docs/odd.md" || out.Paths[0] != "/elsewhere/odd.md" {
 		t.Fatalf("an absolute file inside the tree %q, outside %q", in.Paths[0], out.Paths[0])
 	}
-	x := newWorld(t)
+	x := newWorldToChange(t, basetest.OnlyThisTest)
 	odd := x.storyRel(3, "odd-name.md")
 	x.put(implView, viewText(3, "in_progress", entry("story-3-1", "review", x.abs(odd))))
 	x.put(odd, storyText("review"))
@@ -356,7 +356,11 @@ func TestSprintRollPlannerTargetAndFoldedFreeze(t *testing.T) {
 }
 
 func TestSprintRefReadsTheTreesOwnRepository(t *testing.T) {
-	x := newRefRepo(t)
+	w, _, _ := refShared.ReadOnly(t)
+	x := struct {
+		w base.World
+		refShas
+	}{w, refSharedShas}
 	// The caller's environment names another repository, as a git hook's does.
 	elsewhere := t.TempDir()
 	x.w.Run = base.OSRunEnv(x.w.Cwd, func() []string {
@@ -374,7 +378,7 @@ func TestSprintRefReadsTheTreesOwnRepository(t *testing.T) {
 
 func TestSprintViewHistoryUnknownCreation(t *testing.T) {
 	// No commit ever added a file under the sprint's stories directory.
-	x := newWorld(t)
+	x := newWorldToChange(t, basetest.BetweenRuns)
 	x.put(implView, viewText(5, "in_progress"))
 	sha := x.commit("a view, no stories")
 	var se *SprintError

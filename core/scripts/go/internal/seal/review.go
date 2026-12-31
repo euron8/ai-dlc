@@ -119,7 +119,7 @@ func ReviewLocate(w base.World, file string) (ReviewPlace, error) {
 func reviewLocate(w base.World, file string, asked *ReviewAsked) (_ ReviewPlace, unresolved bool, _ error) {
 	phys, named, err := physicalNamed(w, file)
 	if err != nil {
-		return ReviewPlace{}, !base.NothingThere(err), fault(CauseEnvironment, "%s cannot be placed in a git worktree: %v", file, err)
+		return ReviewPlace{}, !base.NothingThere(err), fault(CauseEnvironment, "%s cannot be placed in a git worktree: %v", base.ShownName(file), err)
 	}
 	// git is asked in the deepest directory above the file that exists, so a shard whose own directory was
 	// removed is still placed in its worktree, and compared as a file that is gone.
@@ -127,7 +127,7 @@ func reviewLocate(w base.World, file string, asked *ReviewAsked) (_ ReviewPlace,
 	for d != "/" {
 		dir, err := isDir(w, d)
 		if err != nil {
-			return ReviewPlace{}, true, fault(CauseEnvironment, "%s cannot be placed in a git worktree: %v", file, err)
+			return ReviewPlace{}, true, fault(CauseEnvironment, "%s cannot be placed in a git worktree: %v", base.ShownName(file), err)
 		}
 		if dir {
 			break
@@ -137,20 +137,20 @@ func reviewLocate(w base.World, file string, asked *ReviewAsked) (_ ReviewPlace,
 	loc := ReviewPlace{File: phys}
 	top, ok, failed := asked.ask(w, d, "rev-parse", "--show-toplevel")
 	if !ok {
-		return ReviewPlace{}, failed || inRepository(w, d), fault(CauseEnvironment, "%s cannot be placed in a git worktree: git cannot name the worktree holding it", file)
+		return ReviewPlace{}, failed || inRepository(w, d), fault(CauseEnvironment, "%s cannot be placed in a git worktree: git cannot name the worktree holding it", base.ShownName(file))
 	}
 	var topNamed string
 	if loc.Top, topNamed, err = base.PhysicalPathAsked(w.FS, w.Cwd, top); err == nil {
 		ok, err = isDir(w, loc.Top)
 	}
 	if err != nil || !ok {
-		return ReviewPlace{}, err != nil, fault(CauseEnvironment, "%s cannot be placed in a git worktree: its worktree root %s does not resolve", file, top)
+		return ReviewPlace{}, err != nil, fault(CauseEnvironment, "%s cannot be placed in a git worktree: its worktree root %s does not resolve", base.ShownName(file), base.ShownName(top))
 	}
 	// Under it by the names it was asked for as well: a shard named by others above its root is not placed.
 	loc.Rel, ok = under(loc.File, loc.Top)
 	relNamed, spelled := under(named, topNamed)
 	if !ok || !spelled {
-		return ReviewPlace{}, false, fault(CauseEnvironment, "%s cannot be placed in a git worktree: it is not under its worktree root %s", file, topNamed)
+		return ReviewPlace{}, false, fault(CauseEnvironment, "%s cannot be placed in a git worktree: it is not under its worktree root %s", base.ShownName(file), base.ShownName(topNamed))
 	}
 	switch {
 	case !SealedReview(relNamed):
@@ -163,17 +163,17 @@ func reviewLocate(w base.World, file string, asked *ReviewAsked) (_ ReviewPlace,
 	// Where directories were missing, the worktree git named may be an outer one: the file's own worktree,
 	// nested in it, is gone. Only a path that is still a review shard under the root git named is placed.
 	if at, _ := splitPath(phys); d != at && !SealedReview(loc.Rel) {
-		return ReviewPlace{}, false, fault(CauseEnvironment, "%s cannot be placed in a git worktree: its directory does not exist, and under %s it is no review shard", file, loc.Top)
+		return ReviewPlace{}, false, fault(CauseEnvironment, "%s cannot be placed in a git worktree: its directory does not exist, and under %s it is no review shard", base.ShownName(file), base.ShownName(loc.Top))
 	}
 	common, ok, _ := asked.ask(w, loc.Top, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if !ok || !strings.HasPrefix(common, "/") { // git has just named the worktree, so this is a failure
-		return ReviewPlace{}, true, fault(CauseEnvironment, "%s cannot be placed in a git worktree: git cannot name its common git directory", file)
+		return ReviewPlace{}, true, fault(CauseEnvironment, "%s cannot be placed in a git worktree: git cannot name its common git directory", base.ShownName(file))
 	}
 	if _, common, err = base.PhysicalPathAsked(w.FS, w.Cwd, common); err == nil {
 		ok, err = isDir(w, common)
 	}
 	if err != nil || !ok {
-		return ReviewPlace{}, err != nil, fault(CauseEnvironment, "%s cannot be placed in a git worktree: its common git directory does not resolve", file)
+		return ReviewPlace{}, err != nil, fault(CauseEnvironment, "%s cannot be placed in a git worktree: its common git directory does not resolve", base.ShownName(file))
 	}
 	main, _ := splitPath(common)
 	loc.State = strings.TrimRight(main, "/") + "/" + record.OutputName
@@ -193,17 +193,17 @@ func (a *ReviewAsked) Shard(w base.World, file string, legacy bool) (ReviewAnswe
 	w.FS = base.NamesKept(w.FS)
 	info, err := w.FS.Stat(file)
 	if err != nil && !base.NothingThere(err) {
-		return ReviewAnswer{}, fault(CauseEnvironment, "%s cannot be looked at: %v", file, err)
+		return ReviewAnswer{}, fault(CauseEnvironment, "%s cannot be looked at: %v", base.ShownName(file), err)
 	}
 	if err != nil || info.IsDir {
-		return ReviewAnswer{Status: ReviewRefused, Text: file + " is not a file; " + remedy("", reviewRemedyPath, "")}, nil
+		return ReviewAnswer{Status: ReviewRefused, Text: base.ShownName(file) + " is not a file; " + remedy("", reviewRemedyPath, "")}, nil
 	}
 	loc, _, err := reviewLocate(w, file, a)
 	if err != nil {
 		return ReviewAnswer{}, err
 	}
 	if !SealedReview(loc.Rel) || loc.storedOnly {
-		return ReviewAnswer{}, fault(CauseUsage, "%s is %s under its worktree root, which is no review shard", file, loc.Rel)
+		return ReviewAnswer{}, fault(CauseUsage, "%s is %s under its worktree root, which is no review shard", base.ShownName(file), base.ShownName(loc.Rel))
 	}
 	return reviewAt(w, file, loc, legacy)
 }

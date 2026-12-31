@@ -59,18 +59,18 @@ func retroPushDecide(a record.PrepushAnswer, answered string) (outcome, why stri
 		return retroPushRefused, "its record's newest two lines for HEAD read REFUSED"
 	case record.PrepushRefusedOnce:
 		if a.Line != "" && answered == a.Line {
-			return retroPushNoVerdict, "no new verdict recorded for HEAD: the newest line in " + a.Record +
+			return retroPushNoVerdict, "no new verdict recorded for HEAD: the newest line in " + base.ShownName(a.Record) +
 				" is the one REFUSED already answered with a re-push, so the re-push failed before the hook ran"
 		}
 		return retroPushAgain, "the pre-push hook refused HEAD once"
 	case record.PrepushGreen:
-		return retroPushNoVerdict, "the newest line for HEAD in " + a.Record +
+		return retroPushNoVerdict, "the newest line for HEAD in " + base.ShownName(a.Record) +
 			" is GREEN: the pre-push hook passed HEAD, so the push failed for another reason (network, remote, protected branch)"
 	case record.PrepushNone:
-		return retroPushNoVerdict, "no verdict recorded for HEAD: " + a.Record +
+		return retroPushNoVerdict, "no verdict recorded for HEAD: " + base.ShownName(a.Record) +
 			" is absent or holds no line for it (the hook did not run, or ended before it recorded)"
 	}
-	where := a.Record
+	where := base.ShownName(a.Record)
 	if where == "" {
 		where = "under the git common dir"
 	}
@@ -89,7 +89,7 @@ func RetroPushDecide(w base.World, prefix, head, retry string) base.Result {
 		seen = filepath.Join(filepath.Dir(a.Record), "ai-dlc-retro-repush")
 		data, _, err := retroRead(w, seen)
 		if err != nil {
-			return retroPushPause(w, prefix, retroPushNoVerdict, fmt.Sprintf("the earlier decision in %s cannot be read (%v), so a second refusal cannot be told from a re-push that never reached the hook", seen, retroSaid(err)))
+			return retroPushPause(w, prefix, retroPushNoVerdict, fmt.Sprintf("the earlier decision in %s cannot be read (%v), so a second refusal cannot be told from a re-push that never reached the hook", base.ShownName(seen), retroSaid(err)))
 		}
 		answered = strings.TrimRight(string(data), "\n")
 	}
@@ -98,9 +98,9 @@ func RetroPushDecide(w base.World, prefix, head, retry string) base.Result {
 		return retroPushPause(w, prefix, outcome, why)
 	}
 	if err := retroWrite(w, seen, []byte(a.Line+"\n")); err != nil {
-		return retroPushPause(w, prefix, retroPushNoVerdict, fmt.Sprintf("no repush decision could be recorded at %s (%v), so a second refusal could not be told from a re-push that never reached the hook", seen, retroSaid(err)))
+		return retroPushPause(w, prefix, retroPushNoVerdict, fmt.Sprintf("no repush decision could be recorded at %s (%v), so a second refusal could not be told from a re-push that never reached the hook", base.ShownName(seen), retroSaid(err)))
 	}
-	fmt.Fprintf(w.Stdout, "%s: REPUSH the pre-push hook refused HEAD once (REFUSED in %s: a fixture unit made no progress and was killed). The pause flag is not set. %s Never --no-verify.\n", prefix, a.Record, retry)
+	fmt.Fprintf(w.Stdout, "%s: REPUSH the pre-push hook refused HEAD once (REFUSED in %s: a fixture unit made no progress and was killed). The pause flag is not set. %s Never --no-verify.\n", prefix, base.ShownName(a.Record), retry)
 	return retroAnswer(1, retroPushAgain)
 }
 
@@ -112,7 +112,7 @@ func retroPushPause(w base.World, prefix, outcome, why string) base.Result {
 		report, block = "Retro push refused by the pre-push hook at <failing gate slot>", "push refused by the pre-push hook"
 	}
 	fmt.Fprintf(w.Stdout, "REPORT to the operator in ONE line, then stop: \"%s; work is committed locally, not pushed.\"\n", report)
-	flag := record.HandoffPauseFlagPath(w)
+	flag := base.ShownName(record.HandoffPauseFlagPath(w))
 	if err := record.HandoffPauseRaise(w); err != nil {
 		fmt.Fprintf(w.Stdout, "%s: HARD_BLOCK could not touch %s after a failed push (%s); never --no-verify\n", prefix, flag, why)
 		return base.Refuse(w, "%s: the pause flag: %v", prefix, retroSaid(err))
@@ -129,7 +129,7 @@ func RetroBlocked(w base.World, args []string) base.Result {
 		return base.Usage(w, RetroBlockedVerb)
 	}
 	if _, err := base.OwnGitDir(w, w.Root); err != nil {
-		return retroPushPause(retroWorld(w), "PUSH", retroPushNoVerdict, "no verdict recorded for HEAD: "+err.Error())
+		return retroPushPause(retroWorld(w), "PUSH", retroPushNoVerdict, "no verdict recorded for HEAD: "+retroSaid(err))
 	}
 	// The push was another command's: which commit it sent is not known here, so the one checked out is asked about.
 	r := RetroPushDecide(w, "PUSH", "", "Push once more: git push -u origin HEAD (foreground, timeout 600000, nothing chained); if it exits non-zero, run `"+base.Command(RetroBlockedVerb)+"` again.")

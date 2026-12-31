@@ -50,7 +50,7 @@ func RequirementsMirrorLR(w base.World, args []string) base.Result {
 		return storyRefuse(w, "%s: %s:%d %s; the PRD is not changed", RequirementsMirrorLRVerb, doc, p.Line, p.Text())
 	}
 	if !plan.Anchored {
-		fmt.Fprintf(w.Stderr, "%s: %s carries no LR-S%s bullet of the slot to anchor on; author the block first\n", RequirementsMirrorLRVerb, prd.Rel, sprint)
+		fmt.Fprintf(w.Stderr, "%s: %s carries no LR-S%s bullet of the slot to anchor on; author the block first\n", RequirementsMirrorLRVerb, base.ShownName(prd.Rel), sprint)
 		return base.Result{Exit: 1}
 	}
 	if len(plan.Changes) > 0 {

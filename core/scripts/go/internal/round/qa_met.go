@@ -39,7 +39,7 @@ func QAMetAt(w base.World, tree string, sprint int, story, id string) (m QAMet, 
 		}
 		same, err := w.FS.SameFile(tree+"/"+named, story)
 		if err != nil && !base.NothingThere(err) {
-			return m, fmt.Errorf("the story file of the plan %s cannot be looked at: %w", two.Path, err)
+			return m, fmt.Errorf("the story file of the plan %s cannot be looked at: %w", base.ShownName(two.Path), err)
 		}
 		if err == nil && same {
 			mine, text = append(mine, two), data

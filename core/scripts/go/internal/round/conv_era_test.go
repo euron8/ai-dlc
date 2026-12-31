@@ -108,7 +108,7 @@ func TestConvEraResolve(t *testing.T) {
 // Must-not 7: a sentence that arrives by a merge is dated by the merge, not by the commit on the merged branch.
 func TestConvEraResolveMerged(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	pass, book := w.Root+"/st/x-adversarial-p1.md", w.Root+"/"+convEraRulebook
 	convTestWrite(t, w, pass, "x\n")
 	convTestWrite(t, w, book, "no such rule\n")

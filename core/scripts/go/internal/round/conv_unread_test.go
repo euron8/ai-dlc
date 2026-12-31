@@ -91,14 +91,13 @@ type convUnreadScene struct {
 }
 
 func convUnreadScenes(t *testing.T) []convUnreadScene {
-	open := convJoinedOpenSeries(t)
+	open := convJoinedOpenSeries(t, false)
 
-	capped := convSceneNew(t)
+	capped := convSceneRuled(t)
 	capped.approves(3)
 	for n := 1; n <= 3; n++ {
 		capped.pass(n, convVerdictNotMet, 1, 0, "a")
 	}
-	capped.rulebook("2026-05-01T00:30:00Z")
 	capped.rec("CHANGE_APPROACH", 3, "a", "b")
 	capped.pass(4, convVerdictMet, 0, 0, "b", "resolves_divergence: x-resolution-p3.md")
 
@@ -115,7 +114,7 @@ func convUnreadScenes(t *testing.T) []convUnreadScene {
 	whole := subject.pass("prd-adversarial-p1.md", convKDay4, "artifact: "+manifest, "artifact_sha: SPEC="+old+" prd="+old)
 	one := subject.pass("spec-adversarial-p1.md", convKDay4, "artifact: papers/spec.md", "artifact_sha: "+old)
 
-	mapped := convKTestScene(t, "0.700.0", convKDay1, "9999.0.0", convKDay3)
+	mapped := convKTestSceneToChange(t, basetest.OnlyThisTest, "0.700.0", convKDay1, "9999.0.0", convKDay3)
 	table := "| id | story |\n|--|--|\n| ST5-2.3-01 | 2.3"
 	strategy := convKTestSprint + "/" + convJ2Strategy
 	for _, text := range []string{table + " |\n", "between\n"} {
@@ -128,7 +127,7 @@ func convUnreadScenes(t *testing.T) []convUnreadScene {
 	mapped.put(convKTestSprint+"/a-repair-p1.md", convJ2TestTriple(strategy, was, now))
 	carried := mapped.pass("a-adversarial-p1.md", convKDay4, "artifact: "+strategy, "artifact_sha: "+was)
 
-	stories := convElicTestNew(t, 3, basetest.Installed())
+	stories := convElicTestNewToChange(t, basetest.OnlyThisTest, 3, basetest.Installed())
 	stories.status("full")
 	(&convKScene{t, stories.w}).install("0.700.0", convKDay1, "9999.0.0", convKDay3)
 	stories.put("stories-adversarial-p1.md", convTestPass("verdict: "+convVerdictMet, "findings_critical: 0", "findings_major: 0",

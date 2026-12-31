@@ -69,11 +69,11 @@ func archRender(w base.World, doc, out string) (index, said string, found bool, 
 		if same, err := w.FS.SameFile(archAt(w, doc), archAt(w, out)); err != nil {
 			return "", "", true, err
 		} else if same {
-			return "", "", true, errors.New("the index would be written over the document " + doc)
+			return "", "", true, errors.New("the index would be written over the document " + base.ShownName(doc))
 		}
 	}
 	index, sections, lines := archIndex(doc, string(text))
-	return index, fmt.Sprintf("wrote %s: %d sections from %d-line %s", out, sections, lines, doc), true, nil
+	return index, fmt.Sprintf("wrote %s: %d sections from %d-line %s", base.ShownName(out), sections, lines, base.ShownName(doc)), true, nil
 }
 
 // ArchIndex writes the index of the architecture document.

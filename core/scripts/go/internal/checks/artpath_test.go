@@ -137,6 +137,9 @@ func artpathTrack(t *testing.T, root string, files ...string) {
 func artpathRunGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
+	if refusal := basetest.MakeRefusal(cmd.Args); refusal != "" {
+		t.Fatal(refusal)
+	}
 	home := t.TempDir()
 	cmd.Dir, cmd.Env = dir, append(basetest.CleanEnv(), "HOME="+home, "TMPDIR="+home)
 	out, err := cmd.CombinedOutput()

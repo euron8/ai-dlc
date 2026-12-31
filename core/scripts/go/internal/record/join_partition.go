@@ -23,7 +23,7 @@ func JoinPartitionRead(w base.World, dir string) (rows []JoinPartitionRow, fault
 		}
 	}
 	if err != nil {
-		return nil, nil, true, fmt.Errorf("%s is there and cannot be read: %w", path, err)
+		return nil, nil, true, fmt.Errorf("%s is there and cannot be read: %w", base.ShownName(path), err)
 	}
 	rows, faults = JoinPartitionValidate(path, data)
 	return rows, faults, true, nil
@@ -39,14 +39,14 @@ func JoinPartitionAppend(w base.World, dir string, rows []JoinPartitionRow) erro
 	path := JoinPartitionPath(dir)
 	_, serr := w.FS.Lstat(path)
 	if serr != nil && !errors.Is(serr, fs.ErrNotExist) {
-		return fmt.Errorf("%s cannot be looked at: %w", path, serr)
+		return fmt.Errorf("%s cannot be looked at: %w", base.ShownName(path), serr)
 	}
 	there := serr == nil
 	var old []byte
 	if there {
 		var err error
 		if old, err = w.FS.ReadFile(path); err != nil {
-			return fmt.Errorf("%s is there and cannot be read: %w", path, err)
+			return fmt.Errorf("%s is there and cannot be read: %w", base.ShownName(path), err)
 		}
 	}
 	add, faults := JoinPartitionAdd(path, there, old, rows)
@@ -59,12 +59,12 @@ func JoinPartitionAppend(w base.World, dir string, rows []JoinPartitionRow) erro
 	}
 	if !there {
 		if err := w.FS.Mkdir(dir, 0o777); err != nil {
-			return fmt.Errorf("cannot create %s: %w", dir, err)
+			return fmt.Errorf("cannot create %s: %w", base.ShownName(dir), err)
 		}
 	}
 	// One write call at the file's end: a row that arrived since the read above is not lost.
 	if err := w.FS.Append(path, add, 0o644); err != nil {
-		return fmt.Errorf("cannot write %s: %w", path, err)
+		return fmt.Errorf("cannot write %s: %w", base.ShownName(path), err)
 	}
 	return nil
 }

@@ -161,9 +161,9 @@ func (g *closeRetroGit) run(args ...string) (out string, ok bool, why string) {
 		if g.err == nil {
 			g.err = o.Err
 		}
-		return "", false, o.Err.Error()
+		return "", false, base.ShownName(o.Err.Error())
 	}
-	return string(o.Stdout), o.Exit == 0, strings.TrimSuffix(string(o.Stderr), "\n")
+	return string(o.Stdout), o.Exit == 0, base.ShownName(strings.TrimSuffix(string(o.Stderr), "\n")) // printed only, never matched
 }
 
 // name is the blob the commit rev holds at p; "" when it holds none, and why.

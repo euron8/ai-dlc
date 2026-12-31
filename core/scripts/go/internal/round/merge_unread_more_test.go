@@ -14,7 +14,6 @@ import (
 // mergeUnreadTestMore is more scenes and rows of TestMergeUnread: the readers a sound run does not come to, and what is asked again.
 func mergeUnreadTestMore() (map[string]mergeUnreadTestScene, []mergeUnreadTest) {
 	later := func(t *testing.T, s *mergeAdvMainTestScene) *mergeAdvMainTestScene {
-		s.rulebook()
 		s = s.merged().next("2", mergeAdvMainTestSame)
 		s.edit("body of the finding", "quote: S01: line 3 of story 1 says what it says\nbody of the finding", "1")
 		return s
@@ -147,7 +146,7 @@ func mergeUnreadTestMore() (map[string]mergeUnreadTestScene, []mergeUnreadTest) 
 		return base.Result{}
 	}
 	return map[string]mergeUnreadTestScene{
-		"merge of a second pass under a rulebook":     {0, mergeUnreadTestAdv(later)},
+		"merge of a second pass under a rulebook":     {0, mergeUnreadTestRuled(later)},
 		"merge of shards that name one divergence":    {0, mergeUnreadTestAdv(resolves)},
 		"merge of marked shards":                      {0, mergeUnreadTestAdv(marked)},
 		"merge again":                                 {0, series(remerge)},

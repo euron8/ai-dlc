@@ -107,9 +107,9 @@ func waitMarkRun(w base.World, args []string) base.Result {
 			if now, err := w.FS.ReadFile(words.File); err == nil && bytes.Equal(now, out) {
 				again = seal.Sha(out)
 			}
-			fmt.Fprintf(w.Stderr, "FAIL: %s: %s was replaced and its seal row was recorded in %s, but none was recorded in %s (%s): only the first holds a row of the marked bytes, and a wait that reads the second refuses the file. To go on: %s\n", verb, base.ShownName(words.File), base.ShownName(done), base.ShownName(missed), why, j.remedy(waitDirName(missed), again))
+			fmt.Fprintf(w.Stderr, "FAIL: %s: %s was replaced and its seal row was recorded in %s, but none was recorded in %s (%s): only the first holds a row of the marked bytes, and a wait that reads the second refuses the file. To go on: %s\n", verb, base.ShownName(words.File), base.ShownName(done), base.ShownName(missed), base.ShownName(why), j.remedy(waitDirName(missed), again))
 		} else {
-			fmt.Fprintf(w.Stderr, "FAIL: %s: %s was replaced, but no seal row was recorded for it (%s), so its readers refuse the file unless another mark has recorded one. To go on: %s\n", verb, base.ShownName(words.File), why, j.remedy(j.placed(), ""))
+			fmt.Fprintf(w.Stderr, "FAIL: %s: %s was replaced, but no seal row was recorded for it (%s), so its readers refuse the file unless another mark has recorded one. To go on: %s\n", verb, base.ShownName(words.File), base.ShownName(why), j.remedy(j.placed(), ""))
 		}
 		return base.Result{Exit: 2, Values: map[string]string{WaitValueRefused: waitMarkCauseNoRow}}
 	}
@@ -118,7 +118,7 @@ func waitMarkRun(w base.World, args []string) base.Result {
 			if err != nil {
 				why = "whether they take it could not be told: " + waitDeliverOneLine(err.Error())
 			}
-			fmt.Fprintf(w.Stderr, "FAIL: %s: %s was replaced and its seal row was recorded, but a wait would not take it: %s. To go on: %s\n", verb, base.ShownName(words.File), why, j.remedy(j.placed(), ""))
+			fmt.Fprintf(w.Stderr, "FAIL: %s: %s was replaced and its seal row was recorded, but a wait would not take it: %s. To go on: %s\n", verb, base.ShownName(words.File), base.ShownName(why), j.remedy(j.placed(), ""))
 			return base.Result{Exit: 2, Values: map[string]string{WaitValueRefused: waitMarkCauseNoRow}}
 		}
 	}
@@ -277,9 +277,9 @@ func (j *waitMarkJob) checkReview(gate string) *waitMarkRefusal {
 	ans, err := seal.ReviewShard(w, m.File, false)
 	switch {
 	case err != nil:
-		return waitMarkNo(2, waitMarkCauseEnv, "%v; repair the environment, then mark again.", err)
+		return waitMarkNo(2, waitMarkCauseEnv, "%v; repair the environment, then mark again.", base.ShownName(err.Error()))
 	case ans.Status != seal.ReviewSound:
-		return waitMarkNo(1, waitMarkCauseSeal, "%s; %s", ans.Text, restore)
+		return waitMarkNo(1, waitMarkCauseSeal, "%s; %s", base.ShownName(ans.Text), restore)
 	}
 	now, err := w.FS.ReadFile(m.File)
 	if err != nil || !bytes.Equal(now, j.snapshot) {
@@ -308,7 +308,7 @@ func (j *waitMarkJob) checkRow(phys string) *waitMarkRefusal {
 	}
 	row, ok, err := seal.NewestRow(w, j.state, m.File)
 	if err != nil {
-		return waitMarkNo(2, waitMarkCauseEnv, "its seal row could not be read: %v", err)
+		return waitMarkNo(2, waitMarkCauseEnv, "its seal row could not be read: %v", base.ShownName(err.Error()))
 	}
 	if !ok {
 		return nil
@@ -381,7 +381,7 @@ func (j *waitMarkJob) checkMainRow() *waitMarkRefusal {
 	}
 	row, ok, err := seal.NewestRow(j.w, j.mainState(), j.path)
 	if err != nil {
-		return waitMarkNo(2, waitMarkCauseEnv, "its seal row in the main checkout %s could not be read: %v", base.ShownName(j.main), err)
+		return waitMarkNo(2, waitMarkCauseEnv, "its seal row in the main checkout %s could not be read: %v", base.ShownName(j.main), base.ShownName(err.Error()))
 	}
 	if !ok {
 		return nil
@@ -410,7 +410,7 @@ func (j *waitMarkJob) replay() *waitMarkRefusal {
 	provisional = append(provisional, '\n')
 	seg, err := waitJoin.Segments(provisional, m.Repair)
 	if err != nil {
-		return waitMarkNo(2, waitMarkCauseEnv, "'%s' states its derivations were not replayed, or replayed, and the segment this call closes could not be read: %v.", base.ShownName(m.File), err)
+		return waitMarkNo(2, waitMarkCauseEnv, "'%s' states its derivations were not replayed, or replayed, and the segment this call closes could not be read: %v.", base.ShownName(m.File), base.ShownName(err.Error()))
 	}
 	if len(seg.NotReplayed) == 0 && !seg.Replayed {
 		return nil
@@ -454,7 +454,7 @@ func (j *waitMarkJob) replay() *waitMarkRefusal {
 	if why == "" {
 		why = fmt.Sprintf("%d derivation(s) did not run to completion", rep.Unrun)
 	}
-	return waitMarkNo(2, waitMarkCauseNoAnswer, "'%s' states 'derivations: %s', and the replay this call ran gave no verdict (%s) -- run the mark again once the fault is gone, or fix the fence, then mark again.", base.ShownName(m.File), said, why)
+	return waitMarkNo(2, waitMarkCauseNoAnswer, "'%s' states 'derivations: %s', and the replay this call ran gave no verdict (%s) -- run the mark again once the fault is gone, or fix the fence, then mark again.", base.ShownName(m.File), said, base.ShownName(why))
 }
 
 // waitMarkFailures lists a report's failed derivations and unreadable blocks. With last above 0 only those
@@ -473,7 +473,7 @@ func waitMarkFailures(rep derive.Report, first, last int) []string {
 	}
 	for _, g := range rep.Grammar {
 		if in(g.Line) {
-			out = append(out, fmt.Sprintf("%s:%d (%s)", base.ShownName(g.Path), g.Line, g.Text))
+			out = append(out, fmt.Sprintf("%s:%d (%s)", base.ShownName(g.Path), g.Line, base.ShownName(g.Text)))
 		}
 	}
 	return out
@@ -529,7 +529,7 @@ func (j *waitMarkJob) sources() *waitMarkRefusal {
 	}
 	party, err := waitJoin.PartyName(name)
 	if err != nil {
-		return waitMarkNo(2, waitMarkCauseEnv, "whether '%s' is a party record could not be asked: %v.", base.ShownName(m.File), err)
+		return waitMarkNo(2, waitMarkCauseEnv, "whether '%s' is a party record could not be asked: %v.", base.ShownName(m.File), base.ShownName(err.Error()))
 	}
 	if !party {
 		return nil
@@ -541,30 +541,30 @@ func (j *waitMarkJob) sources() *waitMarkRefusal {
 		headRows, err = waitJoin.SourceRows(name, head)
 	}
 	if err != nil {
-		return waitMarkNo(2, waitMarkCauseEnv, "the source lines of '%s' could not be scanned: %v.", base.ShownName(m.File), err)
+		return waitMarkNo(2, waitMarkCauseEnv, "the source lines of '%s' could not be scanned: %v.", base.ShownName(m.File), base.ShownName(err.Error()))
 	}
 	var refused []string
 	for _, r := range ownRows {
 		switch r.Kind {
 		case waitSourceBadForm:
-			refused = append(refused, "REFUSED: "+r.Text)
+			refused = append(refused, joinTold("REFUSED: "+r.Text))
 		case waitSourceNoSource:
 			switch {
 			case !waitMarkOwnRecord(name):
-				fmt.Fprintf(j.w.Stderr, "WARN: the join's source check would refuse: %s -- marked all the same: this name is not a round's own <x>-repair[-p<M>].md record.\n", r.Text)
+				fmt.Fprintf(j.w.Stderr, "WARN: the join's source check would refuse: %s -- marked all the same: this name is not a round's own <x>-repair[-p<M>].md record.\n", base.ShownName(r.Text))
 			case r.NoHeading && len(head) > 0:
-				fmt.Fprintf(j.w.Stderr, "WARN: the join's source check may refuse: %s -- marked all the same: the segment this call closes opens under no heading, so this entry continues the one above the last sealed line, and the two are judged as one.\n", r.Text)
+				fmt.Fprintf(j.w.Stderr, "WARN: the join's source check may refuse: %s -- marked all the same: the segment this call closes opens under no heading, so this entry continues the one above the last sealed line, and the two are judged as one.\n", base.ShownName(r.Text))
 			default:
-				refused = append(refused, "REFUSED: "+r.Text)
+				refused = append(refused, joinTold("REFUSED: "+r.Text))
 			}
 		}
 	}
 	for _, r := range headRows {
 		switch r.Kind {
 		case waitSourceNoSource:
-			fmt.Fprintf(j.w.Stderr, "WARN: the join will refuse: %s -- an entry above the segment this call closes, in an earlier writer's sealed segment; report it to the lead, do not edit it.\n", r.Text)
+			fmt.Fprintf(j.w.Stderr, "WARN: the join will refuse: %s -- an entry above the segment this call closes, in an earlier writer's sealed segment; report it to the lead, do not edit it.\n", base.ShownName(r.Text))
 		case waitSourceBadForm:
-			fmt.Fprintf(j.w.Stderr, "WARN: the join will refuse: %s -- a line above the segment this call closes, in an earlier writer's sealed segment; report it to the lead, do not edit it.\n", r.Text)
+			fmt.Fprintf(j.w.Stderr, "WARN: the join will refuse: %s -- a line above the segment this call closes, in an earlier writer's sealed segment; report it to the lead, do not edit it.\n", base.ShownName(r.Text))
 		}
 	}
 	if len(refused) == 0 {
@@ -587,25 +587,25 @@ func (j *waitMarkJob) checkShard() *waitMarkRefusal {
 		res, err := waitJoin.CheckPart(j.w, m.File, provisional)
 		switch {
 		case err != nil:
-			return waitMarkNo(2, waitMarkCauseEnv, "the join's own check of the part gave no verdict (%v), so '%s' is not marked; repair what it names, then mark again.", err, base.ShownName(m.File))
+			return waitMarkNo(2, waitMarkCauseEnv, "the join's own check of the part gave no verdict (%v), so '%s' is not marked; repair what it names, then mark again.", base.ShownName(err.Error()), base.ShownName(m.File))
 		case len(res.Refused) > 0:
 			text := ""
 			for _, l := range res.Refused {
-				text += l + "\n"
+				text += joinTold(l) + "\n"
 			}
 			if res.Fault != "" {
-				text += "the check did not finish: " + res.Fault + "\n"
+				text += "the check did not finish: " + base.ShownName(res.Fault) + "\n"
 			}
 			return waitMarkNo(1, waitMarkCauseCheck, "the join's own check of the part refused '%s'; %s:\n%s", base.ShownName(m.File), fix, text)
 		}
 		switch {
 		case res.Fault != "":
-			return waitMarkNo(2, waitMarkCauseEnv, "the join's own check of the part gave no verdict (%s), so '%s' is not marked; repair what it names, then mark again.", res.Fault, base.ShownName(m.File))
+			return waitMarkNo(2, waitMarkCauseEnv, "the join's own check of the part gave no verdict (%s), so '%s' is not marked; repair what it names, then mark again.", base.ShownName(res.Fault), base.ShownName(m.File))
 		case !res.Verdict:
 			return waitMarkNo(2, waitMarkCauseEnv, "the join's own check of the part ended without its verdict, so '%s' is not marked.", base.ShownName(m.File))
 		}
 		for _, l := range append(res.Warnings, res.Notes...) {
-			fmt.Fprintln(j.w.Stderr, l)
+			fmt.Fprintln(j.w.Stderr, joinTold(l))
 		}
 		return nil
 	}
@@ -750,7 +750,7 @@ func (j *waitMarkJob) rehearse(out []byte) *waitMarkRefusal {
 	case err != nil:
 		return waitMarkNo(2, waitMarkCauseEnv, "whether a wait would take '%s' once it is marked could not be told: %s. Repair what that names, then mark again.", name, waitDeliverOneLine(err.Error()))
 	case why != "":
-		return waitMarkNo(2, waitMarkCauseSeal, "a wait would refuse '%s' once it is marked: %s. A seal row this mark does not replace names the file. Where that row spells the name another way (letter case, or the form of an accented letter), write the file again with Write or Edit under the path it is stored by, in a session of the checkout whose ledger holds that row, then mark that path. Where it is in the ledger of another checkout, the file cannot be marked while that row is its newest there.", name, why)
+		return waitMarkNo(2, waitMarkCauseSeal, "a wait would refuse '%s' once it is marked: %s. A seal row this mark does not replace names the file. Where that row spells the name another way (letter case, or the form of an accented letter), write the file again with Write or Edit under the path it is stored by, in a session of the checkout whose ledger holds that row, then mark that path. Where it is in the ledger of another checkout, the file cannot be marked while that row is its newest there.", name, base.ShownName(why))
 	}
 	return nil
 }

@@ -121,7 +121,7 @@ func SprintSet(w base.World, args []string, ground SprintSetGroundOf) base.Resul
 		}
 		same, err := w.FS.SameFile(sprintUnder(st.Tree, one), own)
 		if err != nil {
-			sprintNote(st.Fault, sprintBroken("cannot tell whether %s and %s are one file: %v", one, own, err))
+			sprintNote(st.Fault, sprintBroken("cannot tell whether %s and %s are one file: %v", base.ShownName(one), base.ShownName(own), err))
 		}
 		return one, many, same && err == nil
 	})
@@ -204,7 +204,7 @@ func sprintSetStory(w base.World, st sprintStorySetup, ask *sprintSetAsk) (refus
 		}
 		same, err := w.FS.SameFile(p, dir+"/"+name)
 		if err != nil {
-			return "", sprintBroken("cannot tell whether %s is the story file %s: %v", p, name, err)
+			return "", sprintBroken("cannot tell whether %s is the story file %s: %v", base.ShownName(p), base.ShownName(name), err)
 		}
 		if !same {
 			return "", nil
@@ -249,7 +249,7 @@ func sprintSetStory(w base.World, st sprintStorySetup, ask *sprintSetAsk) (refus
 		return "", err
 	}
 	if !there {
-		return "", sprintBroken("%s/%s went away while this ran; nothing was written. Re-run.", dir, ask.Name)
+		return "", sprintBroken("%s/%s went away while this ran; nothing was written. Re-run.", base.ShownName(dir), base.ShownName(ask.Name))
 	}
 	status, how, ok := st.S.StoryFileStatus(sprintFold(text))
 	if ask.Status = status; ok && status == "" {

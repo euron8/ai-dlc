@@ -40,9 +40,9 @@ func pullCutFrom(p Proj, branch string) (from string, found bool, err error) {
 
 func pullGitFailed(what string, out base.Out) error {
 	if out.Err != nil {
-		return fmt.Errorf("git %s did not run: %w", what, out.Err)
+		return fmt.Errorf("git %s did not run: %w", what, shownErr(out.Err))
 	}
 	// The first line of what git said: the whole goes into an answer of one line.
 	said, _, _ := strings.Cut(base.TrimSpaceC(string(out.Stderr)), "\n")
-	return fmt.Errorf("git %s failed with exit %d: %s", what, out.Exit, said)
+	return fmt.Errorf("git %s failed with exit %d: %s", what, out.Exit, base.ShownName(said))
 }

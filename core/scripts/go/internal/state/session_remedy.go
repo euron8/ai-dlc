@@ -124,7 +124,7 @@ func (r *sessionRemedy) status() ([]string, error) {
 	}
 	out := base.Git(r.w, r.w.Root, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
 	if out.Err != nil || out.Exit != 0 {
-		return nil, errors.New("git status did not answer: " + base.TrimSpaceC(string(out.Stderr)))
+		return nil, errors.New("git status did not answer: " + base.ShownName(base.TrimSpaceC(string(out.Stderr))))
 	}
 	paths, ok := sessionStatusPaths(out.Stdout, r.prefix)
 	if !ok {
@@ -145,7 +145,7 @@ func (r *sessionRemedy) inHead(paths []string) (map[string]string, error) {
 	out := r.w.Run(base.Cmd{Dir: r.w.Root, Argv: []string{"git", "cat-file", "--batch-check=%(objecttype) %(objectname)"}, Stdin: ask.Bytes()})
 	lines := sessionLines(out.Stdout)
 	if out.Err != nil || out.Exit != 0 || len(lines) != len(paths) {
-		return nil, errors.New("git cat-file did not say what HEAD holds: " + base.TrimSpaceC(string(out.Stderr)))
+		return nil, errors.New("git cat-file did not say what HEAD holds: " + base.ShownName(base.TrimSpaceC(string(out.Stderr))))
 	}
 	held := map[string]string{}
 	for i, p := range paths {
@@ -168,7 +168,7 @@ func (r *sessionRemedy) paths(paths []string, args ...string) error {
 	r.wrote = true
 	out := r.w.Run(base.Cmd{Dir: r.w.Root, Argv: argv, Stdin: []byte(strings.Join(paths, "\x00") + "\x00")})
 	if out.Err != nil || out.Exit != 0 {
-		return fmt.Errorf("git %s: exit %d: %s", args[0], out.Exit, base.TrimSpaceC(string(out.Stderr)))
+		return fmt.Errorf("git %s: exit %d: %s", args[0], out.Exit, base.ShownName(base.TrimSpaceC(string(out.Stderr))))
 	}
 	return nil
 }
@@ -223,7 +223,7 @@ func (r *sessionRemedy) edited(pairs []sessionPair, held map[string]string) ([]s
 		for _, cmd := range read {
 			id := r.w.Run(cmd)
 			if id.Err != nil || id.Exit != 0 {
-				return nil, fmt.Errorf("git did not read %s: %s", p, base.TrimSpaceC(string(id.Stderr)))
+				return nil, fmt.Errorf("git did not read %s: %s", base.ShownName(p), base.ShownName(base.TrimSpaceC(string(id.Stderr))))
 			}
 			same = same || known[strings.TrimRight(string(id.Stdout), "\n")]
 		}
@@ -358,7 +358,7 @@ func (r *sessionRemedy) standing() (string, sessionMarkerMode, error) {
 		// The same subject is on every handoff's commit: one that holds other work is not the remedy's.
 		out := base.Git(r.w, r.w.Root, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "HEAD")
 		if out.Err != nil || out.Exit != 0 {
-			return "", sessionMarkerStale, errors.New("git diff-tree did not say what HEAD changes: " + base.TrimSpaceC(string(out.Stderr)))
+			return "", sessionMarkerStale, errors.New("git diff-tree did not say what HEAD changes: " + base.ShownName(base.TrimSpaceC(string(out.Stderr))))
 		}
 		if !sessionStateOnly(out.Stdout, r.prefix) {
 			return sha, sessionMarkerStale, nil

@@ -223,21 +223,36 @@ func TestRepoDurableRule(t *testing.T) {
 	}
 }
 
-// repoRuleWorld is a tree that `check rulebook-joins` finds nothing in, all of it tracked.
-func repoRuleWorld(t *testing.T) (base.World, *basetest.Control) {
-	w, c := basetest.World(t)
-	put(t, w, "VERSION", "1\n")
-	put(t, w, "core/x", "")
-	put(t, w, repoClaude, "see "+repoTestRule+", **I1**\n")
-	put(t, w, repoTestRule, repoTestFront)
-	put(t, w, repoRulesDir+"/u"+repoMD, "<!-- unconditional: a -->\n<!-- no-stub: b -->\n")
-	put(t, w, renderInvariantPath, "| I1 | x |\n")
-	for _, n := range repoAgentNames {
-		put(t, w, repoAgentsDir+"/"+n+repoMD, repoAgentText(n))
+// repoRuleFiles is the files of a tree that `check rulebook-joins` finds nothing in.
+func repoRuleFiles() map[string]string {
+	files := map[string]string{
+		"VERSION": "1\n", "core/x": "", repoClaude: "see " + repoTestRule + ", **I1**\n", repoTestRule: repoTestFront,
+		repoRulesDir + "/u" + repoMD: "<!-- unconditional: a -->\n<!-- no-stub: b -->\n", renderInvariantPath: "| I1 | x |\n",
 	}
-	git(t, w, "add", "-A", "-f")
-	return w, c
+	for _, n := range repoAgentNames {
+		files[repoAgentsDir+"/"+n+repoMD] = repoAgentText(n)
+	}
+	return files
 }
+
+// repoRuleStaged is the tree of repoRuleFiles, all of it tracked.
+var repoRuleStaged = basetest.Prepare(func(m *basetest.Making) error {
+	if err := layFiles(m.World.Root, repoRuleFiles()); err != nil {
+		return err
+	}
+	_, err := gitRuns(m.World, []string{"add", "-A", "-f"})
+	return err
+})
+
+// repoRuleLinked is that tree committed, with a detached linked worktree of the commit: a shape.
+var repoRuleLinked = basetest.Prepare(func(m *basetest.Making) error {
+	if err := layFiles(m.World.Root, repoRuleFiles()); err != nil {
+		return err
+	}
+	_, err := gitRuns(m.World, []string{"add", "-A", "-f"}, []string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "x"},
+		[]string{"worktree", "add", "-q", "--detach", m.Place("second")})
+	return err
+})
 
 func TestRepoRulebookVerb(t *testing.T) {
 	run := func(w base.World) base.Result { return repoVerb(t, RepoVerbRulebook).Run(w, nil) }
@@ -247,18 +262,17 @@ func TestRepoRulebookVerb(t *testing.T) {
 			t.Errorf("%s: %+v %s", what, r, c.Stderr())
 		}
 	}
-	w, c := repoRuleWorld(t)
-	right("a right tree", w, c)
+	staged, sc, _ := repoRuleStaged.Copy(t)
+	right("a right tree", staged, sc)
 
 	// A second worktree is judged by its own files.
-	git(t, w, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "x")
-	second := w
+	w, c, places := repoRuleLinked.CopyToChange(t, basetest.OnlyThisTest)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	second.Root = root + "/second"
-	git(t, w, "worktree", "add", "-q", "--detach", second.Root)
+	second := w
+	second.Root = places["second"]
 	second.FS, second.Run = base.OSFS(second.Root), base.OSRunEnv(second.Root, basetest.CleanEnv)
 	put(t, w, ".claude/settings.json", "{}")
 	git(t, w, "add", "-f", ".claude/settings.json")
@@ -278,7 +292,7 @@ func TestRepoRulebookVerb(t *testing.T) {
 	}
 
 	// Another repository, or none, in the environment is refused.
-	other, _ := repoRuleWorld(t)
+	other, _, _ := repoRuleStaged.Copy(t)
 	hooked := w
 	for name, value := range map[string]string{"GIT_DIR": "/.git", "GIT_WORK_TREE": "", "GIT_INDEX_FILE": "/.git/index", "GIT_COMMON_DIR": "/.git"} {
 		hooked = basetest.Inherit(hooked, name, other.Root+value)
@@ -301,7 +315,7 @@ func TestRepoRulebookVerb(t *testing.T) {
 }
 
 func TestRepoRulebookVerbRefusals(t *testing.T) {
-	w, ctl := repoRuleWorld(t)
+	w, ctl, _ := repoRuleStaged.Copy(t)
 	for _, c := range []struct {
 		name, path, text string // no text: the path is removed
 		exit             int

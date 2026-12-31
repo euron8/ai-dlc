@@ -184,7 +184,7 @@ func TestSprintNumberFreezeIsNoPlannersCopy(t *testing.T) {
 
 // At a commit: the view, the two ends of a history and the view the roll left behind.
 func TestSprintNumberAtARef(t *testing.T) {
-	x := newRefRepo(t)
+	x := newRefRepoToChange(t, basetest.BetweenRuns)
 	root, big := x.w.Root, "sprint: "+numberLong+"\nstatus: in_progress\nstories:\n"+entry("story-3-1", "review", "story-3-1-alpha.md")
 	unread := func(what string, err error) {
 		t.Helper()
@@ -214,7 +214,7 @@ func TestSprintNumberAtARef(t *testing.T) {
 	}
 
 	// The sprint before the roll, in a history of its own: the story is born at the roll.
-	y := newWorld(t)
+	y := newWorldToChange(t, basetest.OnlyThisTest)
 	alpha := y.storyRel(3, "story-3-1-alpha.md")
 	y.put(implView, big)
 	y.commit("the sprint before")

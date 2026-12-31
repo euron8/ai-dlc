@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"path"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // SprintEdge is one declared edge: Key's story needs the tip of Pred's branch.
@@ -105,7 +107,7 @@ func sprintEdgesDecide(entries []sprintEdgeEntry, place StoriesPlace) (edges []S
 			if resolved == "" {
 				resolved = "none"
 			}
-			return nil, fmt.Sprintf("%s: predecessor %s has no file shaped %s/story-<index>-*.md (resolved: %s)", entries[p.a].Key, pred.Key, place.Tail("<N>"), resolved)
+			return nil, fmt.Sprintf("%s: predecessor %s has no file shaped %s/story-<index>-*.md (resolved: %s)", entries[p.a].Key, pred.Key, base.ShownName(place.Tail("<N>")), base.ShownName(resolved))
 		}
 		edges = append(edges, SprintEdge{Key: entries[p.a].Key, Pred: pred.Key, Branch: "dev/sprint-" + sprint + "/story-" + idx})
 	}

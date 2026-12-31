@@ -17,7 +17,7 @@ func pullRunsSnapshot(w base.World, gitDir string) (s pullSnapshot, found bool, 
 		return pullSnapshot{}, false, err
 	}
 	if s, err = pullSnapshotParse(text); err != nil {
-		return pullSnapshot{}, false, fmt.Errorf("%s: %w", path, err)
+		return pullSnapshot{}, false, fmt.Errorf("%s: %w", base.ShownName(path), err)
 	}
 	return s, true, nil
 }
@@ -28,7 +28,7 @@ func pullRunLines(w base.World, gitDir, from string) ([]string, error) {
 	dir := pullRunsFile(gitDir, "")
 	names, err := w.FS.ReadDir(dir)
 	if err != nil && !base.NothingThere(err) {
-		return nil, fmt.Errorf("%s could not be listed: %w", dir, err)
+		return nil, fmt.Errorf("%s could not be listed: %w", base.ShownName(dir), err)
 	}
 	var out []string
 	for _, n := range pullRunNames(names, from) {
@@ -41,7 +41,7 @@ func pullRunLines(w base.World, gitDir, from string) ([]string, error) {
 			}
 			lines, err := pullRowLines(text)
 			if err != nil {
-				return nil, fmt.Errorf("%s: %w", run+f, err)
+				return nil, fmt.Errorf("%s: %w", base.ShownName(run+f), err)
 			}
 			out = append(out, lines...)
 		}
@@ -82,11 +82,11 @@ func pullNoteLines(w base.World, gitDir string) ([]string, error) {
 	if found {
 		r, err := pullRestartedParse(text)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
+			return nil, fmt.Errorf("%s: %w", base.ShownName(path), err)
 		}
 		if snap && r.Theirs == s.Theirs {
 			if restarted, err = pullRestartedLines(r); err != nil {
-				return nil, fmt.Errorf("%s: %w", path, err)
+				return nil, fmt.Errorf("%s: %w", base.ShownName(path), err)
 			}
 		}
 	}

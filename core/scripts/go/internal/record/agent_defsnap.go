@@ -72,7 +72,7 @@ func agentDefSnapFile(w base.World, path string) ([]byte, error) {
 		return nil, err
 	}
 	if !st.IsRegular {
-		return nil, fmt.Errorf("%s is not a plain file", path)
+		return nil, fmt.Errorf("%s is not a plain file", base.ShownName(path))
 	}
 	return w.FS.ReadFile(path)
 }
@@ -111,7 +111,7 @@ func AgentDefSnapWrite(w base.World, sessionID string) (copied int, err error) {
 			continue
 		}
 		if err := agentDefSnapCopy(w, filepath.Join(from, name), filepath.Join(dir, name)); err != nil {
-			failed = append(failed, fmt.Errorf("definition %s was not copied: %w", name, err))
+			failed = append(failed, fmt.Errorf("definition %s was not copied: %w", base.ShownName(name), err))
 			continue
 		}
 		copied++

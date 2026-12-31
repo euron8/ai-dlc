@@ -77,6 +77,18 @@ type tw struct {
 func newWorld(t *testing.T, opts ...basetest.Option) *tw {
 	t.Helper()
 	w, c := basetest.World(t, opts...)
+	return newWorldOver(t, w, c)
+}
+
+// newWorldToChange is newWorld for a test that then changes the repository with git itself.
+func newWorldToChange(t *testing.T, why basetest.WhyChange, opts ...basetest.Option) *tw {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, why, opts...)
+	return newWorldOver(t, w, c)
+}
+
+func newWorldOver(t *testing.T, w base.World, c *basetest.Control) *tw {
+	t.Helper()
 	x := &tw{t: t, w: w, c: c, s: schemaOf(t)}
 	rel, _ := base.InLayout(w.Layout, sprintSchemaDist)
 	x.put(rel, string(realSchema(t)))

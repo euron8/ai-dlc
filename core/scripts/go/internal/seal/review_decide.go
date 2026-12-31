@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
 )
 
@@ -38,11 +39,12 @@ type reviewFacts struct {
 // file may match, or the row's body hash may match the file with its closing seat marker dropped; no other
 // last line is ever dropped. In both, a shard whose last tool write was the top-level session's is refused.
 func reviewJudge(f reviewFacts) (status, text string) {
+	file := base.ShownName(f.File) // as printed; a remedy's command is given f.File
 	if !f.Has {
 		if f.Legacy {
-			return ReviewNoRow, fmt.Sprintf("%s carries no content-seal row in %s (legacy marker: accepted without a seal comparison)", f.File, f.Ledger)
+			return ReviewNoRow, fmt.Sprintf("%s carries no content-seal row in %s (legacy marker: accepted without a seal comparison)", file, base.ShownName(f.Ledger))
 		}
-		return ReviewRefused, fmt.Sprintf("%s carries no content-seal row in %s (path %s, root %s). Either the shard was not written with Write or Edit by its seat: re-dispatch the reviewer for that shard. Or the content-seal recorder is not registered, or produced no row: check the PostToolUse registration for Write, Edit and MultiEdit, then re-dispatch the reviewer", f.File, f.Ledger, f.Rel, f.Top)
+		return ReviewRefused, fmt.Sprintf("%s carries no content-seal row in %s (path %s, root %s). Either the shard was not written with Write or Edit by its seat: re-dispatch the reviewer for that shard. Or the content-seal recorder is not registered, or produced no row: check the PostToolUse registration for Write, Edit and MultiEdit, then re-dispatch the reviewer", file, base.ShownName(f.Ledger), base.ShownName(f.Rel), base.ShownName(f.Top))
 	}
 	match := f.Have != "" && f.Have == f.Newest.SHA256
 	// A file that holds a NUL has no one last line (readMarker), so none of it is dropped.
@@ -50,11 +52,11 @@ func reviewJudge(f reviewFacts) (status, text string) {
 		match = BodyHash(f.Data, false) == f.Newest.BodySHA
 	}
 	if !match {
-		return ReviewRefused, f.File + " " + changedText(f.Newest, f.Have) + "; " + remedy(f.Newest.Actor, f.Rel, f.File)
+		return ReviewRefused, file + " " + changedText(f.Newest, f.Have) + "; " + remedy(f.Newest.Actor, f.Rel, f.File)
 	}
 	if f.HasTool && f.Tool.Actor == ActorSession {
 		return ReviewRefused, fmt.Sprintf("%s was last written by %s at %s, not by its reviewer; a lead Write or Edit re-seals the bytes but a review shard is the reviewer's own; %s",
-			f.File, writer(f.Tool.Actor, f.Tool.AgentID, f.Tool.Tool), orWord(f.Tool.TS, "<no ts>"), remedy(f.Tool.Actor, f.Rel, f.File))
+			file, writer(f.Tool.Actor, f.Tool.AgentID, f.Tool.Tool), orWord(f.Tool.TS, "<no ts>"), remedy(f.Tool.Actor, f.Rel, f.File))
 	}
-	return ReviewSound, fmt.Sprintf("%s matches its newest content-seal row (%s at %s)", f.File, writer(f.Newest.Actor, f.Newest.AgentID, f.Newest.Tool), orWord(f.Newest.TS, "<no ts>"))
+	return ReviewSound, fmt.Sprintf("%s matches its newest content-seal row (%s at %s)", file, writer(f.Newest.Actor, f.Newest.AgentID, f.Newest.Tool), orWord(f.Newest.TS, "<no ts>"))
 }

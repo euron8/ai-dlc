@@ -21,15 +21,15 @@ const (
 // refSharedShas is the history of refShared, set once that is made.
 var refSharedShas refShas
 
-// refShared is the project of newRefRepo with two clones of it and a linked worktree. It is only read.
-var refShared = basetest.Share(func(m *basetest.Making) error {
+// refBuild writes the schema and the history of newRefRepoToChange into a preparation's project, and gives its commits.
+func refBuild(m *basetest.Making) (refShas, error) {
 	data, errText := readRealSchema()
 	if errText != "" {
-		return errors.New(errText)
+		return refShas{}, errors.New(errText)
 	}
 	s, err := sprintParseSchema(data)
 	if err != nil {
-		return err
+		return refShas{}, err
 	}
 	var failed error
 	git := func(args ...string) string {
@@ -49,11 +49,27 @@ var refShared = basetest.Share(func(m *basetest.Making) error {
 	}
 	rel, _ := base.InLayout(m.World.Layout, sprintSchemaDist)
 	put(rel, string(data))
-	refSharedShas = refHistory(s, put, func(msg string) string {
+	x := refHistory(s, put, func(msg string) string {
 		git("add", "-A")
 		git("commit", "-q", "--allow-empty", "-m", msg)
 		return git("rev-parse", "HEAD")
 	})
+	return x, failed
+}
+
+// refShared is the project of newRefRepoToChange with two clones of it and a linked worktree. It is only read.
+var refShared = basetest.Share(func(m *basetest.Making) error {
+	var err error
+	if refSharedShas, err = refBuild(m); err != nil {
+		return err
+	}
+	var failed error
+	git := func(args ...string) {
+		out := base.Git(m.World, m.World.Root, args...)
+		if out.Err != nil || out.Exit != 0 {
+			failed = errors.Join(failed, fmt.Errorf("git %v: exit %d %v %s", args, out.Exit, out.Err, out.Stderr))
+		}
+	}
 	from := "file://" + m.World.Root
 	git("clone", "-q", "--depth", "1", from, m.Place(refShallow))
 	git("clone", "-q", from, m.Place(refFull))

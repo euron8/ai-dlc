@@ -90,35 +90,35 @@ func stateOf(w base.World, state string) (place, error) {
 	if name == "." || name == ".." { // named by a step out of a directory: the directory the system resolves
 		_, at, err := base.PhysicalPathAsked(w.FS, w.Cwd, abs) // its last name is judged below as it was asked for
 		if err != nil {
-			return place{}, fault(CauseEnvironment, "the state directory %s does not resolve: %v", state, err)
+			return place{}, fault(CauseEnvironment, "the state directory %s does not resolve: %v", base.ShownName(state), err)
 		}
 		abs = at
 		parent, name = splitPath(abs)
 	}
 	if name != record.OutputName {
-		return place{}, fault(CauseUsage, "the state directory %s is not named %s, so its write ledger cannot be found", state, record.OutputName)
+		return place{}, fault(CauseUsage, "the state directory %s is not named %s, so its write ledger cannot be found", base.ShownName(state), record.OutputName)
 	}
 	p := place{name: name, world: w, asked: abs, dirs: map[string]led{}}
 	info, err := w.FS.Stat(abs)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
-		return place{}, fault(CauseEnvironment, "the state directory %s cannot be read: %v", state, err)
+		return place{}, fault(CauseEnvironment, "the state directory %s cannot be read: %v", base.ShownName(state), err)
 	case !info.IsDir:
-		return place{}, fault(CauseEnvironment, "the state directory %s is not a directory", state)
+		return place{}, fault(CauseEnvironment, "the state directory %s is not a directory", base.ShownName(state))
 	default:
 		p.exists = true
 	}
 	root, rootNamed, err := base.PhysicalPathAsked(w.FS, w.Cwd, parent)
 	if err != nil {
-		return place{}, fault(CauseEnvironment, "the directory holding %s does not resolve: %v", state, err)
+		return place{}, fault(CauseEnvironment, "the directory holding %s does not resolve: %v", base.ShownName(state), err)
 	}
 	p.root, p.rootAs = root, rootNamed
 	p.world.Root = root
 	p.phys, p.named = strings.TrimRight(root, "/")+"/"+name, strings.TrimRight(rootNamed, "/")+"/"+name
 	if p.exists {
 		if p.phys, p.named, err = base.PhysicalPathAsked(w.FS, w.Cwd, abs); err != nil {
-			return place{}, fault(CauseEnvironment, "the state directory %s does not resolve: %v", state, err)
+			return place{}, fault(CauseEnvironment, "the state directory %s does not resolve: %v", base.ShownName(state), err)
 		}
 	}
 	return p, nil
@@ -137,14 +137,14 @@ func ledger(p place) ([]record.ArtifactRow, error) {
 		rows := sealRows(got.Rows)
 		for _, r := range rows {
 			if why := rowFault(r); why != "" {
-				return nil, fault(CauseLedger, "line %d of the write ledger %s is a seal row that %s; take the line out, then write or mark its file again", r.Line, path, why)
+				return nil, fault(CauseLedger, "line %d of the write ledger %s is a seal row that %s; take the line out, then write or mark its file again", r.Line, base.ShownName(path), why)
 			}
 		}
 		return rows, nil
 	case record.ArtifactUnparseable:
-		return nil, fault(CauseLedger, "the write ledger %s holds %d line(s) that are not a JSON object, so its rows cannot be trusted", path, got.Skipped)
+		return nil, fault(CauseLedger, "the write ledger %s holds %d line(s) that are not a JSON object, so its rows cannot be trusted", base.ShownName(path), got.Skipped)
 	}
-	return nil, fault(CauseLedger, "the write ledger %s cannot be read: %v", path, got.Err)
+	return nil, fault(CauseLedger, "the write ledger %s cannot be read: %v", base.ShownName(path), got.Err)
 }
 
 // physicalFile is a file's path with no link in its directory; the last name is not followed, so a file
@@ -208,5 +208,5 @@ func hashFile(w base.World, path string) (data []byte, have string, missing bool
 	if dir, derr := isDir(w, path); derr == nil && dir {
 		return nil, "", false, nil
 	}
-	return nil, "", false, fault(CauseEnvironment, "%s cannot be read: %v", path, err)
+	return nil, "", false, fault(CauseEnvironment, "%s cannot be read: %v", base.ShownName(path), err)
 }

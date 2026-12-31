@@ -157,6 +157,16 @@ func makesRepository(argv []string) string {
 	return ""
 }
 
+// MakeRefusal is what a helper of a test that starts git past the World, and takes git's words from its caller, says when
+// those words make a repository: such a helper fails its test when the answer is not "". argv is the command from "git" on.
+func MakeRefusal(argv []string) string {
+	what := makesRepository(argv)
+	if what == "" {
+		return ""
+	}
+	return "git " + what + " started past the World: call basetest.MadeByGit (docs/go-unit-standards.md 5.10)"
+}
+
 // gitWords is the command and the arguments of a start of git, less git's own options before them.
 func gitWords(argv []string) (words []string, git bool) {
 	if len(argv) == 0 || filepath.Base(argv[0]) != "git" {

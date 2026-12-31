@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/checks"
 	"ai-dlc/internal/record"
 )
 
@@ -112,8 +114,13 @@ func leadPulls(out []byte, stamp string) (p leadPull, others []string, err error
 	return p, others, nil
 }
 
-// leadQuote is a word a shell reads back as it is.
-func leadQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+// leadQuote is a word a shell reads back as it is, on one line.
+func leadQuote(s string) string {
+	if base.ShownName(s) != s {
+		return checks.ShellControlWord(s)
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
 
 // leadPushHeld is the exit file's number for a push that the push line did not start, because the hook it would have run
 // was not the stamp's own. git push does not end with it.

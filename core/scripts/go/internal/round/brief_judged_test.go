@@ -48,7 +48,7 @@ func TestBriefDispatchTakesShellSyntaxOnlyBesideALowerCaseSha(t *testing.T) {
 
 // A citation whose line has no end does not stand for the step the repair was given: that step is checked too.
 func TestBriefPartyRepairChecksTheGivenStepWhenACitationHasNoLineEnd(t *testing.T) {
-	s := joinSeatTestScene(t)
+	s := joinSeatTestSceneToChange(t, basetest.OnlyThisTest)
 	var said bytes.Buffer
 	w := s.w
 	w.Stderr = &said
@@ -94,16 +94,12 @@ func TestBriefPartyRepairChecksTheGivenStepWhenACitationHasNoLineEnd(t *testing.
 
 // A given step that is no step name is refused before the seats of a step the findings cite are looked at.
 func TestBriefPartyRepairJudgesEveryStepsNameBeforeAnySeat(t *testing.T) {
-	s := joinSeatTestScene(t)
+	s := tBriefMarkedScene(t)
 	var said bytes.Buffer
 	w := s.w
 	w.Stderr = &said
 	tBriefCurrent(t, false)
-	_, _, _, args := tBriefRepair(t, w)
-	s.rulebook()
-	s.commit(1000)
-	s.seat("prd-pm-1.md", "# pm 1\n\n"+waitMarkLine(WaitSeatToken, "prd pm 1", strings.Repeat("0123456789abcdef", 4), WaitFindingsField+"1")+"\n")
-	s.commit(1200)
+	_, _, _, args := tBriefRepairAsk()
 	tWaitPut(t, w, "in/find/1.txt", "x/prd-pm-1.md#F-1 the gap")
 	for _, row := range []struct{ artifact, said string }{
 		{"a\x1b[2J-party", `the party repair's step '"a\x1b[2J"' is not a step name`},
@@ -142,14 +138,12 @@ func TestBriefSingleJudgesTheRecordAsTheBriefSpellsIt(t *testing.T) {
 func TestBriefMessagesPrintNoLineOfAnOddName(t *testing.T) {
 	forged := "\nREFUSED: forged line\n"
 	t.Run("a seat file no line can hold", func(t *testing.T) {
-		s := joinSeatTestScene(t)
+		s := tBriefRuledSceneToChange(t)
 		var said bytes.Buffer
 		w := s.w
 		w.Stderr = &said
 		tBriefCurrent(t, false)
-		_, _, _, args := tBriefRepair(t, w)
-		s.rulebook()
-		s.commit(1000)
+		_, _, _, args := tBriefRepairAsk()
 		s.seat("stories-pm-1"+forged+".md", "# pm 1\n")
 		s.commit(1200)
 		tBriefRefused(t, "an odd seat", BriefRepair(w, tBriefSet(args, "--artifact", "stories-party")), 2, "")
@@ -431,16 +425,12 @@ func TestBriefPartyNamesTheSpanOfASectionAndOfASubjectPart(t *testing.T) {
 
 // A party repair with no findings directory is told so before any seat is looked at.
 func TestBriefPartyRepairAsksForItsFindingsDirectoryFirst(t *testing.T) {
-	s := joinSeatTestScene(t)
+	s := tBriefSeatScene(t)
 	var said bytes.Buffer
 	w := s.w
 	w.Stderr = &said
 	tBriefCurrent(t, false)
-	_, _, _, args := tBriefRepair(t, w)
-	s.rulebook()
-	s.commit(1000)
-	s.seat("stories-pm-1.md", "# pm 1\n")
-	s.commit(1200)
+	_, _, _, args := tBriefRepairAsk()
 	party := tBriefSet(args, "--artifact", "stories-party")
 	tBriefRefused(t, "the seat itself", BriefRepair(w, party), 1, BriefRefusedSeatRows)
 	for _, dir := range []string{"", "in/absent"} {
@@ -454,14 +444,12 @@ func TestBriefPartyRepairAsksForItsFindingsDirectoryFirst(t *testing.T) {
 
 // A seat file whose name holds a control character cannot be checked, and is named in quotes.
 func TestBriefPartyRepairQuotesAnOddSeatItCannotCheck(t *testing.T) {
-	s := joinSeatTestScene(t)
+	s := tBriefRuledSceneToChange(t)
 	var said bytes.Buffer
 	w := s.w
 	w.Stderr = &said
 	tBriefCurrent(t, false)
-	_, _, _, args := tBriefRepair(t, w)
-	s.rulebook()
-	s.commit(1000)
+	_, _, _, args := tBriefRepairAsk()
 	s.seat("stories-pm\x1b[2J-1.md", "# pm 1\n")
 	tWaitPut(t, w, record.OutputName+"/spawn-ledger.jsonl", "{}\n")
 	s.commit(1200)

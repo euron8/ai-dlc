@@ -12,49 +12,78 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
-// classifyWhole is a release repository of three commits, the base, the one the project's machinery is at and
-// theirs, and a project that holds, for each kind of change and each part of core, one file in every state.
-func classifyWhole(t *testing.T, only ...string) (w base.World, r ClassifyRefs, dist string, sited []string) {
-	t.Helper()
-	dw, _ := basetest.World(t)
-	w, _ = basetest.World(t, basetest.Installed())
-	places := []string{"core/rules/", "core/skills/ai-dlc/steps/", "core/fixtures/fx/", "core/ci-templates/"}
+// classifyWholePlaces is the parts of core that hold a file in each state.
+var classifyWholePlaces = []string{"core/rules/", "core/skills/ai-dlc/steps/", "core/fixtures/fx/", "core/ci-templates/"}
+
+// classifyWholeStates is the states of each part: every one in the first, or, in the first part alone, only the one of a name
+// outside ASCII.
+func classifyWholeStates(accented bool) map[string][]string {
+	places := classifyWholePlaces
 	// Every state in one part of core; in the others the states whose answer depends on the part.
 	states := map[string][]string{places[0]: {"absent", "base", "self", "theirs", "edited", "bit", "link-base", "link-self", "link-theirs", "link-none", "dir", "é b"}}
 	for _, p := range places[1:] {
 		states[p] = []string{"absent", "self"}
 	}
-	if len(only) > 0 {
-		states = map[string][]string{places[0]: only}
+	if accented {
+		states = map[string][]string{places[0]: {"é b"}}
 	}
+	return states
+}
+
+// classifyWholeCommit commits the release of classifyWhole in the repository of w.
+func classifyWholeCommit(t testing.TB, w base.World, accented bool) {
+	t.Helper()
+	places, states := classifyWholePlaces, classifyWholeStates(accented)
 	text := func(name, at string) string { return name + " at " + at + "\n" }
 	for i, at := range []string{"base", "self", "theirs"} {
 		for _, place := range places {
 			for _, s := range states[place] {
 				if at != "base" {
-					put(t, dw.Root, place+"A-"+s+".md", text("A-"+s, at))
+					put(t, w.Root, place+"A-"+s+".md", text("A-"+s, at))
 				}
-				put(t, dw.Root, place+"M-"+s+".md", text("M-"+s, at))
+				put(t, w.Root, place+"M-"+s+".md", text("M-"+s, at))
 				if at == "base" {
-					put(t, dw.Root, place+"D-"+s+".md", text("D-"+s, at))
-					put(t, dw.Root, place+"X-"+s+".sh", "bit moves\n")
+					put(t, w.Root, place+"D-"+s+".md", text("D-"+s, at))
+					put(t, w.Root, place+"X-"+s+".sh", "bit moves\n")
 				}
 				if at == "theirs" {
-					must(t, os.Remove(filepath.Join(dw.Root, place+"D-"+s+".md")))
-					must(t, os.Chmod(filepath.Join(dw.Root, place+"X-"+s+".sh"), 0o755))
+					must(t, os.Remove(filepath.Join(w.Root, place+"D-"+s+".md")))
+					must(t, os.Chmod(filepath.Join(w.Root, place+"X-"+s+".sh"), 0o755))
 				}
 			}
 		}
-		put(t, dw.Root, "core/fixtures/ours/run.sh", at)
-		put(t, dw.Root, "core/fixtures/ours/.dist-only", "")
-		put(t, dw.Root, "core/scripts/moved.sh", at)
-		put(t, dw.Root, "core/scripts/moved-mine.sh", at)
-		put(t, dw.Root, "core/scripts/plain.sh", at)
-		put(t, dw.Root, "core/scripts/lib/below.sh", at)
-		put(t, dw.Root, "core/scripts/still.sh", "never changes")
-		git(t, dw, dw.Root, "add", "-A")
-		classifyCommit(t, dw, dw.Root, "-qm", fmt.Sprint(i))
+		put(t, w.Root, "core/fixtures/ours/run.sh", at)
+		put(t, w.Root, "core/fixtures/ours/.dist-only", "")
+		put(t, w.Root, "core/scripts/moved.sh", at)
+		put(t, w.Root, "core/scripts/moved-mine.sh", at)
+		put(t, w.Root, "core/scripts/plain.sh", at)
+		put(t, w.Root, "core/scripts/lib/below.sh", at)
+		put(t, w.Root, "core/scripts/still.sh", "never changes")
+		gitMade(w, w.Root, "add", "-A")
+		classifyCommit(t, w, w.Root, "-qm", fmt.Sprint(i))
 	}
+}
+
+// classifyWholeAll is the release with every state, which more than one test reads.
+var classifyWholeAll = basetest.Prepare(func(m *basetest.Making) error {
+	classifyWholeCommit(preparing{}, m.World, false)
+	return nil
+})
+
+// classifyWhole is a release repository of three commits, the base, the one the project's machinery is at and
+// theirs, and a project that holds, for each kind of change and each part of core, one file in every state.
+func classifyWhole(t *testing.T, accented bool) (w base.World, r ClassifyRefs, dist string, sited []string) {
+	t.Helper()
+	var dw base.World
+	if accented { // one test alone begins from this release
+		dw, _ = basetest.WorldToChange(t, basetest.OnlyThisTest)
+		classifyWholeCommit(t, dw, true)
+	} else {
+		dw, _, _ = classifyWholeAll.Copy(t)
+	}
+	w, _ = basetest.World(t, basetest.Installed())
+	places, states := classifyWholePlaces, classifyWholeStates(accented)
+	text := func(name, at string) string { return name + " at " + at + "\n" }
 	elsewhere := t.TempDir()
 	for _, place := range places {
 		for _, kind := range []string{"A", "M", "D"} {
@@ -140,11 +169,11 @@ func TestClassifyBucketsAgainstTheShell(t *testing.T) {
 	answers := classifyRecorded(t, 2)
 	classifyBoth(t, func(t *testing.T, env []string) {
 		// Only a name outside ASCII can read otherwise in the other locale, and the shell starts git for each file.
-		only, least, differ := []string(nil), 50, len(classifyStricter)
+		accented, least, differ := false, 50, len(classifyStricter)
 		if strings.Contains(env[0], "UTF-8") {
-			only, least, differ = []string{"é b"}, 5, 0
+			accented, least, differ = true, 5, 0
 		}
-		_, r, dist, _ := classifyWhole(t, only...)
+		_, r, dist, _ := classifyWhole(t, accented)
 		a := classifyBuckets(r, nil)
 		if err := a.Err(); err != nil {
 			t.Fatal(err)
@@ -179,7 +208,7 @@ func TestClassifyBucketsAgainstTheShell(t *testing.T) {
 
 func TestClassifyUntangleAgainstTheShell(t *testing.T) {
 	basetest.Beside(t)
-	w, r, dist, _ := classifyWhole(t)
+	w, r, dist, _ := classifyWhole(t, false)
 	r.Base = r.Theirs
 	a := ClassifyUntangle(w, r)
 	if err := a.Err(); err != nil {

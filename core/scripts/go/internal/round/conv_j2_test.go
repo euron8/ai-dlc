@@ -458,7 +458,7 @@ func TestConvArmJ2Stories(t *testing.T) {
 		{"no story notarized", "x\n", old, "x\n", convHTestStamp, "UNJUDGED J2\tunreadable"},
 		{"a cell of two stories", old, old + "| ST5-2.4-01 | 2.4, 2.5 |\n", old, convHTestStamp, "UNJUDGED J2\tambiguous"},
 	} {
-		w, _ := basetest.World(t)
+		w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 		convTestPut(t, w, file, c.committed)
 		convTestGit(t, w, w.Root, "", "add", "-f", file)
 		convTestGit(t, w, w.Root, "", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-q", "-m", "a")

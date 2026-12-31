@@ -59,7 +59,6 @@ func TestConvRecordBlankSites(t *testing.T) {
 			for n := 1; n <= 3; n++ {
 				s.pass(n, open, 1, 0, "b")
 			}
-			s.rulebook("2026-05-01T00:30:00Z")
 			change(rec, 3, "b", "c")(s)
 		}, 3, "CAPPED", "RESOLVED", "i"},
 		{"cited past a hard block", func(s *convScene, rec string) {
@@ -77,7 +76,6 @@ func TestConvRecordBlankSites(t *testing.T) {
 			for n := 1; n <= 3; n++ {
 				s.pass(n, open, 1, 0, "b")
 			}
-			s.rulebook("2026-05-01T00:30:00Z")
 			s.pass(4, met, 0, 0, "c", "resolves_divergence: "+rec)
 			change(rec, 3, "b", "c")(s)
 		}, 3, "CONVERGED", "CONVERGED", "i"},
@@ -87,7 +85,11 @@ func TestConvRecordBlankSites(t *testing.T) {
 			s.put(s.dir+"/"+rec, convSceneRecord("REOPEN_AFTER_MET", 1, "b", "c"))
 		}, 1, "CONVERGED", "CONVERGED", "i"},
 	} {
-		s := convSceneNew(t) // one for every name: its passes, its rule and that rule's history are the same for each
+		scene := convSceneNew // one for every name: its passes and its rule are the same for each
+		if strings.HasSuffix(c.name, "the cap") {
+			scene = func(t *testing.T, _ ...basetest.Option) *convScene { return convSceneRuled(t) }
+		}
+		s := scene(t)
 		s.approves(c.n)
 		s.w.Run = convMemoRun(s.w.Run)
 		for _, bad := range []string{"x y-resolution-p1.md", "x\ty-resolution-p1.md", "x[1]-resolution-p1.md", "x*-resolution-p1.md", "x?-resolution-p1.md"} {
@@ -299,13 +301,12 @@ func TestConvAnsweredTagLines(t *testing.T) {
 // The cap asks beside the last pass, which need not stand beside the first.
 func TestConvRecordBlankCap(t *testing.T) {
 	basetest.Beside(t)
-	s := convSceneNew(t)
+	s := convSceneRuled(t)
 	s.approves(3)
 	first := s.dir
 	for n := 1; n <= 2; n++ {
 		s.pass(n, "EXIT_CONDITION_NOT_MET", 1, 0, "b")
 	}
-	s.rulebook("2026-05-01T00:30:00Z")
 	s.dir += "/more"
 	s.pass(3, "EXIT_CONDITION_NOT_MET", 1, 0, "b")
 	ask := func(name, state, arms string) {

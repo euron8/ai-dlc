@@ -131,7 +131,7 @@ func requirementsRederiveRead(w base.World, path string) ([]byte, error) {
 // starting bytes whenever the answer is not 0.
 func requirementsRederiveOne(w base.World, name string, f *requirementsRederiveFile) (exit int) {
 	fail := func(format string, a ...any) int {
-		fmt.Fprintf(w.Stderr, "%s: %s: %s\n", RequirementsRederiveVerb, name, fmt.Sprintf(format, storyShown(a)...))
+		fmt.Fprintf(w.Stderr, "%s: %s: %s\n", RequirementsRederiveVerb, base.ShownName(name), fmt.Sprintf(format, storyShown(a)...))
 		return 2
 	}
 	defer func() {
@@ -143,7 +143,7 @@ func requirementsRederiveOne(w base.World, name string, f *requirementsRederiveF
 		}
 	}()
 	skip := func(line int, why string) {
-		fmt.Fprintf(w.Stderr, "%s %s:%d %s\n", RequirementsRederiveSkipped, name, line, base.ShownName(why))
+		fmt.Fprintf(w.Stderr, "%s %s:%d %s\n", RequirementsRederiveSkipped, base.ShownName(name), line, base.ShownName(why))
 	}
 	check := func() derive.Report {
 		return derive.Run(w, derive.Options{Targets: []string{f.path}, Deadline: w.Now().Add(requirementsRederiveLimit)})
@@ -186,7 +186,7 @@ func requirementsRederiveOne(w base.World, name string, f *requirementsRederiveF
 
 	w.AtExit(func(side base.World) {
 		if err := f.restore(side.FS, true); err != nil {
-			fmt.Fprintf(side.Stderr, "%s: %s: the file was rewritten and could not be put back as it was: %v\n", RequirementsRederiveVerb, name, base.ShownName(err.Error()))
+			fmt.Fprintf(side.Stderr, "%s: %s: the file was rewritten and could not be put back as it was: %v\n", RequirementsRederiveVerb, base.ShownName(name), base.ShownName(err.Error()))
 		}
 	})
 	deadline := w.Now().Add(requirementsRederiveLimit)
@@ -233,7 +233,7 @@ func requirementsRederiveOne(w base.World, name string, f *requirementsRederiveF
 		return fail("%v", err)
 	}
 	for _, fc := range fences {
-		fmt.Fprintf(w.Stdout, "%s %s:%d\n", RequirementsRederiveDone, name, fc.Line)
+		fmt.Fprintf(w.Stdout, "%s %s:%d\n", RequirementsRederiveDone, base.ShownName(name), fc.Line)
 	}
 	return 0
 }

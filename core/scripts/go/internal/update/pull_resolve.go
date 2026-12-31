@@ -221,7 +221,7 @@ func pullProjectOpen(w base.World, p Proj) (string, error) {
 	}
 	writes, err := pullWritesParse(text)
 	if err != nil {
-		return "", errors.New(path + ": " + err.Error())
+		return "", errors.New(base.ShownName(path) + ": " + err.Error())
 	}
 	done, there, err := pullReadThere(w, path+".delivered")
 	if err != nil || !there || strings.TrimRight(string(done), "\n") != writes.Theirs {

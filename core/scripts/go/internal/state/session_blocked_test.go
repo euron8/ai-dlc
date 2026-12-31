@@ -515,25 +515,33 @@ func TestSessionRemedyRecovery(t *testing.T) {
 
 // What a recovery must leave alone: each case changes nothing.
 func TestSessionRemedyRecoveryKept(t *testing.T) {
-	for name, set := range map[string]func(w base.World){
-		"work beside the moves": func(w base.World) { syncTestPut(t, w, "work.txt", "mine\n") },
-		"another commit on top": func(w base.World) {
+	for name, row := range map[string]struct {
+		commits bool // the row changes the repository with git
+		set     func(w base.World)
+	}{
+		"work beside the moves": {false, func(w base.World) { syncTestPut(t, w, "work.txt", "mine\n") }},
+		"another commit on top": {true, func(w base.World) {
 			sessionTestGit(t, w, "commit", "-q", "-m", "mine")
 			sessionTestRecord(t, w, record.PrepushKindRefused)
-		},
-		"a marker that cannot be read": func(w base.World) {
+		}},
+		"a marker that cannot be read": {false, func(w base.World) {
 			if err := os.Remove(sessionTestMarker(w)); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.Mkdir(sessionTestMarker(w), 0o755); err != nil {
 				t.Fatal(err)
 			}
-		},
+		}},
 	} {
-		w, _, _ := sessionTestRemedyWorldToChange(t, sessionTestMisplaced, basetest.OnlyThisTest) // for the row that commits
+		var w base.World
+		if row.commits {
+			w, _, _ = sessionTestRemedyWorldToChange(t, sessionTestMisplaced, basetest.OnlyThisTest)
+		} else {
+			w, _, _ = sessionTestRemedyWorld(t)
+		}
 		sessionTestRecord(t, w, record.PrepushKindRefused)
 		sessionTestStop(t, w, false)
-		set(w)
+		row.set(w)
 		before := sessionTestTree(t, w)
 		sessionTestWant(t, name, SessionHandoffBlocked(w, nil), 1, sessionPushAgain)
 		sessionTestSame(t, "the tree", before, sessionTestTree(t, w))

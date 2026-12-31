@@ -48,7 +48,7 @@ func sprintRollLook(w base.World, s *SprintSchema, tree string) (views []sprintR
 					v.DirKind = sprintDirIsDir
 				}
 			} else if !errors.Is(lerr, fs.ErrNotExist) {
-				return nil, nil, sprintBroken("cannot look at %s: %v", v.SlotDir, lerr)
+				return nil, nil, sprintBroken("cannot look at %s: %v", base.ShownName(v.SlotDir), lerr)
 			}
 			if v.DirKind == sprintDirIsDir {
 				if v.Slot, err = look(slot); err != nil {
@@ -186,7 +186,7 @@ func SprintRoll(w base.World, args []string) base.Result {
 				return failed(err)
 			}
 			if err := w.FS.Rename(st.MoveFrom, st.MoveTo); err != nil {
-				return failed(sprintBroken("%s: moving the planner's file %s to %s failed: %v", st.View, st.MoveFrom, st.MoveTo, err))
+				return failed(sprintBroken("%s: moving the planner's file %s to %s failed: %v", st.View, base.ShownName(st.MoveFrom), base.ShownName(st.MoveTo), err))
 			}
 			moved = append(moved, st.MoveFrom+" -> "+st.MoveTo)
 		case st.Remove != "":
@@ -194,7 +194,7 @@ func SprintRoll(w base.World, args []string) base.Result {
 				return failed(err)
 			}
 			if err := w.FS.Remove(st.Remove); err != nil {
-				return failed(sprintBroken("%s: removing the planner's file %s failed: %v", st.View, st.Remove, err))
+				return failed(sprintBroken("%s: removing the planner's file %s failed: %v", st.View, base.ShownName(st.Remove), err))
 			}
 			moved = append(moved, st.Remove+" (removed; identical to "+st.RemoveLike+")")
 		}

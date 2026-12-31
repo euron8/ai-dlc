@@ -27,13 +27,26 @@ func stubPut(t *testing.T, w base.World, rel, text string) {
 func stubWorld(t *testing.T, opts ...basetest.Option) (base.World, *basetest.Control) {
 	t.Helper()
 	w, c := basetest.World(t, opts...)
+	stubSeed(t, w)
+	return w, c
+}
+
+// stubWorldToChange is stubWorld for a test that then changes the repository with git itself.
+func stubWorldToChange(t *testing.T, why basetest.WhyChange) (base.World, *basetest.Control) {
+	t.Helper()
+	w, c := basetest.WorldToChange(t, why)
+	stubSeed(t, w)
+	return w, c
+}
+
+func stubSeed(t *testing.T, w base.World) {
+	t.Helper()
 	dir := "core/skills/ai-dlc/"
 	if w.Layout == base.Installed {
 		dir = ".claude/skills/ai-dlc/"
 	}
 	stubPut(t, w, dir+"core-manifest.md", "core_manifest:\n  - scripts/ai-dlc/*\n")
 	stubPut(t, w, stubBacklogRel, "- Item 7: feed (OPEN)\n")
-	return w, c
 }
 
 func stubCommit(t *testing.T, w base.World) string {
@@ -165,7 +178,7 @@ func TestStubAuditRoot(t *testing.T) {
 }
 
 func TestStubAuditChangedFrom(t *testing.T) {
-	w, _ := stubWorld(t)
+	w, _ := stubWorldToChange(t, basetest.OnlyThisTest)
 	stubPut(t, w, "src/old.py", "# TODO\n")
 	stubPut(t, w, "src/deleted.py", "x = 1\n")
 	from := stubCommit(t, w)
@@ -190,7 +203,7 @@ func TestStubAuditChangedFrom(t *testing.T) {
 	stubWant(t, "a root inside the repository", StubAudit(w, []string{"--root", "src", "--changed-from", from}), 2, "")
 
 	// A name git prints in quotes, with no finding in it: alone it is nothing audited.
-	w, c := stubWorld(t)
+	w, c := stubWorldToChange(t, basetest.BetweenRuns)
 	from = stubCommit(t, w)
 	stubPut(t, w, "src/f\u00e9.py", "x = 1\n")
 	stubCommit(t, w)
@@ -212,7 +225,7 @@ func TestStubAuditChangedFrom(t *testing.T) {
 
 // The caller's environment points git at another repository: the range is not read, there or in the root's own.
 func TestStubAuditRefusesCallersGit(t *testing.T) {
-	w, _ := stubWorld(t)
+	w, _ := stubWorldToChange(t, basetest.OnlyThisTest)
 	from := stubCommit(t, w)
 	stubPut(t, w, "src/bad.py", "# TODO\n")
 	stubCommit(t, w)

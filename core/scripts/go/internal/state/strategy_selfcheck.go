@@ -168,11 +168,11 @@ func StrategySelfCheck(w base.World, args []string) base.Result {
 	dir := vals["--stories-dir"]
 	files, err := strategyListed(w, dir)
 	if err != nil {
-		return base.Refuse(w, "%s: %v", StrategySelfCheckVerb, err)
+		return base.Refuse(w, "%s: %v", StrategySelfCheckVerb, base.ShownName(err.Error()))
 	}
 	passes, err := strategyPasses(w, vals["--series"])
 	if err != nil {
-		return base.Refuse(w, "%s: --series %s: %v", StrategySelfCheckVerb, base.ShownName(vals["--series"]), err)
+		return base.Refuse(w, "%s: --series %s: %v", StrategySelfCheckVerb, base.ShownName(vals["--series"]), base.ShownName(err.Error()))
 	}
 	c := &strategyChecks{w: w}
 	c.print("strategy self-check: sprint %s, stories in %s", vals["--sprint"], base.ShownName(dir))
@@ -250,7 +250,7 @@ func StrategyHandoffCheck(w base.World, args []string) base.Result {
 		data, err = w.FS.ReadFile(path)
 	}
 	if err != nil {
-		return base.Refuse(w, "%s: %v", StrategyHandoffCheckVerb, err)
+		return base.Refuse(w, "%s: %v", StrategyHandoffCheckVerb, base.ShownName(err.Error()))
 	}
 	files := []strategyFile{{Path: path, Data: data}}
 	c := &strategyChecks{w: w}

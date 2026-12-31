@@ -86,7 +86,7 @@ func TestStoryNamesPrintedQuoted(t *testing.T) {
 		if r := RequirementsSeal(w, []string{"a\nSEALED forged.md"}); r.Exit != 2 {
 			t.Errorf("outside the state directory: %+v", r)
 		}
-		want(t, c.Stderr(), `NOT-SEALED "a\nSEALED forged.md" "a\nSEALED forged.md is not under the state directory `)
+		want(t, c.Stderr(), `NOT-SEALED "a\nSEALED forged.md" "a\nSEALED forged.md" is not under the state directory `)
 		if strings.Contains(c.Stderr(), "\nSEALED") {
 			t.Errorf("a line of its own: %q", c.Stderr())
 		}

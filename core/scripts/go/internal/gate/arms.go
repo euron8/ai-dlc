@@ -320,7 +320,7 @@ func armsFirstDir(w base.World, pattern string) (dir, refused string) {
 			return armsRoot(h, w.Root), ""
 		}
 	}
-	return "", pattern + " matches no directory under the root"
+	return "", base.ShownName(pattern) + " matches no directory under the root"
 }
 
 // preAdoption says whether a row is skipped because the sprint is from before spec adoption, which the spec

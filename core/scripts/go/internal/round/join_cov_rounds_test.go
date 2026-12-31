@@ -210,8 +210,12 @@ func TestJoinCovUntil(t *testing.T) {
 func TestJoinCovRoundCommit(t *testing.T) {
 	basetest.Beside(t)
 	const uncommitted = "round 2 cannot join: round 1's accepted repair record stories-repair-p1.md is uncommitted ("
-	scene := func(t *testing.T, era bool) (s *joinTestScene, two string, git *joinSeatScene, join func() (base.Result, string, string)) {
-		s = joinTestNew(t)
+	scene := func(t *testing.T, era bool, why ...basetest.WhyChange) (s *joinTestScene, two string, git *joinSeatScene, join func() (base.Result, string, string)) {
+		if len(why) > 0 {
+			s = joinTestNewToChange(t, why[0])
+		} else {
+			s = joinTestNew(t)
+		}
 		text := "# review\n"
 		if era {
 			text += base.EraToken + "\n"
@@ -226,7 +230,7 @@ func TestJoinCovRoundCommit(t *testing.T) {
 		}
 	}
 	t.Run("never committed, then committed, then changed", func(t *testing.T) {
-		s, two, git, join := scene(t, true)
+		s, two, git, join := scene(t, true, basetest.BetweenRuns)
 		res, out, errs := join()
 		joinCovTestRefused(t, s.w, two, 1, uncommitted+"?? ", res, out, errs)
 		git.commit(1000)
@@ -243,7 +247,7 @@ func TestJoinCovRoundCommit(t *testing.T) {
 		}
 	})
 	t.Run("staged and not committed", func(t *testing.T) {
-		s, two, git, join := scene(t, true)
+		s, two, git, join := scene(t, true, basetest.OnlyThisTest)
 		git.git(1000, "add", "-A")
 		res, out, errs := join()
 		joinCovTestRefused(t, s.w, two, 1, uncommitted+"A ", res, out, errs)
