@@ -28,7 +28,7 @@ func applyDossier(r applyReadopt, diffs []string) []string {
 		out = append(out, "  (it gives none)")
 	}
 	for _, l := range r.Override.Reason {
-		out = append(out, "  "+applyDossierText(l))
+		out = append(out, "  "+base.ShownLine(l))
 	}
 
 	out = append(out, "", "--- WHAT CORE CHANGED IN THE SHADOWED TEXT ("+was+".."+r.Short+")")
@@ -44,7 +44,7 @@ func applyDossier(r applyReadopt, diffs []string) []string {
 			changed++
 			out = append(out, "  ## "+base.ShownName(a))
 			for _, l := range strings.Split(strings.TrimSuffix(diffs[i], "\n"), "\n") {
-				out = append(out, "    "+applyDossierText(l))
+				out = append(out, "    "+base.ShownLine(l))
 			}
 		}
 		if same := len(r.Shadow.Anchors) - changed; same > 0 {
@@ -78,15 +78,7 @@ func applyDossierList(rows []string, why string) []string {
 	}
 	var shown []string
 	for _, r := range rows {
-		shown = append(shown, applyDossierText(r))
+		shown = append(shown, base.ShownLine(r))
 	}
 	return append(applyBars(shown), fmt.Sprintf("  %d line(s). %s", len(rows), why))
-}
-
-// applyDossierText is a line of a file as a terminal may have it: a control byte would act on it. A tab stays.
-func applyDossierText(l string) string {
-	if strings.IndexFunc(l, func(c rune) bool { return c != '\t' && (c < ' ' || c == 0x7f || c >= 0x80 && c < 0xa0) }) < 0 {
-		return l
-	}
-	return fmt.Sprintf("%q", l)
 }

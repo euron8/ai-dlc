@@ -93,7 +93,7 @@ func partRouteUndecided(f partRouteFinding) string {
 	default:
 		return ""
 	}
-	return fmt.Sprintf("the %s of the prior finding '%s' could not be decided (?); a finding in doubt is re-reviewed in full", what, f.Carry)
+	return fmt.Sprintf("the %s of the prior finding '%s' could not be decided (?); a finding in doubt is re-reviewed in full", what, base.ShownName(f.Carry))
 }
 
 // partRouteClassFault is why the findings do not route record-only; "" when every one may.
@@ -104,9 +104,9 @@ func partRouteClassFault(fs []partRouteFinding) string {
 			return partRouteUndecided(f)
 		case partRouteIsRecord(f.Class):
 		case f.Class == "-":
-			return fmt.Sprintf("the prior finding '%s' carries no Class line", f.Carry)
+			return fmt.Sprintf("the prior finding '%s' carries no Class line", base.ShownName(f.Carry))
 		default:
-			return fmt.Sprintf("the prior finding '%s' is Class %s, not one of %s", f.Carry, f.Class, PartRouteClasses)
+			return fmt.Sprintf("the prior finding '%s' is Class %s, not one of %s", base.ShownName(f.Carry), base.ShownName(f.Class), PartRouteClasses)
 		}
 	}
 	return ""
@@ -120,13 +120,13 @@ func partRouteNarrowFault(fs []partRouteFinding) string {
 			return partRouteUndecided(f)
 		case f.Class == "CODE" || f.Class == "TEST":
 			if f.Files == "-" || f.Files == "" {
-				return fmt.Sprintf("the prior %s finding '%s' carries no Files: line; a CODE or TEST finding that names no file is re-reviewed in full", f.Class, f.Carry)
+				return fmt.Sprintf("the prior %s finding '%s' carries no Files: line; a CODE or TEST finding that names no file is re-reviewed in full", f.Class, base.ShownName(f.Carry))
 			}
 		case partRouteIsRecord(f.Class):
 		case f.Class == "-":
-			return fmt.Sprintf("the prior finding '%s' is unclassed (no Class line), so its fix cannot be placed", f.Carry)
+			return fmt.Sprintf("the prior finding '%s' is unclassed (no Class line), so its fix cannot be placed", base.ShownName(f.Carry))
 		default:
-			return fmt.Sprintf("the prior finding '%s' is Class %s, not one of CODE TEST %s", f.Carry, f.Class, PartRouteClasses)
+			return fmt.Sprintf("the prior finding '%s' is Class %s, not one of CODE TEST %s", base.ShownName(f.Carry), base.ShownName(f.Class), PartRouteClasses)
 		}
 	}
 	return ""
@@ -160,7 +160,7 @@ func partRoutePriorText(name string, review []byte) (sha, why string) {
 	outside, below := partRouteOutside(review), partRouteBelow(review)
 	for _, lines := range [][]string{outside, below} {
 		if run := partRouteReplay(lines); run != "" {
-			return "", fmt.Sprintf("%s carries '%s', a hand-over replay whose result is not RED; a failed replay is re-validated in full", name, run)
+			return "", fmt.Sprintf("%s carries '%s', a hand-over replay whose result is not RED; a failed replay is re-validated in full", name, base.ShownLine(run))
 		}
 	}
 	for _, l := range below {
@@ -203,7 +203,7 @@ func partRouteReviewed(name string, outside []string) (sha, fault string) {
 	}
 	sha = strings.Join(all, "\n") // an empty value beside the sha stays in, and is not hex
 	if !partDiffHex(sha) {
-		return "", fmt.Sprintf("the prior reviewed-sha '%s' is not a hex object name", sha)
+		return "", fmt.Sprintf("the prior reviewed-sha '%s' is not a hex object name", base.ShownName(sha))
 	}
 	if len(sha) < 7 {
 		return "", fmt.Sprintf("the prior reviewed-sha '%s' is too short to resolve", sha)

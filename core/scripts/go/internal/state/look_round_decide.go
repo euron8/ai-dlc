@@ -137,12 +137,12 @@ func (d *lookRoundRows) lookRoundEntries(prefix string, files []round.LookFile, 
 		byPart[e.Part][word]++
 		file := base.ShownName(prefix + e.File)
 		at := fmt.Sprintf("%s:%d", file, e.Line)
-		about := " part=" + base.ShownName(e.Part) + " " + e.Heading
+		about := " part=" + base.ShownName(e.Part) + " " + round.JoinEntryShown(e.Heading)
 		if e.Source != "" {
-			about += " source=" + lookCut(e.Source, 60)
+			about += " source=" + base.ShownLine(lookCut(e.Source, 60))
 		}
 		if len(e.Closes) > 0 {
-			about += " closes=" + e.Closes[0]
+			about += " closes=" + base.ShownLine(e.Closes[0])
 		}
 		switch {
 		case e.Escalated():

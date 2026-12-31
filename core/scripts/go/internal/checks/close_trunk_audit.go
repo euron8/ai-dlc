@@ -125,7 +125,7 @@ func closeTrunkAuditWith(w base.World, args []string, calls closeTrunkCalls) bas
 			}
 			break
 		}
-		say("exit     : %s -- %s; re-auditing from it", failed, ans.First)
+		say("exit     : %s -- %s; re-auditing from it", failed, base.ShownLine(ans.First))
 		by, genesis = ans.First, []string{failed}
 	}
 

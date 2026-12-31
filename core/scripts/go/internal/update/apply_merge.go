@@ -22,7 +22,7 @@ func ApplyReadoptMerge(w base.World, r ApplyRequest, override string) (ApplyMerg
 	refused := func(outcome string, lines []string) (ApplyMerge, error) {
 		m := ApplyMerge{Outcome: outcome}
 		for _, l := range lines {
-			m.Rows = append(m.Rows, ApplyRow{Kind: ApplyDecide, Code: "override-readopt", Subject: base.ShownName(o.Rel), Detail: base.TrimSpaceC(l)})
+			m.Rows = append(m.Rows, ApplyRow{Kind: ApplyDecide, Code: "override-readopt", Subject: base.ShownName(o.Rel), Detail: base.ShownName(base.TrimSpaceC(l))})
 		}
 		return m, nil
 	}

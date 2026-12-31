@@ -157,6 +157,13 @@ func TestCloseTrunkAuditEscalations(t *testing.T) {
 	if res.Values["authorized_by"] != "## HB-1" || res.Values["outcome"] != closeTrunkPass || res.Values["unjudged"] != "3" || genesis[0] != closeTrunkShaA {
 		t.Errorf("%+v %q", res.Values, genesis)
 	}
+	if !strings.Contains(string(res.Printed), " -- ## HB-1; re-auditing from it\n") {
+		t.Errorf("%s", res.Printed)
+	}
+	ans = closeEscAnswer{Accepted: true, First: "## HB\u20281"}
+	if res = run("authorized under a heading that ends a line", 0, 2, 1); !strings.Contains(string(res.Printed), ` -- "## HB\u20281"; re-auditing from it`) || res.Values["authorized_by"] != ans.First {
+		t.Errorf("%+v %s", res.Values, res.Printed)
+	}
 	ans = closeEscAnswer{Exit: 1, Lines: []string{"DP-1 is open"}}
 	if res = run("refused", 1, 1, 1); !strings.Contains(string(res.Printed), "DP-1 is open") || res.Values["outcome"] != closeTrunkFindings {
 		t.Errorf("%s", res.Printed)

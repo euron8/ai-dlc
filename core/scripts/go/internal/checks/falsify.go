@@ -158,7 +158,7 @@ func (r *falsifyRun) story(story string) {
 
 		if r.list {
 			if dto := read["defers_to"]; dto.has {
-				fmt.Fprintf(w.Stdout, "%s\t%s\t%s\n", shown, b.ID, FalsifyClean(dto.first))
+				fmt.Fprintf(w.Stdout, "%s\t%s\t%s\n", shown, b.ID, base.ShownLine(FalsifyClean(dto.first)))
 				r.deferIDs = append(r.deferIDs, b.ID)
 			}
 			continue
@@ -174,10 +174,10 @@ func (r *falsifyRun) story(story string) {
 				continue
 			}
 			if waived {
-				fmt.Fprintf(w.Stdout, "  waiver  %s %s '%s' — %s\n", shown, b.ID, term, read["falsifiability_waiver"].first)
+				fmt.Fprintf(w.Stdout, "  waiver  %s %s '%s' — %s\n", shown, b.ID, term, base.ShownLine(read["falsifiability_waiver"].first))
 				r.waivers++
 			} else {
-				r.fail("FAIL: %s %s states its predicate with '%s', which names no bounded set — no run of this AC can come back red, so a gate reading it records PASS for a verification never performed. Replace the term with the enumerated members, their count, and an EQUALS assertion against the observed set; or add 'falsifiability_waiver: <what is unbounded, and why>' inside this AC. Line: %s", shown, b.ID, term, falsifyExcerpt(line))
+				r.fail("FAIL: %s %s states its predicate with '%s', which names no bounded set — no run of this AC can come back red, so a gate reading it records PASS for a verification never performed. Replace the term with the enumerated members, their count, and an EQUALS assertion against the observed set; or add 'falsifiability_waiver: <what is unbounded, and why>' inside this AC. Line: %s", shown, b.ID, term, base.ShownLine(falsifyExcerpt(line)))
 			}
 			break
 		}
@@ -225,14 +225,14 @@ func (r *falsifyRun) story(story string) {
 			if FalsifyCarryOverOK(FalsifyClean(dto.first)) {
 				deferred = true
 			} else {
-				r.fail("REFUSED defers-to-malformed %s %s — 'defers_to: %s' is not a carry-over id CO-S<sprint>-<descriptor>. A free-text deferral is an exemption anyone can write.", shown, b.ID, dto.first)
+				r.fail("REFUSED defers-to-malformed %s %s — 'defers_to: %s' is not a carry-over id CO-S<sprint>-<descriptor>. A free-text deferral is an exemption anyone can write.", shown, b.ID, base.ShownLine(dto.first))
 			}
 		}
 		if rnb := read["run_not_before"]; rnb.has {
 			if v := FalsifyClean(rnb.first); record.SprintTimeOK(v) {
 				r.windows = append(r.windows, FalsifyWindow{Story: story, AC: b.ID, NotBefore: v, Deferred: deferred})
 			} else {
-				r.fail("REFUSED run-window-malformed %s %s — 'run_not_before: %s' is not YYYY-MM-DDTHH:MM:SSZ (UTC, Z suffix, in-range fields).", shown, b.ID, rnb.first)
+				r.fail("REFUSED run-window-malformed %s %s — 'run_not_before: %s' is not YYYY-MM-DDTHH:MM:SSZ (UTC, Z suffix, in-range fields).", shown, b.ID, base.ShownLine(rnb.first))
 			}
 		}
 	}

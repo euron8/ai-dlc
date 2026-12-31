@@ -99,10 +99,10 @@ func CloseTrunkCommits(w base.World, args []string) base.Result {
 		return worklist("%s declares 'none', so this project recognises no trunk classes yet and the audit has nothing to resolve commits against. That is a complete answer and it is not a clean trunk: declare the classes to start auditing.", shown)
 	}
 	for _, e := range tax.Errs {
-		fmt.Fprintf(w.Stderr, "ERROR  %s: %s\n", shown, e)
+		fmt.Fprintf(w.Stderr, "ERROR  %s: %s\n", shown, base.ShownLine(e))
 	}
 	for _, u := range tax.Unusable {
-		fmt.Fprintf(w.Stderr, "audit-trunk: %s: %s\n", shown, u)
+		fmt.Fprintf(w.Stderr, "audit-trunk: %s: %s\n", shown, base.ShownLine(u))
 	}
 	if len(tax.Errs) > 0 {
 		fmt.Fprintf(w.Stderr, "AUDIT-TRUNK: declared=%d decl_errors=%d -- the taxonomy is malformed, so NOTHING was audited. A malformed taxonomy is not an empty one.\n", len(tax.Classes), len(tax.Errs))

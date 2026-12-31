@@ -215,32 +215,32 @@ func shcmdCommitReason(l shcmdCommitLive) string {
 		} else if o.name != "" && dispatched[o.name] == 1 && anyRow[o.name] == 1 {
 			key = o.name
 		}
-		who := "`" + o.id + "` -- " + shcmdCommitOr(o.name, "<no ledger row>") + " | " + shcmdCommitOr(o.role, "<no role>")
+		who := "`" + base.ShownName(o.id) + "` -- " + shcmdCommitOr(base.ShownName(o.name), "<no ledger row>") + " | " + shcmdCommitOr(base.ShownName(o.role), "<no role>")
 		op := shcmdCommitRowAdd
 		switch {
 		case key != "" && inFlight[key] == 1:
 			joined[key] = true
 			n--
-			fmt.Fprintf(&live, "\n  - %s: its In-Flight row `%s` reads %s and does not carry the dispatch's id", who, key, record.InflightToken)
+			fmt.Fprintf(&live, "\n  - %s: its In-Flight row `%s` reads %s and does not carry the dispatch's id", who, base.ShownName(key), record.InflightToken)
 			op = shcmdCommitRowReplace + " " + shcmdCommitArg(key)
 		case key != "":
-			fmt.Fprintf(&live, "\n  - %s (dispatched; its In-Flight row `%s` does not carry the dispatch's id, so that row does not clear it; no stop record, no completed notification)", who, key)
+			fmt.Fprintf(&live, "\n  - %s (dispatched; its In-Flight row `%s` does not carry the dispatch's id, so that row does not clear it; no stop record, no completed notification)", who, base.ShownName(key))
 			op = shcmdCommitRowReplace + " " + shcmdCommitArg(key)
 		default:
 			ambiguous = ambiguous || o.name != "" && inFlight[o.name] > 0
 			fmt.Fprintf(&live, "\n  - %s (dispatched; no In-Flight row carries its id, no stop record, no completed notification)", who)
 		}
 		fmt.Fprintf(&clear, "\n  - `%s`: `%s%s %s` once it has delivered; to stop it, TaskStop, then the same with `%s` in place of `%s`.",
-			o.id, update, op, shcmdCommitNewRow(l.Table.Header, o, record.SnapshotStatusDelivered), record.SnapshotStatusStopped, record.SnapshotStatusDelivered)
+			base.ShownName(o.id), update, op, shcmdCommitNewRow(l.Table.Header, o, record.SnapshotStatusDelivered), record.SnapshotStatusStopped, record.SnapshotStatusDelivered)
 	}
 	for _, r := range rows {
 		if joined[r.first] {
 			continue
 		}
-		fmt.Fprintf(&live, "\n  - %s (In-Flight row reads %s)", r.cells, record.InflightToken)
+		fmt.Fprintf(&live, "\n  - %s (In-Flight row reads %s)", base.ShownLine(r.cells), record.InflightToken)
 		set := update + shcmdCommitRowStatus + " " + shcmdCommitArg(r.first) + " "
 		fmt.Fprintf(&clear, "\n  - `%s`: `%s%s` once it has delivered; to stop it, TaskStop, then `%s%s`.",
-			r.first, set, record.SnapshotStatusDelivered, set, record.SnapshotStatusStopped)
+			base.ShownName(r.first), set, record.SnapshotStatusDelivered, set, record.SnapshotStatusStopped)
 	}
 	if ambiguous {
 		live.WriteString("\nA dispatch above shares its ledger name with more than one In-Flight row or dispatch, so it is not paired with a row and may be counted twice.")

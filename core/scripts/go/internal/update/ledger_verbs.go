@@ -90,7 +90,7 @@ func ledgerReverifyRun(w base.World, args []string) base.Result {
 		})
 	}
 	for _, r := range rows {
-		fmt.Fprintf(w.Stdout, "%s\t%s\t%s\n", r.Status, r.Entry, r.Detail)
+		fmt.Fprintf(w.Stdout, "%s\t%s\t%s\n", r.Status, base.ShownName(r.Entry), base.ShownName(r.Detail))
 	}
 	if err != nil {
 		fmt.Fprintf(w.Stderr, "%s: %v\n", LedgerReverifyVerb, err)
@@ -121,7 +121,7 @@ func ledgerDrainRun(w base.World, args []string) base.Result {
 		fmt.Fprintf(w.Stderr, "%s: note: %s\n", LedgerDrainVerb, n)
 	}
 	for _, b := range rows {
-		fmt.Fprintf(w.Stdout, "%s\t%s\t%d\t%s\t%s\n", b.Status, b.Path, b.Index, b.Digest, b.Heading)
+		fmt.Fprintf(w.Stdout, "%s\t%s\t%d\t%s\t%s\n", b.Status, b.Path, b.Index, b.Digest, base.ShownLine(b.Heading))
 	}
 	if len(rows) == 0 {
 		return base.Result{Status: "SKIP", Reason: "empty"}

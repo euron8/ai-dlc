@@ -90,6 +90,7 @@ func TestPartShownRefusals(t *testing.T) {
 	for _, n := range []string{"evidence", "fail", "none"} {
 		put(to+"/"+odd+"/"+n+".md", evidence)
 	}
+	put(to+"/"+odd+"/blanksha.md", strings.ReplaceAll(partDiffPriors["blanksha"], "@big@", r.refs["big"]))
 	put(to+"/"+odd+"/gone/evidence.md", strings.ReplaceAll(partDiffPriors["evidence"], "@big@", none))
 	outside, plain := filepath.Dir(to)+"/n\u2028.md", filepath.Dir(to)+"/d\u2028"
 	put(outside, evidence)
@@ -132,6 +133,8 @@ func TestPartShownRefusals(t *testing.T) {
 		{"a prior in no known tree", diff(failing("--show-toplevel"), PartDiffOptions{NarrowFrom: odd + "/evidence.md"}), "that holds --narrow-from " + strconv.Quote(to+"/"+odd+"/evidence.md")},
 		{"a prior outside git", diff(w, PartDiffOptions{NarrowFrom: outside}), "file " + strconv.Quote(outside) + " is not inside"},
 		{"a prior that does not narrow", diff(w, PartDiffOptions{NarrowFrom: odd + "/evidence.md"}), "--narrow-from " + strconv.Quote(odd+"/evidence.md") + " does not narrow"},
+		{"a prior whose reviewed-sha holds a line feed", diff(w, PartDiffOptions{NarrowFrom: odd + "/blanksha.md"}),
+			"does not narrow (--narrow answered 'FULL: the prior reviewed-sha '" + strconv.Quote("\n"+big) + "' is not a hex object name'); run the full re-review partition"},
 		{"no worktree", diff(w, PartDiffOptions{Worktree: missing}), "no worktree directory at " + strconv.Quote(missing)},
 		{"a worktree that is a file", diff(w, PartDiffOptions{Worktree: to + "/base.txt"}), "no worktree directory at " + strconv.Quote(to+"/base.txt")},
 		{"a worktree outside git", diff(w, PartDiffOptions{Worktree: plain}), strconv.Quote(plain) + " is not inside a git repository"},
@@ -304,4 +307,43 @@ func TestPartShownPassedErrors(t *testing.T) {
 func failAtBoth(w base.World, a, b string) base.World {
 	f, _ := failAt(w, func(q string) bool { return strings.Contains(q, a) && strings.Contains(q, b) }, 1, false)
 	return f
+}
+
+// A finding's text, a replay line, a reviewed-sha value and a section's heading are quoted when they would end the line.
+func TestPartDocumentTextShown(t *testing.T) {
+	route := func(class, carry, files string) string {
+		return partRouteClassFault([]partRouteFinding{{class, carry, files}})
+	}
+	narrow := func(class, carry, files string) string {
+		return partRouteNarrowFault([]partRouteFinding{{class, carry, files}})
+	}
+	prior := func(text string) string { _, why := partRoutePriorText("p", []byte(text)); return why }
+	serial := func(heading string) string {
+		return partSubjNumber([]record.PartSubjectRow{{Stem: "prd", Heading: heading, First: 1, Last: 2}})
+	}
+	const odd, held = "F\u2028", `'"F\u2028"'`
+	for _, c := range []struct{ name, said, want string }{
+		{"in doubt", route("?", odd, "a"), "the class of the prior finding " + held + " could not be decided"},
+		{"in doubt, plain", route("?", "F-1", "a"), "the class of the prior finding 'F-1' could not be decided"},
+		{"no class", route("-", odd, "a"), "the prior finding " + held + " carries no Class line"},
+		{"no class, plain", route("-", "F-1", "a"), "the prior finding 'F-1' carries no Class line"},
+		{"another class", route("X\x1b", odd, "a"), "the prior finding " + held + ` is Class "X\x1b", not one of ` + PartRouteClasses},
+		{"another class, plain", route("X", "F-1", "a"), "the prior finding 'F-1' is Class X, not one of " + PartRouteClasses},
+		{"no files", narrow("CODE", odd, "-"), "the prior CODE finding " + held + " carries no Files: line"},
+		{"no files, plain", narrow("CODE", "F-1", "-"), "the prior CODE finding 'F-1' carries no Files: line"},
+		{"unclassed", narrow("-", odd, "a"), "the prior finding " + held + " is unclassed"},
+		{"unclassed, plain", narrow("-", "F-1", "a"), "the prior finding 'F-1' is unclassed"},
+		{"no class to narrow by", narrow("X\x1b", odd, "a"), "the prior finding " + held + ` is Class "X\x1b", not one of CODE TEST`},
+		{"no class to narrow by, plain", narrow("X", "F-1", "a"), "the prior finding 'F-1' is Class X, not one of CODE TEST"},
+		{"a replay", prior("handover-run: a\u2028b c GREEN\n"), `p carries '"handover-run: a\u2028b c GREEN"', a hand-over replay`},
+		{"a replay with a tab", prior("handover-run: a\tb GREEN\n"), "p carries 'handover-run: a\tb GREEN', a hand-over replay"},
+		{"a sha beside an empty one", prior("reviewed-sha:\nreviewed-sha: abcdef0\n"), `the prior reviewed-sha '"\nabcdef0"' is not a hex object name`},
+		{"a sha, plain", prior("reviewed-sha: zz\n"), "the prior reviewed-sha 'zz' is not a hex object name"},
+		{"one part", serial("## A\u2028b"), `the subject maps to one part (prd "## A\u2028b", lines 1-2)`},
+		{"one part, a tab", serial("## A\tb"), "the subject maps to one part (prd ## A\tb, lines 1-2)"},
+	} {
+		if !strings.HasPrefix(c.said, c.want) {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, c.said, c.want)
+		}
+	}
 }

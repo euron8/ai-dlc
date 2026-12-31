@@ -18,6 +18,15 @@ func ShownName(name string) string {
 	return name
 }
 
+// ShownLine is a line of a document as a program prints it: as ShownName gives it, but a tab alone changes
+// nothing, for it ends no line.
+func ShownLine(text string) string {
+	if plain := strings.ReplaceAll(text, "\t", " "); ShownName(plain) == plain {
+		return text
+	}
+	return ShownName(text)
+}
+
 var lineEnds = strings.NewReplacer("\n", `\n`, "\r", `\r`, "\v", `\v`, "\f", `\f`,
 	"\u0085", `\u0085`, "\u2028", `\u2028`, "\u2029", `\u2029`)
 

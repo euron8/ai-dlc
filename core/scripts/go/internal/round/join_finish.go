@@ -531,11 +531,7 @@ func (r *joinRound) lanes(wr joinWrOut, rep joinContractReport, routed bool, rou
 	for _, c := range wr.Cites {
 		in.Parts = append(in.Parts, joinLanePart{Part: c.Part, Tokens: c.Tokens})
 	}
-	for _, l := range rep.Escalated {
-		if joinHasPrefix(l, "ESCALATED: ") {
-			in.Escalated = append(in.Escalated, l[len("ESCALATED: "):])
-		}
-	}
+	in.Escalated = rep.Open
 	// The record is written: what cannot be read from here on is one unassessed item of the lanes, and the join
 	// still files its plan.
 	unread := func(p string, err error) joinLaneOut {

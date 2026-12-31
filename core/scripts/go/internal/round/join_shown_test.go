@@ -62,3 +62,23 @@ func TestJoinGapOddOtherVerbs(t *testing.T) {
 		}
 	}
 }
+
+// A heading in a GAPFILL: line and the headings and texts of a REPLACED row are quoted when they would end the line.
+func TestJoinDocumentTextShown(t *testing.T) {
+	for heading, want := range map[string]string{
+		"A\u2028b": ` -- lands in a.md under '"A\u2028b"', which cites D-1`,
+		"A\x1bb":   ` -- lands in a.md under '"A\x1bb"', which cites D-1`,
+		"A b":      " -- lands in a.md under 'A b', which cites D-1",
+	} {
+		if got := joinGapLands("a.md", heading, "D-1"); got != want {
+			t.Errorf("%q:\n got %q\nwant %q", heading, got, want)
+		}
+	}
+	lines := joinWlPrint(JoinWorklistResult{Replaced: []JoinWorklistReplaced{{File: "a.md", OldFirst: 1, OldLast: 1, NewFirst: 1, NewLast: 1,
+		Entries: []JoinWorklistEntry{{"s\x1b.md", "F\u2028"}, {"s.md", "F\tb"}, {"s.md", "F-1"}},
+		Texts:   []JoinWorklistText{{Text: "x\x1by"}, {Text: "x\ty"}, {Text: "x y"}}}}})
+	want := []string{"REPLACED a.md:1-1 -> 1-1  entries: \"s\\x1b.md\"#\"F\\u2028\"; s.md#F\tb; s.md#F-1", `  text: "x\x1by"`, "  text: x\ty", "  text: x y"}
+	if got := strings.Join(lines[:len(lines)-1], "\n"); got != strings.Join(want, "\n") {
+		t.Errorf("\n got %q\nwant %q", got, strings.Join(want, "\n"))
+	}
+}

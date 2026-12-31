@@ -188,7 +188,7 @@ func (r *scopeRun) decided() (base.Result, bool) {
 	sprint := ScopeField(r.text, scopeSprintField)
 	ask, _ := CoverageCite(ScopeField(r.text, coverageCiteField))
 	if !scopeDecisionRe.MatchString(r.cite) || !scopeDigitsRe.MatchString(sprint) || ask == "" || strings.HasPrefix(ask, "--") {
-		return r.refused("scope_confirmed is 'timed', which needs scope_confirmed_cite: DP-<s>-<n>, an integer sprint_id and a user_request_cite; read '%s', '%s' and '%s'.", r.cite, sprint, ask), false
+		return r.refused("scope_confirmed is 'timed', which needs scope_confirmed_cite: DP-<s>-<n>, an integer sprint_id and a user_request_cite; read '%s', '%s' and '%s'.", base.ShownLine(r.cite), base.ShownLine(sprint), base.ShownLine(ask)), false
 	}
 	args := []string{r.cite, "--release", "Confirm", "scope", "S" + sprint, ask}
 	for _, id := range ScopeAlso(r.text) {
@@ -210,6 +210,7 @@ func (r *scopeRun) decided() (base.Result, bool) {
 	quiet.Stdout, quiet.Stderr = &out, &out
 	res := scopeVerify(quiet, args)
 	first, _, _ := strings.Cut(out.String(), "\n")
+	first = base.ShownLine(first)
 
 	when, after := "", ""
 	switch outcome := res.Values["outcome"]; {
@@ -248,7 +249,7 @@ func (r *scopeRun) confirmed() (base.Result, bool) {
 	case "":
 		return r.refused("the routing record carries no 'scope_confirmed' field, and the operator's answers are recorded (%d of them): the pause at which the operator confirms the scope did not happen. A sprint may not plan against a scope no operator saw.", n), false
 	default:
-		return r.refused("scope_confirmed is '%s', which is not one of confirmed|corrected|timed. There is no value for 'does not apply': every sprint resolves a scope.", r.value), false
+		return r.refused("scope_confirmed is '%s', which is not one of confirmed|corrected|timed. There is no value for 'does not apply': every sprint resolves a scope.", base.ShownLine(r.value)), false
 	}
 	r.cite, _ = CoverageCite(r.cite)
 	switch {
@@ -261,7 +262,7 @@ func (r *scopeRun) confirmed() (base.Result, bool) {
 		r.say("      Honest gap: the operator dismissed the prompt and the lead said so.")
 		return base.Result{}, true
 	case !scopeHexRe.MatchString(r.cite):
-		return r.refused("scope_confirmed_cite '%s' is not a hex SHA256 and is not 'none'.", r.cite), false
+		return r.refused("scope_confirmed_cite '%s' is not a hex SHA256 and is not 'none'.", base.ShownLine(r.cite)), false
 	}
 	e, found, malformed := ScopeCited(r.found, r.cite)
 	switch {
@@ -293,7 +294,7 @@ func (r *scopeRun) deferred() (res base.Result, list string) {
 		return ok, ""
 	}
 	if !readable {
-		return r.refused("scope_deferred_items is '%s': neither 'none' nor a bracketed list on one line such as [CO-S315-X, CO-S315-Y].", value), ""
+		return r.refused("scope_deferred_items is '%s': neither 'none' nor a bracketed list on one line such as [CO-S315-X, CO-S315-Y].", base.ShownLine(value)), ""
 	}
 	// Both files are read before any id is looked up: one that cannot be read answers for no id.
 	i := strings.LastIndexByte(r.backlog, '/')
@@ -312,7 +313,7 @@ func (r *scopeRun) deferred() (res base.Result, list string) {
 	items := ScopeListed(list)
 	for _, id := range items {
 		if !ScopeItemOK(id) {
-			r.fail("scope_deferred_items holds '%s', which is no carry-over id: ids are CO-S<N>-<DESCRIPTOR>.", id)
+			r.fail("scope_deferred_items holds '%s', which is no carry-over id: ids are CO-S<N>-<DESCRIPTOR>.", base.ShownLine(id))
 			bad = true
 			continue
 		}
@@ -421,14 +422,14 @@ func (r *scopeRun) locked(list string) base.Result {
 		}
 	}
 	if !asked {
-		r.say("SKIP  locked-scope ask leg: %s (cite '%s', requests %s), so ids the operator's ask named are NOT joined; only CO-S<sprint_id>- ids are.", why, ask, base.ShownName(r.requests))
+		r.say("SKIP  locked-scope ask leg: %s (cite '%s', requests %s), so ids the operator's ask named are NOT joined; only CO-S<sprint_id>- ids are.", why, base.ShownLine(ask), base.ShownName(r.requests))
 	}
 	if l.Sprint == "" {
 		r.say("SKIP  locked-scope sprint leg: the snapshot carries no integer sprint_id, so CO-S<N>- ids are NOT joined.")
 	}
 	hits, n := ScopeDeferrals(doc, l)
 	for _, h := range hits {
-		r.fail("a live DEFERRAL_REQUEST defers an item the operator confirmed:\n      entry: %s\n      locked id(s): %s\n      A confirmed item is never deferred by the lead. Put the deferral to the operator and record the answer on this entry.", h.Entry, strings.Join(h.IDs, " "))
+		r.fail("a live DEFERRAL_REQUEST defers an item the operator confirmed:\n      entry: %s\n      locked id(s): %s\n      A confirmed item is never deferred by the lead. Put the deferral to the operator and record the answer on this entry.", base.ShownLine(h.Entry), strings.Join(h.IDs, " "))
 	}
 	from := r.at
 	if from == "" {

@@ -455,9 +455,9 @@ func Check(w base.World, args []string) base.Result {
 		case KindSuperseded:
 			fmt.Fprintf(w.Stderr, "SUPERSEDED: %s:%d by %s:%d\n", base.ShownName(d.Path), d.Line, base.ShownName(d.Path), d.By)
 		case KindLineShift:
-			fmt.Fprintf(w.Stderr, "LINE-SHIFT: %s:%d only the line numbers moved, and the pull recorded that shift: $ %s\n", base.ShownName(d.Path), d.Line, d.Command)
+			fmt.Fprintf(w.Stderr, "LINE-SHIFT: %s:%d only the line numbers moved, and the pull recorded that shift: $ %s\n", base.ShownName(d.Path), d.Line, base.ShownLine(d.Command))
 		case KindUnrun:
-			fmt.Fprintf(w.Stderr, "UNRUN: %s:%d did not run to completion (%s), so it has no verdict: $ %s\n", base.ShownName(d.Path), d.Line, d.Why, d.Command)
+			fmt.Fprintf(w.Stderr, "UNRUN: %s:%d did not run to completion (%s), so it has no verdict: $ %s\n", base.ShownName(d.Path), d.Line, d.Why, base.ShownLine(d.Command))
 		}
 	}
 	// Unrun outranks every verdict: a run in which any derivation did not execute has not measured the

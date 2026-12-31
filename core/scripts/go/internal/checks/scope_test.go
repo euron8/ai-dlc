@@ -830,10 +830,11 @@ func TestScopeTimed(t *testing.T) {
 	was := scopeVerify
 	t.Cleanup(func() { scopeVerify = was })
 	var asked []string
+	line := "TIMED-X the decision's own line"
 	says := func(exit int, values map[string]string) {
 		scopeVerify = func(w base.World, args []string) base.Result {
 			asked = args
-			w.Stdout.Write([]byte("TIMED-X the decision's own line\nmore\n"))
+			w.Stdout.Write([]byte(line + "\nmore\n"))
 			return base.Result{Exit: exit, Values: values}
 		}
 	}
@@ -864,6 +865,25 @@ func TestScopeTimed(t *testing.T) {
 		x.want(r.name, r.want, r.outcome, r.cause, r.text)
 		if r.want == 0 && strings.Contains(x.said, "\nmore\n") {
 			t.Errorf("%s: the decision's own lines were printed", r.name)
+		}
+	}
+
+	// The first of those lines is quoted when it would end this check's own.
+	for text, want := range map[string]string{"TIMED-X a\u2028b": `"TIMED-X a\u2028b"`, "TIMED-X a\tb": "TIMED-X a\tb"} {
+		line = text
+		for _, r := range []struct {
+			exit, want     int
+			outcome, cause string
+			word, says     string
+		}{
+			{0, 0, ScopeConfirmed, "", record.DecReleased, "released this scope (" + want + ")."},
+			{1, 1, ScopeRefused, "", record.DecRefused, "does not release this sprint's scope: " + want + "\n"},
+			{2, 1, ScopePending, ScopeUnverifiable, record.DecUnverifiable, "could not be verified here: " + want + "\n"},
+		} {
+			x := scopeNew(t)
+			x.record("scope_confirmed: timed", "scope_confirmed_cite: DP-7-1", none)
+			says(r.exit, map[string]string{"outcome": r.word, "shown": "2026-02-01T00:00:00Z"})
+			x.want(text+", "+r.word, r.want, r.outcome, r.cause, r.says)
 		}
 	}
 

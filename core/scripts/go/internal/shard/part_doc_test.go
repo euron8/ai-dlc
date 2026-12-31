@@ -538,6 +538,11 @@ func TestPartDirSubjectMap(t *testing.T) {
 	if m := open("1"); m.Answer != "unread" || !strings.Contains(m.Reason, "there is nothing to review") || m.Base != commit || len(m.Files) != 2 {
 		t.Errorf("%+v", m)
 	}
+	// A heading that would end a line stands quoted in the reason, as the record gives it back.
+	partDocWrite(t, w.Root+"/"+m.Files[1].Path, strings.Replace(partDocText(t, "testdata/part_subject/two/prd.base.txt"), "## Part E\n", "## Part E\u2028d\n", 1))
+	if m := open("1"); m.Answer != "serial" || !strings.HasPrefix(m.Reason, `the subject maps to one part (prd "## Part E\u2028d", lines `) {
+		t.Errorf("%+v", m)
+	}
 	partDocWrite(t, w.Root+"/"+record.OutputName+"/specs/s3/second/SPEC.md", "x\n")
 	if m := open("1"); m.Answer != "unread" || !strings.Contains(m.Reason, "matches 2 file(s)") {
 		t.Errorf("%+v", m)

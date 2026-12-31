@@ -98,3 +98,87 @@ func TestQuotedTextsStillCompare(t *testing.T) {
 		t.Errorf("a cause that names a path: %q", got)
 	}
 }
+
+// Text of a document that would end a line, or act on a terminal, is quoted where it is printed; other text, a tab
+// included, is printed as it is.
+func TestDocumentTextIsShownOnOneLine(t *testing.T) {
+	texts := []string{"a\u2028b", "a\x1bb", "a\tb", "a \"b\" c", "a\xffb"}
+	bars := "    | \"a\\u2028b\"\n    | \"a\\x1bb\"\n    | a\tb\n    | a \"b\" c\n    | \"a\\xffb\"\n"
+	o := applyReadopt{Name: "o.md", Rel: "o.md", Short: "abc", Override: applyOverride{BaseSHA: "x\u2028y"}}
+	stale, unadopted := o, o
+	stale.Stale, unadopted.Unadopted = texts, texts
+	_, checked := applyReadoptVerdict(stale)
+	_, taken := applyReadoptVerdict(unadopted)
+	inBody, inCore := []byte("## O\u2028ne\ntext\n### T\two\nmore\n"), []byte("was\n")
+	nested := applyReadopt{Override: applyOverride{Body: inBody}, Shadow: applyShadow{Anchors: []string{"O\u2028ne", "T\two"}},
+		AtBase: [][]byte{inCore, inCore}, AtTheirs: [][]byte{[]byte("now\n"), []byte("then\n")}}
+	_, _, shares := applyMergePlan(nested)
+	twin := nested
+	twin.Override.Body, twin.Shadow.Anchors = []byte("## One\ntext\n### T\u2028wo\nmore\n"), []string{"One", "T\u2028wo"}
+	_, _, sharesInner := applyMergePlan(twin)
+	none := nested
+	none.Override.Body = []byte("text\n")
+	_, _, absent := applyMergePlan(none)
+	broken := func(anchor string) string {
+		_, _, err := applyMergeBody([]byte("a\n"), []applyMergePart{{First: 1, Last: 1, Anchor: anchor}}, func(_, _, _ []byte) ([]byte, bool, error) {
+			return nil, false, errors.New("no merge")
+		})
+		return fmt.Sprint(err)
+	}
+	var moved strings.Builder
+	ledgerMovePrint(&moved, "v", "l", "a", LedgerMove{Outcome: LedgerMoved, Moved: []string{"PC-1 a\u2028b", "PC-2 a\tb"}, Stuck: []string{"PC-3 a\x1bb", "PC-4 a b"}})
+	for _, c := range []struct{ name, said, want string }{
+		{"lines core dropped", strings.Join(checked, "\n"), bars},
+		{"the base of lines core dropped", strings.Join(checked, "\n"), `copied from core@"x\u2028y" that core@abc no longer has`},
+		{"lines not taken", strings.Join(taken, "\n"), bars},
+		{"lines a stamp is refused for", strings.Join(applyStampRefusal(stale, "readopt", ""), "\n"), bars},
+		{"lines of the dossier", strings.Join(applyDossierList(texts, "why"), "\n"), bars},
+		{"no heading in the body", absent, "holds none of them, so no text can be placed: #\"O\\u2028ne\", #T\two"},
+		{"headings that share lines", shares, "#\"O\\u2028ne\" and #T\two share lines"},
+		{"the inner heading", sharesInner, `#One and #"T\u2028wo" share lines`},
+		{"a merge that failed", broken("O\u2028ne"), `#"O\u2028ne": no merge`},
+		{"a merge that failed, a tab", broken("O\tne"), "#O\tne: no merge"},
+		{"the titles that moved", moved.String(), "stay).\n  \"PC-1 a\\u2028b\"\n  PC-2 a\tb\n"},
+		{"the titles that cannot move", moved.String(), "\n  \"PC-3 a\\x1bb\"\n  PC-4 a b\n"},
+	} {
+		if !strings.Contains(c.said, c.want) {
+			t.Errorf("%s: %q does not hold %q", c.name, c.said, c.want)
+		}
+	}
+}
+
+// The rows of three ledger verbs quote a heading that would end the line; the reader of the blocks has made a tab in one a blank.
+func TestLedgerRowsShowAHeadingOnOneLine(t *testing.T) {
+	basetest.Beside(t)
+	w, ctl, refs := ledgerTestWorld(t)
+	put(t, w.Root, "blocks.md", "## O\u2028ne\nbody\n### T\two\nbody\n### Three\nbody\n")
+	put(t, w.Root, ledgerExtDir+"/x.md", "---\npush_candidate: true\n---\n## O\u2028ne\nbody\n### T\two\nbody\n### Three\nbody\n")
+	put(t, w.Root, LedgerFile, "## PC-S1-A\nverify: theirs_has core/none\u2028.sh \"x\"\n\n## O\u2028dd\nverify: manual\n\n## Plain one\nverify: manual\n")
+	for _, c := range []struct {
+		name string
+		run  func() base.Result
+		ends []string // of the lines printed
+	}{
+		{"the digests", func() base.Result { return ledgerDigestRun(w, []string{"blocks.md"}) }, []string{"\t\"## O\\u2028ne\"", "\t### T wo", "\t### Three"}},
+		{"the drain", func() base.Result { return ledgerDrainRun(w, []string{refs.Theirs, "--dist", refs.Dist}) }, []string{"\t\"## O\\u2028ne\"", "\t### T wo", "\t### Three"}},
+	} {
+		was := len(ctl.Stdout())
+		res := c.run()
+		lines := strings.Split(strings.TrimSuffix(ctl.Stdout()[was:], "\n"), "\n")
+		if res.Exit != 0 || len(lines) != len(c.ends) {
+			t.Errorf("%s: %+v %q %s", c.name, res, lines, ctl.Stderr())
+			continue
+		}
+		for i, end := range c.ends {
+			if !strings.HasSuffix(lines[i], end) {
+				t.Errorf("%s: %q does not end in %q", c.name, lines[i], end)
+			}
+		}
+	}
+	was := len(ctl.Stdout())
+	res := ledgerReverifyRun(w, []string{refs.Theirs, "--base", refs.Base, "--dist", refs.Dist})
+	said := ctl.Stdout()[was:]
+	if res.Exit != 0 || strings.Contains(said, "\u2028") || !strings.Contains(said, "\t\"O\\u2028dd\"\t") || !strings.Contains(said, "\tPlain one\t") || !strings.Contains(said, "\tPC-S1-A\t\"") {
+		t.Errorf("the re-verification: %+v %q %s", res, said, ctl.Stderr())
+	}
+}

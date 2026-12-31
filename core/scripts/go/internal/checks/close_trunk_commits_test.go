@@ -229,6 +229,17 @@ func TestCloseTrunkCommitsNothingAudited(t *testing.T) {
 	if res := r.want(2, "", "absent", seed); !strings.Contains(string(res.PrintedErr), `'\d'`) {
 		t.Errorf("%s", res.PrintedErr)
 	}
+	// A line of the class file that would end a line of the report is quoted; a tab in one stays.
+	for _, c := range []struct{ line, want string }{{"pa\u2028ths: .", `ERROR  classes.md: "unknown key 'pa\u2028ths'.`}, {"pa\tths: .", "ERROR  classes.md: unknown key 'pa\tths'."}} {
+		r.classes("class: a", c.line)
+		if res := r.want(1, closeTrunkBadTaxonomy, "absent", seed); !strings.Contains(string(res.PrintedErr), c.want) {
+			t.Errorf("no %q in %q", c.want, res.PrintedErr)
+		}
+	}
+	r.classes("class: a", "paths: \\d\u2028", "validator: none")
+	if res := r.want(2, "", "absent", seed); strings.Contains(string(res.PrintedErr), "\u2028") || !strings.Contains(string(res.PrintedErr), `'\\d\u2028'`) {
+		t.Errorf("%q", res.PrintedErr)
+	}
 	r.classes("class: a", "paths: .", "validator: none")
 	r.want(0, closeTrunkEmptyRange, "absent", "HEAD")
 	r.want(2, "", "absent")             // no genesis

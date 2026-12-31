@@ -83,9 +83,17 @@ func (s *lookEntryScan) start(part, heading string, line int) {
 	if s.keyed {
 		s.part(s.cur.Part)
 		if s.record && s.cur.Repaired() {
+			var names []joinEntryName
+			var places []int
+			for i, e := range s.out.Entries {
+				if e.Escalated() {
+					names, places = append(names, joinEntryName{e.Part, e.Heading}), append(places, i)
+				}
+			}
 			for _, c := range s.cur.Closes {
-				for i := range s.out.Entries {
-					if e := &s.out.Entries[i]; e.Escalated() && e.ClosedBy == 0 && e.Part+" "+e.Heading == c {
+				for _, n := range joinEntryMatch(names, c) {
+					// The filter stands after the match: an entry closed before still answers for its name, as in the join.
+					if e := &s.out.Entries[places[n]]; e.ClosedBy == 0 {
 						e.ClosedBy = s.cur.Line
 					}
 				}

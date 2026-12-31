@@ -38,7 +38,7 @@ func ledgerDigestRun(w base.World, args []string) base.Result {
 		fmt.Fprintf(w.Stderr, "%s: %s has text above its first heading, which is in no block\n", LedgerDigestVerb, shown)
 	}
 	for _, b := range blocks {
-		fmt.Fprintf(w.Stdout, "%d\t%s\t%s\n", b.Index, b.Digest, b.Heading)
+		fmt.Fprintf(w.Stdout, "%d\t%s\t%s\n", b.Index, b.Digest, base.ShownLine(b.Heading))
 	}
 	if len(blocks) == 0 {
 		return base.Result{Status: "SKIP", Reason: "empty"}

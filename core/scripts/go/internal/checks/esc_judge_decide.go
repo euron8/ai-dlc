@@ -223,7 +223,7 @@ func escAuthorized(recs []escRecord, where string, quoted bool, kind string, tar
 				return EscAnswer{Accepted: true, First: head, Lines: []string{
 					fmt.Sprintf("AUTHORIZED: timed decision %s, shown to the operator and not answered, releases %s %s", rec.Timed, kind, strings.Join(aim, " ")),
 					"  " + base.ShownName(t.Line),
-					"First: " + head,
+					"First: " + base.ShownLine(head),
 				}}, terminal, shaped, rec.Timed, notes
 			}
 			if t.Exit == 2 {
@@ -241,7 +241,7 @@ func escAuthorized(recs []escRecord, where string, quoted bool, kind string, tar
 	if shaped > 0 {
 		return EscAnswer{Accepted: true, First: first, Lines: []string{
 			fmt.Sprintf("AUTHORIZED: %d of %d RESOLVED or OVERRIDDEN entr(ies) in %s carry an operator authorization with the shape of a citation", shaped, terminal, where),
-			"First: " + first,
+			"First: " + base.ShownLine(first),
 		}}, terminal, shaped, "", notes
 	}
 	ans.Exit = 1

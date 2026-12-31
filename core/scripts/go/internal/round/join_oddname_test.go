@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -273,6 +274,118 @@ func TestJoinOddGapDocument(t *testing.T) {
 	for label, text := range map[string]string{"printed": out, "filed": string(plan)} {
 		if !strings.Contains(text, "GAPFILL: ") || !strings.Contains(text, want) || strings.Contains(text, "\u2028") {
 			t.Errorf("%s:\n%q", label, text)
+		}
+	}
+}
+
+// joinEscReadings is what the join's contract and a look answer for a record of these entries: the name of each open
+// escalation, of each closed one, and the refusals. A look answers for closes: lines alone.
+func joinEscReadings(t *testing.T, name, text string) joinContractReport {
+	t.Helper()
+	rep := joinContractTell(joinContractCheck([]joinFile{{Name: "r.md", Data: []byte(text)}}, true, JoinDispositionKey), true, func(string) string { return "" })
+	var closed []string
+	for _, e := range LookEntriesOf([]LookFile{{Name: "r.md", Data: []byte(text)}}, true).Entries {
+		if e.ClosedBy > 0 {
+			closed = append(closed, "ESCALATED-CLOSED: "+joinEntryName{e.Part, e.Heading}.shown())
+		}
+	}
+	if !slices.Equal(closed, rep.Closed) {
+		t.Errorf("%s: a look closes %q, the join %q", name, closed, rep.Closed)
+	}
+	return rep
+}
+
+// An escalation's heading is printed on one line, and the tail of that line closes and supersedes it and no other: also
+// beside a heading that is, as written, the quoted form of another.
+func TestJoinEscalatedShownAndLinked(t *testing.T) {
+	const (
+		esc     = "\n- disposition: escalated\n- edit: a.md:1\n"
+		odd     = "F-1 caf\xe9 \u2028x\ty" // the join reads the tab as a blank
+		oddTail = `r.md "F-1 caf\xe9 \u2028x y"`
+		literal = `"F-1 caf\xe9 \u2028x y"` // the printed form of odd, written as a heading
+		litTail = `r.md "\"F-1 caf\\xe9 \\u2028x y\""`
+		twice   = `"\"F-1 caf\\xe9 \\u2028x y\""` // and the printed form of that
+		twTail  = `r.md "\"\\\"F-1 caf\\\\xe9 \\\\u2028x y\\\"\""`
+	)
+	fix := func(link string) string {
+		return "### S-1 MAJOR z\n- disposition: repaired\n- edit: a.md:1\n- closes: " + link + "\n"
+	}
+	next := func(link string) string { return "### N-1 z" + esc + "- supersedes: " + link + "\n" }
+	head := func(hs ...string) (text string) {
+		for _, h := range hs {
+			text += "### " + h + esc
+		}
+		return text
+	}
+	for _, c := range []struct {
+		name  string
+		heads []string
+		link  string
+		hit   []string // the tails of the escalations the link names
+		miss  []string // and of the others
+	}{
+		{"the original bytes, the printed tail", []string{odd}, oddTail, []string{oddTail}, nil},
+		{"the original bytes, as they are read", []string{odd}, "r.md F-1 caf\xe9 \u2028x y", []string{oddTail}, nil},
+		{"an ordinary heading", []string{"F-2 MAJOR a \"b\" c", "F-3"}, "r.md F-2 MAJOR a \"b\" c", []string{"r.md F-2 MAJOR a \"b\" c"}, []string{"r.md F-3"}},
+		{"beside its literal", []string{odd, literal}, oddTail, []string{oddTail}, []string{litTail}},
+		{"beside its literal, the literal first", []string{literal, odd}, oddTail, []string{oddTail}, []string{litTail}},
+		{"the literal", []string{odd, literal}, litTail, []string{litTail}, []string{oddTail}},
+		{"the literal, the literal first", []string{literal, odd}, litTail, []string{litTail}, []string{oddTail}},
+		{"the literal alone, as it is read", []string{literal}, "r.md " + literal, []string{litTail}, nil},
+		{"quoted twice", []string{twice, literal, odd}, twTail, []string{twTail}, []string{litTail, oddTail}},
+		{"in quotes and nothing else", []string{`"F-4"`, "F-4"}, `r.md "F-4"`, []string{`r.md "F-4"`}, []string{"r.md F-4"}},
+		{"the same without quotes", []string{`"F-4"`, "F-4"}, "r.md F-4", []string{"r.md F-4"}, []string{`r.md "F-4"`}},
+		{"quoted, and no heading", []string{"F-1 x", "F-4"}, `r.md "F-1\u2028x"`, nil, []string{"r.md F-1 x", "r.md F-4"}},
+		{"in quotes, and no heading", []string{"F-4"}, `r.md "F-4"`, nil, []string{"r.md F-4"}},
+	} {
+		lines := func(word string, tails []string) (out []string) {
+			for _, s := range tails {
+				out = append(out, word+s)
+			}
+			return out
+		}
+		same := func(what string, got, want []string) {
+			t.Helper()
+			got, want = slices.Clone(got), slices.Clone(want)
+			slices.Sort(got)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("%s, %s:\n got %q\nwant %q", c.name, what, got, want)
+			}
+		}
+		rep := joinEscReadings(t, c.name, head(c.heads...)+fix(c.link))
+		same("closed", rep.Closed, lines("ESCALATED-CLOSED: ", c.hit))
+		same("left open", rep.Escalated, lines("ESCALATED: ", c.miss))
+
+		rep = joinEscReadings(t, c.name, head(c.heads...)+next(c.link))
+		same("superseded", rep.Superseded, lines("ESCALATED-SUPERSEDED: ", c.hit))
+		same("still counted", rep.Escalated, append(lines("ESCALATED: ", c.miss), "ESCALATED: r.md N-1 z"))
+		same("the chain", rep.Chains, lines("CHAIN: r.md N-1 z supersedes ", c.hit))
+		dangles := len(rep.Refusals) == 1 && strings.Contains(rep.Refusals[0], "'supersedes: "+c.link+"' names no earlier escalation")
+		if dangles != (c.hit == nil) || len(rep.Refusals) > 1 {
+			t.Errorf("%s: refusals %q", c.name, rep.Refusals)
+		}
+	}
+	// A chain with a closed and an open member names both as printed.
+	rep := joinEscReadings(t, "a chain left open", head(odd)+next(oddTail)+fix(oddTail))
+	if want := []string{"CHAIN: r.md N-1 z supersedes " + oddTail, "CHAIN-OPEN: closes: named " + oddTail + " and left r.md N-1 z open; one closes: line per chain member (team-roles/remediator.md)"}; !slices.Equal(rep.Chains, want) {
+		t.Errorf("chains:\n got %q\nwant %q", rep.Chains, want)
+	}
+	// A second closes: line for an entry closed before it closes no other: its name is still taken.
+	rep = joinEscReadings(t, "closed twice", head(odd, literal)+fix(oddTail)+fix(oddTail))
+	if !slices.Equal(rep.Closed, []string{"ESCALATED-CLOSED: " + oddTail}) {
+		t.Errorf("closed twice: %q", rep.Closed)
+	}
+}
+
+// The serial lanes find the files of an escalation by its heading as read, and print it as the ESCALATED: line does.
+func TestJoinLaneEscalatedShown(t *testing.T) {
+	for heading, want := range map[string]string{"F-1 \u2028x": `1.md "F-1 \u2028x"`, "F-1 x": "1.md F-1 x"} {
+		in := joinLaneTestRound([]string{"a"}, []string{"b"})
+		in.Escalations = []joinLaneEscalation{{"1.md " + heading, []string{joinLaneTestStory("a")}}}
+		in.Escalated = joinContractTell(joinContractRows{Rows: []joinContractRow{{Kind: joinContractOpen, Part: "1.md", Entry: heading}}}, true, nil).Open
+		if got := joinLaneReport(in).Lines; !slices.Contains(got, "LANE-ITEM: 1 ESCALATED: "+want) {
+			t.Errorf("%q: %q", heading, got)
 		}
 	}
 }

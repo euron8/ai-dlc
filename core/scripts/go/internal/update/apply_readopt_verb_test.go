@@ -21,7 +21,8 @@ func TestApplyReadoptVerbs(t *testing.T) {
 	)
 	w, _, r := classifyPairToChange(t, basetest.OnlyThisTest,
 		classifyFiles{core + "steps/a.md": "## One\n\n" + old + "\n", core + "steps/c.md": "## One rule\n\n" + old + "\n", core + "steps/b.md": "## Two\n\ntext\n", core + "s.md": "## Rule\n\n" + old + "\n"},
-		classifyFiles{core + "steps/a.md": "## One\n\n" + new + "\n", core + "steps/c.md": "## One rule\n\n" + new + "\n", core + "s.md": "## Rule\n\nREAD AND FOLLOW `rule-bodies/rule-7.md`\n"},
+		classifyFiles{core + "steps/a.md": "## One\n\n" + new + "\n", core + "steps/c.md": "## One rule\n\n" + new + "\n", core + "s.md": "## Rule\n\nREAD AND FOLLOW `rule-bodies/rule-7.md`\n",
+			core + "p.md": "## Ru\u2028le\n\nREAD AND FOLLOW `rule-bodies/rule-7.md`\n\n## A\tb\n\nREAD AND FOLLOW `rule-bodies/rule-7.md`\n"},
 		classifyFiles{".claude/x": ""})
 	short := strings.TrimSpace(git(t, w, r.Dist.Dir(), "rev-parse", "--short", r.Theirs))
 	git(t, w, w.Root, "commit", "-q", "--allow-empty", "-m", "project")
@@ -103,6 +104,13 @@ func TestApplyReadoptVerbs(t *testing.T) {
 		{"check, old text kept", "steps/a.md#One", old, "", "", applyReadoptStale, "STALE-CORE-TEXT"},
 		{"check, two files", "steps/a.md#One, steps/b.md#Two", new, "", "", applyReadoptUndecidable, "several core files (steps/a.md, steps/b.md)"},
 		{"check, heading not in core", "steps/a.md#Three", new, "", "", applyReadoptUndecidable, "#Three is no heading in core/skills/ai-dlc/steps/a.md at " + short},
+		{"check, a heading that ends a line, not in core", "steps/a.md#Thr\u2028ee", new, "", "", applyReadoptUndecidable, `#"Thr\u2028ee" is no heading in core/skills/ai-dlc/steps/a.md at ` + short},
+		{"check, a heading that holds an escape, not in core", "steps/a.md#Thr\x1bee", new, "", "", applyReadoptUndecidable, `#"Thr\x1bee" is no heading in `},
+		{"check, a heading with a tab, not in core", "steps/a.md#Thr\tee", new, "", "", applyReadoptUndecidable, "#Thr\tee is no heading in "},
+		{"check, a pointer under a heading that ends a line", "p.md#Ru\u2028le", new, "", "", applyReadoptStub, `#"Ru\u2028le" (p.md) at ` + short + " only points to rule-bodies/rule-7.md"},
+		{"check, a pointer under a heading with a tab", "p.md#A\tb", new, "", "", applyReadoptStub, "#A\tb (p.md) at " + short + " only points to rule-bodies/rule-7.md"},
+		{"check, a body sent to its own file, the heading ends a line", "rule-bodies/rule-7.md#Ru\u2028le", "READ AND FOLLOW `rule-bodies/rule-7.md`", "", "", applyReadoptStub, `#"Ru\u2028le" (rule-bodies/rule-7.md): the body sends its reader`},
+		{"check, a body sent to its own file", "rule-bodies/rule-7.md#Rule", "READ AND FOLLOW `rule-bodies/rule-7.md`", "", "", applyReadoptStub, "#Rule (rule-bodies/rule-7.md): the body sends its reader"},
 		{"check, a lost base", "steps/a.md#One", new, "", "", applyReadoptUndecidable, "Set `base_sha:` to the release commit"},
 		{"readopt, conflict marks", "steps/a.md#One", "<<<<<<< a\n" + new, "readopt", "", "refused", "line(s) 8"},
 		{"reaffirm, conflict marks", "steps/a.md#One", "<<<<<<< a\n" + new, "reaffirm", "it stands", "refused", "line(s) 8"},

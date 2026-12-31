@@ -104,7 +104,7 @@ func joinGapSection(data []byte, line, lo, hi int) (heading, token string, ok bo
 
 // joinGapLands is the suffix for an edit that was found.
 func joinGapLands(where, heading, token string) string {
-	s := " -- lands in " + where + " under '" + heading + "', which cites "
+	s := " -- lands in " + where + " under '" + base.ShownLine(heading) + "', which cites "
 	if token == "" {
 		return s + "no D-, LR- or LRC- decision"
 	}

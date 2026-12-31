@@ -14,7 +14,7 @@ import (
 func TestPullMergeStep(t *testing.T) {
 	basetest.Beside(t)
 	const core = "core/skills/ai-dlc/"
-	w, c, refs := classifyPairToChange(t, basetest.BetweenRuns, classifyFiles{core + "steps/a.md": applyMergeCore[0], core + "s.md": "## Rule\n\nREAD AND FOLLOW `rule-bodies/rule-7.md`\n"},
+	w, c, refs := classifyPairToChange(t, basetest.BetweenRuns, classifyFiles{core + "steps/a.md": applyMergeCore[0], core + "s.md": "## Rule\n\nREAD AND FOLLOW `rule-bodies/rule-7.md`\n\n## Ru\rle\n\nREAD AND FOLLOW `rule-bodies/rule-7.md`\n"},
 		classifyFiles{core + "steps/a.md": applyMergeCore[1]}, classifyFiles{"mine.md": "head\n", "pulled.md": "head\n", ".claude/x": ""})
 	from, err := refs.Dist.Commit(refs.Base)
 	must(t, err)
@@ -117,6 +117,10 @@ func TestPullMergeStep(t *testing.T) {
 		{"conflict", "steps/a.md#One", conflict, 1, "PENDING merge conflict", "DECIDE conflict-hunk " + applyMergeAt + " pending\n", true},
 		{"a pointer", "s.md#Rule", "x\n", 1, "PENDING merge pointer-stub", "only points to", false},
 		{"cannot be merged", "steps/a.md#Three", "x\n", 1, "REFUSED readopt-override rc=1", "#Three is no heading", false},
+		{"cannot be merged, a heading with a carriage return", "steps/a.md#Th\rree", "x\n", 1, "REFUSED readopt-override rc=1", `#"Th\rree" is no heading`, false},
+		{"cannot be merged, a heading with a tab", "steps/a.md#Th\tree", "x\n", 1, "REFUSED readopt-override rc=1", `"| #Th\tree is no heading in `, false},
+		{"a pointer under a heading with a tab", "s.md#Ru\tle", "x\n", 1, "PENDING merge pointer-stub", `#Ru\tle (s.md) at `, false},
+		{"a pointer under a heading with a carriage return", "s.md#Ru\rle", "x\n", 1, "PENDING merge pointer-stub", `#"Ru\rle" (s.md) at `, false},
 	} {
 		put(t, gitDir, "ai-dlc-pull/pull-writes", record)
 		must(t, os.RemoveAll(filepath.Join(gitDir, "ai-dlc-pull/pull-writes.rerecorded")))
