@@ -136,10 +136,10 @@ func pullSaidWrote(err error, wrote bool) error {
 func pullRowsKeep(r *pullRun, name string, rows []ApplyRow) (at string, err error) {
 	at = r.Dir + "/" + name
 	text, err := pullRowsText(rows)
-	if err == nil {
-		err = r.W.FS.WriteFile(at, []byte(text), 0o644)
-	}
 	if err != nil {
+		return at, fmt.Errorf("%s was not written, for a row of it is refused: %w", base.ShownName(at), err)
+	}
+	if err := r.W.FS.WriteFile(at, []byte(text), 0o644); err != nil {
 		return at, fmt.Errorf("%s could not be written: %w", base.ShownName(at), err)
 	}
 	return at, nil

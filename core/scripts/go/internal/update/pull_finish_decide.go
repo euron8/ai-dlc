@@ -40,7 +40,7 @@ func pullRowsText(rows []ApplyRow) (string, error) {
 	for _, r := range rows {
 		line, err := ApplyRowLine(r)
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("the row %q cannot be printed: %w", r.Code, err)
 		}
 		b.WriteString(line + "\n")
 	}

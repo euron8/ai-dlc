@@ -19,6 +19,21 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1570.0] - 2026-12-31
+
+### A one-story sprint's party round is named as the unsharded round (BL-1599, BL-1620)
+
+For a consumer's lead running a sprint whose `stories/` holds one story file; one step file, the backlog and this file change.
+
+- Section 2 of `steps/sprint-review.md` sent every sprint that owes the party round to `round merge map`, which refuses a stories directory holding fewer than two story files, so a one-story sprint had no round the steps named. A new paragraph says that round is item 1's unsharded round and the map is not run.
+- A walk of a plan's second sprint reached the sprint-review gate with stand-in seats prepared by hand, and the gate did not pass: a read-only adjudicator failed five of its eight checks, among them Check 20 for the party round that was not run, and `gate close` answered FAIL. BL-1599 stays PARTIAL.
+- BL-1620 is filed OPEN: no scripted gate row checks the expected seats of an unsharded round, Check 17's prose and its gate list disagree at sprint-review, no rule names the file such a round's provenance block goes into, and `story integrate` reports the test files of an update committed mid-sprint as unregistered.
+
+### A pull names the result row it cannot print
+
+- When a result row cannot be printed, `pull apply` and `pull finish` still refuse with exit 2. The message now names the row and says it was refused, not that the file could not be written.
+- The code for an apply that stops early no longer skips such a row. No run could reach that skip.
+
 ## [0.1569.0] - 2026-12-31
 
 ### The open entry on a held project copy says which arm speaks and what closes it

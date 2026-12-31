@@ -434,11 +434,11 @@ func pullApplyStopped(r *pullRun, rep ApplyReport, made []ApplyDecision) base.Re
 	if rep.Cause != "" {
 		fmt.Fprintln(w.Stderr, strings.TrimRight(rep.Cause, "\n"))
 	}
-	for _, row := range rep.Rows {
-		if line, err := ApplyRowLine(row); err == nil {
-			fmt.Fprintln(w.Stdout, line)
-		}
+	text, err := pullRowsText(rep.Rows)
+	if err != nil {
+		return pullRefuse(w, "apply", 2, pullSaidWrote(err, rep.Wrote))
 	}
+	fmt.Fprint(w.Stdout, text)
 	switch rep.Outcome {
 	case ApplyReportMismatch, ApplyAlreadyApplied, ApplyGoTreeConflict:
 	default:
