@@ -45,12 +45,12 @@ func suppressParse(args []string) (o SuppressOptions, why string) {
 // blank one, with no archive beside it and no gate row that needs an entry; 1 a finding; 2 an input could not
 // be read. The clock is the World's.
 func Suppress(w base.World, args []string) base.Result {
-	res, _ := suppressRuleRun(w, args, nil)
+	res, _ := suppressRuleRun(w, args, nil, suppressOwn{})
 	return res
 }
 
 // suppressRuleRun is one run of the rule. repaired is the core checks whose expired suppression is set aside.
-func suppressRuleRun(w base.World, args, repaired []string) (base.Result, []SuppressAside) {
+func suppressRuleRun(w base.World, args, repaired []string, own suppressOwn) (base.Result, []SuppressAside) {
 	if len(args) == 0 {
 		return base.Usage(w, SuppressVerb), nil
 	}
@@ -68,7 +68,7 @@ func suppressRuleRun(w base.World, args, repaired []string) (base.Result, []Supp
 	if err != nil {
 		return refuse(checksErrorf("the escalation archive cannot be read: %w", err)), nil
 	}
-	c := suppressCase{Limit: suppressLimit(w.Now()), Repaired: repaired}
+	c := suppressCase{Limit: suppressLimit(w.Now()), Repaired: repaired, Own: own}
 	if c.Timeline, err = suppressReadTimeline(w, o.GateMetrics); err != nil {
 		return refuse(err), nil
 	}

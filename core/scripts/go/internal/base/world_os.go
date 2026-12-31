@@ -2502,7 +2502,9 @@ const (
 
 // OSLock makes World.Lock for a process: a directory with a pid file inside. It is made whole under a
 // temporary name and then renamed, only while nothing has the lock's name, and loses that name before its files,
-// so a lock of ours does not stand without its pid (dropLock says when it can). A lock this process already holds
+// so a lock of ours does not stand without its pid (dropLock says when it can). The directory is held open from
+// its making to its release: where a rename fails or answers an error, our files are removed through that handle,
+// whatever name the directory has by then. A lock this process already holds
 // is an immediate error. A holder that is not alive is broken after its pid file is read a second time, under a
 // file lock that lets one breaker at a time look and remove, so a breaker does not take away a lock that came
 // after a dead holder's. A lock directory with no readable pid is one that an older release has not filled yet, or
@@ -2618,9 +2620,10 @@ func osLock(pid int, alive func(pid int) (time.Time, bool), e *Exits, set *lockS
 			mine = started.Unix()
 		}
 		var once sync.Once
+		var root *os.Root // the lock's directory, held open while the lock is
 		unlock := func() {
 			once.Do(func() {
-				dropLock(dir, pid)
+				dropLock(dir, pid, root)
 				release()
 			})
 		}
@@ -2636,7 +2639,7 @@ func osLock(pid int, alive func(pid int) (time.Time, bool), e *Exits, set *lockS
 					stopped = true
 					return
 				}
-				if err = makeLock(dir, pid, mine); err != nil {
+				if root, err = makeLock(dir, pid, mine); err != nil {
 					return
 				}
 				set.mu.Lock()
@@ -2686,43 +2689,115 @@ func osLock(pid int, alive func(pid int) (time.Time, bool), e *Exits, set *lockS
 	}
 }
 
-// dropLock releases the lock dir that pid holds. It loses its name first and its files after, so a lock never
-// stands under its name without a pid here either, however long the release is held up. Only where that rename is
-// refused do the files go under the lock's name. A lock that does not name pid, or that pid may not read, was most
-// likely taken from it, by a hand or a program that is not ours, and is left alone. One that cannot be read for another reason
-// (no file can be opened any more) is taken for pid's own: left, it would name a holder that is none. The pid is
-// read once, so the answer is one.
-func dropLock(dir string, pid int) {
+// dropLock releases the lock dir that pid holds, whose directory root is (nil when it could not be opened), and
+// closes root. The lock loses its name first and its files after, so a lock never stands under its name without a
+// pid here either, however long the release is held up. Only where that rename answers an error do the files go
+// while the name may still be the lock's: through root (emptyLock). Where the name holds no pid file, or is no
+// directory, the name is left and our files are removed through root, wherever our directory is by then. A lock
+// that does not name pid was most likely taken from it, by a hand or a program that is not ours, and is left
+// alone. Where the pid cannot be read for another reason, the name is looked at, and root's directory is released
+// as pid's own, since left it would name a holder that is none. In both cases, where the name is seen to be
+// another directory than root's, that one is left and our files are removed through root: a breaker that has
+// renamed our directory away can put it back, and it must not name us. Where the look fails on a pid that cannot
+// be read, whose the name is is not known: nothing is renamed by it, our files go through root, and the name is
+// removed only if that leaves it an empty directory. With no root, a pid that may not be read leaves the lock,
+// and one that cannot be read for another reason is taken for pid's own. The pid is read once, so the answer is
+// one.
+func dropLock(dir string, pid int, root *os.Root) {
+	if root != nil {
+		defer root.Close()
+	}
 	b, err := os.ReadFile(filepath.Join(dir, lockPidFile))
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || errors.Is(err, fs.ErrPermission) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		if root != nil {
+			removeLockFiles(root)
+		}
 		return
 	}
 	if named, _ := holderFromFiles(string(b), ""); err == nil && named != pid {
+		if root != nil {
+			// The directory at the name can be our own with another pid written in it: that pid stays.
+			if there, lookErr := lockLook(dir); lookErr == nil && !isRoot(root, there) {
+				removeLockFiles(root)
+			}
+		}
 		return
 	}
 	gone := dir + TempMark + "-gone." + strconv.Itoa(pid) // TempIgnore covers it
+	if err != nil {
+		if root == nil {
+			if errors.Is(err, fs.ErrPermission) {
+				return
+			}
+		} else {
+			there, lookErr := lockLook(dir)
+			if lookErr != nil {
+				removeLockFiles(root)
+				syscall.Rmdir(dir) // no rename was made, so the name alone can be ours
+				return
+			}
+			if !isRoot(root, there) {
+				removeLockFiles(root)
+				return
+			}
+		}
+	}
 	os.RemoveAll(gone)
 	held, _ := os.Lstat(dir)
-	if renameAway(dir, gone) != nil && isDir(held, dir) {
-		os.RemoveAll(dir)
-		return
+	if renameAway(dir, gone) != nil {
+		if root != nil {
+			emptyLock(root, gone, dir)
+		} else if isDir(held, dir) {
+			os.RemoveAll(dir)
+			return
+		}
 	}
 	// Here too when the rename was done and answered with an error: what has the name now is another's.
 	lockGonePause()
 	os.RemoveAll(gone)
 }
 
+// removeLockFiles removes a lock's two files from the directory root is, under whatever name it has.
+func removeLockFiles(root *os.Root) {
+	root.Remove(lockStartFile)
+	root.Remove(lockPidFile)
+}
+
+// isRoot says whether what a look saw is the directory root is. A root that cannot be asked is not it.
+func isRoot(root *os.Root, seen os.FileInfo) bool {
+	mine, err := root.Stat(".")
+	return err == nil && os.SameFile(mine, seen)
+}
+
+// emptyLock takes a lock of ours apart after a rename between the names dir and beside answered an error. Our two
+// files are removed through root, so they are ours wherever the directory is. Then an rmdir, which removes no
+// directory that holds a file and no plain file: of beside, and only when that fails of the lock's name dir. An
+// rmdir of beside that succeeds says our directory was there, and what has the name is left alone. So is a name
+// that a look shows to be another than root's.
+func emptyLock(root *os.Root, beside, dir string) {
+	removeLockFiles(root)
+	if syscall.Rmdir(beside) == nil {
+		return
+	}
+	if seen, err := lockLook(dir); err == nil && !isRoot(root, seen) {
+		return
+	}
+	syscall.Rmdir(dir)
+}
+
 // makeLock makes the lock dir for pid, whole or not at all: its files are written in a directory beside it, which
 // is then given the lock's name. A name that is taken is fs.ErrExist. A process that stands still on the way
-// holds nothing, and finds the name taken when it goes on.
-func makeLock(dir string, pid int, started int64) error {
+// holds nothing, and finds the name taken when it goes on. It returns the made directory held open, which
+// follows it through the rename, or nil when it could not be opened.
+func makeLock(dir string, pid int, started int64) (*os.Root, error) {
 	if _, err := os.Lstat(dir); err == nil {
-		return fs.ErrExist // the common answer to a waiter, for one look
+		return nil, fs.ErrExist // the common answer to a waiter, for one look
 	}
 	made, err := os.MkdirTemp(filepath.Dir(dir), filepath.Base(dir)+TempMark+"-new.*") // TempIgnore covers it
 	if err != nil {
-		return err
+		return nil, err
 	}
+	root, _ := os.OpenRoot(made)
 	lockFillPause(made)
 	// A waiter of another user reads the pid too, whatever this process's umask is. A volume that keeps no modes
 	// can refuse this: the lock is taken all the same.
@@ -2738,12 +2813,20 @@ func makeLock(dir string, pid int, started int64) error {
 	}
 	lockFillPause(made)
 	if err == nil {
-		err = nameLock(made, dir)
+		// A rename that was done and answers an error, with a look that does not see it, leaves our lock under
+		// the name of a take that is refused.
+		if err = nameLock(made, dir); err != nil && root != nil {
+			emptyLock(root, made, dir)
+		}
 	}
 	if err != nil {
 		os.RemoveAll(made)
+		if root != nil {
+			root.Close()
+		}
+		return nil, err
 	}
-	return err
+	return root, nil
 }
 
 // nameLock renames a whole lock directory to a lock's name, only while nothing has that name: fs.ErrExist when
@@ -2751,7 +2834,7 @@ func makeLock(dir string, pid int, started int64) error {
 // every name but an empty directory's, which only an older release's holder leaves, between its mkdir and its pid.
 // A network volume can do the rename and still answer with an error, or do it, say that a signal cut it short, and
 // find nothing to rename the second time. So after an error the name is looked at: a rename that put the directory
-// there was done.
+// there was done. Where that look fails, the answer is the error, though the rename may have been done.
 func nameLock(from, to string) error {
 	made, _ := os.Lstat(from)
 	err := error(syscall.EINTR)
@@ -2774,9 +2857,13 @@ func nameLock(from, to string) error {
 // isDir says whether path is the very directory that was looked at before, by a look that opens no file. That one is
 // still there under some name, unless a hand deleted it, so no later directory has its number.
 func isDir(before os.FileInfo, path string) bool {
-	now, err := os.Lstat(path)
+	now, err := lockLook(path)
 	return err == nil && before != nil && os.SameFile(before, now)
 }
+
+// lockLook is the look at a lock's name after a rename, or after a pid that cannot be read. A test replaces it
+// to fail, or to answer what was there before.
+var lockLook = os.Lstat
 
 // renameAway takes the name from a lock that is released. A test replaces it to fail.
 var renameAway = os.Rename

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -155,7 +156,7 @@ func (p *closePass) refused(stops []closeStop, failed []string) base.Result {
 		} else {
 			redo := Command(ArmsVerb, append(append([]string{"--gate", p.run.Gate}, repairedWords(p.run.Repaired)...), "<flags>")...)
 			if p.run.Gate == GateImplementation3 {
-				redo = Command(TransitionVerb, "<story>", "3", "<flags>")
+				redo = Command(TransitionVerb, append(append([]string{"<story>", "3"}, repairedWords(p.run.Repaired)...), "<flags>")...)
 			}
 			stops[0].Fix = fmt.Sprintf("take %s through Gate Failure; this nonce is closed, and the re-dispatch mints a fresh one: %s", strings.Join(failed, ", "), redo)
 			note = fmt.Sprintf("%s: %s is closed on a FAIL verdict; the next pass has a nonce of its own", CloseVerb, p.run.Nonce)
@@ -242,9 +243,38 @@ func (p *closePass) tests(g GateRows, ledger []record.CheckpointRow, open record
 		}
 		if len(stops) == 0 {
 			if why := closeUnrepaired(p.run.Repaired, v); why != "" {
-				stops = append(stops, closeStop{ID: checkSuppressions, Exit: 1, Why: why, Own: true, Fix: closeUnrepairedFix(g, p.run, p.firstFlags())})
+				stop := closeStop{ID: checkSuppressions, Exit: 1, Why: why, Own: true, Fix: ""}
+				if p.run.Gate == GateImplementation3 {
+					story := ""
+					if len(p.run.Stories) == 1 {
+						story = armsRoot(p.run.Stories[0], p.w.Root)
+					}
+					index, pass := closeThreePlan(p.w, p.run.Sprint, p.run.Nonce)
+					stop.ID, stop.Fix = "2", closeUnrepairedThree(p.run, story, p.ask.TranscriptDir, index, pass)
+				} else {
+					stop.Fix = closeUnrepairedFix(g, p.run, p.firstFlags())
+				}
+				stops = append(stops, stop)
 			}
 		}
 	}
 	return judged, stops, failed
+}
+
+// closeThreePlan is the story index and the pass of the gate-3 plan that names this nonce, as the transition was
+// asked for them; "" for both when no plan can be read that does.
+func closeThreePlan(w base.World, sprint, nonce string) (index, pass string) {
+	plans, err := record.MergePlanList(w, sprint)
+	if err != nil {
+		return "", ""
+	}
+	for _, m := range plans {
+		if m.Gate != transitionThree {
+			continue
+		}
+		if p, _, err := record.GatePlanRead(w, m.Path); err == nil && p.Nonce == nonce {
+			return m.Index, strconv.Itoa(m.Pass)
+		}
+	}
+	return "", ""
 }

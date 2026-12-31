@@ -307,6 +307,8 @@ slice, is non-delivery handling; the shards dispatched at minting already carry 
 
 A refusal or a missing record means carry nothing and dispatch every check, its shard commands unchanged, `--nonce` included, as `gate-adjudicator.md` runs them; a CARRY-UNATTESTED refusal is acted on with that refusal's own remedy; parts that hold every check merge at that nonce and carry nothing. Check 3 is never carried. An implementation gate never carries.
 
+The merge and the close of a carried verdict also re-run the derivations recorded in the gate's files, and refuse when one no longer reproduces. When they could not be run to an end (CARRY-DERIVATIONS-UNRUN), run the same command again.
+
 **Join** with the bounded-join beat (above): `scripts/ai-dlc/go/ai-dlc round wait <verdict_path>`
 (sharded: every `<part>` path, then `check adjudication merge`).
 

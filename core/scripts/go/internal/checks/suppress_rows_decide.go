@@ -38,6 +38,7 @@ const (
 	suppressResolved   = "RESOLVED"
 	suppressFail       = "FAIL"
 	suppressWaived     = "FAIL_WAIVED"
+	suppressPass       = "PASS"
 	suppressCore       = "core" // the catalog an entry or a metrics row with no catalog means
 
 	suppressShortLen = 92
@@ -134,10 +135,13 @@ func suppressUndated(rows []suppressRow) bool {
 }
 
 // suppressRead says whether a key is one this rule reads from a metrics row.
-func suppressRead(key string) bool {
+// The sprint and the story decide only on a row that names a story: storied says so.
+func suppressRead(key string, storied bool) bool {
 	switch key {
 	case "ts", "catalog", "check", "verdict", "waiver_id", "evidence", "suppressed_by":
 		return true
+	case "sprint", "story":
+		return storied
 	}
 	return false
 }
@@ -158,6 +162,8 @@ func suppressFold(key string) string {
 // they cannot. No key of the line holds an escape; each key this rule reads stands in the row itself, once,
 // spelled plainly; no other key of the row is written twice.
 func suppressKeyDoubt(line string) string {
+	var row record.GatelogMetric
+	storied := json.Unmarshal([]byte(line), &row) == nil && row.Story != ""
 	seen := map[string]bool{}
 	depth := 0
 	for i := 0; i < len(line); i++ {
@@ -181,7 +187,7 @@ func suppressKeyDoubt(line string) string {
 				return "the key " + raw + " holds an escape"
 			}
 			key := raw[1 : len(raw)-1]
-			read := suppressRead(suppressFold(key))
+			read := suppressRead(suppressFold(key), storied)
 			switch {
 			case read && raw != `"`+suppressFold(key)+`"`:
 				return "the key " + raw + " is another spelling of " + suppressFold(key)
@@ -212,7 +218,7 @@ func suppressMetricsDoubt(text string, rows []record.GatelogMetric) string {
 		if strings.ContainsFunc(m.TS, func(r rune) bool { return r < ' ' || r == utf8.RuneError }) {
 			return "a row of check " + strconv.Quote(m.Check) + " gives the time " + strconv.Quote(m.TS) + ", which has no one place among the gate times"
 		}
-		if strings.ContainsRune(m.Catalog+m.Check, utf8.RuneError) {
+		if strings.ContainsRune(m.Catalog+m.Check+m.Story, utf8.RuneError) {
 			return "the row of check " + strconv.Quote(m.Check) + " in catalog " + strconv.Quote(m.Catalog) + " names something that is no text"
 		}
 	}
@@ -225,7 +231,9 @@ type suppressGate struct {
 	Waiver                      string // without trailing spaces
 	Gate                        string // the type of the gate that wrote it
 	Covers                      []record.GatelogCover
-	Adopted                     bool // a plain FAIL whose whole evidence is the adjudicator's verdict file
+	Sprint                      int
+	Story                       string // the story a gate 3 judged, "" on any other row
+	Adopted                     bool   // a plain FAIL whose whole evidence is the adjudicator's verdict file
 }
 
 // suppressTimeline is the gate metrics. Found is false when no metrics file is there: a lifetime cannot then
@@ -241,7 +249,8 @@ func suppressTimelineOf(path string, rows []record.GatelogMetric) suppressTimeli
 	t := suppressTimeline{Path: path, Found: true}
 	times := map[string]bool{}
 	for _, m := range rows {
-		g := suppressGate{Catalog: suppressCatalog(m.Catalog), Check: m.Check, At: m.TS, Gate: m.Gate, Verdict: m.Verdict, Covers: m.SuppressedBy}
+		g := suppressGate{Catalog: suppressCatalog(m.Catalog), Check: m.Check, At: m.TS, Gate: m.Gate, Verdict: m.Verdict, Covers: m.SuppressedBy,
+			Sprint: m.Sprint, Story: m.Story}
 		if m.WaiverID != nil {
 			g.Waiver = strings.TrimRight(*m.WaiverID, " ")
 		}
@@ -287,6 +296,7 @@ type suppressCase struct {
 	Timeline suppressTimeline
 	Limit    string   // the clock and its tolerance: a later authorization is in the future
 	Repaired []string // the core checks whose expired suppression is set aside
+	Own      suppressOwn
 }
 
 // targetDoubt is why the target of a suppression cannot be held to the gate rows: its catalog, or the check of

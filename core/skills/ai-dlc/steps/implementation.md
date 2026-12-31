@@ -7,9 +7,6 @@ nextStepFile: ./sprint-review.md
 
 # Implementation (Phase 3)
 
-**Purpose:** Transition from planning to Agent Teams lead. Spawn
-teammates, create tasks, orchestrate the build/review/QA cycle.
-
 ## Resume
 
 After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step implementation.md#<value> 'Pipeline Position'` to the `scripts/ai-dlc/go/ai-dlc snapshot update` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
@@ -123,11 +120,7 @@ Catalog and field semantics defined in `stories-test-strategy.md` "Story
 Routing Tags" subsection. Violation fails gate-validation Check 22 on
 detection at the implementation gate.
 
-**Pre-dispatch auth check.** `scripts/ai-dlc/go/ai-dlc story dispatch` runs
-`gh auth status` before it creates anything; a failure is HARD_BLOCK
-(environment not authenticated) and the call exits 2. Authenticating is the operator's act and never goes on the timed route.
-
-**Pre-dispatch capacity check.** When the consumer declares `AI_DLC_SUITE_ADMISSION_PROBE`, `scripts/ai-dlc/go/ai-dlc story dispatch` asks that probe on the sprint's first dispatch, before it creates anything. Its `REFUSED: the declared admission probe refuses a suite run now` line is reported to the operator before any dev dispatch.
+**Pre-dispatch auth check.** Authenticating is the operator's act and never goes on the timed route.
 
 **The dispatch protocol — READ AND FOLLOW `_dispatch-protocol.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before
 issuing the first `Agent` call of this step.** That file carries the full,
@@ -201,8 +194,7 @@ scripts/ai-dlc/go/ai-dlc check spawn-ledger \
   --settings .claude/settings.json
 ```
 
-It judges the ledger's rows of this sprint, one per dispatch, written by the dispatch-guard check of
-`ai-dlc-hook` at PreToolUse. Never Read the ledger whole (the file grows without bound). Act on what it prints:
+Never Read the ledger whole (the file grows without bound). Act on what the check prints:
 
 - **A violation whose line carries `Repair:`** — make that re-dispatch now, before the gate, unless one for it is
   still running or the four arms of Check 22 in `gate-validation.md` already hold for it. No re-dispatch clears a
@@ -312,8 +304,7 @@ Monitor task progress:
 **Gate type for validation loading (Rule 21 / Lever 2).** The gates run
 at this step are `implementation` gates, and gate validation
 (`gate-validation.md`) runs at gate 3 only; declare it `run gate
-validation [implementation]` so the loader loads the implementation
-slice (universal core + Checks 5, 6, 8, 9, 10, 11, 11a, 17, 19, 22).
+validation [implementation]`.
 Gates 1 and 2 run no gate validation: the lead records their plan's
 `gate-log:` lines and the verdict in the story's gate log.
 At gate 3 Check 17 runs its implementation gate arm for every
@@ -347,13 +338,7 @@ lead's `record checkpoint put --nonce <n> <check id> <verdict>` calls for the ro
 adjudicator's verdict, the lead runs `scripts/ai-dlc/go/ai-dlc gate close --gate implementation-g3 --nonce <n> --sprint <N> --step
 implementation.md --transcript <this session's transcript_path> --transcript-dir <the directory it sits in>`, which adopts
 the verdict through Check 26 and writes the snapshot rows, the gate-log entry and the checkpoint close. Check 25 is written
-into the plan as a `steering-count:` input for the lead to judge. The program runs, in order, every
-validator and partition call that gate needs: the commit-presence check, the
-handoff-evidence arms, the capture list, the route, narrow and map calls with the
-captures excluded where they apply, the carried-findings list, at gate 2 the
-`GATE1-RERUN` test, the DAR-fold verification, the smoke arm and the partition
-record, and at gate 3 the script arms of `gate-validation.md` that no row of
-the `implementation-g3` gate carries, then `gate arms`. It writes
+into the plan as a `steering-count:` input for the lead to judge. The program writes
 `_bmad-output/implementation-artifacts/s<N>/gate-transition/<idx>-g<gate>-p<M>.plan` only after every
 sub-check has exited 0. The plan lists the shards, the route and the brief inputs
 (the frozen sha, the worktree, the manifest, the map lines, the carried-findings
@@ -380,27 +365,17 @@ zero-commit story is a process violation; surface at retro. At the frozen SHA th
 program also runs `check handoff evidence` and `check handoff strategy`.
 `<base>` is the gate-1 partition manifest's `base`, the parent of the dev's
 first commit, on every handoff including a rework re-handoff.
-Exit 1 refuses the handoff: send the dev its `REFUSED` lines (among them
-`status-not-review` for a story whose status at the frozen SHA
-is not `review`, `status-yaml-mismatch` for a story whose status disagrees
-with its row in the implementation view of sprint-status.yaml, and
-`dar-missing` for a story whose `## Dev Agent Record` is absent or holds only
-template placeholders at the frozen SHA (the dev writes it in the story file, dev.md step 8; for a
+Exit 1 refuses the handoff: send the dev its `REFUSED` lines (for a
 story the lead executed, the lead writes a one-line DAR carrying `lead (self-executed`, which
 `check mandatory-rules` Check 6 fails unless `docs/escalations/pending.md` has a
-`DECIDED_AUTONOMOUSLY` or `HARD_BLOCK` entry naming the story)) and do not dispatch code review while either
+`DECIDED_AUTONOMOUSLY` or `HARD_BLOCK` entry naming the story) and do not dispatch code review while either
 exits 1. A `SKIP STATUS (<reason>)` line means a status check could not decide
 (no yaml, no row); it does not refuse, and the lead records it in the gate log.
 A SKIP whose reason names the story's or the yaml's own content goes back to the
 dev; only a structural SKIP (no envelope yet)
 proceeds to dispatch.
 `WARN` lines do not refuse (`placeholder` for a `<name>`
-left unexpanded on a capture's `$ ` line is one). A handoff check that
-could not run prints `COULD NOT RUN` and no plan is written: dispatch nothing, mend what it names and re-run the
-same command. On a rework re-handoff `<base>` stays the manifest's `base`, so the
-no-command check reads every capture the story's range touched and the
-record-only exemption is decided over the whole story's diff; the RED-commit
-and glob checks read every capture the whole story cites.
+left unexpanded on a capture's `$ ` line is one).
 
 **Gate-1 dispatch: the review partitions by changed-file group.** At the
 commit-presence check, with the frozen SHA recorded (the freeze below),
@@ -433,25 +408,13 @@ diff to read (it may cite any part; Rule 28, "One cross-part agent, never one
 per group") and its shard path `cross.md`
 (Rule 28, "Split dispatch": files axis), all in the same wave and
 the first cross reviewer in the first wave.
-Part reviewers run no suite and no build. Each part reviewer replays, with
-`<lead engine>/go/ai-dlc check mutation-red`, the mutation-REDs whose anchor file lies in its
-part, in its own detached worktree at the frozen sha after the project's
-canonical dependency setup, as a part QA does at gate 2, and hands an AC whose
-replay cannot reach a GREEN baseline there to the first cross reviewer as a
-`#### ` finding carrying one `handover: <AC-id>` line; every part shard carries
-one header line `handovers: <n>`, `0` when it handed nothing over. The first
-cross reviewer (`cross`, or `cross-1` of a per-group set) runs the suite once in
-the frozen worktree and the RED replays for any anchor in no part's files, then
-joins the part shard files as the first cross QA does below and runs every
-handed-over replay there, recorded as `handover-run:` lines; every other cross
-reviewer executes nothing.
-Every shard brief carries the absolute path of the LEAD checkout's `scripts/ai-dlc` (`<lead engine>`); the seat runs every `<lead engine>/go/ai-dlc <verb>` command from it, never from its worktree. Every gate-1 brief, shard, cross, serial and record-only, for `code-reviewer` and `code-reviewer-escalated` alike, carries `gate-plan: <plan path>` naming the g1 plan.
-Every shard writes its header first, without its verdict value and `advisor:` line, appends each finding as it is verified,
-checks itself with `<lead engine>/go/ai-dlc round merge check-shard <shard dir> --gate code-review <shard file>`
-until SHARD-OK, and, once finished, closes it with ONE Bash call, never with its header:
-`<lead engine>/go/ai-dlc round mark`, then the shard's own path, then `implementation code-reviewer <shard> findings=<n>` (`scripts/ai-dlc/go/ai-dlc round brief dispatch` renders the brief's closing mark line with that same shard path filled in),
-<shard> the shard's own key (file basename without `.md`), <n> its `#### ` findings, which runs the same check and appends
-`seat-complete: implementation code-reviewer <shard> key=<k> sha=<hex> findings=<n>`; the join beat is `scripts/ai-dlc/go/ai-dlc round wait <path> [<path> ...] --complete`. Join with the LEAD checkout's
+Each part reviewer replays the mutation-REDs whose anchor file lies in its part with `<lead engine>/go/ai-dlc check mutation-red`.
+The first cross reviewer's (`cross`, or `cross-1` of a per-group set) brief names
+the absolute path of every part shard file, the round's epoch and a beat state directory of its own, as the first
+cross QA's does below.
+Every shard brief carries the absolute path of the LEAD checkout's `scripts/ai-dlc` (`<lead engine>`); the seat runs every `<lead engine>/go/ai-dlc <verb>` command from it, never from its worktree.
+Every shard checks itself with `<lead engine>/go/ai-dlc round merge check-shard <shard dir> --gate code-review <shard file>`
+until SHARD-OK. The join beat is `scripts/ai-dlc/go/ai-dlc round wait <path> [<path> ...] --complete`. Join with the LEAD checkout's
 `scripts/ai-dlc/go/ai-dlc round merge review <shard-dir> --gate code-review --out <frozen worktree>/docs/reviews/s<N>/<story-index>-code-review.md --transcript-dir <transcript dir>`,
 run against the shard directory in the frozen worktree,
 passing the pass-specific name on a later pass (`-p2`, ...). After a refused
@@ -540,7 +503,7 @@ successful `gate transition <story> close` are followed by one `next: scripts/ai
 ...` line for every story of the sprint whose newest gate-1 pass reads APPROVED or GATE1-SKIP, whose newest gate-2 pass
 reads PASS, and which has no gate-3 plan at or after both. The lead runs the printed `next:` gate-3 lines ONE AT A
 TIME, each with its `--transcript-dir` filled in and each only after the open gate 3 has closed: one gate 3 is open
-at a time, because `record checkpoint open` overwrites the OPEN marker without checking it.
+at a time.
 `scripts/ai-dlc/go/ai-dlc round merge next-gate3 <N>` prints the same lines for sprint N.
 
 The lead passes `--transcript-dir <transcript dir>` on the merge, on the serial re-check and on
@@ -569,6 +532,8 @@ pass, the `gate transition <story> 2 --pass <K+1> <flags>` command a gate-3 refu
 by hand, or by `round merge next-gate3 <N>` without `--transcript-dir`. `REFUSED freeze: FREEZE-DEFERRED: ...` is
 answered by its printed remedy. After a gate-3 remedy whose repair commits in the frozen worktree the lead re-runs
 `gate transition <story> 3`, and the freeze decides whether gate 2 re-pins.
+
+**A check held for a story at gate 3.** When `gate transition <story> 3` refuses `check-2` because the check of an expired suppression still fails for a story, record that story's repair in that story's worktree while the story branches are not merged: repair the check, commit, pin gate 2 again on the new sha, then run `scripts/ai-dlc/go/ai-dlc gate transition <that story> 3 --repaired <check id> -C <worktree> --base <sha> --sprint <N> --story-file <path> --transcript-dir <dir> [--pass <next gate-3 pass>]`, one call for each story the refusal names, with one `--repaired` flag for each check that story is named under. Give `--pass` when a gate 3 of that story has already run: one more than its highest pass. Where the refusal prints no such call, `--repaired` records no repair of that check for a story, and only the two ways below remain. After the story branches are merged, file a fresh `SUPPRESSED` entry on fresh operator authorization, or on the merged tree run `scripts/ai-dlc/go/ai-dlc gate arms --gate bug-investigation --sprint <N> --step bug-investigation.md --repaired <check id> --transcript <transcript> --transcript-dir <dir>`. The refusal prints that command only when the bug investigation judges every expired check; otherwise it names the checks that need a fresh `SUPPRESSED` entry first.
 
 **Gate 1 after a QA rework (Rule A).** After that one rework (or after any QA `NEEDS_REWORK`), gate 1 re-runs
 iff the range adds a test file
@@ -656,47 +621,14 @@ writing `cross.md` there, is dispatched in the same wave as the part QAs, the fi
 the first wave whatever the cap leaves for the rest, and the first cross QA's
 brief names the absolute path of every part shard file, the round's epoch and
 a beat state directory of its own, given as an absolute path outside the shard
-directory, and never the lead's. Only
-the first cross QA's hand-over replays and per-AC table read what the parts
-wrote, so it first does every duty that reads no part file -- the Handoff
-Evidence Precondition, the one honest-green canonical run, every checklist item
-off the part-local list and its interaction findings -- and only then joins the
-part shard files itself with
-`AI_DLC_WAIT_BEAT_SECS=540 AI_DLC_STATE_DIR=<that directory> <lead engine>/go/ai-dlc round wait <part paths> --complete --since <epoch>`,
-each call in the foreground at the Bash `timeout: 600000`, re-called until every path is DELIVERED; without `--since` a part that
-finished during the canonical run reads as written before the join and never
-delivers. The first cross QA
-(`cross`, or `cross-1` of a per-group set written before Rule 28's one-cross rule) is the execution owner: it alone runs in the frozen
-worktree, runs every handed-over replay and writes the per-AC table and the
-`## Deferred ACs` section; every other cross QA of such a set executes nothing and reports
-interaction findings only. Every shard writes its
-header first, without its verdict value and `advisor:` line, appends each finding as it is verified, checks itself with
+directory, and never the lead's. The first cross QA does the Handoff Evidence Precondition before it joins the
+part shard files. Every shard checks itself with
 `<lead engine>/go/ai-dlc round merge check-shard <shard dir> --gate qa <shard file>` until
-SHARD-OK, and, once finished, closes it with ONE Bash call, never with its header (every shard brief carries the absolute path of the LEAD checkout's `scripts/ai-dlc` as `<lead engine>`; the seat runs every `<lead engine>/go/ai-dlc <verb>` command from it, never from its worktree):
-`<lead engine>/go/ai-dlc round mark`, then the shard's own path, then `implementation qa <shard> findings=<n>` (`scripts/ai-dlc/go/ai-dlc round brief dispatch` renders the brief's closing mark line with that same shard path filled in),
-<shard> the shard's own key (file basename without `.md`), <n> its `#### ` findings,
-which runs the same check and appends `seat-complete: implementation qa <shard> key=<k> sha=<hex> findings=<n>`; the join beat is
+SHARD-OK. Every shard brief carries the absolute path of the LEAD checkout's `scripts/ai-dlc` as `<lead engine>`; the seat runs every `<lead engine>/go/ai-dlc <verb>` command from it, never from its worktree. The join beat is
 `scripts/ai-dlc/go/ai-dlc round wait <path> [<path> ...] --complete`.
 Each shard gets the go-signal
-`gate-2 go-signal: <story-id> @ <SHA>` with the full SHA the manifest records, and every gate-2 QA brief, shard, cross, serial and record-only, carries `gate-plan: <plan path>` naming the g2 plan.
-Part QAs read their part, score the part-local checklist items and replay the
-mutation-REDs and null-impl REDs anchored in their part, each in its own
-detached worktree at that SHA; they run no suite. In that worktree a part QA
-first runs the project's canonical dependency setup (the story's documented
-setup) and confirms the
-canonical run of the anchor's test is GREEN there before any mutation. An AC
-whose replay cannot reach a GREEN baseline in the part's worktree is handed to
-the first cross QA, listed under the part shard's findings with its reason, rather
-than scored. That finding carries a `handover: <AC-id>` line, and every part
-shard carries one header line `handovers: <n>` counting its hand-overs, `0` when
-it handed nothing over (the grammar is SHARD GRAMMAR in `scripts/ai-dlc/go/internal/round/merge_review_grammar_decide.go`). Once that join
-completes, the first cross QA reads every part shard file for `handover:` lines, runs each
-handed-over replay and records it as a `handover-run:` line; a replay that is not `RED` forces
-`NEEDS_REWORK`. The first cross QA owns every other
-checklist item, the one honest-green
-canonical run in the frozen worktree and the RED replays a part QA handed
-over, and writes the per-AC table and the
-`## Deferred ACs` section (`qa.md` "As a Shard"). Join with the LEAD checkout's
+`gate-2 go-signal: <story-id> @ <SHA>` with the full SHA the manifest records.
+Join with the LEAD checkout's
 `scripts/ai-dlc/go/ai-dlc round merge review <shard-dir> --gate qa --out <root>/docs/reviews/s<N>/<story-index>-qa-validation.md --story <story-file>`,
 run with the LEAD CHECKOUT as the working directory against the shard directory in the frozen worktree,
 passing the pass-specific name on a later pass (`-p2`, ...). The merge binds `--story` whether the review claims a run or the record-only exemption. After a refused
@@ -718,10 +650,7 @@ with `<lead engine>` the LEAD checkout's `scripts/ai-dlc` that every serial brie
 the review path being the one the lead assigned, `<story-file>` the lead's own, `<go-signal sha>` the
 full sha of the go-signal, and `<seat base>` the `--range` base the QA's own check used. `<go-signal sha>` is
 the last full sha the lead itself sent this QA to review: the go-signal's, or a later sha the lead told QA to re-run on and
-record. A `FREEZE-HELD records-only <HEAD>` re-pin alone does not change it. The base the
-check decides over is the dispatch sha `story dispatch` recorded at dev dispatch (`_dispatch-protocol.md`
-item 1), which the engine reads itself; `<seat base>` is read only when that record is absent, and then
-one `LEGACY-UNRECORDED:` line names the story; record it in the gate log. Anything but `SERIAL-OK` refuses
+record. A `FREEZE-HELD records-only <HEAD>` re-pin alone does not change it. A `LEGACY-UNRECORDED:` line names the story; record it in the gate log. Anything but `SERIAL-OK` refuses
 the verdict: the QA's own `SERIAL-OK` is not evidence.
 
 **Worktree gate-verification freeze.** Once the lead dispatches a gate
@@ -731,8 +660,7 @@ the verdict lands. At reviewer dispatch the lead MUST record the exact
 `git -C <worktree> rev-parse HEAD` SHA. Before recording any gate
 verdict the lead MUST run `scripts/ai-dlc/go/ai-dlc round merge freeze-check <worktree> <pinned sha>`.
 `FREEZE-VOID` VOIDS the verdict — the lead re-pins the
-SHA and re-dispatches / re-verifies. That command alone decides whether the freeze held; the lead never decides it by comparing a printed `PERSISTED:` line or its `parent=` field. The freeze is the fix (it prevents
-the drift); the freeze check is the tripwire proving the freeze held.
+SHA and re-dispatches / re-verifies. That command alone decides whether the freeze held; the lead never decides it by comparing a printed `PERSISTED:` line or its `parent=` field.
 Violation: gate verdict void + retro finding. Failure caught: a
 reviewer's SHA-labeled verdict desyncing from the worktree file-state —
 a mid-review commit (even a benign dead-code removal) breaks the
@@ -743,8 +671,7 @@ work when the freeze is honored. Removal condition: retire once the
 gate pipeline pins reviews to an immutable content ref (a tag or a PR
 merge-commit) instead of a live worktree HEAD.
 
-The HEAD re-confirm is `scripts/ai-dlc/go/ai-dlc round merge freeze-check <worktree> <pinned sha>`, run before any
-gate verdict is recorded. `FREEZE-HELD` and `FREEZE-HELD records-only <HEAD>` (HEAD descends from the pinned sha and
+`FREEZE-HELD` and `FREEZE-HELD records-only <HEAD>` (HEAD descends from the pinned sha and
 every path changed since it is one the freeze admits, "A void freeze at persist" above) hold the freeze, and the lead re-pins to that `<HEAD>`; `FREEZE-VOID` voids the verdict.
 
 **Per-story bookkeeping during implementation.** The lead MUST run
@@ -763,17 +690,11 @@ lead runs the per-transition Seam C check (`story transition` without
 
 **The in-progress → review transition syncs the story worktree's views.** The
 lead passes `--worktree <story worktree>` to `story transition` on that
-transition, and runs it before gate 1 freezes its sha. The program runs
-`sprint derive` in that worktree and commits only the changed
-sprint-status view files (a record-only change); the call prints each refusal of
-the flag. Gate 3 check #5 keeps running `--check` only.
+transition, and runs it before gate 1 freezes its sha. Gate 3 check #5 keeps running `--check` only.
 
 **The In-Flight Teammates row at dispatch.** The inflight-row check of `ai-dlc-hook` writes
 the row, one per teammate a wave launched, from the brief's
-`Deliverable: <path>` line in the same turn as the `Agent` call. A
-transition-time write cannot substitute: a teammate is at risk from dispatch
-until join, which is exactly the window in which no transition has happened
-yet.
+`Deliverable: <path>` line in the same turn as the `Agent` call.
 
 **Minimum mechanism (Rule 26(c)) — the dispatch-time In-Flight Teammates
 row.** Failure caught: the lead cannot address a dispatched
@@ -800,6 +721,6 @@ Run `scripts/ai-dlc/go/ai-dlc check held-stories` (`_dispatch-protocol.md`, "Hel
 
 Run `scripts/ai-dlc/go/ai-dlc story integrate --onto <sprint branch> --base <sprint base> --append-only <each append-only log> --story-file <each story file> --registry <the test registry, ci-local> --suite <the registry's runner, the command that runs ci-local> --suite-summary _bmad-output/implementation-artifacts/s<N>/integration-suite-summary.txt <every story branch>` in the sprint tree: it refuses (exit 2) unless the tree is `--onto`, merges each story branch not yet an ancestor of the sprint branch, aborts and reports a conflicting one, and reports a lost append-only log line, a story file without exactly one `## Dev Agent Record`, a new test file the registry does not name, a suite command that does not name the registry (`SUITE-NOT-REGISTRY`), a failing suite, a suite ended because nothing reached its log for 1800 seconds (`SUITE-SILENT`; `AI_DLC_SUITE_SILENCE` in `.claude/settings.json` `env` sets other seconds, and the summary says what to do), and a suite exiting 0 with no pass line (`SUITE-VACUOUS`). It writes the suite's pass and fail counts and failing lines, never its log, to the summary file; commit that file. A `RESULT FAIL` blocks the exit: send each finding to a dev teammate, then re-run until `RESULT PASS`.
 
-**Operator source of a label written during the sprint.** For every backlog item this sprint labelled held, deferred or operator-labelled, run `scripts/ai-dlc/go/ai-dlc retro label-sources --items <those item ids, comma-separated>,pipeline-snapshot --sprint <N>`; the `pipeline-snapshot` token also checks every operator-held, operator-deferred or operator directive line of the pipeline snapshot. It exits 0 whatever it finds and does not block the exit; an exit 2 means it could not read its input, so mend what it names and re-run. Act on any `DECISION to surface` block it prints.
+**Operator source of a label written during the sprint.** For every backlog item this sprint labelled held, deferred or operator-labelled, run `scripts/ai-dlc/go/ai-dlc retro label-sources --items <those item ids, comma-separated>,pipeline-snapshot --sprint <N>`; the `pipeline-snapshot` token also checks every operator-held, operator-deferred or operator directive line of the pipeline snapshot. This never blocks. An exit 2 means it could not read its input, so mend what it names and re-run. Act on any `DECISION to surface` block it prints.
 
 **READ AND FOLLOW:** `{project-root}/.claude/skills/ai-dlc/steps/sprint-review.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)

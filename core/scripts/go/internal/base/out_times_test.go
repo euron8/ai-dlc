@@ -24,7 +24,7 @@ func TestOutHoldsTheProcessorTime(t *testing.T) {
 	if none <= 0 || burnt <= none {
 		t.Errorf("a child that works: %v, one that does nothing: %v", burnt, none)
 	}
-	out := run(Cmd{Argv: []string{"/bin/sh", "-c", "while :; do :; done"}, Timeout: 300 * time.Millisecond})
+	out := run(Cmd{Argv: []string{"/bin/sh", "-c", "while kill -0 $PPID 2>/dev/null; do :; done"}, Timeout: 300 * time.Millisecond})
 	if !errors.Is(out.Err, ErrTimeout) || out.Exit != -1 || out.User+out.System <= 0 {
 		t.Errorf("a command past its limit: %+v", out)
 	}

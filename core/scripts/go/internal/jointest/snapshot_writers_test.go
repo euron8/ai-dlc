@@ -12,22 +12,26 @@ import (
 	"testing"
 )
 
-// The pipeline snapshot is written by `snapshot update` alone, because that is where a step change gets its row in
-// step-changes.jsonl. The test reads the source and fails on any other write that is given the snapshot's path.
+// A step of the pipeline snapshot is set by `snapshot update` alone, because that is where a step change gets its row in
+// step-changes.jsonl. The test reads the source and fails on any other write that is given the snapshot's path, but the
+// one the table names beside it: `snapshot rotate --absorb`, which empties a snapshot and sets no step.
 //
 // It sees a path that is written at the call, or that a name or a field got in the same function: from a function or a
-// constant below, joined or resolved. It does not see a path that a function was handed or answers, one that a field got
-// in another function, one in a variable of the package or put together by a format, a field given by its place alone, or a
-// write through a function that is not named below. It reads internal/ and not cmd/. `snapshot rotate --absorb`, which empties
-// the snapshot and sets no step, is such a write.
+// constant below, joined or resolved. It does not see a path that a function was handed or answers, one in a variable of
+// the package or put together by a format, a field given by its place alone, or a write through a function that is not
+// named below. It reads internal/ and not cmd/. It goes by names: a field called `snapshot`, or by one of the file names
+// below, is taken for the path wherever it was filled; any other field is seen only if it got the path in the same
+// function.
 
 // snapshotWrites counts the writes of the snapshot by file.
-var snapshotWrites = map[string]int{"record/snapshot_update.go": 1}
+// rotate --absorb empties a snapshot after appending it to the archive; it sets no step.
+var snapshotWrites = map[string]int{"record/snapshot_rotate.go": 1, "record/snapshot_update.go": 1}
 
 var (
 	snapshotSources   = []string{"SnapshotPath", "InflightSnapshotPath"}
 	snapshotFileNames = []string{"SnapshotName", "inflightSnapshotName", "snapshotName"}
-	snapshotResolvers = []string{"PhysicalPath", "PhysicalFile", "PhysicalNew", "OutputPath", "Join", "retroAt", "retroStateRel"}
+	snapshotFields    = []string{"snapshot"} // names that are the path as a field, not as a name of its own
+	snapshotResolvers = []string{"PhysicalPath", "PhysicalFile", "PhysicalNew", "OutputPath", "Join", "retroAt", "retroStateRel", "physical"}
 	// The writers by name, with the place of the path among the arguments.
 	snapshotWriters = map[string]int{"WriteFile": 0, "Append": 0, "Rename": 1, "RetroRewrite": 1, "retroWrite": 1, "ledgerAppend": 1}
 )
@@ -66,7 +70,7 @@ func snapshotWritesIn(name, src string) ([]int, error) {
 			case *ast.Ident:
 				return held[e.Name] || slices.Contains(snapshotFileNames, e.Name)
 			case *ast.SelectorExpr:
-				return held[types.ExprString(e)] || slices.Contains(snapshotFileNames, e.Sel.Name)
+				return held[types.ExprString(e)] || slices.Contains(snapshotFileNames, e.Sel.Name) || slices.Contains(snapshotFields, e.Sel.Name)
 			case *ast.BinaryExpr:
 				return e.Op == token.ADD && is(e.Y)
 			case *ast.CallExpr:
@@ -136,7 +140,7 @@ func TestSnapshotHasOneWriter(t *testing.T) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(got)) {
 		if len(got[name]) != snapshotWrites[name] {
-			t.Errorf("%s writes the pipeline snapshot at lines %v, %d in the table: a step set there gets no row in step-changes.jsonl; write through record.SnapshotUpdate", name, got[name], snapshotWrites[name])
+			t.Errorf("%s writes the pipeline snapshot at lines %v, %d in the table: a step set by any write but `snapshot update` gets no row in step-changes.jsonl; write through record.SnapshotUpdate", name, got[name], snapshotWrites[name])
 		}
 	}
 	for name := range snapshotWrites {
@@ -164,6 +168,8 @@ func TestSnapshotWritesScan(t *testing.T) {
 		{`w.FS.WriteFile(record.SnapshotHistoryPath(w), b, 0o644)`, 0},
 		{`w.FS.WriteFile(filepath.Join(filepath.Dir(record.SnapshotPath(w)), "x"), b, 0o644)`, 0},
 		{`p := record.SnapshotPath(w); w.FS.Stat(p)`, 0},
+		{`file, _, err = r.physical(r.snapshot); r.w.FS.WriteFile(file, nil, 0o644)`, 1},
+		{`file, _, err = r.physical(r.history); r.w.FS.WriteFile(file, nil, 0o644)`, 0},
 	} {
 		lines, err := snapshotWritesIn("x.go", fmt.Sprintf("package x\nfunc f() {\n%s\n}\n", c.body))
 		if err != nil || len(lines) != c.want {

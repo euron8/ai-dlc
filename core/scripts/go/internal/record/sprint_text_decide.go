@@ -47,6 +47,7 @@ type SprintFile struct {
 	HasSprint    bool   // the key is there, its number read or not
 	Sprint       int    // of no meaning when Unanswered is set
 	Unanswered   error  // why the file answers nothing: a NUL byte in it, else a `sprint:` number that cannot be held
+	NulLine      int    // the line, from 1, of the NUL byte that leaves the sprint unread; 0 for none
 	HasStatus    bool
 	Status       string
 	Top          map[string]string // every column-0 `key: value` scalar, first occurrence, unquoted
@@ -267,6 +268,7 @@ func sprintParseBytes(s *SprintSchema, raw []byte) SprintFile {
 	f := SprintFile{Raw: raw, Text: sprintFold(string(raw)), Top: map[string]string{}}
 	f.Sprint, f.HasSprint, f.Status, f.HasStatus, f.Unanswered = sprintTop(s, f.Text)
 	lines := strings.Split(f.Text, "\n")
+	f.NulLine = sprintNulLine(s, lines)
 	for i := 0; i < len(lines); i++ {
 		ln := lines[i]
 		if m := s.HouseRE.FindStringSubmatch(ln); m != nil {
@@ -297,6 +299,28 @@ func sprintParseBytes(s *SprintSchema, raw []byte) SprintFile {
 	f.Intensity, f.PlannedClose = f.Top["validation_intensity"], f.Top["planned_close"]
 	f.StoriesState, f.Entries = sprintParseEntries(s, f.Text)
 	return f
+}
+
+// sprintNulLine is the line, from 1, of the NUL byte that leaves the sprint unread; 0 for none. It is a `sprint:` line
+// at column 0 that holds one and stands before the first line the schema reads, or, when the schema reads no line, the
+// first NUL byte of the file. A NUL byte beside a `sprint:` line that is read leaves the number as it is.
+func sprintNulLine(s *SprintSchema, lines []string) int {
+	first := 0
+	for i, ln := range lines {
+		if s.SprintRE.MatchString(ln) {
+			return 0
+		}
+		if strings.IndexByte(ln, 0) < 0 {
+			continue
+		}
+		if strings.HasPrefix(ln, "sprint:") {
+			return i + 1
+		}
+		if first == 0 {
+			first = i + 1
+		}
+	}
+	return first
 }
 
 // sprintParseEntries reads the stories mapping. Indent is relative: entry keys sit at the indent of the first

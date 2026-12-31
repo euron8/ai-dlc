@@ -1,8 +1,6 @@
 package release
 
 import (
-	"strings"
-
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/shard"
 )
@@ -13,7 +11,7 @@ func repoMapRulesA() []repoMapRule {
 		{[]string{"I89"}, repoJudgeProcedures},
 		{[]string{"I130"}, repoJudgePointers},
 		{[]string{"I131", "I80", "I19"}, repoJudgeIntensities},
-		{[]string{"I79"}, func(t *repoTree) ([]base.Finding, error) { return repoJudgeCarriers(t, repoStamps) }},
+		{[]string{"I79"}, repoJudgeCarriers},
 		{[]string{"I108", "I121", "I122", "I123", "I124"}, repoJudgePassages},
 		{[]string{"I112"}, repoJudgeVerdicts},
 		{[]string{"I129"}, repoJudgeClasses},
@@ -81,7 +79,7 @@ func repoJudgeIntensities(t *repoTree) ([]base.Finding, error) {
 	return repoIntensities(in[0], in[1], others), nil
 }
 
-func repoJudgeCarriers(t *repoTree, record map[string]repoStamp) ([]base.Finding, error) {
+func repoJudgeCarriers(t *repoTree) ([]base.Finding, error) {
 	cut := repoSeamC5()
 	in, err := t.each(repoSkillFile, repoMapFile)
 	if err != nil {
@@ -95,34 +93,13 @@ func repoJudgeCarriers(t *repoTree, record map[string]repoStamp) ([]base.Finding
 	if err != nil {
 		return nil, err
 	}
-	installed := map[string]string{}
+	installed := map[string]bool{}
 	for _, p := range ours {
 		if to, ok := base.MapToInstalled(p); ok {
-			installed[to] = p
+			installed[to] = true
 		}
 	}
-	files, out := repoCarriers(rules, in[1], installed)
-	var stamped []repoStamped
-	for _, f := range files {
-		if !strings.HasPrefix(f.Path, "core/rules/") {
-			continue
-		}
-		carrier, err := t.data(f.Path)
-		if err != nil {
-			return out, err
-		}
-		own := repoBodiesDir + "/rule-" + f.Rule.Number + repoMD
-		there, err := t.has(own)
-		body := ""
-		if err == nil && there {
-			body, err = t.text(own)
-		}
-		if err != nil {
-			return out, err
-		}
-		stamped = append(stamped, repoStamped{f, repoStampOf(f.Rule, body, carrier)})
-	}
-	return append(out, repoStampFindings(stamped, record)...), nil
+	return repoCarriers(rules, in[1], installed), nil
 }
 
 func repoJudgePassages(t *repoTree) ([]base.Finding, error) {

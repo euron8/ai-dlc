@@ -174,7 +174,9 @@ func (o adjudOrigin) row(check string) (r record.AdjudPartRow, why string) {
 }
 
 // standing asks again, now, whether every check of a plan may stand: each is declared, its subject hashes as it
-// did when the plan was made, and as it did when the origin's parts were merged.
+// did when the plan was made, and as it did when the origin's parts were merged; and then the derivations the
+// gate's files record reproduce. An errAdjudUnrun says those could not be run to an end, so nothing is known of
+// the carry.
 func (c *adjudCase) standing(nonce string, plan record.AdjudCarry) error {
 	if _, err := c.planLeaves(plan); err != nil {
 		return err
@@ -187,7 +189,8 @@ func (c *adjudCase) standing(nonce string, plan record.AdjudCarry) error {
 		return checksErrorf("CARRY-NO-ARMS: the run record of %s is of the gate type %q", nonce, run.GateType)
 	}
 	declared := c.declared()
-	now, err := c.subject(run.Sprint, false).now()
+	subject := c.subject(run.Sprint, false)
+	now, err := subject.now()
 	if err != nil {
 		return err
 	}
@@ -214,39 +217,53 @@ func (c *adjudCase) standing(nonce string, plan record.AdjudCarry) error {
 			return checksErrorf("CARRY-SUBJECT-MOVED: the subject files of check %s are not as they were when %s was merged; take a fresh nonce and adjudicate the pass again", r.Check, r.Origin)
 		}
 	}
+	why, err := subject.derivations()
+	switch {
+	case err != nil:
+		return checksErrorf("%w: %w", errAdjudUnrun, err)
+	case why == "CARRY-DERIVATIONS-UNRUN":
+		return errAdjudUnrun
+	case why != "":
+		return checksErrorf("CARRY-DERIVATIONS-MOVED: the derivations recorded in the gate's files did not reproduce when run again (%s); take a fresh nonce and adjudicate the pass again", why)
+	}
 	return nil
 }
 
-// carriedWrong judges the carried half of a verdict; nil when it carries nothing.
-func (c *adjudCase) carriedWrong(v record.AdjudVerdict) *adjudDefect {
+var errAdjudUnrun = errors.New("CARRY-DERIVATIONS-UNRUN: the derivations recorded in the gate's files could not be run to an end; run this command again; if it says so again, take a fresh nonce and adjudicate the pass again")
+
+// carriedWrong judges the carried half of a verdict; both are nil when it carries nothing or the carry stands. The
+// error is a carry that could not be judged, which is no defect of the verdict.
+func (c *adjudCase) carriedWrong(v record.AdjudVerdict) (*adjudDefect, error) {
 	no := func(format string, a ...any) *adjudDefect { return adjudWrong(adjudRuleCarry, format, a...) }
 	if v.Carried.Kind == record.AdjudAbsent {
-		return nil
+		return nil, nil
 	}
 	plan, there, err := c.plan(v.Stem)
 	if err != nil {
-		return no("%v", err)
+		return no("%v", err), nil
 	}
 	if !there {
-		return no("CARRY-UNATTESTED: the verdict names carried checks and its pass has no carry plan")
+		return no("CARRY-UNATTESTED: the verdict names carried checks and its pass has no carry plan"), nil
 	}
 	same := len(plan) == len(v.Carried.Checks)
 	for _, r := range plan {
 		same = same && v.Carried.Origins[r.Check].Is(r.Origin)
 	}
 	if !same {
-		return no("CARRY-ENVELOPE-MISMATCH: `carried` is not what the pass's carry plan holds")
+		return no("CARRY-ENVELOPE-MISMATCH: `carried` is not what the pass's carry plan holds"), nil
 	}
-	if err := c.standing(v.Stem, plan); err != nil {
-		return no("%v", err)
+	if err := c.standing(v.Stem, plan); errors.Is(err, errAdjudUnrun) {
+		return nil, err
+	} else if err != nil {
+		return no("%v", err), nil
 	}
 	for _, r := range v.Verdicts {
 		p, ok := plan.Row(r.CheckID.Text)
 		if ok && !(r.Verdict.Is(record.AdjudPass) && strings.HasPrefix(r.Evidence.Text, adjudCarryEvidence(p.Origin))) {
-			return no("CARRY-ROW: check %s is carried, and is not a PASS whose evidence opens with the pass it is from", p.Check)
+			return no("CARRY-ROW: check %s is carried, and is not a PASS whose evidence opens with the pass it is from", p.Check), nil
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 var adjudCarryGates = []string{"planning", "story", "sprint-review"}

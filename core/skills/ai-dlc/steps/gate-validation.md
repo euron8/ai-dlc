@@ -228,6 +228,8 @@ H1/H2 stay with the lead — a self-test is never escalated into the mechanism i
 
 A check named by `--repaired` is never carried.
 
+The merge and the close of a carried verdict also re-run the derivations recorded in the gate's files, and refuse when one no longer reproduces. When they could not be run to an end (CARRY-DERIVATIONS-UNRUN), run the same command again.
+
 ### 1. Validation cycle complete?
 <!-- CHECK_LOADED: 1 -->
 
@@ -565,7 +567,9 @@ Clear a FAIL by the cure its cause calls for, then re-run the arms:
 
    `--repaired` does not take a script check, a lead check or a project's own check.
 
-   Implementation gate 3 does not take it.
+   At implementation gate 3 the call is `scripts/ai-dlc/go/ai-dlc gate transition <story> 3 --repaired <check id>`, for a story the refusal names; `gate arms` does not take the flag there.
+
+   There a failing row that names a story stays failing for that story until that story, or a row naming no story, records `PASS`, or a later sprint records the check.
 
    A gate that does not load the check cannot record it.
 
@@ -1180,10 +1184,12 @@ consumer history yields decisive efficacy/cost data (no prose parsing, no
 cross-catalog confound). Per-line schema:
 
 ```
-{"v":1,"sprint":<N>,"gate":"<type>","phase":"<step file name without .md>","ts":"<ISO8601Z>","sha":"<HEAD>","catalog":"core","check":"<id>","title":"<short>","verdict":"PASS|FAIL|FAIL_WAIVED|NA|DEFERRED","waiver_id":"<escalation header>","defect_class":null,"evidence":"<path|run-id>","tok_slice":<int>,"suppressed_by":[["<escalation header>","<lifetime in gates>","<authorization time>"]]}
+{"v":1,"sprint":<N>,"gate":"<type>","phase":"<step file name without .md>","ts":"<ISO8601Z>","sha":"<HEAD>","catalog":"core","check":"<id>","title":"<short>","verdict":"PASS|FAIL|FAIL_WAIVED|NA|DEFERRED","waiver_id":"<escalation header>","defect_class":null,"evidence":"<path|run-id>","tok_slice":<int>,"suppressed_by":[["<escalation header>","<lifetime in gates>","<authorization time>"]],"story":"<story index>"}
 ```
 
 `suppressed_by` is present only on a `FAIL` or `FAIL_WAIVED` row that a gate let through under `SUPPRESSED` entries, one list for each entry.
+
+`story` is written by implementation gate 3 alone, on each of its rows: the story index that gate's `gate transition` was asked for, written as it was asked; a gate that carries no such word writes the index in its one story file's name.
 
 `FAIL_WAIVED` is a FAIL the operator waived, never a PASS, and `waiver_id` is present only on a `FAIL_WAIVED` row. Check 12 copies both from the adopted adjudication verdict. This verdict vocabulary is not a rendered vocabulary-index row.
 

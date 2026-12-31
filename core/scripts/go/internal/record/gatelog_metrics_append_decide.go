@@ -11,7 +11,7 @@ import (
 func GatelogEvidence(s string) json.RawMessage { return json.RawMessage(statefileQuote(s, true)) }
 
 // GatelogMetricsLines is the rows' bytes, one line each: no blanks, today's keys in today's order, everything
-// outside printable ASCII as \uXXXX, and waiver_id only on a row that has one ("" included). suppressed_by follows it on a row that has any. A row whose
+// outside printable ASCII as \uXXXX, and waiver_id only on a row that has one ("" included). suppressed_by follows it on a row that has any, then story on a row that has one. A row whose
 // evidence is not JSON is an error and nothing is written.
 func GatelogMetricsLines(rows []GatelogMetric) ([]byte, error) {
 	q := func(s string) string { return statefileQuote(s, true) }
@@ -33,6 +33,9 @@ func GatelogMetricsLines(rows []GatelogMetric) ([]byte, error) {
 		}
 		if len(r.SuppressedBy) > 0 {
 			b.WriteString(`,"suppressed_by":` + gatelogCovers(r.SuppressedBy))
+		}
+		if r.Story != "" {
+			b.WriteString(`,"story":` + q(r.Story))
 		}
 		b.WriteString("}\n")
 	}

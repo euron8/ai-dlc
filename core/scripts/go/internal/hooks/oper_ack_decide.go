@@ -108,8 +108,8 @@ func operAckAdvances(tool string) bool {
 // operAckDecide is the check, in its one order:
 //  1. no snapshot: everything is allowed, and nothing more is read;
 //  2. the router: a pipeline session's lead that never read the router step writes no file;
-//  3. Rule 8: nothing is dispatched past a stopped series. This stands before the pause, so that clearing the
-//     pause flag never lifts it;
+//  3. Rule 8: nothing is dispatched past a stopped series, or while a NUL byte leaves the sprint unread. This stands
+//     before the pause, so that clearing the pause flag never lifts it;
 //  4. the pause.
 //
 // It is called again with each fact it asks for.
@@ -453,6 +453,8 @@ func operConvergeNoSeries(live round.ConvLive) base.Result {
 		return base.Result{Values: map[string]string{round.ConvValueOutcome: round.ConvOutcomeNoSeries}}
 	case round.ConvLiveScopeMisdeclared:
 		why = base.ShownName(live.Dir) + " is not there, while other sprints' directories are"
+	case round.ConvLiveScopeDamaged:
+		why = live.Unread
 	case round.ConvLiveScopeUnresolved:
 		if why = "the declared sprint could not be resolved"; live.Unread != "" {
 			why += ": " + live.Unread
@@ -480,10 +482,12 @@ func operConvergeOf(series string, res base.Result) operConvergeSeen {
 	return s
 }
 
-// operAckRule8 turns the convergence rule's answer into a refusal, or into what is said beside an allowed call. Only
-// a state refuses, whatever the exit is: one that names a stop, and one this check does not know, which is never taken
-// for a permission. Every other answer that is no clean "go on" is told: a row in the flow log, and to the lead; a
-// sprint with no series gets the row alone. A series in which no file is a pass is told like any other.
+// operAckRule8 turns the convergence rule's answer into a refusal, or into what is said beside an allowed call. Two
+// answers refuse, whatever the exit is: a state, one that names a stop or one this check does not know, which is never
+// taken for a permission; and no series because a NUL byte in a sprint status file leaves the sprint unread. That one is
+// no state, so it raises no pause, and its row is of a kind of its own, so the Stop check's row is still new. Every
+// other answer that is no clean "go on" is told: a row in the flow log, and to the lead; a sprint with no series gets
+// the row alone. A series in which no file is a pass is told like any other.
 func operAckRule8(f operAckFacts, v *operAckVerdict) {
 	c := f.Converge
 	if c.Unverifiable {
@@ -528,6 +532,13 @@ func operAckRule8(f operAckFacts, v *operAckVerdict) {
 		v.Logs = append(v.Logs, operAckLog{Kind: "ADVERSARIAL_STOP_DENIED", Body: []string{
 			"- Tool denied: " + f.Tool,
 			"- " + word + " at " + c.Pass + "; " + why}})
+		return
+	}
+	if c.Outcome == round.ConvLiveScopeDamaged {
+		v.Deny = operAckFill(operAckDamagedText, "{WHY}", strings.TrimRight(c.Why, "."), "{TOOL}", f.Tool, "{CLEAR}", shcmdProgram+" "+steer.VerbSessionClearPause)
+		v.Logs = append(v.Logs, operAckLog{Kind: "SPRINT_DAMAGED_DENIED", Body: []string{
+			"- Tool denied: " + f.Tool,
+			"- " + c.Why}})
 		return
 	}
 	if c.Exit == 0 && operConvergeGoes[c.State] {
@@ -654,6 +665,22 @@ valid reason to bypass a step. Rule 5: follow the routing, not your own read of 
 READ .claude/skills/ai-dlc/steps/route.md (native Read, in consecutive ` + "`offset`/`limit`" + ` chunks of at most 16 KB covering the whole file, never ` + "`ctx_*`" + `) now and follow it. If you had already routed in an
 earlier turn, reading it again is cheap and the envelope roll is a documented no-op. Reads,
 Bash, Skill and Agent are all still allowed -- only this write is denied.`
+
+// operAckDamagedText refuses a dispatch when the sprint cannot be read for a NUL byte.
+const operAckDamagedText = `AI/DLC: DISPATCH DENIED -- THE SPRINT CANNOT BE READ (Rule 8).
+
+{WHY}.
+
+With no sprint number no review series can be judged, so whether one has stopped is not known and ~{TOOL}~ is refused.
+
+Remove the NUL byte at each line named above and keep the line's own key: the line named is not always the ~sprint:~ line.
+Then give the file one ~sprint: <N>~ line at column 0, and no other. Take N, in this order:
+  1. from the other sprint status view, where that one is intact;
+  2. else from the file's last good commit;
+  3. else ask the operator.
+Mend with an Edit, or with a Write of the whole file.
+
+If the pipeline is paused, the pause refuses that Edit or Write: first answer the operator, then run ~{CLEAR}~, then mend.`
 
 // operConvergeUnknown is what is said of a state that is neither a stop below nor a go-on.
 const operConvergeUnknown = `The convergence rule answered the state ~{STATE}~ at ~{PASS}~, and this check has no description of that state. Do not guess its remedy from the list below: run ~{CONFIRM}~ and read what it names.`

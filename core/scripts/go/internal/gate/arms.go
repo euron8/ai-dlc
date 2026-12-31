@@ -103,7 +103,7 @@ func (r *armsRun) ready() (err error) {
 	if why := armsRefusal(r.ask); why != "" {
 		return errors.New(why)
 	}
-	if why := armsRepairedWrong(r.gate, r.ask.Repaired); why != "" {
+	if why := armsRepairedWrong(r.gate, r.ask.Repaired, r.ask.ByTransition); why != "" {
 		return errors.New(why + "; nothing was written")
 	}
 	if err := armsLive(r.w, r.gate.ID); err != nil {
@@ -216,7 +216,8 @@ func armsStories(w base.World, ask armsAsk) (out []string, err error) {
 // setAside has check 2t judge the project with the expired suppressions of the repaired checks set aside, before
 // any row runs: a check that is named and has none stops the gate with nothing written.
 func (r *armsRun) setAside() error {
-	if len(r.ask.Repaired) == 0 {
+	// Gate 3 has no row 2t: the transition set them aside before it asked for the gate.
+	if len(r.ask.Repaired) == 0 || r.gate.ID == GateImplementation3 {
 		return nil
 	}
 	r.suppressions = runRule(r.w, func(w base.World, args []string) (res base.Result) {
@@ -503,7 +504,7 @@ func (r *armsRun) runTheirs(e armsExt, home string) (answer, error) {
 func (r *armsRun) open(now time.Time, rows []armsRow) (o armsOutcome, err error) {
 	o = armsOutcome{Rows: rows, Reused: r.reused, Nonce: r.gate.Type + "-" + now.Format("20060102T150405Z")}
 	rec := record.GateRun{AdjudRun: record.AdjudRun{Gate: r.gate.ID, GateType: r.gate.Type, Sprint: r.ask.Sprint, Step: r.ask.Step,
-		Nonce: o.Nonce, TS: now.Format("2006-01-02T15:04:05Z"), Stories: r.stories}, Repaired: r.ask.Repaired}
+		Nonce: o.Nonce, TS: now.Format("2006-01-02T15:04:05Z"), Stories: r.stories}, Repaired: r.ask.Repaired, Story: r.ask.Story}
 	for _, e := range r.exts {
 		rec.Ext = append(rec.Ext, record.GateRunExt{ID: e.Row.ID, Entry: e.Entry})
 	}

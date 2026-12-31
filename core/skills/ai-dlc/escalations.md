@@ -360,6 +360,12 @@ A repaired check that `gate arms --repaired` takes is named to it, with its rest
 
 Past its lifetime, any other check needs the new entry, repaired or not.
 
+**A story's failure is held.** A `FAIL` or `FAIL_WAIVED` row that names a story holds its check for that story until a newer row of that story reads `PASS`, a newer row naming no story reads `PASS`, or a later sprint records the check.
+
+Another story's `PASS` does not clear it, and neither does the same story's `NA` or `DEFERRED` row.
+
+Only implementation gate 3 names a story on its rows, and it records a held story's repair with `gate transition <story> 3 --repaired <check id>`.
+
 **A suppression is not extended in place.** The gate that lets a failure through under a
 `SUPPRESSED` entry, by suppression or by waiver, records the entry's heading, lifetime and
 authorization time on the check's row in `gate-metrics.jsonl`. While the check's latest row is such

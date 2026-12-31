@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -78,6 +79,7 @@ type suppressJudge struct {
 	at      suppressPlaces
 	rep     suppressReport
 	targets map[[2]string]bool // every catalog and check a SUPPRESSED entry of the escalation file names
+	expired []suppressExpired
 }
 
 func (j *suppressJudge) note(format string, a ...any) {
@@ -92,42 +94,35 @@ func (j *suppressJudge) entry(rule string, r suppressRow, format string, a ...an
 
 // gate reports a row of the gate metrics.
 func (j *suppressJudge) gate(rule string, g suppressGate, format string, a ...any) {
-	j.rep.Findings = append(j.rep.Findings, base.Finding{Rule: rule, Path: j.at.Metrics,
-		Text: fmt.Sprintf("check %q [%s], recorded %s at %s: %s", g.Check, g.Catalog, g.Verdict, g.At, fmt.Sprintf(format, a...))})
-}
-
-// latest is the newest row of a check in a catalog; of two at one time, the later in the file.
-func (t suppressTimeline) latest(catalog, check string) (last suppressGate) {
-	for _, g := range t.Rows {
-		if g.Check == check && g.Catalog == suppressCatalog(catalog) && g.At >= last.At {
-			last = g
-		}
+	story := ""
+	if g.Story != "" {
+		story = " for story " + base.ShownName(g.Story)
 	}
-	return last
+	j.rep.Findings = append(j.rep.Findings, base.Finding{Rule: rule, Path: j.at.Metrics,
+		Text: fmt.Sprintf("check %q [%s], recorded %s at %s%s: %s", g.Check, g.Catalog, g.Verdict, g.At, story, fmt.Sprintf(format, a...))})
 }
 
-// owing is the newest row of every check, where that row needs an entry behind it: a waived failure, or a
-// failure let through under a suppression.
+// owing is the newest row of every check and each row that holds a story, where that row needs an entry behind
+// it: a waived failure, or a failure let through under a suppression.
 func (t suppressTimeline) owing() []suppressGate {
-	last := map[[2]string]suppressGate{}
+	seen := map[[2]string]bool{}
+	var keys [][2]string
 	for _, g := range t.Rows {
 		k := [2]string{g.Catalog, g.Check}
-		if had, ok := last[k]; g.Check != "" && (!ok || g.At >= had.At) {
-			last[k] = g
+		if g.Check != "" && !seen[k] {
+			seen[k] = true
+			keys = append(keys, k)
 		}
 	}
+	slices.SortFunc(keys, func(a, b [2]string) int { return cmp.Or(strings.Compare(a[0], b[0]), strings.Compare(a[1], b[1])) })
 	var out []suppressGate
-	for _, g := range last {
-		if g.Verdict == suppressWaived || g.Adopted {
-			out = append(out, g)
+	for _, k := range keys {
+		for _, g := range t.judged(k[0], k[1]) {
+			if g.Verdict == suppressWaived || g.Adopted {
+				out = append(out, g)
+			}
 		}
 	}
-	slices.SortFunc(out, func(a, b suppressGate) int {
-		if c := strings.Compare(a.Catalog, b.Catalog); c != 0 {
-			return c
-		}
-		return strings.Compare(a.Check, b.Check)
-	})
 	return out
 }
 
@@ -212,6 +207,7 @@ func suppressJudgeAll(c suppressCase, at suppressPlaces) suppressReport {
 			j.terminal(r)
 		}
 	}
+	j.wayOuts()
 	for _, g := range c.Timeline.owing() {
 		j.owed(g)
 	}
@@ -247,12 +243,23 @@ func (j *suppressJudge) suppressed(r suppressRow) {
 		j.note("NOTE entry %q: no gate is recorded, so its lifetime was not counted; its shape was checked", r.Short)
 		return
 	}
-	last := j.Timeline.latest(r.Catalog, r.Check)
 	elapsed := j.Timeline.since(r.Auth, r.Catalog, r.Check)
 	// A row waived by another entry is that entry's failure, judged with the gate rows.
-	red := last.Verdict == suppressFail || last.Verdict == suppressWaived && last.Waiver == r.Key
-	if elapsed <= allowed || !red {
+	var red []suppressGate
+	for _, g := range j.Timeline.judged(r.Catalog, r.Check) {
+		if g.Verdict == suppressFail || g.Verdict == suppressWaived && g.Waiver == r.Key {
+			red = append(red, g)
+		}
+	}
+	if elapsed <= allowed || red == nil {
 		return
+	}
+	// The row the finding speaks of: the newest of the failing ones.
+	last := red[0]
+	for _, g := range red[1:] {
+		if g.At >= last.At {
+			last = g
+		}
 	}
 	if s, ok := j.superseder(r.Catalog, r.Check, r); ok {
 		j.rep.Counts.Superseded++
@@ -260,8 +267,26 @@ func (j *suppressJudge) suppressed(r suppressRow) {
 			r.Check, suppressCatalog(r.Catalog), r.Short, elapsed, r.Expires, last.Verdict, last.At, s.Short)
 		return
 	}
+	// Kept before the two returns below: a printed command names a check that is set aside or passed over too.
+	j.expired = append(j.expired, suppressExpired{finding: -1, check: r.Check, core: suppressCatalog(r.Catalog) == suppressCore, red: red})
 	if suppressCatalog(r.Catalog) == suppressCore && slices.Contains(j.Repaired, r.Check) {
-		j.rep.Aside = append(j.rep.Aside, SuppressAside{Check: r.Check, At: last.At, Gate: last.Gate})
+		for _, g := range red {
+			a := SuppressAside{Check: r.Check, At: g.At, Gate: g.Gate, Story: g.Story}
+			if g.Story != "" {
+				a.Sprint = g.Sprint
+			}
+			j.rep.Aside = append(j.rep.Aside, a)
+		}
+		return
+	}
+	if j.Own.others(red) {
+		j.note("NOTE check %q [%s]: the expired entry %q stands over %s, which this gate does not judge", r.Check, suppressCatalog(r.Catalog), r.Short, suppressStories(red))
+		return
+	}
+	j.expired[len(j.expired)-1].finding = len(j.rep.Findings)
+	if held := suppressStories(red); held != "" {
+		j.entry(SuppressRuleExpired, r, "the suppression of check %q, authorized %s for %s gates, is past its lifetime (%d gates) and the check still fails for %s, recorded in %s. Obtain fresh operator authorization as a new entry, or fix the failure",
+			r.Check, r.Auth, r.Expires, elapsed, held, j.at.Metrics)
 		return
 	}
 	j.entry(SuppressRuleExpired, r, "the suppression of check %q, authorized %s for %s gates, is past its lifetime (%d gates) and the check still fails: %s at %s, the previous gate's record in %s. Obtain fresh operator authorization as a new entry, or fix the failure",
@@ -280,13 +305,27 @@ func (j *suppressJudge) terminal(r suppressRow) {
 		return
 	}
 	j.rep.Counts.Terminal++
-	j.entry(SuppressRuleTerminal, r, "a %s entry names check %s, recorded failing. It closes a question, not a check: use a suppression with a target, a lifetime and an operator authorization, or fix the failure",
-		r.Status, strings.Join(hit, ", "))
+	var held []string
+	for _, id := range hit {
+		if _, holds := j.Timeline.state(suppressCore, id); len(holds) > 0 {
+			held = append(held, "check "+id+" is held for "+suppressStories(holds))
+		}
+	}
+	also := ""
+	if held != nil {
+		also = " (" + strings.Join(held, "; ") + ")"
+	}
+	j.entry(SuppressRuleTerminal, r, "a %s entry names check %s, recorded failing%s. It closes a question, not a check: use a suppression with a target, a lifetime and an operator authorization, or fix the failure",
+		r.Status, strings.Join(hit, ", "), also)
 }
 
 // redBehind says whether a check of the catalog is failing with nothing but this closed entry before it.
 func (j *suppressJudge) redBehind(r suppressRow, id string) bool {
-	last := j.Timeline.latest(suppressCore, id)
+	return slices.ContainsFunc(j.Timeline.judged(suppressCore, id), func(g suppressGate) bool { return j.redRow(r, id, g) })
+}
+
+// redRow is redBehind for one row.
+func (j *suppressJudge) redRow(r suppressRow, id string, last suppressGate) bool {
 	if last.Verdict != suppressWaived {
 		return last.Verdict == suppressFail
 	}

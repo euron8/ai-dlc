@@ -284,9 +284,6 @@ func TestRepoMapRulesA(t *testing.T) {
 	was := repoSeamC5
 	t.Cleanup(func() { repoSeamC5 = was })
 	repoSeamC5 = func() repoCut { return repoCut{Window: 4, Divisor: 4} }
-	stamps := repoStamps
-	t.Cleanup(func() { repoStamps = stamps })
-	repoStamps = nil
 	judge := func(w base.World, id string) (string, error) {
 		for _, r := range repoMapRulesA() {
 			if r.IDs[0] == id {
@@ -374,14 +371,5 @@ func TestRepoMapRulesA(t *testing.T) {
 	put(t, w, repoGateFile, "### 1. C\n- **Code-review verdict values (** `A` `B`\n- **QA verdict values (** `A` `C`\nIN_ENUM\n")
 	if got, err := judge(w, "I112"); got != "" || err != nil {
 		t.Errorf("a word of a schema's enum: %q %v", got, err)
-	}
-}
-
-// The recorded stamps are taken over the bytes that repoRuleText cuts.
-func TestRepoStampsShape(t *testing.T) {
-	for n, s := range repoStamps {
-		if len(s.Body) != 64 || len(s.Carrier) != 64 || n == "" {
-			t.Errorf("Rule %s: %v", n, s)
-		}
 	}
 }

@@ -1,6 +1,7 @@
 package round
 
 import (
+	"errors"
 	"strconv"
 
 	"ai-dlc/internal/base"
@@ -9,7 +10,7 @@ import (
 
 // ConvLiveSeries answers which adversarial series is live in the sprint the project declares, among the pass
 // files directly in that sprint's directory under planningDir. A sprint id that cannot be read answers
-// unresolved: no other sprint's series is ever picked in its place.
+// unresolved, or damaged when a NUL byte is why: no other sprint's series is ever picked in its place.
 func ConvLiveSeries(w base.World, planningDir string) ConvLive {
 	sprint := ""
 	tree, err := record.SprintTree(w, w.Root)
@@ -28,7 +29,12 @@ func ConvLiveSeries(w base.World, planningDir string) ConvLive {
 
 // convLiveUnread is the answer when something that decides it could not be read.
 func convLiveUnread(err error) ConvLive {
-	return ConvLive{Scope: ConvLiveScopeUnresolved, Unread: base.ShownName(err.Error())}
+	scope := ConvLiveScopeUnresolved
+	var se *record.SprintError
+	if errors.As(err, &se) && se.Outcome == record.SprintOutcomeNulAtSprint {
+		scope = ConvLiveScopeDamaged
+	}
+	return ConvLive{Scope: scope, Unread: base.ShownName(err.Error())}
 }
 
 // convLiveRead reads the two directories for a sprint id already answered and decides.

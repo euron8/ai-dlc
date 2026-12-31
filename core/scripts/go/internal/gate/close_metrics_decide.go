@@ -63,13 +63,21 @@ func closeMetricsWord(result string) string {
 // restatement (13) and of the failure have none. sizes is each check's text in characters, or its entry in bytes.
 func closeMetrics(run record.GateRun, rows []closeRow, titles map[string]string, sizes map[string]int, sha string) (out []record.GatelogMetric) {
 	sprint, _ := strconv.Atoi(run.Sprint) // closeRecordWrong refuses one that is no number
+	// Only gate 3 judges one story; a bug investigation is of the same type and judges the sprint.
+	story := ""
+	if run.Gate == GateImplementation3 {
+		// A gate opened by hand, or before the run record carried the story, has its one story file's name.
+		if story = run.Story; story == "" && len(run.Stories) == 1 {
+			story = record.StoryIndexLettered(run.Stories[0][strings.LastIndexByte(run.Stories[0], '/')+1:])
+		}
+	}
 	for _, r := range rows {
 		if contains([]string{"12", "13", "14", "15", "failure"}, r.ID) {
 			continue
 		}
 		m := record.GatelogMetric{V: 1, Sprint: sprint, Gate: run.GateType, Phase: closeStepName(run.Step), TS: run.TS, SHA: sha,
 			Catalog: "core", Check: r.ID, Title: clip(closeTitle(titles, r.ID), 60), Verdict: closeMetricsWord(r.Result),
-			Evidence: record.GatelogEvidence(r.Evidence), TokSlice: closeSlice(sizes[r.ID]), SuppressedBy: r.Covers}
+			Evidence: record.GatelogEvidence(r.Evidence), TokSlice: closeSlice(sizes[r.ID]), SuppressedBy: r.Covers, Story: story}
 		if r.Entry != "" {
 			m.Catalog = "extension:" + closeEntryStem(r.Entry)
 		}

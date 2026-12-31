@@ -16,6 +16,7 @@ const (
 	ConvLiveScopeUnresolved  = "unresolved"  // the sprint id is empty or not digits, or a directory or a pass file could not be read
 	ConvLiveScopePending     = "pending"     // a sprint before its first artifact
 	ConvLiveScopeMisdeclared = "misdeclared" // the sprint's directory is absent while other sprints' exist
+	ConvLiveScopeDamaged     = "damaged"     // a NUL byte in a sprint status file leaves the sprint id unread
 )
 
 // ConvLive is the answer.
@@ -24,7 +25,7 @@ type ConvLive struct {
 	Dir    string // the sprint's directory under the planning directory; "" when unresolved
 	Series string // the prefix to hand to ConvergeState; "" unless Scope is series
 	Scope  string
-	Unread string // with scope unresolved: what could not be read; "" when nothing failed
+	Unread string // with scope unresolved or damaged: what could not be read; "" when nothing failed
 }
 
 // ConvLiveFile is one entry of the sprint's directory that is not a directory.

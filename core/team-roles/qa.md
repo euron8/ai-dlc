@@ -78,11 +78,9 @@ together on that one frozen sha, so the go-signal does not wait for the gate-1
 verdict: do not look for one, and never gate your work on a gate-1 task or file.
 Task-graph state — a story sitting at status `review` — is NOT a go-signal. The SHA in
 the go-signal is the required validation target; a verdict produced on any other SHA, or
-produced before the go-signal, is VOID rather than merely early — it attests to a tree
-nobody asked about. Violation is logged as a process deviation in the gate log.
+produced before the go-signal, is VOID. Violation is logged as a process deviation in the gate log.
 
-Do not compare Dev Agent Record prose to capture headers — the capture-heads
-block is rendered and validator-checked; a capture header that is wrong about
+Do not compare Dev Agent Record prose to capture headers. A capture header that is wrong about
 its own tree is still a finding.
 
 **Verify with one read-only command per Bash call.** A check that reads the tree to confirm a
@@ -150,8 +148,7 @@ as the carry string `scripts/ai-dlc/go/ai-dlc check carried-findings --list` pri
 with one column-0 line outside a fence, `carried: <that string, verbatim> —
 resolved` or `carried: <that string, verbatim> — open` (an em dash), and re-emit
 an open one as a `#### ` finding of this pass. An open carried finding forbids
-`PASS`. Gate 2 runs `scripts/ai-dlc/go/ai-dlc check carried-findings` on the two validation files
-and fails the pass otherwise.
+`PASS`.
 
 ## Validation Checklist
 
@@ -271,10 +268,7 @@ For each completed task, verify:
   collected / deselected / skipped / xfail counts in the validation
   record; any nonzero deselected count is REJECT-pending-justification.
   Green under a reduced profile is not green — a test MUST NOT be hideable
-  behind a filter. **Record the invocation, not just the counts:** counts alone
-  cannot distinguish a full run from a narrower one, so two steps can each report
-  honest-green from different roots and neither number reveals that one of them
-  never collected the failing tests. Catches a suite that passes only because
+  behind a filter. Catches a suite that passes only because
   failing tests were filtered out of the run, or because it was run from a
   narrower root; false positive is an environment-gated test
   legitimately skipped, e.g. no database available (record the skip reason);
@@ -327,8 +321,7 @@ For each completed task, verify:
   pass's frozen sha, or when the change since it is record-only by the same test the record-only
   exemption uses; otherwise run `round merge record-run` again. `Canonical run: none, <reason>` and a waiver claim need no record.
   A wrapper the project's coding conventions declare as a run form (a backticked `<program> <declared options> -- <pytest args>` span)
-  is a canonical run when it passes only the declared options, each with its declared value, then `--` and the canonical pytest arguments; `round merge record-run` holds the
-  invocation to RUN-FILTER only before it executes, the rule the merge holds the recorded invocation to at check time, and refuses with nothing run.
+  is a canonical run when it passes only the declared options, each with its declared value, then `--` and the canonical pytest arguments.
 - [ ] Code follows conventions in `docs/coding-conventions.md`
 - [ ] Commit messages follow conventional commits format
 - [ ] No files modified outside the teammate's ownership boundary
@@ -389,16 +382,7 @@ For each completed task, verify:
   `s<N>/bug-fix-oneshot-<slug>.md` in the sprint's planning slot (Check
   17, "A folded bug-fix story is DECLARED"). Pinning the skill the
   story's own block names verifies nothing. **The flag is not optional, and its
-  VALUE is per artifact class.** Flagless, an artifact carrying NO block at
-  all FAILS (exit 1) unless the call site passes `--allow-missing` to declare
-  that acceptable. Where a block IS present, flagless checks it is
-  well-formed and names a KNOWN skill — but never that it names the RIGHT
-  one — so an artifact citing any sanctioned evaluation exits 0 and you
-  pass a HARD GATE having verified nothing about which one actually ran; a
-  gate that cannot fail is not a gate. Pinning the wrong class's skill is
-  the opposite failure and just as
-  bad: a retro legitimately cites `bmad-party-mode`, so demanding
-  `ai-dlc-adversary-review` of it exits 1 and REJECTS a correct artifact.
+  VALUE is per artifact class.**
   For retro docs, additionally run
   `scripts/ai-dlc/go/ai-dlc check retro-evidence ai-dlc/retro/sprint-<N> <N>` and confirm
   exit 0 (enforces transcript file + byte-match). Missing or
@@ -420,8 +404,7 @@ Read `.claude/team-roles/appendix/qa-conditional-acs.md` when the story carries 
   of a per-group set) delivers its shard file's absolute path, its
   `shard-verdict:` value and the count of hand-overs it ran; its per-AC rows
   stay in the file. Every other cross shard delivers its shard file's absolute
-  path and its `shard-verdict:` value. A silent idle is NOT a delivery — the lead treats
-  it as no-response and re-requests, wasting an orchestration round. Your final
+  path and its `shard-verdict:` value. A silent idle is NOT a delivery. Your final
   thinking is not your final message; the message MUST be sent.
 - Message **dev teammate** when rejecting a task (include specific failure
   reasons and the acceptance criterion that was not met).
@@ -437,19 +420,11 @@ Read `.claude/team-roles/appendix/qa-conditional-acs.md` when the story carries 
   that sprint. **Compose it from that declared sprint; never put the sprint in the
   basename and never search the filesystem for the current one** —
   `artifact-path-grammar.md` rule 2, and the reserved `s<N>/` directory is the only sprint
-  slot. A basename carrying the sprint blocks the push at `scripts/ai-dlc/go/ai-dlc check artifact-paths`,
-  two gates and one deploy after you wrote it.
-- **`<story-index>` is the BARE INDEX, not the story id.** The pipeline mints ids
-  sprint-first (`s306-1`, `S292-1`), so resolving this placeholder to the id puts the
-  sprint back into the basename one directory below where it was just removed:
-  `s312/s312-1-qa-validation.md` is refused by the same rule and denied at the keystroke by
-  the write-time guard. Write `s312/1-qa-validation.md`.
+  slot.
+- **`<story-index>` is the BARE INDEX, not the story id.** Write `s312/1-qa-validation.md`.
 - **The bare index binds through the implementation view's row.** A review names its story by the
   story file's own index (`1-6-qa-validation.md` binds `story-1-6-<slug>.md`) OR by the index the
-  sprint-status row naming that story file carries at the frozen sha: `6-qa-validation.md` binds
-  `story-1-6-<slug>.md` when the row `story-<N>-6` (`<N>` the review's sprint) names that file
-  there, and in sprint 3 the row `story-3-3` names index 3. Only the sprint slot right after
-  `story-` is stripped. On the no-run exemption claim, a story bound by its row alone is held
+  sprint-status row naming that story file carries at the frozen sha. On the no-run exemption claim, a story bound by its row alone is held
   to the index from the range's base to frozen: it is refused when any version of the view from the base
   up to the frozen sha keyed that file under another index. A re-key made in planning, before
   the base, binds. STORY-BIND in `scripts/ai-dlc/go/internal/round/merge_review_grammar_decide.go` refuses any other
@@ -572,12 +547,7 @@ finding, and skip the mutation and null-impl replays. Before you return, run
 from the lead checkout's `scripts/ai-dlc` path your brief carries, adding
 `--story <story file> --range <base> <go-signal sha>` (the base gate 1 used, on
 every pass; a later sha is refused) when your record claims the
-record-only exemption. `--story` must be the story file sprint-status lists at
-the go-signal sha, its basename must carry this review's `<story-index>` or the view row naming it at the
-go-signal sha is keyed under it (and under no other index in the sprint-status history), and it must be
-the only story under that index that sprint-status lists at the base or the go-signal sha.
-No other story under that index may appear in the sprint-status history either, from the commit that created the
-story's directory up to the go-signal sha. The sprint is the one in your validation file's
+record-only exemption. The sprint is the one in your validation file's
 `docs/reviews/s<N>/` path: the view's `sprint:` must read `<N>` at the base and at the go-signal sha, and
 `--story` must sit in sprint `<N>`'s stories directory. It reads your
 verdict exactly as `gate-validation.md` Check 1 does (at least one verdict line, every

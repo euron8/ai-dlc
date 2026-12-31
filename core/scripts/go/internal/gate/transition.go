@@ -56,6 +56,8 @@ type transitionRun struct {
 	plan record.GatePlan
 	// captures is the list of the captures the story cites, "" when it could not be made.
 	captures string
+	// suppressions is the run of the suppression rule with repaired checks set aside; nil with none named.
+	suppressions *ruleRun
 
 	refused, cannot int
 	said            []string

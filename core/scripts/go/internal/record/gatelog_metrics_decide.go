@@ -27,6 +27,9 @@ type GatelogMetric struct {
 	// SuppressedBy is the SUPPRESSED entries a failure was let through under; none on any other row, and none on
 	// a row written before gates recorded them.
 	SuppressedBy []GatelogCover `json:"suppressed_by,omitempty"`
+	// Story is the index of the one story a gate 3 judged; "" at every other gate, and on a row written before
+	// gates recorded it.
+	Story string `json:"story,omitempty"`
 }
 
 // GatelogMetricsParse reads the ledger's bytes: every row in file order. A line that is not a JSON object is

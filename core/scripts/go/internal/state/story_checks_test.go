@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -71,13 +72,17 @@ func TestStoryDispatchIsTheVerbTheHeldRulePrints(t *testing.T) {
 	}
 }
 
-// Each of the three rules is seen to answer: one refusal of each that only it gives, and one write they all pass.
+// The four rules, in three verbs, are asked by a story's transition. Conservation and the stamp rule give a refusal
+// here, and the held-stories rule reports without one. The last call sees all four: it is accepted by conservation and
+// the stamp rule, the budget moves an entry out of it, and the held-stories rule names an aged hold.
 func TestStoryTransitionThroughTheChecks(t *testing.T) {
 	w, c, _ := storyChecksMade.CopyToChange(t, basetest.BetweenRuns)
 	f := storyChecksOver(t, w, c)
 	section := record.SnapshotSectionOpenItems
 	kept, gone := "- an item that is kept in the history", "- an item that is kept nowhere at all"
-	step := func(exit int, ops []string, texts ...string) {
+	// older is the oldest Recent Activity entry: long, so that the window of the last call's ceiling is wide.
+	older := "- 2000-01-01T00:00Z older " + strings.Repeat("x", 4000)
+	step := func(exit int, ops []string, texts ...string) string {
 		t.Helper()
 		before := f.snap()
 		res, out, errOut := f.run(StoryTransition, append([]string{"s3-1-1", "ready-for-dev", "in-progress", "dev-1", "--"}, ops...)...)
@@ -90,17 +95,32 @@ func TestStoryTransitionThroughTheChecks(t *testing.T) {
 		if res.Exit != exit || (f.snap() == before) != (exit != 0) {
 			t.Errorf("%q: exit %d, want %d; written %v\n%s", ops, res.Exit, exit, f.snap() != before, all)
 		}
+		return all
 	}
-	step(0, []string{"--open-item", strings.TrimPrefix(kept, "- "), "--open-item", strings.TrimPrefix(gone, "- ")}, "held-stories: FAIL", "UNACCOUNTED one (1.1)")
+	step(0, []string{"--line-add", record.SnapshotSectionActivity, older, "--open-item", strings.TrimPrefix(kept, "- "), "--open-item", strings.TrimPrefix(gone, "- ")}, "held-stories: FAIL", "UNACCOUNTED one (1.1)")
 	f.git(f.w.Root, "commit", "-q", "-am", "gate")
 	f.put(record.GatelogMetricsPath(f.w), `{"v":1,"sprint":3,"gate":"planning","sha":"`+f.git(f.w.Root, "rev-parse", "HEAD")+`","check":"1"}`+"\n")
-	f.put(record.SnapshotHistoryPath(f.w), kept+"\n")
 	f.git(f.w.Root, "add", "-A")
 	f.c.SetEnv("AI_DLC_SNAPSHOT_CONSERVATION_FLOOR", "1")
+	// The last call's operations, first while no tracked file holds the line they delete: conservation refuses them.
+	last := []string{"--line-delete", section, kept, "--open-item", "held: 1.1 until the operator answers since " + f.w.Now().UTC().Format("20060102")}
+	step(1, last, "in no tracked markdown file", "no row written")
+	f.put(record.SnapshotHistoryPath(f.w), kept+"\n")
+	f.git(f.w.Root, "add", "-A")
 
 	step(1, []string{"--line-delete", section, gone}, "in no tracked markdown file", "no row written")
 	step(1, []string{"--line-add", record.SnapshotSectionActivity, "- 2031-01-01T00:00Z ahead"}, "carries a stamp the snapshot must not hold", "no row written")
-	step(0, []string{"--line-delete", section, kept, "--open-item", "held: 1.1 until the operator answers since " + f.w.Now().UTC().Format("20060102")}, "AGED-HOLD one (1.1)")
+	// All four rules are asked of this one call. The budget is set from the snapshot's size, less half of the older
+	// entry: the candidate is some 2000 bytes past it, more than the grace of a tenth, and fits once that entry moves.
+	f.c.SetEnv("AI_DLC_BUDGET_PIPELINE_SNAPSHOT_MD", strconv.Itoa((len(f.snap())-len(older)/2)/4))
+	all := step(0, last, "stamp check passed on 2 added line(s)", "1 entr(ies) moved to history by the budget", "AGED-HOLD one (1.1)")
+	// A check that could not judge stops no write, so the acceptance is told from that by its words.
+	if strings.Contains(all, "NOT JUDGED by the conservation check") {
+		t.Errorf("conservation did not judge the accepted call:\n%s", all)
+	}
+	if snap, history := f.snap(), f.get(record.SnapshotHistoryPath(f.w)); strings.Contains(snap, older) || strings.Contains(snap, kept) || !strings.Contains(history, older+"\n") {
+		t.Errorf("the older entry did not move to the history, or the deleted line stayed:\n%s", snap)
+	}
 }
 
 func TestStoryDispatchThroughTheChecks(t *testing.T) {

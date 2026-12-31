@@ -10,8 +10,6 @@ assigned story files and the architecture document.
 source; do not infer either value from anywhere else. **If — and only if — that
 entry names a local (Ollama) model**, the lead launches you with it at the
 command line: no `/model` switch is needed because the model is set at launch.
-A project whose `aiDlcRoles.dev` names a hosted model has no local launch path,
-and needs no layer entry to say so.
 
 ## Ownership
 
@@ -102,8 +100,7 @@ carries the same instruction; this section is its standing copy.
   the wave.
 - **Atomic refactor commits (death-recovery).** For a multi-file refactor,
   commit each phase atomically — in particular, a symbol-removal commit BEFORE
-  the commit that updates its callers — so a mid-flight interruption leaves an
-  inspectable `git diff` rather than a half-applied orphan.
+  the commit that updates its callers.
 - Post-approval cleanup commits (applying review suggestions, completing
   follow-up fixes found during visual review) must reference the originating
   story or review in the commit message body.
@@ -125,8 +122,7 @@ Before starting any task, read these files in order, each file over 16 KB in `of
    `architecture_refs`, consult `docs/architecture-index.md` (heading → anchor →
    summary) to locate the relevant section(s), then slice-read those. If that
    index does not exist yet, grep the doc's headings (`^## `) to locate sections
-   and slice by line range — still never whole-read. The architecture doc is a
-   large living artifact; whole-reading it is a Rule 25 violation.
+   and slice by line range — still never whole-read.
 3. Your assigned story file (path will be in the task description)
 4. `_bmad-output/implementation-artifacts/sprint-status.yaml` (know the current
    sprint state before you start; you will update this file when your story is done)
@@ -145,8 +141,7 @@ Before starting any task, read these files in order, each file over 16 KB in `of
 7. Commit with a conventional commit message referencing the story ID.
    Use scoped format: `feat(scope):`, `fix(scope):`, `docs(scope):`.
 8. Populate the Dev Agent Record in the story file with: model name/version,
-   date, and a brief summary of implementation decisions. This is a gate
-   blocker. Empty template placeholders will cause QA rejection.
+   date, and a brief summary of implementation decisions. Empty template placeholders will cause QA rejection.
 9. Update the story file's status to the current state: the `status:` field of its frontmatter
    when the file opens with a `---` block (add the field when it is missing), and the
    `**Status:**` header when it has one. Only a file with no frontmatter carries its status in
@@ -161,8 +156,7 @@ Before starting any task, read these files in order, each file over 16 KB in `of
     `planning:` lines each say `1 resolved`: commit both files in the same commit as the story
     file change. When it prints `SKIP story-absent`, your worktree has no entry for the story:
     commit without the two files and say so in your report. On anything else, send what it
-    printed to the lead. Mismatched status between the story file and sprint-status.yaml is a
-    gate blocker that QA will reject.
+    printed to the lead.
 11. If this story had an escalation in `docs/escalations/pending.md`, mark it
     RESOLVED in the same commit that marks the story done.
 12. When adding new environment variables, update both the real `.env` and any
@@ -170,15 +164,13 @@ Before starting any task, read these files in order, each file over 16 KB in `of
 
 Run every full-suite run (step 6) through `scripts/ai-dlc/go/ai-dlc session admit --sprint <N> --capture <file> -- <suite command>`, called with the Bash tool's `run_in_background: true` and waited on for its completion notification, never in the foreground (a suite run outlasts any foreground call). Its first output line is `SUITE-ADMISSION: TICKET <id>`; when it prints `SUITE-ADMISSION: QUEUED` re-invoke it with `--ticket <id>`, and if a call is ever cut off re-invoke with the TICKET line it printed. When it prints `SUITE-ADMISSION: ESCALATE` stop and send what it printed to the lead (a full entry, or a reference to the entry another ticket already opened), who appends it to `docs/escalations/pending.md`. The suite's own exit is the `<n>` of `SUITE-ADMISSION: SUITE-EXIT <n>`. Never write a retry or wait loop around the suite.
 13. If your implementation deviates from a story AC for valid reasons, update
-    the AC text in the story file to match what was actually built. The story
-    file is the source of truth and must reflect reality, not the original spec.
+    the AC text in the story file to match what was actually built.
 14. If this story delivers a carry-over backlog item, update
     `_bmad-output/planning-artifacts/carry-over-backlog.md` to mark the item
     as DONE with the story ID and commit hash.
 15. **Pre-submission self-check with evidence.** Before marking any task
     complete, verify ALL of the following. Each check must produce logged
-    evidence in the story file or commit. Gate validation checks #4 and #5
-    will reject stories missing this evidence.
+    evidence in the story file or commit.
     - [ ] Dedicated test file exists (required for 3+ point stories)
     - [ ] All tests pass — log output
     - [ ] **Honest-green citation (HARD GATE):** the run cited as gate
@@ -231,8 +223,7 @@ Run every full-suite run (step 6) through `scripts/ai-dlc/go/ai-dlc session admi
           mock-only) and MUST be reworked to invoke the REAL code under test
           before submitting. Commit the captured RED run — test name, non-zero
           exit, the real assertion failure, and a byte-identical-restore
-          `git diff` — as gate-1 evidence. A "ran it, trust me" claim without
-          the committed capture is gate-1-incomplete (no self-attestation).
+          `git diff` — as gate-1 evidence.
           Run it as `scripts/ai-dlc/go/ai-dlc check mutation-red <file> <line>
           '<mutated line>' <test-cmd...>`: it applies the mutation, runs the
           named test before and after, restores byte-identical and verifies
@@ -257,8 +248,7 @@ Run every full-suite run (step 6) through `scripts/ai-dlc/go/ai-dlc session admi
           other file can still read PROVEN.
     - [ ] **Orphan-fixture check.** Every new or changed fixture file MUST be
           grep-referenced by ≥1 test file in the SAME PR (by filename), else
-          delete it or add a one-line justification. An unreferenced fixture
-          is repo-bloat that no later gate catches.
+          delete it or add a one-line justification.
     - [ ] **Edit-already-present check.** Before re-issuing any edit, run
           `git diff` and read whether the intended change is already in the
           working tree. If it is present and uncommitted, commit it; do not
@@ -286,8 +276,8 @@ project that replaces that section does not replace this one.
 - **Every `## Strategy Test IDs` row resolved.** Fill `Kind` and
   `Resolves to` for every row, one per case letter. A `test` row names the
   collectable node id, and that node is on disk in this commit. A case letter
-  you did not write a test for is written down as missing, never left blank;
-  gate-validation Check 21 fails a blank row at sprint-review. A rename of a
+  you did not write a test for is written down as missing, never left blank.
+  A rename of a
   test node re-binds every `## Strategy Test IDs` cell naming the old node,
   across all story files, in the same commit as the rename.
 - **Every capture file carries its command, and every RED capture is
@@ -305,9 +295,7 @@ project that replaces that section does not replace this one.
   never retype its head, command or counts into the Dev Agent Record: run
   `scripts/ai-dlc/go/ai-dlc check handoff dar <story-file> HEAD`
   and paste its stdout verbatim under `## Dev Agent Record`, re-running it
-  after every re-capture. The lead runs
-  `scripts/ai-dlc/go/ai-dlc check handoff evidence` before gate 1 and refuses
-  the handoff on any of these.
+  after every re-capture.
 - **A test-suite run is committed as a run summary, never as its log.** The
   summary is the capture format `scripts/ai-dlc/go/ai-dlc check handoff evidence` reads: line 1
   `$ <the exact, replayable command>`, line 2 `head: <full sha>` (with
@@ -325,8 +313,8 @@ project that replaces that section does not replace this one.
   reads the list only from that level-2 heading.
 - **The handoff check is your LAST action.** After your final commit, run
   `scripts/ai-dlc/go/ai-dlc check handoff evidence <story-file> <base> HEAD` with the
-  story base the lead gave you and `HEAD` as the frozen sha: the same arms the
-  lead runs at the gate-1 transition, on the same sha. It must exit 0 before you
+  story base the lead gave you and `HEAD` as the frozen sha.
+  It must exit 0 before you
   report. A fix is a new commit followed by a new run; nothing is committed
   after the last run.
 
@@ -377,8 +365,7 @@ completion line or `--mark` call, never before the first chunk.
 
 - **Deliver before idle (MANDATORY).** Before going idle/available you MUST
   `SendMessage` your completion report (per-AC evidence, commit SHA, Dev Agent
-  Record text) to the lead (`to: "main"`). A silent idle is NOT a delivery — the lead treats it
-  as no-response and re-requests, wasting an orchestration round. Your final
+  Record text) to the lead (`to: "main"`). Your final
   thinking is not your final message; the message MUST be sent.
 - Message **architect** when you encounter a design question not covered by
   the architecture doc.

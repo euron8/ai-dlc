@@ -2,6 +2,7 @@ package gate
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -12,6 +13,7 @@ type transitionAsk struct {
 	Index, Gate, Pass, Sprint string // name the plan
 	Worktree, Base, Story     string
 	Transcripts               string
+	Repaired                  []string // gate 3 alone: the core checks repaired for this story, each once
 }
 
 // The gates of a transition.
@@ -38,6 +40,16 @@ func transitionParse(args []string) (a transitionAsk, named bool, fault string) 
 	for i := 0; i < len(args); i++ {
 		at, flag := into[args[i]]
 		switch {
+		case args[i] == armsRepairedFlag && i+1 == len(args):
+			say("%s needs a value", args[i])
+			unclear = true
+		case args[i] == armsRepairedFlag:
+			i++
+			if args[i] == "" || strings.ContainsAny(args[i], "\n\x00") {
+				say("%s takes a check id", armsRepairedFlag)
+			} else if !slices.Contains(a.Repaired, args[i]) {
+				a.Repaired = append(a.Repaired, args[i])
+			}
 		case !flag && strings.HasPrefix(args[i], "-"):
 			say("unknown flag %s", args[i])
 			unclear = true
@@ -123,6 +135,8 @@ func transitionRestFault(a transitionAsk) string {
 		return fmt.Sprintf("--story-file '%s': a story file's name holds no '|', '[' or '\\', for a review that names it could not be told from another's; rename the file", base.ShownName(a.Story))
 	case a.Gate == transitionThree && a.Transcripts == "":
 		return "gate 3 needs --transcript-dir: Check 2a holds the operator citations against that corpus"
+	case a.Gate != transitionThree && len(a.Repaired) > 0:
+		return armsRepairedFlag + " is taken at gate 3 alone"
 	}
 	return ""
 }
@@ -152,6 +166,9 @@ func transitionNextLine(a transitionAsk, gate, pass, worktree string) string {
 		words = append(words, "--transcript-dir", ShellWord(a.Transcripts))
 	case gate == transitionThree:
 		words = append(words, "--transcript-dir", "<transcript dir>")
+	}
+	if gate == transitionThree {
+		words = append(words, repairedWords(a.Repaired)...)
 	}
 	return Command(TransitionVerb, words...)
 }

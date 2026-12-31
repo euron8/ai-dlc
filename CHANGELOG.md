@@ -19,6 +19,99 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1566.0] - 2026-12-30
+
+### Six backlog entries are closed: three were built, one lost its subject and two are dropped as not met
+
+For work on ai-dlc itself; nothing changes for a project that uses it.
+
+- Built: the backlog and plan rules run in Go. The push check calls the receipts, closes, size, plan shape and plan coverage checks, the release steps call rotation, and the nine shell files they replaced have no caller (BL-1441).
+- Built: the update's ledger of candidate fixes is re-verified, rotated and drained by the update program (BL-1471).
+- Built: what every part of the update shares runs in Go. The script that sets up the update skill on an older install deliberately stays shell (BL-1472).
+- Subject deleted: a check lost a finding once under load. The shell check that lost it and its tests are gone (the Go check that replaced it has no such rule), and the cause was never found (BL-1363).
+- Dropped as not met, by the operator: timing a one-file release against its baseline (BL-1284), and moving shell logic into Python functions (BL-1384).
+- BL-1477 stays open: a project's own text that still uses a renamed status word, or still writes to a retired channel, is no longer reported in some places; the fix is being built.
+- BL-1426 stays open: `story integrate --suite` runs the suite without asking `session admit`.
+- No code changed.
+
+### Tests of the snapshot writer's four rules, and of who writes the snapshot (BL-1405)
+
+For work on ai-dlc itself; nothing changes in a project that uses it.
+
+- One story transition is now held to reach all four rules of `snapshot update` with none of them stood in for: a deleted line is refused while no tracked file holds it and accepted once the history does, the added lines pass the stamp check, a snapshot past its budget gives up an older Recent Activity entry to the history, and an aged hold is named.
+- The test that looks for writes of the snapshot now also sees the one that `snapshot rotate --absorb` makes, which empties a snapshot and sets no step.
+
+### A carried PASS no longer stands when a command the gate records has a different result (BL-1365)
+
+- A gate pass can reuse an earlier PASS when the files the gate is judged over have not changed. A recorded command can read files outside that set, such as `grep -rl <word> .`, and a change to one of them went unseen after the plan was made.
+- The merge and each verdict check now run the recorded commands again when the pass carries something. A result that differs refuses the carry: take a fresh nonce and adjudicate the pass again.
+- A run that could not finish refuses with exit 2 and CARRY-DERIVATIONS-UNRUN: run the same command again.
+- The cost is one re-run of the recorded commands, each bounded at 120 s, at the merge and at each verdict check, so three in a normal carried pass (merge, gate-validation Check 26, gate close), only when the pass carries something.
+
+### A NUL byte on the `sprint:` line now refuses the next dispatch (BL-1404)
+
+- A call that was allowed before is refused now. When a NUL byte on the `sprint:` line of a `sprint-status.yaml` view leaves the sprint number unread, a pipeline session's `Agent`, `Task`, `Skill` and `TaskCreate` calls are refused, as they are past a stopped review series. The refusal names the file and the line, and says where to take the number from: the other view, else the file's last good commit, else the operator.
+- The same holds when the file has no `sprint:` line that can be read and holds a NUL byte anywhere, so a zeroed or a UTF-16 file is refused too.
+- Some dispatches that were right are refused with them, where no review series is stopped: with no sprint number that cannot be known.
+- A `sprint: 8` line that holds a NUL byte above a whole `sprint: 7` line is refused, and is not read as sprint 7.
+- The Stop check tells the operator and raises no stop and no pause. A question a standing ruling answers goes through, and the message says it was not held against the rulings.
+- Mend the view with an Edit or a Write; no check refuses it for the NUL byte. While the pipeline is paused, answer the operator and clear the pause first.
+- Unchanged: a NUL byte on another line of a file whose `sprint:` line is read, a file with no `sprint:` key and no NUL byte, and the reading of commits already in history.
+
+### A lock is left behind for a program that does not hold it in fewer cases
+
+When the file system failed or refused a look while a lock was being taken or released, or when a program could
+not read its own lock any more, the lock could stay in place until that program ended, and others waited for it.
+The program now keeps the lock's directory open and removes its own files through it. Where the directory itself
+cannot be removed, an empty one stays, which a waiting program that is able to remove it clears after 10 seconds.
+
+Among the cases that remain:
+
+- While a program of an older release runs, two programs can still hold one lock.
+- A system rule that also forbids removing the lock's files leaves the lock in place.
+- A lock whose directory could not be opened when it was made is handled as before.
+- When the system fails a look, or answers it from an old copy as a network drive can, a release or a refused
+  take can still remove an empty directory that another program has just made under the lock's name. An old copy
+  can also lead a release to remove another program's whole lock, where that release could not read the lock's pid
+  file or could not open the lock's directory when it made it. A look that fails removes no whole lock.
+
+### The implementation step and six role files are shorter, so every agent spawned on those roles loads less (BL-1187)
+
+- Duplicated and explanatory text is cut from `steps/implementation.md` and from the adversary, code-reviewer, qa, remediator, dev and gate-adjudicator role files. Each cut rule is one that a program, another file or another passage of the same file still states, or was rationale with no instruction.
+- `team-roles/code-reviewer.md` and `team-roles/appendix/qa-shard.md` now tell the cross shard to join the part shards with the lead checkout's program (`<lead engine>/go/ai-dlc round wait`), not the one in its own tree.
+- A consumer's agent definitions are rendered again, and as after any update the next gate carries no earlier PASS.
+
+### A changed Rule 23 or carrier no longer needs its hashes recorded again; BL-1372 and BL-1424 close, and BL-1523 stays open on one old plan
+
+For work on ai-dlc itself; nothing changes in a project that uses it.
+
+- A change to Rule 23, its rule body or its carrier no longer turns a check red until someone records two new hashes. The check that each rule below the re-attach cut names what carries it, and that the carrier is there, stays. Nothing now says that the rule moved and its carrier did not: a maintainer who changes one reads the other.
+- BL-1372 (stale agent definitions) closes: the pull will not render the definitions itself. A lead still runs the command that the pull's advisory row names.
+- BL-1424 (the rules on the installed layout) closes: `check artifact-paths` judges a story by its name only.
+- BL-1523 (the records after the cutover) stays open on one old plan.
+
+### A story repaired after its suppression ran out can be recorded as passing at implementation gate 3 (BL-819)
+
+- A metrics row of implementation gate 3 now names its story. A story's recorded failure of a check stays, when another story of the sprint passes it, until that story passes it, a row naming no story passes it, or a later sprint records the check. Until now the other story's `PASS` hid it.
+- `gate transition <story> 3` takes `--repaired <check id>`, once for each repaired check. The story must hold that check under an expired suppression; anything else is exit 2 with nothing written.
+- The refusal names the held stories and prints the command for each, to run while the story branches are not merged, and the two ways out after the merge: a fresh `SUPPRESSED` entry, or the bug-investigation gate on the merged tree. A story held under a check no adjudicator judges at gate 3, such as row 22, is printed no transition command. The bug-investigation command is printed only when that gate judges every expired check; otherwise the refusal names the checks that need a fresh `SUPPRESSED` entry first. Where the newest row is a storyless failure, no command is printed per story and no story's repair is taken.
+- That story is the index `gate transition` was asked for, written as it was asked; `.` and `-` count as one when two are compared. A `--story-file` whose name gives a different index is refused with exit 2.
+- A story that holds several checks is printed one command that names them all.
+- An ordinary `PASS` of the check at a gate that names no story still clears a story's failure.
+- Rows written before the update name no story and read as before.
+
+### The installer and the update bootstrap finish copying when the reading tar stops first (BL-1616)
+
+- `scripts/install.sh` and `scripts/bootstrap-update-skill.sh` drain the archive stream after the extracting tar succeeds, so the creating tar finishes its padded last block instead of failing the copy with `tar: Write error` under `pipefail`.
+- The drain runs only after the reader exits 0, so a real extraction failure still exits 1 with the script's own error line.
+
+### A test's busy loop cannot outlive a dead test run (BL-1617)
+
+For work on ai-dlc itself; nothing changes in a project that uses it.
+
+- A Go test run that is stopped or dies while the processor-time test's command runs no longer leaves a shell spinning on a processor.
+- The ten terminal rows with busy loops need no change: since BL-1615 their shells end with the test run, measured on five of the ten.
+
 ## [0.1565.0] - 2026-12-30
 
 ### A check that was repaired after its suppression ran out can be recorded as passing (BL-819)
