@@ -405,8 +405,8 @@ func TestBriefPartyNamesTheSpanOfASectionAndOfASubjectPart(t *testing.T) {
 	tWaitPut(t, w, "in/sub.tsv", "1\tspecs/SPEC.md\t11\t25\tSPEC whole\n2\tspecs/prd.md\t26\t39\tprd Two\n")
 	doc := append(tBriefPartyArgs(""), "--doc", "in/doc.md")
 	for _, row := range []struct{ axis, name, mapFile, part, cross string }{
-		{"sections", "s1", "in/sec.tsv", "shard: 2/2 Two\nrole: qa\n\nYour span: lines 26-39 of the REAL document in/doc.md (", "\nSubject: the whole document in/doc.md (read it in "},
-		{"subject", "s2", "in/sub.tsv", "shard: 2/2 prd Two\nrole: qa\n\nYour span: lines 26-39 of specs/prd.md, part 2 of the subject (", "\nSubject: every subject file the map below names, whole ("},
+		{"sections", "s1", "in/sec.tsv", "shard: 2/2 Two\nrole: qa\n<lead engine>: " + tBriefEngine(w) + "\n\nYour span: lines 26-39 of the REAL document in/doc.md (", "\nSubject: the whole document in/doc.md (read it in "},
+		{"subject", "s2", "in/sub.tsv", "shard: 2/2 prd Two\nrole: qa\n<lead engine>: " + tBriefEngine(w) + "\n\nYour span: lines 26-39 of specs/prd.md, part 2 of the subject (", "\nSubject: every subject file the map below names, whole ("},
 	} {
 		out := tBriefRounds(row.name)
 		args := tBriefSet(tBriefSet(tBriefSet(doc, "--axis", row.axis), "--map", row.mapFile), "--out-dir", out)

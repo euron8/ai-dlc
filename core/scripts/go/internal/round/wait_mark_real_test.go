@@ -489,8 +489,8 @@ func TestWaitMarkRealRepairOfAShard(t *testing.T) {
 	review := "docs" + "/reviews/s9/shards/1-code-review-0123456789ab"
 	adversary := tWaitPlanning("s9/shards/stories-p2")
 	repair := func(file string) []string { return []string{WaitMarkRepairFlag, file, "1"} }
-	refused := func(file, key string) tWaitRealWant {
-		return tWaitRealWant{exit: 2, cause: waitMarkCauseUsage, says: "run: " + WaitCommand(WaitMarkVerb, file, "<step>", "<seat>", key, "findings=<n>") + "."}
+	refused := func(w base.World, file, key string) tWaitRealWant {
+		return tWaitRealWant{exit: 2, cause: waitMarkCauseUsage, says: "run: " + tByEngine(tBriefEngine(w), WaitMarkVerb, file, "<step>", "<seat>", key, "findings=<n>") + "."}
 	}
 	const text = "## F-1\nbody\n"
 	for _, tc := range []struct{ name, dir, file string }{
@@ -508,16 +508,16 @@ func TestWaitMarkRealRepairOfAShard(t *testing.T) {
 		}
 		key := strings.TrimSuffix(tc.file, ".md")
 		for _, spelled := range []string{file, tc.file} {
-			tWaitRealMark(t, tc.name+", "+spelled, w, c, WaitRepairToken, repair(spelled), refused(spelled, key))
+			tWaitRealMark(t, tc.name+", "+spelled, w, c, WaitRepairToken, repair(spelled), refused(w, spelled, key))
 		}
 		// a link to it: the command names the real place
-		tWaitRealMark(t, tc.name+", through a link", w, c, WaitRepairToken, repair(tWaitRealLink(t, file, "x.md")), refused(file, key))
+		tWaitRealMark(t, tc.name+", through a link", w, c, WaitRepairToken, repair(tWaitRealLink(t, file, "x.md")), refused(w, file, key))
 	}
 	// a link spelled as a review shard is one to the plain mark, whatever it leads to
 	w, c := basetest.World(t)
 	tWaitPut(t, w, "notes/1.md", text)
 	spelled := tWaitRealLink(t, w.Root+"/notes", "1-code-review-0123456789ab") + "/1.md"
-	tWaitRealMark(t, "spelled as a review shard", w, c, WaitRepairToken, repair(spelled), refused(spelled, "1"))
+	tWaitRealMark(t, "spelled as a review shard", w, c, WaitRepairToken, repair(spelled), refused(w, spelled, "1"))
 
 	// a repair record beside shards, in their directory or above it, is closed as ever
 	for _, file := range []string{review + "/x-repair-p1.md", adversary + "/x-repair-p1.md", adversary + "/x-repair.md",

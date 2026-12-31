@@ -160,7 +160,7 @@ func briefRepBriefs(in briefRepIn) (names, texts []string, no *briefNo) {
 				part = briefSectionPart(p.File, p.First, p.Last, p.Copy) + cap + "\n\n" + briefFindHead
 			}
 		}
-		body := record.BriefDeliverableKey + " " + deliverable + "\n" + record.BriefShardKey + " " + shard + "\n" + record.BriefRoleKey + " " + in.RoleName + "\n" + record.BriefEngineKey + " " + base.ShownName(in.Engine) + "\n\n" + part + "\n" + briefTrimEnd(p.Find)
+		body := record.BriefDeliverableKey + " " + deliverable + "\n" + record.BriefShardKey + " " + shard + "\n" + record.BriefRoleKey + " " + in.RoleName + "\n" + record.BriefEngineKey + " " + base.ShellWord(in.Engine) + "\n\n" + part + "\n" + briefTrimEnd(p.Find)
 		if in.Gated != "" {
 			body += "\n\n" + in.Gated
 		}

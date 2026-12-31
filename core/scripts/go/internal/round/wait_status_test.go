@@ -90,7 +90,7 @@ func TestWaitStatusClasses(t *testing.T) {
 			t.Errorf("%q, not %q", lines[i], want[i])
 		}
 	}
-	if !strings.Contains(lines[3], WaitCommand(WaitMarkVerb, "broken.md")) {
+	if !strings.Contains(lines[3], tByEngine(tBriefEngine(w), WaitMarkVerb, "broken.md")) {
 		t.Errorf("no command to mark it again: %s", lines[3])
 	}
 	// the silence of a shard's agent is a matter of the seats' join alone

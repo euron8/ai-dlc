@@ -239,14 +239,14 @@ func TestBriefPartyWritesACrossAndAPartMemberForEachSeat(t *testing.T) {
 		first := func(seat string) string {
 			return "You are the " + seat + " seat of the AI/DLC party round of step stories-party (sprint 7, files axis). FIRST read your full role contract: " + tBriefRoleFile(seat) + " (whole file, in " + tBriefRead + ") and follow it.\n\n"
 		}
-		wantX := first("pm") + "Deliverable: " + seats + "pm-cross.md\nshard: cross/2 g1/1 1,2\nrole: pm\n\nYou are this seat's ONE cross agent: you read the WHOLE subject.\n" +
+		wantX := first("pm") + "Deliverable: " + seats + "pm-cross.md\nshard: cross/2 g1/1 1,2\nrole: pm\n<lead engine>: " + tBriefEngine(w) + "\n\nYou are this seat's ONE cross agent: you read the WHOLE subject.\n" +
 			"Subject: EVERY story file under stories (the whole map below). Read them all (in " + tBriefRead + "). Raise cross-part defects only: every finding cites two or more of the map ordinals (1,2) on its `sections:` line.\nThe map (2 parts):\n1\ta.md\n2\tb.md" +
-			edit + rest + WaitCommand(WaitMarkVerb, seats+"pm-cross.md", "stories-party", "pm", "cross", "findings=<n>") + closing
+			edit + rest + tByEngine(tBriefEngine(w), WaitMarkVerb, seats+"pm-cross.md", "stories-party", "pm", "cross", "findings=<n>") + closing
 		if got := tWaitRead(t, filepath.Join(w.Root, out, "pm-cross.brief")); got != wantX {
 			t.Errorf("pm-cross.brief:\n%s\nwant:\n%s", got, wantX)
 		}
-		want2 := first("qa") + "Deliverable: " + seats + "qa-2.md\nshard: 2/2 b.md\nrole: qa\n\nSubject: ONE story file, stories/b.md. Read it fully (in " + tBriefRead + ")." +
-			edit + ", your own ordinal (2) among them" + rest + WaitCommand(WaitMarkVerb, seats+"qa-2.md", "stories-party", "qa", "2", "findings=<n>") + closing
+		want2 := first("qa") + "Deliverable: " + seats + "qa-2.md\nshard: 2/2 b.md\nrole: qa\n<lead engine>: " + tBriefEngine(w) + "\n\nSubject: ONE story file, stories/b.md. Read it fully (in " + tBriefRead + ")." +
+			edit + ", your own ordinal (2) among them" + rest + tByEngine(tBriefEngine(w), WaitMarkVerb, seats+"qa-2.md", "stories-party", "qa", "2", "findings=<n>") + closing
 		if got := tWaitRead(t, filepath.Join(w.Root, out, "qa-2.brief")); got != want2 {
 			t.Errorf("qa-2.brief:\n%s\nwant:\n%s", got, want2)
 		}
@@ -375,5 +375,25 @@ func TestBriefReplacedRowsOfD5(t *testing.T) {
 		if !named[v] {
 			t.Errorf("verb %q is registered and no row names it", v)
 		}
+	}
+}
+
+// The engine line carries the path as a shell reads it back, so it can be pasted before a verb.
+func TestBriefEngineLineIsAShellWord(t *testing.T) {
+	const engine, line = "/r x/scripts/ai-dlc", "\n<lead engine>: '/r x/scripts/ai-dlc'\n"
+	got, no := briefDispatchDecide(briefDispatchAsk{Role: "dev", Step: "build", Deliverable: "out/r.md", MarkStep: "build", Engine: engine})
+	if no != nil || !strings.Contains(got.Text, line) {
+		t.Errorf("dispatch brief (%v): %q", no, got.Text)
+	}
+	_, texts, no := briefRepBriefs(briefRepIn{Axis: briefAxisFiles, ShardDir: "rd", Step: "stories", RoleName: "remediator", SubjectDir: "stories", K: 1,
+		Engine: engine, Parts: []briefRepPart{{Ordinal: "1", Key: "a.md", Find: "f"}}})
+	if no != nil || len(texts) != 1 || !strings.Contains(texts[0], line) {
+		t.Errorf("repair brief (%v): %q", no, texts)
+	}
+	members, no := briefPartyBriefs(briefPartyIn{Axis: briefAxisFiles, Sprint: "7", Step: "stories-party", Seats: []string{"pm"}, Bound: map[string]bool{},
+		Rows: []briefMapRow{{F: []string{"1", "a.md"}}}, SubjectDir: "stories", SeatDir: "d", Engine: engine})
+	if no != nil || len(members) != 2 || !strings.Contains(members[0].Text, "\nrole: pm"+line) ||
+		!strings.Contains(members[0].Text, "`'/r x/scripts/ai-dlc'/go/ai-dlc round mark d/stories-party-pm-cross.md ") {
+		t.Errorf("party brief (%v): %+v", no, members)
 	}
 }

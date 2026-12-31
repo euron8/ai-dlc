@@ -146,7 +146,7 @@ on in beats:
 **Do not retype the loop. Call the verb -- and pass the WHOLE WAVE to ONE call,
 `run_in_background: true`:** This is the bare beat. A teammate's markdown result file takes
 the `--complete` beat when its dispatch's spawn-ledger row carries `"mark":"rendered"`, and its
-brief closes with the `scripts/ai-dlc/go/ai-dlc round mark` line; `steps/_gate-procedures.md`, "Bounded-join beat" renders both.
+brief closes with the `round mark` line; `steps/_gate-procedures.md`, "Bounded-join beat" renders both.
 
     Bash(run_in_background: true):
       scripts/ai-dlc/go/ai-dlc round wait <path> [<path>...]
@@ -184,8 +184,8 @@ brief closes with the `scripts/ai-dlc/go/ai-dlc round mark` line; `steps/_gate-p
               `DISPATCH FINISHED agent-<id>` (under `--complete-repair
               --dispatch`) means the dispatched agent completed and the record
               has no `repair-complete: serial ` line: read the record, then
-              resume THAT agent by id with its `scripts/ai-dlc/go/ai-dlc round mark --repair <record> <pass>`
-              line; if the lead or another writer is sealing the record, beat
+              resume THAT agent by id with this line: `<lead engine>/go/ai-dlc round mark --repair <record> <pass>`,
+              `<lead engine>` the lead checkout's `scripts/ai-dlc` by its whole path; if the lead or another writer is sealing the record, beat
               again. The first beat that sees the agent FINISHED ends early and
               is refunded, and says so with its "This beat ended early on that
               report" line; later beats and `scripts/ai-dlc/go/ai-dlc round wait-status` still print the block.

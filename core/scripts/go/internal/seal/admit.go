@@ -112,7 +112,7 @@ func admitOne(w base.World, b books, file string) (Admission, error) {
 		return Admission{}, fault(CauseEnvironment, "%s cannot be read, so its marker cannot be judged: %v", base.ShownName(file), rerr)
 	}
 	if garbled {
-		return Admission{File: file, Text: garbledText(file, m)}, nil
+		return Admission{File: file, Text: garbledText(record.EngineDir(w), file, m)}, nil
 	}
 	if m.HasSha {
 		return admitSealed(w, file, j, data, m)
@@ -132,12 +132,12 @@ func admitOne(w base.World, b books, file string) (Admission, error) {
 				return Admission{}, fault(CauseEnvironment, "the role file %s cannot be read, so the bare %s: marker of %s cannot be judged: %v", base.ShownName(c), m.Kind, base.ShownName(file), err)
 			}
 			if windowClosed(m.Kind, string(role)) {
-				return Admission{File: file, Text: closedText(file, m, c)}, nil
+				return Admission{File: file, Text: closedText(record.EngineDir(w), file, m, c)}, nil
 			}
 			return admitted, nil
 		}
 	}
-	return Admission{File: file, Text: noRoleText(file, m, root)}, nil
+	return Admission{File: file, Text: noRoleText(record.EngineDir(w), file, m, root)}, nil
 }
 
 // judged is what the comparison says about a file whose marker is asked about, over every state directory
@@ -356,7 +356,7 @@ func statesCrossed(w base.World, p string) (out, readings []string, err error) {
 // It is admitted when the row matches, or when the place its rows are kept was looked in and holds none.
 func admitSealed(w base.World, file string, j judged, data []byte, m marker) (Admission, error) {
 	if have := BodyHash(data, false); m.Sha == "" || have != m.Sha {
-		return Admission{File: file, Text: bodyDiffersText(file, m, have)}, nil
+		return Admission{File: file, Text: bodyDiffersText(record.EngineDir(w), file, m, have)}, nil
 	}
 	if j.status == StatusMismatch {
 		return Admission{File: file, Text: base.ShownName(file) + " " + j.text}, nil

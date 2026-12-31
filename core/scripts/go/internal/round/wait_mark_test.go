@@ -406,7 +406,7 @@ func TestWaitMarkDerivesAPartsWordsAndAsksTheJoin(t *testing.T) {
 	file = tWaitPut(t, w, part, "entry\n")
 	before = tWaitTree(t, w)
 	r := tWaitMarkCall(w, []string{WaitMarkRepairFlag, file, "1"})
-	want := WaitCommand(WaitMarkVerb, file, "coe", WaitRemediatorSeat, "05", "findings=<n>")
+	want := tByEngine(tBriefEngine(w), WaitMarkVerb, file, "coe", WaitRemediatorSeat, "05", "findings=<n>")
 	if r.Exit != 2 || !strings.Contains(c.Stderr(), want) {
 		t.Errorf("a part closed as a repair: exit %d, %q; want the command %q", r.Exit, c.Stderr(), want)
 	}

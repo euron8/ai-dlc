@@ -94,7 +94,7 @@ func agentMarkUntil(t string) string {
 
 // agentMarkScan reads every mark command in a brief. shard is the brief's own shard value: a period inside it ends
 // no command.
-func agentMarkScan(text, shard string) (m agentMark) {
+func agentMarkScan(engine, text, shard string) (m agentMark) {
 	found, good, file, whole := 0, 0, "", ""
 	for _, line := range strings.Split(text, "\n") {
 		for s := line; ; {
@@ -115,7 +115,7 @@ func agentMarkScan(text, shard string) (m agentMark) {
 			last := f[len(f)-1]
 			if agentPairRE.MatchString(last) && !strings.HasPrefix(last, round.WaitFindingsField) {
 				return agentMark{Refused: true, Last: last, Line: agentCut(line, agentMarkLineMost),
-					Remedy: round.WaitCommand(round.WaitMarkVerb, append(f[:len(f)-1:len(f)-1], round.WaitFindingsField+"<n>")...)}
+					Remedy: base.EngineCommand(engine, round.WaitMarkVerb, append(f[:len(f)-1:len(f)-1], round.WaitFindingsField+"<n>")...)}
 			}
 			g := agentSpaceFields(agentPlaceholderRE.ReplaceAllString(t, "<x>"))
 			if len(g) >= 5 && agentFindingsRE.MatchString(g[len(g)-1]) && !dot {

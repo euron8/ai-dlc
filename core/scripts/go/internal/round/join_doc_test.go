@@ -369,7 +369,8 @@ func TestJoinDocLaneRound(t *testing.T) {
 		res, out, errs := s.laneJoin(s.sectionsRel())
 		if res.Exit != 1 || out != "" || res.Values != nil || !strings.Contains(errs, "derivation-stale: "+s.lane+"/1.md:") ||
 			!strings.Contains(errs, "REFUSED: "+s.slotRel+"/prd.md is reassembled, and these parts of "+s.slotRel+"/shards/prd-serial-repair-p1 carry a derivation that does not hold over it") ||
-			!strings.Contains(errs, "the command): 1.md. No repair record was written.") {
+			!strings.Contains(errs, "the command): 1.md. No repair record was written.") ||
+			!strings.Contains(errs, "and run `"+tByEngine(tBriefEngine(s.w), WaitMarkVerb, "<the part>", "<step>", WaitRemediatorSeat, "<shard>", "findings=<n>")+"`") {
 			t.Fatalf("exit %d out %s\nerr %s", res.Exit, out, errs)
 		}
 		if s.there(s.laneRecord()) || s.there(s.lane+"/.join-plan") {

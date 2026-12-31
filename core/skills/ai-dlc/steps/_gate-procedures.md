@@ -175,7 +175,7 @@ live wait over a teammate that has not delivered.
 
 **A teammate's markdown result file is closed by `round mark` and joined `--complete`.** Every brief naming one as its deliverable ends with TWO lines, rendered here and copied, never retyped:
 `Deliverable: <file>` at line start, then `<lead engine>/go/ai-dlc round mark <file> <step> <role> <shard> findings=<n>`. `<lead engine>` is the lead checkout's `scripts/ai-dlc` path the brief carries for a worktree-isolated
-teammate, else `scripts/ai-dlc`. That brief also carries `<deliverable>`, the absolute path of the file inside the teammate's OWN worktree and never under its `_bmad-output/planning-artifacts/`;
+teammate. In a worktree `scripts/ai-dlc` is that worktree's engine, not the lead's: a teammate in a worktree whose brief gives no `<lead engine>` path stops and tells the lead to add the `<lead engine>:` line and nothing else. In the primary tree `scripts/ai-dlc` is the lead's engine. That brief also carries `<deliverable>`, the absolute path of the file inside the teammate's OWN worktree and never under its `_bmad-output/planning-artifacts/`;
 `<file>` is that path, and the beat watches it. `<shard>` is `none` for a non-shard dispatch. A non-review file passes `findings=0` with `<role>` its role (`dev`, `ops`, `qa`): only the shard merges
 check `findings=` against parsed findings, and `round join` and `seal check` read term 3 as a role. Out of scope: JSON and JSONL (the adjudicator's `.verdict.json`,
 `gate-adjudication/*.part-*.jsonl`), analyst artifacts, and repair records — the remediator's, which keep `--complete-repair`, and the ops repair record.
@@ -388,7 +388,7 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
    `scripts/ai-dlc/go/ai-dlc round merge check-shard <shard dir> --gate <gate> <shard file>`
    until SHARD-OK; `round mark` runs the same check and refuses a shard that fails it. After a
    refused merge the lead re-dispatches each seat that every REFUSED line's `[owner: <key>]` names with
-   every line naming it verbatim, and never edits or re-marks a reviewer's shard. The marker is never written with the header, nor by hand. A seat dispatched worktree-isolated (a dev) carries `<lead engine>`, the absolute path of the LEAD checkout's `scripts/ai-dlc`, in its brief and runs `round mark` from it, never from its worktree, and its brief also carries `<deliverable>`, the seat file's absolute path inside its OWN worktree and never under its `_bmad-output/planning-artifacts/`, which is the `<file>` it marks and the path the beat watches; a seat that runs in the primary tree (the adversary never runs worktree-isolated) uses `scripts/ai-dlc` there, which is the lead's engine.
+   every line naming it verbatim, and never edits or re-marks a reviewer's shard. The marker is never written with the header, nor by hand. A seat dispatched worktree-isolated (a dev) carries `<lead engine>`, the absolute path of the LEAD checkout's `scripts/ai-dlc`, in its brief and runs `round mark` from it, never from its worktree, and its brief also carries `<deliverable>`, the seat file's absolute path inside its OWN worktree and never under its `_bmad-output/planning-artifacts/`, which is the `<file>` it marks and the path the beat watches; a seat that runs in the primary tree (the adversary never runs worktree-isolated) uses `scripts/ai-dlc` there, which is the lead's engine. A seat in a worktree whose brief gives no `<lead engine>` path stops and tells the lead to add the `<lead engine>:` line and nothing else.
    Every adversary shard brief — part or cross, in item 2 and in "Adversarial
    review dispatch" — carries the same instruction with the adversary in place of the seat.
    Every beat that joins such a file passes `--complete` (`round wait`):
@@ -1618,7 +1618,7 @@ verifies against that record; so does the gate's re-run of the failed checks.
 --dispatch <agentId> <repair_record_path>`. The serial remediator and the
 unsharded `shard: none (serial-document)` remediator both end their record with
 `<lead engine>/go/ai-dlc round mark --repair <record> <pass>`, which appends `repair-complete: serial
-<pass> sha=<hex>`, the line only `--complete-repair` waits for. A remediator dispatched worktree-isolated carries `<lead engine>`, the LEAD checkout's `scripts/ai-dlc` path, in its brief and runs `round mark --repair` from it, never from its worktree; otherwise `scripts/ai-dlc` is the lead's engine. A part remediator closes its part
+<pass> sha=<hex>`, the line only `--complete-repair` waits for. A remediator dispatched worktree-isolated carries `<lead engine>`, the LEAD checkout's `scripts/ai-dlc` path, in its brief and runs `round mark --repair` from it, never from its worktree. In a worktree `scripts/ai-dlc` is that worktree's engine, not the lead's: a remediator in a worktree whose brief gives no `<lead engine>` path stops and tells the lead to add the `<lead engine>:` line and nothing else. In the primary tree `scripts/ai-dlc` is the lead's engine. A part remediator closes its part
 with `round mark` instead, and each axis's join step above beat-joins those parts with `--complete`
 before the shard join runs; the joined record the shard join writes is written by that join,
 synchronously, and needs no beat until the serial remediator appends to it. A serial

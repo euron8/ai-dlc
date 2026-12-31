@@ -12,7 +12,7 @@ import (
 )
 
 // typedCalls make a command out of words.
-var typedCalls = map[string]bool{"WaitCommand": true, "Command": true, "UpdateCommand": true, "lifeRun": true, "shcmdUsage": true, "put": true,
+var typedCalls = map[string]bool{"WaitCommand": true, "Command": true, "EngineCommand": true, "UpdateCommand": true, "lifeRun": true, "shcmdUsage": true, "put": true,
 	"operAckProceed": true}
 
 // typedPlaces hold the program's place: a text that joins one to words is a command. "program" counts where it is joined.
@@ -159,14 +159,14 @@ var typedJoin = map[string][]string{
 	"agentFlightAdvice WaitCommand":               {"TestPrintedInflightCommands"},
 	"agentFlightLaunchRow Command": {"reports the clock read the hook itself ran, and tells nobody to run it",
 		"reports the write the hook itself tried; the command to run follows it in agentFlightAdvice"},
-	"agentMarkGrammar WaitCommand":      {"TestPrintedDispatchCommands"},
-	"agentMarkScan WaitCommand":         {"TestPrintedDispatchCommands"},
+	"agentMarkGrammar EngineCommand":    {"TestPrintedDispatchCommands"},
+	"agentMarkScan EngineCommand":       {"TestPrintedDispatchCommands"},
 	"agentPlanRemedy WaitCommand":       {"TestPrintedGatePlanCommand"},
 	"agentRewriteText WaitCommand":      {"TestAgentDispatchPrintedRender"},
 	"agentSeatText WaitCommand":         {"names the verb that writes such a brief, and prints it without its arguments"},
 	"agentSeatText bare WaitMarkVerb":   {"says which line of the brief none of was read"},
 	"agentSeatText bare JoinVerb":       {"names the join that would refuse the seat"},
-	"agentSerialNote WaitCommand":       {"TestPrintedDispatchCommands"},
+	"agentSerialNote EngineCommand":     {"TestPrintedDispatchCommands"},
 	"agentSerialNote bare WaitMarkVerb": {"says which call the brief seals the record with"},
 	"agentSprintNote WaitCommand":       {"TestAgentDispatchSprintMended", "TestAgentDispatchSprintMended"},
 

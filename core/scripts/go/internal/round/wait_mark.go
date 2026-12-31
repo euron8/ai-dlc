@@ -209,7 +209,7 @@ func (j *waitMarkJob) check() *waitMarkRefusal {
 		for _, at := range [][2]string{{j.path, m.File}, {phys, phys}} {
 			if key, ok := waitMarkSeatShard(at[0]); ok {
 				return waitMarkNo(2, waitMarkCauseUsage, "'%s' is a review's or an adversary's shard, not a repair record: closed as a repair it would be marked with no check of it. A shard closes with a seat's mark; run: %s.",
-					base.ShownName(m.File), WaitCommand(WaitMarkVerb, waitBeatWord(at[1]), "<step>", "<seat>", key, WaitFindingsField+"<n>"))
+					base.ShownName(m.File), base.EngineCommand(record.EngineDir(j.w), WaitMarkVerb, waitBeatWord(at[1]), "<step>", "<seat>", key, WaitFindingsField+"<n>"))
 			}
 		}
 	}
@@ -318,7 +318,7 @@ func (j *waitMarkJob) checkRow(phys string) *waitMarkRefusal {
 	if step, shard, ok := waitPartWords(j.path); ok {
 		if m.Repair {
 			return waitMarkNo(2, waitMarkCauseUsage, "'%s' is one remediator's part of the round %s, not a repair record: a record joined from a part closed as a repair is refused. A part closes with a seat's mark; run: %s.",
-				base.ShownName(m.File), base.ShownName(waitBaseName(waitDirName(j.path))), WaitCommand(WaitMarkVerb, waitBeatWord(m.File), step, WaitRemediatorSeat, shard, WaitFindingsField+"<n>"))
+				base.ShownName(m.File), base.ShownName(waitBaseName(waitDirName(j.path))), base.EngineCommand(record.EngineDir(w), WaitMarkVerb, waitBeatWord(m.File), step, WaitRemediatorSeat, shard, WaitFindingsField+"<n>"))
 		}
 		j.part = true
 		m.Fields = step + " " + WaitRemediatorSeat + " " + shard

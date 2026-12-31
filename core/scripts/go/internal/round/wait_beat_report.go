@@ -232,7 +232,7 @@ func (e *waitBeatEyes) agentLines(s waitLiveScan, out []string, early map[string
 		}
 		for _, t := range e.ended(s, a, out) {
 			held = held || early[a.ID]
-			lines = append(lines, waitLiveFinishedLines(a, t, waitBeatSeatBriefed(e.row(a.ID), t, e.prefix, e.roots))...)
+			lines = append(lines, waitLiveFinishedLines(record.EngineDir(e.w), a, t, waitBeatSeatBriefed(e.row(a.ID), t, e.prefix, e.roots))...)
 		}
 	}
 	for _, a := range s.Agents {

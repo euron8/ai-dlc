@@ -154,3 +154,17 @@ func TestStoryDispatchRowIn(t *testing.T) {
 		}
 	}
 }
+
+// The engine of the brief, and of the step that says to send it, is written as a shell reads it back.
+func TestStoryDispatchEngineLineIsAShellWord(t *testing.T) {
+	call := storyDispatchCall{Name: "s3-1-1", Teammate: "dev-2"}
+	at := storyDispatchPlaces("/r/p", call)
+	const want = "<lead engine>: '/e x/scripts/ai-dlc'"
+	if got := storyDispatchText(call, at, "SHA", "/e x/scripts/ai-dlc"); !strings.Contains(got, "\n"+want+"\n") {
+		t.Errorf("brief: %q", got)
+	}
+	owed := storyDispatchOwed(call, at, "/rec", "SHA", "/e x/scripts/ai-dlc", storyDispatchState{Worktree: true, Has: map[string]string{}})
+	if last := owed[len(owed)-1]; !strings.HasSuffix(last, ", with the line `"+want+"`") {
+		t.Errorf("owed: %q", last)
+	}
+}

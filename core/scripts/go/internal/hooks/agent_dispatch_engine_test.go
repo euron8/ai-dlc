@@ -189,7 +189,7 @@ func TestAgentDispatchReadsAQuotedEngineMark(t *testing.T) {
 	if err != nil || !strings.Contains(string(brief), "`'"+root+"/scripts/ai-dlc'/go/ai-dlc round mark out/r.md ") {
 		t.Fatalf("%v %q", err, brief)
 	}
-	if m := agentMarkScan(string(brief), ""); m.Mark != agentMarkRendered || m.File != "out/r.md" {
+	if m := agentMarkScan("/e", string(brief), ""); m.Mark != agentMarkRendered || m.File != "out/r.md" {
 		t.Errorf("the guard reads %+v in %q", m, brief)
 	}
 }
@@ -210,8 +210,8 @@ func TestAgentDispatchTakesAQuotedEngineLine(t *testing.T) {
 	}
 	path := strings.TrimSuffix(c.Stdout(), "\n")
 	brief, err := w.FS.ReadFile(filepath.Join(root, path))
-	engine := record.BriefEngineKey + " " + base.ShownName(root+"/scripts/ai-dlc") + "\n"
-	if err != nil || !strings.HasPrefix(engine, record.BriefEngineKey+` "`) || !strings.Contains(string(brief), engine) {
+	engine := record.BriefEngineKey + " " + base.ShellWord(root+"/scripts/ai-dlc") + "\n"
+	if err != nil || !strings.HasPrefix(engine, record.BriefEngineKey+` $'`) || !strings.Contains(string(brief), engine) {
 		t.Fatalf("no quoted engine line %q: %v %q", engine, err, brief)
 	}
 	prompt := "Read ." + agentTestRoles[1:] + "dev.md first.\nBrief: " + path
@@ -234,4 +234,18 @@ func TestAgentDispatchTakesAQuotedEngineLine(t *testing.T) {
 		t.Fatalf("the reason's last line is %q, want %q", line, engine)
 	}
 	agentEngineAllowed(t, "mended", w, prompt+"\n"+line)
+	// A line written as a Go string, as briefs were before, is still read.
+	old := strings.Replace(string(brief), engine, record.BriefEngineKey+" "+base.ShownName(root+"/scripts/ai-dlc")+"\n", 1)
+	if err := errors.Join(w.FS.Remove(root+"/"+agentTestState+"spawn-ledger.jsonl"),
+		w.FS.WriteFile(filepath.Join(root, path), []byte(old), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	agentEngineAllowed(t, "quoted as a Go string", w, prompt)
+}
+
+// The line the refusal says to add is written as a shell reads it back.
+func TestAgentDispatchEngineRefusalPrintsAShellWord(t *testing.T) {
+	if got := agentEngineText("dev", "", false, "/r x/scripts/ai-dlc"); !strings.HasSuffix(got, ":\n<lead engine>: '/r x/scripts/ai-dlc'") {
+		t.Errorf("%q", got)
+	}
 }

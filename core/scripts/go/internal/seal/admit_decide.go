@@ -128,19 +128,19 @@ func windowClosed(kind, role string) bool {
 	return instructsMark(kind, role)
 }
 
-func bodyDiffersText(file string, m marker, have string) string {
+func bodyDiffersText(engine, file string, m marker, have string) string {
 	return fmt.Sprintf("%s ends in a %s: marker whose sha=%s is not the body above it (%s): the file changed after it was marked; restore it, then mark it again with `%s`",
-		base.ShownName(file), m.Kind, orWord(m.Sha, "<empty>"), orWord(have, "<unreadable>"), markAgain(file, m))
+		base.ShownName(file), m.Kind, orWord(m.Sha, "<empty>"), orWord(have, "<unreadable>"), markAgain(engine, file, m))
 }
 
-func noRoleText(file string, m marker, root string) string {
+func noRoleText(engine, file string, m marker, root string) string {
 	return fmt.Sprintf("%s ends in a bare %s: marker (no sha=) and no readable role file for seat '%s' resolves under %s (.claude/team-roles/ or core/team-roles/), so the legacy window for a bare marker cannot be shown open; run `%s`, which seals it",
-		base.ShownName(file), m.Kind, m.Seat, base.ShownName(root), markAgain(file, m))
+		base.ShownName(file), m.Kind, m.Seat, base.ShownName(root), markAgain(engine, file, m))
 }
 
-func closedText(file string, m marker, roleFile string) string {
+func closedText(engine, file string, m marker, roleFile string) string {
 	return fmt.Sprintf("%s ends in a bare %s: marker (no sha=), and %s already instructs the mark, so the legacy window is closed and any writer could have appended this line; run `%s`, which seals it",
-		base.ShownName(file), m.Kind, base.ShownName(roleFile), markAgain(file, m))
+		base.ShownName(file), m.Kind, base.ShownName(roleFile), markAgain(engine, file, m))
 }
 
 // roleFiles is where a seat's role file may be, in the order tried.
@@ -150,13 +150,13 @@ func roleFiles(root, seat string) []string {
 
 // markAgain is the command that closes a seat's file with its mark; the words that only its seat knows are
 // placeholders.
-func markAgain(file string, m marker) string {
+func markAgain(engine, file string, m marker) string {
 	if m.Kind == markerRepair {
-		return base.Command(MarkVerb, "--repair", base.ShellWord(file), "<pass>")
+		return base.EngineCommand(engine, MarkVerb, "--repair", base.ShellWord(file), "<pass>")
 	}
 	seat := "<seat>"
 	if m.Seat != "" {
 		seat = base.ShellWord(m.Seat)
 	}
-	return base.Command(MarkVerb, base.ShellWord(file), "<step>", seat, "<shard>...", "findings=<n>")
+	return base.EngineCommand(engine, MarkVerb, base.ShellWord(file), "<step>", seat, "<shard>...", "findings=<n>")
 }

@@ -182,6 +182,18 @@ func TestPrintedDispatchCommands(t *testing.T) {
 
 	bad := agentTestCase{in: agentTestCall("dev", agentTestDL+agentTestMark("out/x.md", "1/1", "errors=3"))}
 	first, _ := agentTestRun(w, bad.payload(t, w.Root))
+	// The line and the grammar run the guard's own engine by its whole path; typed here as this program.
+	own := base.ShellWord(record.EngineDir(w)) + "/go/ai-dlc "
+	typed := func(line string) string {
+		rest, ok := strings.CutPrefix(line, own)
+		if !ok {
+			t.Fatalf("%q does not run %q", line, own)
+		}
+		return shcmdProgram + " " + rest
+	}
+	if !strings.Contains(first.Deny, " -- the grammar is "+own+round.WaitMarkVerb+" <file> ") {
+		t.Errorf("the grammar: %q", first.Deny)
+	}
 	_, line, ok := strings.Cut(first.Deny, "Re-dispatch with the line rendered as: ")
 	line, _, _ = strings.Cut(line, " -- the grammar is ")
 	if !ok {
@@ -193,12 +205,12 @@ func TestPrintedDispatchCommands(t *testing.T) {
 	if first, _ = agentTestRun(w, good.payload(t, w.Root)); first.Deny != "" {
 		t.Errorf("still refused: %q", first.Deny)
 	}
-	printedTaken(t, w, line)
+	printedTaken(t, w, typed(line))
 
 	const seat = "party-mode/s291/stories-p1-pm-1.md"
 	agentTestPlant(t, w.Root, map[string]string{seat: "text\n"})
-	grammar := printedTicked(t, agentSeatText("pm", seat, agentLines{}, agentMark{}), shcmdProgram+" "+round.WaitMarkVerb)
-	printedTaken(t, w, strings.NewReplacer("<seat file>", seat, "<step>", "stories", "<shard>", "1/1", "<n>", "0").Replace(grammar))
+	grammar := printedTicked(t, agentSeatText(record.EngineDir(w), "pm", seat, agentLines{}, agentMark{}), own+round.WaitMarkVerb)
+	printedTaken(t, w, typed(strings.NewReplacer("<seat file>", seat, "<step>", "stories", "<shard>", "1/1", "<n>", "0").Replace(grammar)))
 	marked := func(file, begins, holds string) {
 		t.Helper()
 		b, err := os.ReadFile(w.Root + "/" + file)
@@ -213,7 +225,7 @@ func TestPrintedDispatchCommands(t *testing.T) {
 
 	const sealed = "out/record.md"
 	agentTestPlant(t, w.Root, map[string]string{sealed: "text\n"})
-	printedTaken(t, w, printedTicked(t, agentSerialNote(sealed, "1"), shcmdProgram+" "+round.WaitMarkVerb))
+	printedTaken(t, w, typed(printedTicked(t, agentSerialNote(record.EngineDir(w), sealed, "1"), own+round.WaitMarkVerb)))
 	marked(sealed, round.WaitRepairToken+"1 sha=", "")
 }
 

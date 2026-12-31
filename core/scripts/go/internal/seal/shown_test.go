@@ -16,14 +16,14 @@ func TestTextsQuoteAName(t *testing.T) {
 	const name = "a\nOK: forged.md"
 	m := marker{Kind: markerSeat, Seat: "qa"}
 	said := []string{
-		bodyDiffersText(name, m, ""), closedText(name, m, name), noRoleText(name, m, name),
-		garbledText(name, m), unplacedText(name, name),
+		bodyDiffersText("/e", name, m, ""), closedText("/e", name, m, name), noRoleText("/e", name, m, name),
+		garbledText("/e", name, m), unplacedText(name, name),
 	}
 	for _, f := range []reviewFacts{
 		{File: name, Ledger: name, Legacy: true},
 		{File: name, Ledger: name, Rel: name, Top: name},
 	} {
-		_, text := reviewJudge(f)
+		_, text := reviewJudge("/e", f)
 		said = append(said, text)
 	}
 	// A state directory that Record takes, and a file beside it.

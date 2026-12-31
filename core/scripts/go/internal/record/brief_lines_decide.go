@@ -30,8 +30,9 @@ const (
 )
 
 // BriefEngine is the path on the FIRST line that opens with BriefEngineKey: the rest of that line, without the
-// blanks and backticks around it. A path the writers could not print as it is, and wrote quoted, is read back.
-// ok is false with no such line; the path of a line that names none is "".
+// blanks and backticks around it. A line that opens with a slash is the path as it stands. A path a writer wrote
+// quoted, as a shell word or as a Go string, is read back, and only where that writer would have written that very
+// text; any other text is left as it is. ok is false with no such line; the path of a line that names none is "".
 func BriefEngine(text string) (path string, ok bool) {
 	for _, l := range strings.Split(text, "\n") {
 		l = briefLineCut(l)
@@ -39,12 +40,58 @@ func BriefEngine(text string) (path string, ok bool) {
 			continue
 		}
 		p := strings.Trim(l[len(BriefEngineKey):], " \t\r`")
-		if name, err := strconv.Unquote(p); err == nil && base.ShownName(name) == p {
-			return name, true
+		switch {
+		case strings.HasPrefix(p, `"`):
+			if name, err := strconv.Unquote(p); err == nil && base.ShownName(name) == p {
+				return name, true
+			}
+		case strings.HasPrefix(p, "'") || strings.HasPrefix(p, "$'"):
+			if name, ok := briefShellWord(p); ok && base.ShellWord(name) == p {
+				return name, true
+			}
 		}
 		return p, true
 	}
 	return "", false
+}
+
+// briefShellWord reads a quoted word of the two forms base.ShellWord writes: between single quotes, a single quote
+// of the word closing them, escaped, and opening them again; or between $' and ', a backslash before a backslash or before three octal digits. The caller
+// holds the answer against the writer, so a text that is in neither form needs no care here.
+func briefShellWord(p string) (string, bool) {
+	ansi := strings.HasPrefix(p, "$")
+	if ansi {
+		p = p[1:]
+	}
+	if len(p) < 2 || p[0] != '\'' || p[len(p)-1] != '\'' {
+		return "", false
+	}
+	p = p[1 : len(p)-1]
+	if !ansi {
+		return strings.ReplaceAll(p, `'\''`, "'"), true
+	}
+	var out []byte
+	for i := 0; i < len(p); i++ {
+		if p[i] != '\\' {
+			out = append(out, p[i])
+			continue
+		}
+		if i+1 < len(p) && p[i+1] == '\\' {
+			out = append(out, '\\')
+			i++
+			continue
+		}
+		if i+4 > len(p) {
+			return "", false
+		}
+		n, err := strconv.ParseUint(p[i+1:i+4], 8, 8)
+		if err != nil {
+			return "", false
+		}
+		out = append(out, byte(n))
+		i += 3
+	}
+	return string(out), true
 }
 
 // briefLineBlank: a space or a tab.

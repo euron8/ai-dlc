@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 	"ai-dlc/internal/seal"
 )
 
@@ -32,6 +33,7 @@ type waitDeliverAsk struct {
 	Window int64        // the settle window, in seconds
 	dir    string       // where the join records are kept
 	prefix string       // what stands before a relative target in its key
+	Engine string       // record.EngineDir
 }
 
 // waitDeliverAskOf judges the options and makes the question of them, with the rows of the dispatches they
@@ -52,7 +54,7 @@ func waitDeliverAskWords(w base.World, o waitOptions) (waitDeliverAsk, error) {
 	if why := waitOptionsRefused(o); why != "" {
 		return refuse(waitStatusRefusedUsage, why)
 	}
-	ask := waitDeliverAsk{Header: o.ShardHeader, Window: waitDeliverWindow(w.Env(waitDeliverSettleEnv)), dir: waitCounterDir(w)}
+	ask := waitDeliverAsk{Header: o.ShardHeader, Window: waitDeliverWindow(w.Env(waitDeliverSettleEnv)), dir: waitCounterDir(w), Engine: record.EngineDir(w)}
 	switch {
 	case o.Complete:
 		ask.Token = WaitSeatToken
@@ -508,9 +510,9 @@ func waitDeliverLine(ask waitDeliverAsk, target string, d waitDelivery) string {
 	case waitDeliverHeader:
 		return unfinished + "ends in " + name + " but the merge would refuse it: " + d.Why
 	case waitDeliverSealBroken:
-		again := WaitCommand(WaitMarkVerb, waitBeatWord(target), "<step>", "<seat>", "<shard>...", WaitFindingsField+"<n>")
+		again := base.EngineCommand(ask.Engine, WaitMarkVerb, waitBeatWord(target), "<step>", "<seat>", "<shard>...", WaitFindingsField+"<n>")
 		if ask.Token == WaitRepairToken {
-			again = WaitCommand(WaitMarkRepairVerb, waitBeatWord(target), "<pass>")
+			again = base.EngineCommand(ask.Engine, WaitMarkRepairVerb, waitBeatWord(target), "<pass>")
 		}
 		return unfinished + "its " + name + " line carries sha= but the file changed after it was marked; its writer marks it again with: " + again
 	case waitDeliverRefused:

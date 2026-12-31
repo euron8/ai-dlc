@@ -19,10 +19,9 @@ type briefDispatchAsk struct {
 	Fields                                         []string
 }
 
-// briefMarkCommand is WaitCommand for a mark that a brief's reader runs from any tree: the program is the
-// engine's, by its whole path.
+// briefMarkCommand is the mark command of a brief, whose reader may stand in any tree.
 func briefMarkCommand(engine, verb string, words ...string) string {
-	return base.ShellWord(engine) + "/go/ai-dlc" + strings.TrimPrefix(WaitCommand(verb, words...), base.ProgramPath)
+	return base.EngineCommand(engine, verb, words...)
 }
 
 // briefDispatched is the brief: its file's name in the out directory, and its text.
@@ -326,7 +325,7 @@ func briefDispatchDecide(a briefDispatchAsk) (briefDispatched, *briefNo) {
 	if a.Plan != "" {
 		b.WriteString(record.BriefGatePlanKey + " " + a.Plan + "\n")
 	}
-	b.WriteString(record.BriefEngineKey + " " + base.ShownName(a.Engine) + "\n")
+	b.WriteString(record.BriefEngineKey + " " + base.ShellWord(a.Engine) + "\n")
 	b.WriteString(fields)
 	switch {
 	case json:

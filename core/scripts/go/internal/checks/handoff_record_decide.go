@@ -1,8 +1,10 @@
 package checks
 
 import (
+	"strconv"
 	"strings"
 
+	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/record"
 )
@@ -139,4 +141,34 @@ func handoffRecord(lines []string) string {
 		return "empty"
 	}
 	return ""
+}
+
+// handoffRanIn is where a mutation replay's capture says it ran: the `  cwd:` line directly under the replay's own
+// `head:` line, which is the line under its header. A directory the replay wrote quoted is read back. given is false
+// with no such line; one anywhere else is not read.
+func handoffRanIn(c record.Capture) (dir string, given bool) {
+	at := c.ReplayLine
+	if at < 1 || at+1 >= len(c.Lines) || !strings.HasPrefix(c.Lines[at], "  head:") {
+		return "", false
+	}
+	dir, given = strings.CutPrefix(c.Lines[at+1], "  cwd:")
+	dir = strings.TrimLeft(dir, " \t")
+	if name, err := strconv.Unquote(dir); err == nil && strings.HasPrefix(dir, `"`) && base.ShownName(name) == dir {
+		dir = name
+	}
+	return dir, given
+}
+
+// handoffRecordName is the name of a story's lead record, s<sprint>-<index>; "" when the sprint or the story
+// file's name gives none. A story with a lettered index is filed under it.
+func handoffRecordName(sprint, story string) string {
+	index := record.StoryIndex(story)
+	if lettered := record.StoryIndexLettered(story); lettered != "" && lettered != index {
+		index = lettered
+	}
+	name, ok := record.MergeLeadName(sprint, index)
+	if !ok {
+		return ""
+	}
+	return name
 }

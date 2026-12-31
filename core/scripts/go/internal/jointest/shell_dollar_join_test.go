@@ -27,7 +27,9 @@ import (
 // characters anywhere in a file were not used: over this list's tree they match 23 non-test files, of which 3
 // hold the literal, 1 of those a writer of the form, so most matches are not writers.
 //
-// The false positives, two readers that escape nothing:
+// The false positives, three readers that escape nothing:
+//   - internal/record/brief_lines_decide.go: BriefEngine reads a brief's engine line, and takes it only where base.ShellWord
+//     would write that very text.
 //   - internal/hooks/frame_shell_decide.go: a parser of a shell word. It tests for the form, and writes back an
 //     input word's own opening where the form does not close.
 //   - internal/update/report_text_decide.go: reportWordLen measures a word nextQuote has already written.
@@ -39,6 +41,7 @@ import (
 var dollarQuoteFiles = []string{
 	"internal/base/command_decide.go",
 	"internal/hooks/frame_shell_decide.go",
+	"internal/record/brief_lines_decide.go",
 	"internal/update/report_text_decide.go",
 }
 

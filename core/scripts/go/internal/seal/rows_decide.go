@@ -208,7 +208,7 @@ var (
 // worktree's root. shown is the path a command is given: a state comparison passes the path it read, which starts
 // at the state directory, and a review comparison the path as its caller gave it. review.go passes "", for its rel
 // is always a review shard's, whose branch prints no path.
-func remedy(actor, rel, shown string) string {
+func remedy(engine, actor, rel, shown string) string {
 	if remedyReview.MatchString(rel) {
 		return "re-dispatch the reviewer for that shard, which rewrites it with Write and marks it (a lead Write or Edit re-seals the bytes but leaves a shard last written by the top-level session, which is refused), and never amend a review shard through Bash"
 	}
@@ -229,7 +229,7 @@ func remedy(actor, rel, shown string) string {
 			case !remedyShard.MatchString(rel):
 				m.Kind = markerRepair
 			}
-			return "restore the bytes with Edit, then run `" + markAgain(shown, m) + "`, which re-seals it"
+			return "restore the bytes with Edit, then run `" + markAgain(engine, shown, m) + "`, which re-seals it"
 		}
 		// The name in a row is no command. Nor is there one to give: the requirements verbs do not write a file anew,
 		// and a join does not run again once the document it assembled has moved.
@@ -252,8 +252,8 @@ func changedText(row record.ArtifactSeal, have string) string {
 }
 
 // mismatchText is what a state-directory comparison says about a file that differs.
-func mismatchText(row record.ArtifactSeal, have, rel, shown string) string {
-	return changedText(row, have) + ", or a Write/Edit whose seal has not landed yet; re-run; " + remedy(row.Actor, rel, shown)
+func mismatchText(engine string, row record.ArtifactSeal, have, rel, shown string) string {
+	return changedText(row, have) + ", or a Write/Edit whose seal has not landed yet; re-run; " + remedy(engine, row.Actor, rel, shown)
 }
 
 // nearText is what the comparison says about a file that a row under a near path refuses. Writing the file again

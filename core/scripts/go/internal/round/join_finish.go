@@ -456,7 +456,7 @@ func (r *joinRound) replay(docRel string) *base.Result {
 	if joinHasPrefix(shown, r.w.Root+"/") {
 		shown = shown[len(r.w.Root)+1:]
 	}
-	return r.stop("%s is reassembled, and these parts of %s carry a derivation that does not hold over it (each finding above names the part, the line and the command):%s. No repair record was written. In each named part correct the fence against %s as it now is, state 'derivations: replayed <n>' and run `%s`; edit neither %s nor any other part; then run this same join again", docRel, shown, named, docRel, WaitCommand(WaitMarkVerb, "<the part>", "<step>", WaitRemediatorSeat, "<shard>", WaitFindingsField+"<n>"), docRel)
+	return r.stop("%s is reassembled, and these parts of %s carry a derivation that does not hold over it (each finding above names the part, the line and the command):%s. No repair record was written. In each named part correct the fence against %s as it now is, state 'derivations: replayed <n>' and run `%s`; edit neither %s nor any other part; then run this same join again", docRel, shown, named, docRel, base.EngineCommand(record.EngineDir(r.w), WaitMarkVerb, "<the part>", "<step>", WaitRemediatorSeat, "<shard>", WaitFindingsField+"<n>"), docRel)
 }
 
 // laneMode is the kind of round the lanes are cut for.

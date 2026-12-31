@@ -80,7 +80,7 @@ of the chain when it STARTS writing that file, and another when it finishes
 it; and only after the LAST file of the chain is written makes one final
 write, the ONE Bash call
 `<lead engine>/go/ai-dlc round mark <record> architecture architect none findings=0`, after which it edits
-no file of the chain. A chain dispatched worktree-isolated carries the absolute path of the LEAD checkout's `scripts/ai-dlc` (`<lead engine>`) in its brief; otherwise `scripts/ai-dlc` is the lead's engine. It appends the `## Architect handoff` section BEFORE that
+no file of the chain. A chain dispatched worktree-isolated carries the absolute path of the LEAD checkout's `scripts/ai-dlc` (`<lead engine>`) in its brief. In a worktree `scripts/ai-dlc` is that worktree's engine, not the lead's: a chain in a worktree whose brief gives no `<lead engine>` path stops and tells the lead to add the `<lead engine>:` line and nothing else. In the primary tree `scripts/ai-dlc` is the lead's engine. It appends the `## Architect handoff` section BEFORE that
 call, so the `seat-complete:` line `round mark` writes stays the last non-blank line and the final
 write. The record is appended to, never rewritten. Join it with
 `scripts/ai-dlc/go/ai-dlc round wait --complete --dispatch <agentId> _bmad-output/planning-artifacts/s<N>/architecture-chain.md`,
