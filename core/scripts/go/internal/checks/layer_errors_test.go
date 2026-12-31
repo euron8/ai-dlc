@@ -87,7 +87,8 @@ func TestInstalledRulesOneFailure(t *testing.T) {
 		{in, LayerVerb, nil}, {in, LayerVerb, []string{in.Root}}, {hook, HookregVerb, nil}, {hook, HookregVerb, []string{"--root", hook.Root}}, {in, DrivableVerb, nil},
 		{in, RulefileVerb, nil}, {art, ArtpathVerb, nil}, {art, ArtpathVerb, []string{"--root", art.Root}}, {dist, RulefileVerb, nil}, {here, WritefmtVerb, nil},
 	} {
-		run, open, said, asked := c.w.Run, c.w.FS, map[string]base.Out{}, map[string]bool{}
+		// Only git's reads are kept: the layer and artifact verbs ask rev-parse, ls-files and log alone, so nothing clears them, the other four verbs start no git, and gh is not reached, for no world has a file in .github/workflows.
+		run, open, asked := layerAnswers(c.w.Run), c.w.FS, map[string]bool{}
 		call := func(bad string, asked map[string]bool) base.Result {
 			c.w.FS = layerBadFS{open, bad, asked}
 			c.w.Run = func(cmd base.Cmd) base.Out {
@@ -95,10 +96,7 @@ func TestInstalledRulesOneFailure(t *testing.T) {
 				if asked[key] = true; key == bad {
 					return base.Out{Exit: 129, Stdout: []byte("true\n")}
 				}
-				if _, ok := said[key]; !ok {
-					said[key] = run(cmd)
-				}
-				return said[key]
+				return run(cmd)
 			}
 			return base.Call(c.w, c.verb, c.args...)
 		}

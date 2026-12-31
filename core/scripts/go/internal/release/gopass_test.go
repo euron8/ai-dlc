@@ -50,7 +50,6 @@ func newPassLab(t *testing.T) *passLab {
 	} {
 		l.put(name, text)
 	}
-	l.askGitOnce()
 	l.logs["ai-dlc/internal/a log"] = "# test log\ngetenv PATH\nopen ../../../../../docs/read.md\nstat ../../../../../docs/read.md\nstat ../../../../../docs/sized.md\nopen " + l.w.Root +
 		"/docs/list\nstat ../../../../../docs/stood\nopen ../../../../../docs/none/deeper\nopen /etc/hosts\nstat ../../../../..\n" +
 		"stat ../../../../../.git/HEAD\nopen ../../../../..\nchdir " + l.w.Root + "/docs\nstat far\nstat late\n"
@@ -81,21 +80,6 @@ func newPassLab(t *testing.T) *passLab {
 		}
 	}
 	return l
-}
-
-// askGitOnce keeps what git says of this repository: no row changes where it is or its commit, and each runs the verb twice.
-func (l *passLab) askGitOnce() {
-	run, said := l.w.Run, map[string]base.Out{}
-	l.w.Run = func(c base.Cmd) base.Out {
-		if c.Argv[0] != "git" {
-			return run(c)
-		}
-		words := strings.Join(c.Argv, " ")
-		if _, asked := said[words]; !asked {
-			said[words] = run(c)
-		}
-		return said[words]
-	}
 }
 
 func (l *passLab) at(name string) string { return l.w.Root + "/" + name }
@@ -168,6 +152,18 @@ func (l *passLab) tests(args ...string) (ran []string, said string) {
 		l.Errorf("files that a run left: %v %v", left, err)
 	}
 	return ran, strings.TrimPrefix(l.c.Stderr(), before)
+}
+
+// askedOf is how often the lab was handed a command with these first two words.
+func (l *passLab) askedOf(words string) (n int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, a := range l.asked {
+		if a == words {
+			n++
+		}
+	}
+	return n
 }
 
 func (l *passLab) records(pkg string) []os.DirEntry {
@@ -274,8 +270,13 @@ func TestPassHoldsUntilAnInputChanges(t *testing.T) {
 			if ran, said := l.tests(); !slices.Equal(ran, []string{"a"}) || len(l.records("a")) != 1 || !strings.Contains(said, "runs ai-dlc/internal/a: no pass\n") {
 				t.Fatalf("the first run: %v, %d record(s): %s", ran, len(l.records("a")), said)
 			}
+			trees, heads := l.askedOf("git worktree"), l.askedOf("git rev-parse")
 			c.change(l)
 			ran, said := l.tests()
+			// Each run asks for itself which worktrees there are, where the git directory is and what HEAD names: a row may have written .git/HEAD between.
+			if trees, heads = l.askedOf("git worktree")-trees, l.askedOf("git rev-parse")-heads; trees < 1 || heads < 2 {
+				t.Errorf("the second run started git worktree %d time(s) and git rev-parse %d, want 1 and 2 at least", trees, heads)
+			}
 			if c.says == "" {
 				if len(ran) != 0 || !strings.Contains(said, "does not run ai-dlc/internal/a: it passed on 20") || !strings.Contains(said, " with HEAD at ") || !strings.Contains(said, "0 package(s) passed, 0 failed, 1 did not run") {
 					t.Errorf("it ran: %v: %s", ran, said)

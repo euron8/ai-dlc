@@ -197,7 +197,7 @@ As the cross shard, read the WHOLE diff,
 and you may cite any part. The merge refuses your finding only when the group
 `scripts/ai-dlc/go/ai-dlc part cross-owner` names already carries the identical
 `parts:` set. As a part shard you run no suite and no build. You replay,
-with `scripts/ai-dlc/go/ai-dlc check mutation-red`, every mutation-RED this role requires whose
+with `<lead engine>/go/ai-dlc check mutation-red`, every mutation-RED this role requires whose
 anchor file lies in your part, in your OWN detached worktree at the frozen sha
 (`git worktree add --detach <tmp> <sha>`), never in the shared frozen
 worktree, after the project's canonical dependency setup, and confirm the
@@ -462,8 +462,8 @@ discriminating-fixture finding. A test green against current code that
 cannot demonstrate its RED proves nothing.
 
 Verify that evidence by replaying it, not by reading it:
-`scripts/ai-dlc/go/ai-dlc check mutation-red <file> <line> '<mutated line>'
-<test-cmd...>` with the same mutation the record describes, and with
+`<lead engine>/go/ai-dlc check mutation-red <file> <line> '<mutated line>'
+<test-cmd...>`, run with the worktree you replay in as the working directory, with the same mutation the record describes, and with
 `--syntax-check '<cmd>'` before `<file>`, `<cmd>` being the language's parser
 (`'python3 -m py_compile'`, `'bash -n'`). Exit 1 is the
 finding above; exit 2 means the claim was never testable as written (no such

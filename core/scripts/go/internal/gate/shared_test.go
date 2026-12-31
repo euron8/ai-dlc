@@ -99,6 +99,7 @@ var fixedSettings = []string{"core.quotePath=off", "log.showSignature=false"}
 
 // fixedQuestion says whether a git command asks only about objects it names by their full ids, or where the
 // repository stands: its answer is the same whenever it is asked. A command that also reads HEAD, a ref, the index or the worktree is not one.
+// Its loop over git's options is the policy of which a fixed question may carry, not a reader of the subcommand: basetest.Answers has that one.
 func fixedQuestion(argv []string, stdin string) bool {
 	if len(argv) == 0 || argv[0] != "git" {
 		return false

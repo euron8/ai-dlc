@@ -61,18 +61,9 @@ const mergeReviewMainDir = "a directory\n"
 
 // mergeReviewMainOnlyReads says whether a command is a git that writes nothing, its index included.
 func mergeReviewMainOnlyReads(argv []string) bool {
-	if len(argv) == 0 || argv[0] != "git" {
-		return false
-	}
-	args := argv[1:]
-	for len(args) > 1 && strings.HasPrefix(args[0], "-") {
-		if args[0] == "-c" || args[0] == "-C" {
-			args = args[1:]
-		}
-		args = args[1:]
-	}
+	words := basetest.Subcommand(argv)
 	reads := []string{"rev-parse", "show", "ls-tree", "merge-base", "cat-file", "log", "rev-list"}
-	return len(args) > 0 && (slices.Contains(reads, args[0]) || args[0] == "diff" && strings.Contains(args[len(args)-1], ".."))
+	return len(words) > 0 && (slices.Contains(reads, words[0]) || words[0] == "diff" && strings.Contains(words[len(words)-1], ".."))
 }
 
 // mergeReviewMainReads answers git's reads of a repository nothing has changed from the first answer. Any other git

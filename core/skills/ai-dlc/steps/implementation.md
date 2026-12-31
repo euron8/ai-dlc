@@ -412,7 +412,7 @@ Each part reviewer replays the mutation-REDs whose anchor file lies in its part 
 The first cross reviewer's (`cross`, or `cross-1` of a per-group set) brief names
 the absolute path of every part shard file, the round's epoch and a beat state directory of its own, as the first
 cross QA's does below.
-Every shard brief carries the absolute path of the LEAD checkout's `scripts/ai-dlc` (`<lead engine>`); the seat runs every `<lead engine>/go/ai-dlc <verb>` command from it, never from its worktree.
+Every shard brief carries the absolute path of the LEAD checkout's `scripts/ai-dlc` (`<lead engine>`); the seat runs every `<lead engine>/go/ai-dlc <verb>` command from it, never from its worktree, with `check mutation-red` run in the worktree it replays in as its working directory.
 Every shard checks itself with `<lead engine>/go/ai-dlc round merge check-shard <shard dir> --gate code-review <shard file>`
 until SHARD-OK. The join beat is `scripts/ai-dlc/go/ai-dlc round wait <path> [<path> ...] --complete`. Join with the LEAD checkout's
 `scripts/ai-dlc/go/ai-dlc round merge review <shard-dir> --gate code-review --out <frozen worktree>/docs/reviews/s<N>/<story-index>-code-review.md --transcript-dir <transcript dir>`,
@@ -624,7 +624,7 @@ a beat state directory of its own, given as an absolute path outside the shard
 directory, and never the lead's. The first cross QA does the Handoff Evidence Precondition before it joins the
 part shard files. Every shard checks itself with
 `<lead engine>/go/ai-dlc round merge check-shard <shard dir> --gate qa <shard file>` until
-SHARD-OK. Every shard brief carries the absolute path of the LEAD checkout's `scripts/ai-dlc` as `<lead engine>`; the seat runs every `<lead engine>/go/ai-dlc <verb>` command from it, never from its worktree. The join beat is
+SHARD-OK. Every shard brief carries the absolute path of the LEAD checkout's `scripts/ai-dlc` as `<lead engine>`; the seat runs every `<lead engine>/go/ai-dlc <verb>` command from it, never from its worktree, with `check mutation-red` run in the worktree it replays in as its working directory. The join beat is
 `scripts/ai-dlc/go/ai-dlc round wait <path> [<path> ...] --complete`.
 Each shard gets the go-signal
 `gate-2 go-signal: <story-id> @ <SHA>` with the full SHA the manifest records.
