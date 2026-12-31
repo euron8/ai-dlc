@@ -19,6 +19,15 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1581.0] - 2026-12-31
+
+### The entry on the push gate's program starts closes on the operator's decision, and a limit of the decision-history readers is accepted (BL-1585; BL-1397, partial)
+
+Two backlog decisions of 2026-12-31, written into the entries. No program, step file, role file, hook or installer changes.
+
+- BL-1585, the start counts of one push gate run, is closed. The operator dropped the two points still open: the cheaper question for the path check (item 9's open part) and the four git starts that stand inside a shell's text. The starts of one run were counted again from the gate record of 0.1575.0: 170,184 programs, 157,631 of them git, over 28 of 30 packages, against the entry's baseline of 191,174 and 171,904; many releases, with new tests of their own, lie between, so the entry's share of that figure is not read from it.
+- BL-1397, the decision-history readers, stays partial. That a whole dated entry pasted after a damaged entry's fence is still read as an entry is accepted as a stated limit and leaves the entry's open list; the two points left there stand open.
+
 ## [0.1580.0] - 2026-12-31
 
 ### An odd file name no longer starts a line in these outputs (BL-1459)
