@@ -787,8 +787,8 @@ func waitLiveFailedLines(a waitLiveAgent, claimed string, waiting []string, b wa
 
 // waitLiveFinishedLines reports one agent that finished without closing target. seatBriefed: its dispatch is on
 // record as briefed to close that record with a seat's mark.
-func waitLiveFinishedLines(a waitLiveAgent, target string, seatBriefed bool) []string {
-	mark := WaitCommand(WaitMarkVerb, WaitMarkRepairFlag, waitBeatWord(target), "<pass>")
+func waitLiveFinishedLines(engine string, a waitLiveAgent, target string, seatBriefed bool) []string {
+	mark := base.EngineCommand(engine, WaitMarkVerb, WaitMarkRepairFlag, waitBeatWord(target), "<pass>")
 	shown := base.ShownName(target)
 	out := []string{
 		waitLiveWordFinished + " agent-" + base.ShownName(a.ID) + " (" + waitLiveDescribed(a) + ") -- the harness reported it completed at " +

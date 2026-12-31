@@ -19,6 +19,38 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1584.0] - 2026-12-31
+
+### A worktree teammate is given the lead's engine by the party brief and by programs' messages, and a replay run in another tree is refused (BL-1621)
+
+For every project: each place below that printed `scripts/ai-dlc/go/ai-dlc round mark` now runs the engine of the program that printed it, by its whole path.
+
+- The `<lead engine>:` line of the briefs of `story dispatch` and `round brief dispatch`, `single` and `repair` writes the path as a shell reads it back (bare where it needs no quoting), where it wrote a Go string.
+- The line the dispatch guard says to add is written the same way.
+- The step `story dispatch` says is still owed shows that line the same way.
+- The dispatch guard reads the line as a bare path, as a Go string (as earlier briefs wrote it) or as that shell word.
+- `round brief party` writes the `<lead engine>:` line directly after `role:`.
+- The closing mark command of a party brief runs that engine by its whole path.
+- A party brief close to 16384 bytes is now refused, and with it the round, for the two longer pieces count toward the bound.
+- The refusals of a seat's marker over a changed body, a missing role file, a closed legacy window and an unreadable marker, which `round wait` and `round merge adversarial` print, name the mark command by the whole path.
+- A content-seal mismatch over a file a wait sealed names it the same way.
+- `round mark`'s refusals of a shard or a part closed as a repair name it the same way.
+- The line `round wait` prints over a file whose bytes left its seal names it the same way, in both forms.
+- The warning that a serial repair record is closed with a seat's mark names it the same way.
+- The report of an agent that finished without closing its record names it the same way.
+- The join's refusal over a derivation that does not hold names it the same way.
+- The dispatch guard's corrected mark line, its grammar, its party-seat refusal and its serial-record warning name it the same way.
+- **New:** `check handoff evidence` refuses a mutation replay capture, changed in the range, whose `cwd:` line is outside the `worktree:` of the story's lead record; it warns instead for a story whose base predates the strict tier, and for a Dev Agent Record that says `lead (self-executed`.
+- **New:** it warns where the capture has no `cwd:` line under its `head:` line.
+- **New:** it warns where that line is empty or relative.
+- **New:** it warns where that directory cannot be looked at.
+- **New:** it warns where the worktree is gone and the replay ran elsewhere.
+- **New:** it prints a `SKIP REPLAY-CWD` note where there is no lead record, the record names no worktree, or the story's path gives no record name.
+- **New:** it answers exit 2 where the lead record or the stories declaration cannot be read, or git does not answer.
+- **New:** it answers exit 2 where the recorded worktree cannot be looked at.
+- The step files say that a teammate in a worktree whose brief gives no `<lead engine>` path stops and asks for the line, at five places: the mark-line paragraph, the seat-file paragraph and the repair paragraph of `_gate-procedures.md`, `architecture.md`, and `stories-test-strategy.md`.
+- Rule 29 tells the lead to resume a serial remediator with the mark line run from the lead's engine by its whole path, where it gave the relative line, and names a brief's mark line without a program path.
+
 ## [0.1583.0] - 2026-12-31
 
 ### Text of a document that would end a line, or act on a terminal, is printed quoted (BL-1459 item 6, partial)

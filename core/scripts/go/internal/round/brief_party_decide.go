@@ -20,6 +20,7 @@ type briefPartyIn struct {
 	SubjectDir, Doc    string
 	Focus, Cited       string
 	SeatDir            string // where the seats' deliverables go
+	Engine             string // record.EngineDir
 }
 
 // briefPartyMember is one member of the round: the brief's file name, the seat, the deliverable and the
@@ -90,13 +91,13 @@ func briefPartyBriefs(in briefPartyIn) (out []briefPartyMember, no *briefNo) {
 		if own != "" {
 			cite += ", your own ordinal (" + own + ") among them"
 		}
-		body := record.BriefDeliverableKey + " " + deliverable + "\n" + record.BriefShardKey + " " + shard + "\n" + record.BriefRoleKey + " " + seat + "\n\n" + subject +
+		body := record.BriefDeliverableKey + " " + deliverable + "\n" + record.BriefShardKey + " " + shard + "\n" + record.BriefRoleKey + " " + seat + "\n" + record.BriefEngineKey + " " + base.ShellWord(in.Engine) + "\n\n" + subject +
 			"\n\nYou edit nothing: not the subject and not any other file; your one write is your deliverable, with Write or Edit, never Bash. Every finding in it opens a `##` heading whose first token is the finding's id (`## F-1 (major) sections: 2`), carrying one `sections:` line " + cite + ". Ids collide across seats, so a finding is named by your file and its id together. That `##` form is the seat grammar; never write a finding as a `### ` heading."
 		if in.Focus != "" {
 			body += "\n\nReview focus:\n" + in.Focus
 		}
 		body += "\n\nThe subject's cited paths, resolved. A path the subject cites that has no line below resolves as cited; a `SUFFIX <cited> <path>` line names the path to read in its place; an `AMBIGUOUS` path is listed with `git ls-files` before it is read; an `ABSENT` path does not exist and is not read.\n" + in.Cited +
-			"\n\nWrite your deliverable EARLY: Write its header first (a title line naming the step, your seat and your part), then append each finding as soon as it is verified. When you have finished, and only then, close it with ONE Bash call, `" + WaitCommand(WaitMarkVerb, deliverable, in.Step, seat, token, WaitFindingsField+"<n>") + "`, where <n> is the number of `##` findings in the file (0 when it carries none). Never write its closing line yourself and never edit the file after that call."
+			"\n\nWrite your deliverable EARLY: Write its header first (a title line naming the step, your seat and your part), then append each finding as soon as it is verified. When you have finished, and only then, close it with ONE Bash call, `" + briefMarkCommand(in.Engine, WaitMarkVerb, deliverable, in.Step, seat, token, WaitFindingsField+"<n>") + "`, where <n> is the number of `##` findings in the file (0 when it carries none). Never write its closing line yourself and never edit the file after that call."
 		first := briefHead("You are the "+seat+" seat of the AI/DLC party round of step "+in.Step+" (sprint "+in.Sprint+", "+in.Axis+" axis).", briefRoleFull(briefRolesDir+seat+".md"), !in.Bound[seat], body)
 		text := first + "\n\n" + body
 		if no := briefSizeNo(name, text, "shorten the focus or the cited-paths text, or split the round"); no != nil {

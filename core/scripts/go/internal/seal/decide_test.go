@@ -281,9 +281,9 @@ func TestWriterAndRemedy(t *testing.T) {
 	for _, c := range []struct{ actor, rel, has string }{
 		{ActorAgent, tReview + "s3/shards/1-code-review-a/x.md", "re-dispatch the reviewer"},
 		{ActorAgent, shard, "re-dispatch the adversary"},
-		{ProgramActor + ProgramWait, shard, "`scripts/ai-dlc/go/" + "ai-dlc round mark _bmad-output/" + shard + " <step> <seat> <shard>... findings=<n>`"},
-		{ProgramActor + ProgramWait, repair, "`scripts/ai-dlc/go/" + "ai-dlc round mark _bmad-output/" + repair + " <step> remediator <shard>... findings=<n>`"},
-		{ProgramActor + ProgramWait, joined, "`scripts/ai-dlc/go/" + "ai-dlc round mark --repair _bmad-output/" + joined + " <pass>`"},
+		{ProgramActor + ProgramWait, shard, "`/e/go/ai-dlc round mark _bmad-output/" + shard + " <step> <seat> <shard>... findings=<n>`"},
+		{ProgramActor + ProgramWait, repair, "`/e/go/ai-dlc round mark _bmad-output/" + repair + " <step> remediator <shard>... findings=<n>`"},
+		{ProgramActor + ProgramWait, joined, "`/e/go/ai-dlc round mark --repair _bmad-output/" + joined + " <pass>`"},
 		{ActorAgent, repair, "restore the file with Write or Edit"},
 		{ActorSession, part, "re-dispatch the gate-adjudicator"},
 		{ProgramActor + "join-remediator-shards", joined, "restore its bytes with Edit, which seals them again"},
@@ -291,14 +291,14 @@ func TestWriterAndRemedy(t *testing.T) {
 		{ProgramActor + "another", joined, "restore its bytes with Edit, which seals them again"},
 		{ActorSession, joined, "restore the file with Write or Edit"},
 	} {
-		if got := remedy(c.actor, c.rel, "_bmad-output/"+c.rel); !strings.Contains(got, c.has) {
+		if got := remedy("/e", c.actor, c.rel, "_bmad-output/"+c.rel); !strings.Contains(got, c.has) {
 			t.Errorf("remedy(%s, %s) = %q", c.actor, c.rel, got)
 		}
-		if name, is := strings.CutPrefix(c.actor, ProgramActor); is && strings.Contains(remedy(c.actor, c.rel, "_bmad-output/"+c.rel), name) {
+		if name, is := strings.CutPrefix(c.actor, ProgramActor); is && strings.Contains(remedy("/e", c.actor, c.rel, "_bmad-output/"+c.rel), name) {
 			t.Errorf("remedy(%s, %s) gives the row's name for a command", c.actor, c.rel)
 		}
 	}
-	text := mismatchText(record.ArtifactSeal{Actor: ActorAgent, AgentID: "a1", Tool: "Write", SHA256: "aa"}, "", shard, "_bmad-output/"+shard)
+	text := mismatchText("/e", record.ArtifactSeal{Actor: ActorAgent, AgentID: "a1", Tool: "Write", SHA256: "aa"}, "", shard, "_bmad-output/"+shard)
 	for _, want := range []string{"agent a1 (Write)", "<no ts>", "sha256 aa", "<unreadable>", "re-dispatch the adversary"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the mismatch sentence lacks %q: %s", want, text)
@@ -462,7 +462,7 @@ func TestReviewJudge(t *testing.T) {
 				c.f.Have = Sha(c.f.Data)
 			}
 		}
-		status, text := reviewJudge(c.f)
+		status, text := reviewJudge("/e", c.f)
 		if status != c.status || !strings.Contains(text, c.has) || !strings.Contains(text, "f.md") {
 			t.Errorf("%s: %s: %s", c.name, status, text)
 		}
@@ -533,4 +533,26 @@ func named(rows []record.ArtifactRow, path, root string) []record.ArtifactRow {
 		}
 	}
 	return out
+}
+
+// Every refusal that names the mark that closes a seat's file runs it from the engine it is given, so that a reader
+// in another tree runs that engine and not its own.
+func TestMarkCommandsRunTheGivenEngine(t *testing.T) {
+	const engine, want = "/e x/scripts/ai-dlc", "`'/e x/scripts/ai-dlc'/go/ai-dlc round mark "
+	seat, repair := marker{Kind: markerSeat, Seat: "qa"}, marker{Kind: markerRepair}
+	row := record.ArtifactSeal{Actor: ProgramActor + ProgramWait, SHA256: "aa"}
+	_, judged := reviewJudge(engine, reviewFacts{File: "f.md", Rel: "s3/x-repair-p1.md", Has: true, Newest: row, Data: []byte("b"), Have: Sha([]byte("b"))})
+	for label, text := range map[string]string{
+		"a changed body":   bodyDiffersText(engine, "f.md", seat, "aa"),
+		"no role text":     noRoleText(engine, "f.md", seat, "/r"),
+		"a closed window":  closedText(engine, "f.md", repair, "r.md"),
+		"a garbled marker": garbledText(engine, "f.md", seat),
+		"a program's row":  remedy(engine, row.Actor, "s3/x-repair-p1.md", "s3/x-repair-p1.md"),
+		"a changed file":   mismatchText(engine, row, "bb", "s3/x-repair-p1.md", "s3/x-repair-p1.md"),
+		"a judged refusal": judged,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s: %q does not hold %q", label, text, want)
+		}
+	}
 }

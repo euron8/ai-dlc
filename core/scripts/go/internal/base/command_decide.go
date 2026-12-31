@@ -18,6 +18,12 @@ func Command(verb string, words ...string) string {
 	return commandLine(ProgramPath, verb, words)
 }
 
+// EngineCommand is Command for a reader that may stand in another tree: the program is the one of engine, a
+// scripts/ai-dlc directory named by its whole path, written as a shell reads it back.
+func EngineCommand(engine, verb string, words ...string) string {
+	return commandLine(ShellWord(engine)+"/go/ai-dlc", verb, words)
+}
+
 // UpdateCommand is Command for a verb of the update program.
 func UpdateCommand(verb string, words ...string) string {
 	return commandLine(UpdateProgramPath, verb, words)

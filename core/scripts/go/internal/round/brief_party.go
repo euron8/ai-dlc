@@ -79,7 +79,7 @@ func briefPartyRecord(w base.World, in briefPartyIn, subjectDir string) *briefNo
 // inputs. It writes nothing.
 func briefPartyOpen(w base.World, a briefArgs) (in briefPartyIn, outArg, out string, no *briefNo) {
 	fail := func(no *briefNo) (briefPartyIn, string, string, *briefNo) { return briefPartyIn{}, "", "", no }
-	in = briefPartyIn{Axis: a.get("--axis"), Sprint: a.get("--sprint"), Step: a.get("--step"), MapName: a.get("--map"), Bound: map[string]bool{}}
+	in = briefPartyIn{Axis: a.get("--axis"), Sprint: a.get("--sprint"), Step: a.get("--step"), MapName: a.get("--map"), Bound: map[string]bool{}, Engine: record.EngineDir(w)}
 	if !briefAxis(in.Axis) {
 		return fail(briefCannot("--axis must be files, sections or subject"))
 	}

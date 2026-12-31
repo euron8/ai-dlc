@@ -55,14 +55,27 @@ func TestBriefEngineCutsAtANulAndKeepsBytesThatAreNotUTF8(t *testing.T) {
 	}
 }
 
-// A line the writers quoted reads as the path itself; a quoted text they would not have written is left as it is.
-func TestBriefEngineReadsBackOnlyWhatShownNameWouldQuote(t *testing.T) {
+// A line the writers quoted reads as the path itself; a quoted text they would not have written is left as it is. A
+// line that opens with a slash is the path as it stands, whatever it holds.
+func TestBriefEngineReadsBackOnlyWhatAWriterQuoted(t *testing.T) {
 	control, bytes := "/a\x1bb/scripts/ai-dlc", "/a\xff\xc3/scripts/ai-dlc"
 	for _, row := range []struct{ name, value, want string }{
 		{"a control character", base.ShownName(control), control},
 		{"bytes that are not UTF-8", base.ShownName(bytes), bytes},
 		{"a quoted plain path", `"/a/scripts/ai-dlc"`, `"/a/scripts/ai-dlc"`},
 		{"an escape ShownName does not write", `"/a\u001bb"`, `"/a\u001bb"`},
+		{"a plain path with a space", "/a b/scripts/ai-dlc", "/a b/scripts/ai-dlc"},
+		{"a plain path with a quote in it", "/a'b/scripts/ai-dlc", "/a'b/scripts/ai-dlc"},
+		{"a shell word with a space", base.ShellWord("/a b/scripts/ai-dlc"), "/a b/scripts/ai-dlc"},
+		{"a shell word with a quote", base.ShellWord("/a'b/scripts/ai-dlc"), "/a'b/scripts/ai-dlc"},
+		{"a shell word with a backslash and a space", base.ShellWord(`/a \n/scripts/ai-dlc`), `/a \n/scripts/ai-dlc`},
+		{"a shell word with a control character", base.ShellWord(control), control},
+		{"a shell word with bytes that are not UTF-8", base.ShellWord(bytes), bytes},
+		{"quotes no writer puts round that path", `'/a/scripts/ai-dlc'`, `'/a/scripts/ai-dlc'`},
+		{"a quote that is not closed", `'/a b`, `'/a b`},
+		{"a lone quote", `'`, `'`},
+		{"an escape no writer writes", `$'/a\x1bb'`, `$'/a\x1bb'`},
+		{"an escape cut short", `$'/a\03'`, `$'/a\03'`},
 	} {
 		if got, ok := BriefEngine("<lead engine>: " + row.value + "\n"); !ok || got != row.want {
 			t.Errorf("%s: %q (named %v), want %q", row.name, got, ok, row.want)

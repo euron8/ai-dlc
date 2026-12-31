@@ -408,8 +408,8 @@ func TestWaitLiveLines(t *testing.T) {
 		{waitLiveIdleLines(waitLiveSession{Known: true, Quiet: 1200}), 0, "TEAMMATE IDLE, DELIVERABLE ABSENT -- "},
 		{waitLiveFailedLines(a, "", []string{"x", "y"}, b), 0, "DISPATCH FAILED agent-a1 (fix it) -- the harness reported it failed, and its last request"},
 		{waitLiveFailedLines(a, "", []string{"x", "y"}, b), 4, "  Not delivered: x y"},
-		{waitLiveFinishedLines(waitLiveAgent{ID: "a1"}, "r.md", false), 0, "DISPATCH FINISHED agent-a1 (no meta.json) -- "},
-		{waitLiveFinishedLines(a, "r.md", true), 5, "    " + WaitCommand(WaitMarkVerb, WaitMarkRepairFlag, "r.md", "<pass>")},
+		{waitLiveFinishedLines("/e x", waitLiveAgent{ID: "a1"}, "r.md", false), 0, "DISPATCH FINISHED agent-a1 (no meta.json) -- "},
+		{waitLiveFinishedLines("/e x", a, "r.md", true), 5, "    " + tByEngine("'/e x'", WaitMarkVerb, WaitMarkRepairFlag, "r.md", "<pass>")},
 		{waitLiveDispatchLines(as(waitLiveLive), true, again), 0, "  LIVE DISPATCH agent-a1 -- its own transcript took a turn 61s ago:"},
 		{waitLiveDispatchLines(as(waitLiveRecent), true, again), 1, "    /p/agent-a1.jsonl"},
 		{waitLiveDispatchLines(as(waitLiveStopped), true, again), 0, "  STOPPED DISPATCH agent-a1 -- its own transcript last took a turn 61s ago:"},
@@ -426,5 +426,15 @@ func TestWaitLiveLines(t *testing.T) {
 	}
 	if waitLiveDispatchLines(as(waitLiveNone), true, again) != nil {
 		t.Error("a reading that says nothing printed lines")
+	}
+}
+
+// A delivery whose seal no longer holds is closed again by a mark of the engine the call runs, in both forms.
+func TestWaitDeliverSealBrokenRunsTheCallsEngine(t *testing.T) {
+	for _, row := range []struct{ token, verb string }{{WaitSeatToken, WaitMarkVerb}, {WaitRepairToken, WaitMarkRepairVerb}} {
+		line := waitDeliverLine(waitDeliverAsk{Token: row.token, Engine: "/e x/scripts/ai-dlc"}, "r.md", waitDelivery{Reason: waitDeliverSealBroken})
+		if want := "'/e x/scripts/ai-dlc'/go/ai-dlc " + row.verb + " r.md "; !strings.Contains(line, want) {
+			t.Errorf("%s: %q does not hold %q", row.token, line, want)
+		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
@@ -51,7 +52,9 @@ func (r *handoffRun) evidence(b, f handoffTree, s handoffStory, gate2 bool) {
 	}
 	r.whole(s)
 	cited := s.cited()
-	r.cites(f, s, cited, changed, strict)
+	// Asked for once, and only when a replay capture of this range is read.
+	tree := sync.OnceValue(func() string { return r.storyTree(s) })
+	r.cites(f, s, cited, changed, strict, tree)
 	r.rowCites(f, s, cited)
 	if state, why := r.judgeBlock(f, s); state == handoffBlockMissing {
 		if off, err := r.blockDue(f.sha, s.path); err != nil {
@@ -81,7 +84,7 @@ type handoffPlaced struct {
 
 // cites judges the captures a story cites. One cited as a red run must be tracked; another that is not is warned
 // of, unless the commit's own .gitignore says it is left out. One this range changed is read.
-func (r *handoffRun) cites(f handoffTree, s handoffStory, cited, changed []string, strict bool) {
+func (r *handoffRun) cites(f handoffTree, s handoffStory, cited, changed []string, strict bool, tree func() string) {
 	at := handoffShort(f.sha)
 	var caps []handoffPlaced
 	dirs, own := map[string]bool{}, map[string]bool{s.path: true}
@@ -108,7 +111,7 @@ func (r *handoffRun) cites(f handoffTree, s handoffStory, cited, changed []strin
 		case c.path != "" && f.has(c.path):
 			if slices.Contains(changed, c.path) && !read[c.path] {
 				read[c.path] = true
-				r.capture(f, c.path, own, strict)
+				r.capture(f, c.path, own, strict, closeMandSelfLine(s.text) != 0, tree)
 			}
 		case c.red && c.path == "":
 			r.refuse("red-untracked %s: cited as a mutation-RED capture by a spelling that resolves outside the repository (cite it by its path from the repository top level, and commit it)", c.token)
@@ -129,8 +132,8 @@ func (r *handoffRun) cites(f handoffTree, s handoffStory, cited, changed []strin
 	}
 }
 
-// capture judges the head of one capture this range changed.
-func (r *handoffRun) capture(f handoffTree, p string, own map[string]bool, strict bool) {
+// capture judges the head of one capture this range changed. self: the story's record says the lead did the work.
+func (r *handoffRun) capture(f handoffTree, p string, own map[string]bool, strict, self bool, tree func() string) {
 	text, err := r.text(f, p)
 	if err != nil {
 		r.stop("%v", err)
@@ -155,6 +158,15 @@ func (r *handoffRun) capture(f handoffTree, p string, own map[string]bool, stric
 		r.refuse("replay-preamble %s: line %d is a '$ ' line above line %d, the one a mutation replay prints right above its '%s' header (line %d); redirect its output to the capture and commit it as it is, with no '$ ' or 'head:' lines of your own", p, c.DollarLine, c.ReplayLine-1, record.CaptureReplayLine, c.ReplayLine)
 		return
 	}
+	if c.Replay {
+		if want := tree(); want != "" {
+			if self {
+				r.replayCwd(p, c, want, r.warn)
+			} else {
+				r.replayCwd(p, c, want, tier)
+			}
+		}
+	}
 	if c.Head == "" {
 		tier("head-missing %s: no 'head: <sha>' line in its first %d lines (the capture header is '$ <command>' then 'head: <sha>'; commit the run summary the capture rule describes)", p, record.CaptureHeadLines)
 		return
@@ -177,6 +189,87 @@ func (r *handoffRun) capture(f handoffTree, p string, own map[string]bool, stric
 	if len(differ) > 0 {
 		r.warn("head-tree %s: head %s differs from %s in %d file(s) outside the cited captures and the story", p, handoffShort(c.Head), handoffShort(f.sha), len(differ))
 	}
+}
+
+// storyTree is the worktree the story's lead record names. "" when none can be told, which is noted, or when the
+// record could not be read, which leaves the call unjudged.
+func (r *handoffRun) storyTree(s handoffStory) string {
+	skip := func(why string) string {
+		r.note("SKIP REPLAY-CWD %s: %s, so no replay's working directory is judged", s.path, why)
+		return ""
+	}
+	stop := func(err error) string {
+		r.stop("replay-cwd %s: %v", s.path, err)
+		return ""
+	}
+	stories, err := record.StoriesDeclared(r.w)
+	if err != nil {
+		return stop(err)
+	}
+	name := handoffRecordName(stories.SprintOf(s.path), handoffBase(s.path))
+	if name == "" {
+		return skip("the story's path gives no record name")
+	}
+	at, said, err := record.MergeLeadAsk(r.w, r.top)
+	if err != nil {
+		return stop(err)
+	}
+	path, err := record.MergeLeadPathFrom(r.w, at, said, name)
+	if err != nil {
+		return stop(err)
+	}
+	tree, found, err := record.MergeLeadGet(r.w, path, "worktree")
+	if err != nil {
+		return stop(err)
+	}
+	if !found || !strings.HasPrefix(tree, "/") {
+		return skip("the lead record " + name + " names no worktree")
+	}
+	return tree
+}
+
+// replayCwd holds where a replay ran against the story's worktree. tier takes the finding of another tree; what
+// cannot be told is warned of.
+func (r *handoffRun) replayCwd(p string, c record.Capture, tree string, tier func(string, ...any)) {
+	dir, given := handoffRanIn(c)
+	if !given {
+		r.warn("replay-cwd %s: no 'cwd:' line under the replay's 'head:' line, so where the mutation ran is not known", p)
+		return
+	}
+	if !strings.HasPrefix(dir, "/") {
+		r.warn("replay-cwd %s: its 'cwd:' line gives '%s', which is not an absolute path, so where the mutation ran is not known", p, base.ShownName(dir))
+		return
+	}
+	ran, err := base.PhysicalNew(r.w.FS, r.w.Cwd, dir)
+	if err != nil {
+		r.warn("replay-cwd %s: the directory it ran in, %s, cannot be looked at: %v", p, base.ShownName(dir), err)
+		return
+	}
+	gone := func() {
+		r.warn("replay-cwd %s: the story's worktree %s is not there, and the replay ran in %s", p, base.ShownName(tree), base.ShownName(dir))
+	}
+	want, err := base.PhysicalNew(r.w.FS, r.w.Cwd, tree)
+	if err != nil {
+		// A plain file at the worktree's place, or above it, leaves no worktree there.
+		if base.NothingThere(err) {
+			gone()
+			return
+		}
+		r.stop("replay-cwd %s: the story's worktree %s cannot be looked at: %v", p, base.ShownName(tree), err)
+		return
+	}
+	if ran == want || strings.HasPrefix(ran, want+"/") {
+		return
+	}
+	if _, err := r.w.FS.Stat(tree); err != nil {
+		if base.NothingThere(err) {
+			gone()
+		} else {
+			r.stop("replay-cwd %s: the story's worktree %s cannot be looked at: %v", p, base.ShownName(tree), err)
+		}
+		return
+	}
+	tier("replay-cwd %s: the replay ran in %s, which is not the story's worktree %s; re-take the replay with the worktree as the working directory and commit it", p, base.ShownName(dir), base.ShownName(tree))
 }
 
 // rowCites warns of a file a `test` row of the strategy table cites that is not tracked. A capture is judged as

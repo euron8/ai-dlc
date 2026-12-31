@@ -196,7 +196,7 @@ func (a *ReviewAsked) Shard(w base.World, file string, legacy bool) (ReviewAnswe
 		return ReviewAnswer{}, fault(CauseEnvironment, "%s cannot be looked at: %v", base.ShownName(file), err)
 	}
 	if err != nil || info.IsDir {
-		return ReviewAnswer{Status: ReviewRefused, Text: base.ShownName(file) + " is not a file; " + remedy("", reviewRemedyPath, "")}, nil
+		return ReviewAnswer{Status: ReviewRefused, Text: base.ShownName(file) + " is not a file; " + remedy(record.EngineDir(w), "", reviewRemedyPath, "")}, nil
 	}
 	loc, _, err := reviewLocate(w, file, a)
 	if err != nil {
@@ -239,7 +239,10 @@ func reviewAt(w base.World, file string, loc ReviewPlace, legacy bool) (ReviewAn
 			}
 		}
 		ans := ReviewAnswer{Place: loc, Row: f.Newest, HasRow: f.Has, Have: f.Have}
-		ans.Status, ans.Text = reviewJudge(f)
+		// The engine is asked for only for a refusal: asking looks at the tree, which a sound shard has no call for.
+		if ans.Status, ans.Text = reviewJudge("", f); ans.Status == ReviewRefused {
+			ans.Status, ans.Text = reviewJudge(record.EngineDir(w), f)
+		}
 		return ans, nil
 	}
 	ans, err := judge(loc.Rel, loc.Top)

@@ -750,7 +750,7 @@ func TestWaitBeatFinished(t *testing.T) {
 	r := b.run(args...)
 	b.want("finished", r, 0, 0, "waiting=d/x.md")
 	b.says("finished", r, "DISPATCH FINISHED agent-a1 (the work of a1) -- ", "  This beat ended early on that report")
-	b.says("its brief", r, "  its brief told it to close this record with a seat's mark")
+	b.says("its brief", r, "  its brief told it to close this record with a seat's mark", "    "+tByEngine(tBriefEngine(b.w), WaitMarkRepairVerb, "d/x.md", "<pass>"))
 	b.put("d/x.md", "1\n"+WaitRepairToken+"1 \nmore\n", 0)
 	r = b.run(args...)
 	b.want("with a line of its own", r, 0, 59, "unfinished=d/x.md")
@@ -817,7 +817,7 @@ func TestWaitBeatWrongMark(t *testing.T) {
 	b.put(path, text, 0)
 	args := []string{"d/x-repair-p1.md", WaitCompleteFlag, WaitDispatchFlag, "a1"}
 	r := b.run(args...)
-	b.says("the first beat", r, "WARN: "+WaitVerb+": the brief of agent-a1 closes d/x-repair-p1.md", "    "+WaitCommand(WaitMarkRepairVerb, "d/x-repair-p1.md", "<pass>"))
+	b.says("the first beat", r, "WARN: "+WaitVerb+": the brief of agent-a1 closes d/x-repair-p1.md", "    "+tByEngine(tBriefEngine(b.w), WaitMarkRepairVerb, "d/x-repair-p1.md", "<pass>"))
 	b.not("the second beat", b.run(args...), "the brief of")
 	args[1] = WaitCompleteRepairFlag
 	b.not("the right marker", b.run(append(args, WaitResetFlag)...), "the brief of")

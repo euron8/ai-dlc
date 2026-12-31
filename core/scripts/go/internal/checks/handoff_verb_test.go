@@ -2,6 +2,7 @@ package checks
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -1094,4 +1095,143 @@ func TestHandoffGitFails(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A replay capture the range changed says where its mutation ran, and that is held against the worktree the
+// story's lead record names.
+func TestHandoffReplayCwd(t *testing.T) {
+	basetest.Beside(t)
+	b := handoffSeed(t, "seed", "x")
+	strict := b.grow(handoffStep{from: b.base, files: []string{handoffGoPaths[1], "module x\n"}})[0]
+	trees, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt, sibling, gone := trees+"/p-s3-story-1", trees+"/p-s3-story-10", trees+"/p-s3-story-5"
+	if err := errors.Join(os.MkdirAll(wt+"/sub", 0o755), os.MkdirAll(sibling, 0o755), os.Symlink(wt, trees+"/link"), os.Symlink("loop", trees+"/loop")); err != nil {
+		t.Fatal(err)
+	}
+	put := func(name, key, value string) {
+		t.Helper()
+		path, err := record.MergeLeadPath(b.w, b.w.Root, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := record.MergeLeadPut(b.w, path, key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("s3-1", "worktree", wt)
+	put("s3-3", "dispatch", b.base)
+	put("s3-4-2a", "worktree", wt)
+	put("s3-5", "worktree", gone)
+	put("s3-7", "worktree", trees+"/loop/w")
+	b.write(trees, "p-s3-story-8", "a plain file\n")
+	put("s3-8", "worktree", trees+"/p-s3-story-8")
+	put("s3-9", "worktree", trees+"/p-s3-story-8/w")
+	broken, err := record.MergeLeadPath(b.w, b.w.Root, "s3-6")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.write(filepath.Dir(broken), "s3-6", "worktree: /a\x00\n")
+	stories, err := record.StoriesDeclared(b.w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As the replay writes it: its head, then where it ran.
+	replay := func(head string, lines ...string) string {
+		return string(record.CaptureFormat(record.Capture{Command: MutateCommand([]string{"a.go"}), Head: head})) + strings.Join(lines, "")
+	}
+	ran := func(dir string) string {
+		return replay(b.base, MutateBody(MutateRun{Cwd: base.ShownName(dir), Target: "a.go", LineS: "1", Test: []string{"true"}, Mutated: "RED"}))
+	}
+	refused := []string{"REFUSED replay-cwd ev/a.txt", wt, "re-take the replay with the worktree as the working directory", "!check mutation-red"}
+	warned := func(word string) []string { return []string{"WARN replay-cwd ev/a.txt", word} }
+	quiet := []string{"!replay-cwd", "!REPLAY-CWD"}
+	skipped := []string{"SKIP REPLAY-CWD", "!REFUSED"}
+	cases := []struct {
+		name, story, capture, record string
+		lax, otherCase               bool
+		exit                         int
+		words                        []string
+	}{
+		{name: "the worktree", story: "story-1-a.md", capture: ran(wt), words: quiet},
+		{name: "below the worktree", story: "story-1-a.md", capture: ran(wt + "/sub"), words: quiet},
+		{name: "the worktree by a link", story: "story-1-a.md", capture: ran(trees + "/link/sub"), words: quiet},
+		{name: "the worktree in another letter case", story: "story-1-a.md", capture: ran(trees + "/P-S3-STORY-1/sub"), otherCase: true, words: quiet},
+		{name: "a worktree that cannot be looked at", story: "story-7-a.md", capture: ran(sibling), exit: 2, words: []string{"the story's worktree", "cannot be looked at"}},
+		{name: "a name the replay quoted", story: "story-1-a.md", capture: ran(wt + "/a\x1bb"), words: quiet},
+		{name: "a sibling whose name starts the same", story: "story-1-a.md", capture: ran(sibling), exit: 1, words: append([]string{refused[0], sibling}, refused[1:]...)},
+		{name: "the primary tree", story: "story-1-a.md", capture: ran(b.w.Root), exit: 1, words: refused},
+		{name: "a base before the strict tier", story: "story-1-a.md", capture: ran(sibling), lax: true, words: warned("is not the story's worktree")},
+		{name: "a lead-executed story", story: "story-1-a.md", capture: ran(sibling), record: "lead (self-executed): done.\n", words: warned("is not the story's worktree")},
+		{name: "a lettered story", story: "story-4-2a-b.md", capture: ran(sibling), exit: 1, words: refused},
+		{name: "a cwd line elsewhere is not read", story: "story-1-a.md", capture: ran(wt) + "  cwd:        " + sibling + "\n", words: quiet},
+		{name: "no cwd line under the head", story: "story-1-a.md", capture: replay(b.base, "  target:     a.go:1\n  cwd:        "+sibling+"\n"), words: warned("no 'cwd:' line")},
+		{name: "a relative cwd", story: "story-1-a.md", capture: ran("sub"), words: warned("not an absolute path")},
+		{name: "an empty cwd", story: "story-1-a.md", capture: ran(""), words: warned("not an absolute path")},
+		{name: "a cwd that cannot be looked at", story: "story-1-a.md", capture: ran(trees + "/loop/x"), words: warned("cannot be looked at")},
+		{name: "the worktree is gone", story: "story-5-a.md", capture: ran(sibling), words: warned("is not there")},
+		{name: "in the worktree that is gone", story: "story-5-a.md", capture: ran(gone), words: quiet},
+		{name: "below the worktree that is gone", story: "story-5-a.md", capture: ran(gone + "/sub"), words: quiet},
+		{name: "a plain file in the worktree's place", story: "story-8-a.md", capture: ran(sibling), words: warned("is not there")},
+		{name: "a plain file above the worktree", story: "story-9-a.md", capture: ran(sibling), words: warned("is not there")},
+		{name: "no lead record", story: "story-2-a.md", capture: ran(sibling), words: skipped},
+		{name: "a record with no worktree line", story: "story-3-a.md", capture: ran(sibling), words: skipped},
+		{name: "a name with no index", story: "notes.md", capture: ran(sibling), words: skipped},
+		{name: "a record that cannot be read", story: "story-6-a.md", capture: ran(sibling), exit: 2, words: []string{"holds a zero byte"}},
+		{name: "a capture that is no replay", story: "story-1-a.md", capture: "$ run\n  head:       " + b.base + "\n  cwd:        " + sibling + "\n", words: quiet},
+		{name: "the worktree and no head", story: "story-1-a.md", capture: replay("", "  cwd:        "+wt+"\n"), exit: 1, words: []string{"REFUSED head-missing ev/a.txt", "!replay-cwd"}},
+		{name: "another tree and no head", story: "story-1-a.md", capture: replay("", "  cwd:        "+sibling+"\n"), exit: 1, words: []string{"REFUSED replay-cwd ev/a.txt", "REFUSED head-missing ev/a.txt"}},
+	}
+	text := func(i int) string { return handoffStatus + "see `ev/a.txt`\n" + handoffDone + cases[i].record }
+	from := func(i int) string {
+		if cases[i].lax {
+			return b.base
+		}
+		return strict
+	}
+	bare := make([]handoffStep, len(cases))
+	for i, c := range cases {
+		bare[i] = handoffStep{from: from(i), files: []string{stories.Dir("3") + "/" + c.story, text(i), "ev/a.txt", c.capture}}
+	}
+	shas := b.grow(bare...)
+	whole := make([]handoffStep, len(cases))
+	for i, c := range cases {
+		path := stories.Dir("3") + "/" + c.story
+		block := b.want("the block of "+c.name, 0, nil, HandoffDarVerb, path, shas[i]).Printed
+		whole[i] = handoffStep{from: shas[i], files: []string{path, text(i) + string(block)}}
+	}
+	at := b.grow(whole...)
+	for i, c := range cases {
+		if c.otherCase {
+			t.Run(c.name, func(t *testing.T) {
+				if _, err := os.Stat(trees + "/P-S3-STORY-1"); err != nil {
+					t.Skip("on this disk a name opens by its stored name alone")
+				}
+				b.want(c.name, c.exit, c.words, HandoffEvidenceVerb, stories.Dir("3")+"/"+c.story, from(i), at[i])
+			})
+			continue
+		}
+		b.want(c.name, c.exit, c.words, HandoffEvidenceVerb, stories.Dir("3")+"/"+c.story, from(i), at[i])
+	}
+
+	// A git call that fails is not an absent record.
+	failing := b
+	failing.w.Run = func(cmd base.Cmd) base.Out {
+		if slices.Contains(cmd.Argv, "--git-common-dir") {
+			return base.Out{Exit: 128}
+		}
+		return b.w.Run(cmd)
+	}
+	failing.want("git does not say", 2, []string{"is not in a git repository"}, HandoffEvidenceVerb, stories.Dir("3")+"/"+cases[0].story, strict, at[0])
+
+	// Nor is a stories declaration that cannot be read; this is the first reason the call gives.
+	schema, ok := base.InLayout(b.w.Layout, "core/schemas/sprint-status.json")
+	if !ok {
+		t.Fatal("no place for the schema")
+	}
+	b.write(b.w.Root, schema, "not a schema")
+	path := stories.Dir("3") + "/" + cases[0].story
+	b.want("the stories declaration cannot be read", 2, []string{"replay-cwd " + path + ": "}, HandoffEvidenceVerb, path, strict, at[0])
 }

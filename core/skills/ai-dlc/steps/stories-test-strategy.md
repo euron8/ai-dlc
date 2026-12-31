@@ -465,7 +465,7 @@ never a hand-appended `seat-complete:` line; the lead's join beat passes `--comp
 (`_gate-procedures.md` "Validation cycle" item 1; `pm.md`'s close instruction). A part
 edited after its mark, by anyone, is marked again with the same `round mark` call before
 any `--complete` join reads it. `<lead engine>` is the lead checkout's `scripts/ai-dlc` path
-your brief carries when you run in a worktree, where a relative `scripts/ai-dlc` would resolve to an older engine; run the call from it, never from your worktree. Without one, you run in the primary tree and `scripts/ai-dlc` is the lead's engine.
+your brief carries when you run in a worktree, where a relative `scripts/ai-dlc` would resolve to an older engine; run the call from it, never from your worktree. In a worktree `scripts/ai-dlc` is that worktree's engine, not the lead's: if you run in a worktree and your brief gives no `<lead engine>` path, stop and tell the lead to add the `<lead engine>:` line and nothing else. In the primary tree `scripts/ai-dlc` is the lead's engine.
 
 - For **feature**: create stories for the new feature ONLY. Include
   migration/refactoring stories if architecture needs changes.

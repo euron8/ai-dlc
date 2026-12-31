@@ -62,8 +62,8 @@ func readMarker(data []byte) (m marker, garbled bool) {
 
 func holdsNUL(data []byte) bool { return strings.IndexByte(string(data), 0) >= 0 }
 
-func garbledText(file string, m marker) string {
-	return fmt.Sprintf("%s ends in a %s: marker that cannot be read as text: the file holds a NUL, or the marker line holds bytes that are not UTF-8; its marker is not admitted. Write the file again without them, then run `%s`", base.ShownName(file), m.Kind, markAgain(file, m))
+func garbledText(engine, file string, m marker) string {
+	return fmt.Sprintf("%s ends in a %s: marker that cannot be read as text: the file holds a NUL, or the marker line holds bytes that are not UTF-8; its marker is not admitted. Write the file again without them, then run `%s`", base.ShownName(file), m.Kind, markAgain(engine, file, m))
 }
 
 // oddName is the Fault for a file whose own path is odd.

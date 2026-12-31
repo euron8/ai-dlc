@@ -483,3 +483,9 @@ func tBriefEngine(w base.World) string {
 	}
 	return w.Root + "/scripts/ai-dlc"
 }
+
+// tByEngine is the line that runs a verb from an engine, written out here and not by the renderer the rows hold.
+// The engine is given as a shell takes it.
+func tByEngine(engine, verb string, words ...string) string {
+	return engine + "/go/ai-dlc " + strings.Join(append([]string{verb}, words...), " ")
+}

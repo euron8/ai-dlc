@@ -158,7 +158,7 @@ func storyDispatchOwed(call storyDispatchCall, at storyDispatchPlace, recordPath
 		out = append(out, fmt.Sprintf("the snapshot row: %s", base.Command(StoryTransitionVerb, base.ShellWord(call.Name), storyDispatchFrom, storyDispatchTo, base.ShellWord(call.Teammate), "--no-seam")))
 	}
 	return append(out, "the brief to the teammate, its first line `"+base.ShownName(StoryDispatchDeliverable+at.Deliverable)+
-		"`, with the line `"+base.ShownName(record.BriefEngineKey+" "+engine)+"`")
+		"`, with the line `"+record.BriefEngineKey+" "+base.ShellWord(engine)+"`")
 }
 
 // storyDispatchStands names what a dispatch left behind.
@@ -193,7 +193,7 @@ func storyDispatchText(call storyDispatchCall, at storyDispatchPlace, sha, engin
 	return StoryDispatchBrief + "\n" +
 		StoryDispatchDeliverable + at.Deliverable + "\n" +
 		"Worktree: " + at.Worktree + " (branch " + at.Branch + ", cut from " + sha + "). Every absolute path in this brief is that worktree or inside it, except the `<lead engine>` line's.\n" +
-		record.BriefEngineKey + " " + base.ShownName(engine) + "\n" +
+		record.BriefEngineKey + " " + base.ShellWord(engine) + "\n" +
 		"Every git command is `git -C " + at.Worktree + " <cmd>`, or `cd` into the worktree on EVERY Bash call.\n" +
 		"Never run `git stash` or `git stash pop` inside this worktree; for a before/after base compare use `git worktree add --detach <base>`.\n" +
 		"Work only story " + call.Name + "; never claim another from a task list. Finished early: SendMessage to \"main\" and go idle.\n" +

@@ -884,7 +884,7 @@ func TestAdmitMarker(t *testing.T) {
 		role := func(text string) { tPut(t, filepath.Join(roles, "adversary.md"), text) }
 		f := tShard(w, "a.md")
 		// The mark that each refusal of this seat's marker names.
-		marks := "`scripts/ai-dlc/go/" + "ai-dlc round mark " + f + " <step> adversary <shard>... findings=<n>`"
+		marks := "`" + record.EngineDir(w) + "/go/ai-dlc round mark " + f + " <step> adversary <shard>... findings=<n>`"
 
 		_, err := AdmitMarker(w, nil)
 		tFault(t, "no file", err, CauseUsage)
@@ -1559,5 +1559,19 @@ func TestAdmitThroughLinks(t *testing.T) {
 				t.Errorf("%s: %+v", spelled, a)
 			}
 		})
+	}
+}
+
+// A file that moved after a wait's mark is compared and refused with the mark command of the engine the call runs.
+func TestCheckNamesTheMarkByTheRunningEngine(t *testing.T) {
+	w, _ := basetest.World(t)
+	f := tPut(t, tShard(w, "a.md"), "one\n")
+	if rec, err := Record(w, tState(w), ProgramWait, Sha([]byte("one\n")), f); err != nil || rec.Status != RecordAppended {
+		t.Fatalf("%+v %v", rec, err)
+	}
+	tPut(t, f, "two\n")
+	got, err := Check(w, tState(w), []string{f})
+	if err != nil || len(got) != 1 || !strings.Contains(got[0].Text, "`"+record.EngineDir(w)+"/go/ai-dlc round mark ") {
+		t.Errorf("%+v %v", got, err)
 	}
 }

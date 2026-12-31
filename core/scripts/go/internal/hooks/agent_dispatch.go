@@ -211,7 +211,8 @@ func (g *agentGuard) judge(p Payload) (d agentDecision, deny string, ours bool) 
 		sprint, _ = record.SnapshotSprintID(record.SnapshotParse(snapshot))
 	}
 	l := agentReadLines(text)
-	m := agentMarkScan(text, l.Shard)
+	engine := record.EngineDir(g.w)
+	m := agentMarkScan(engine, text, l.Shard)
 	gate := agentGateType(text)
 	d = agentDecision{Bind: b, Call: c}
 
@@ -229,7 +230,7 @@ func (g *agentGuard) judge(p Payload) (d agentDecision, deny string, ours bool) 
 			}
 			return why
 		},
-		func() string { return agentMarkRefusal(m) },
+		func() string { return agentMarkRefusal(engine, m) },
 		func() string { return g.seat(c, role, text, expanded, l, m, sprint) },
 		func() string { return g.deliverable(c, b, m, text, snapshot) },
 		func() string { return g.engine(role, text) },
@@ -243,7 +244,7 @@ func (g *agentGuard) judge(p Payload) (d agentDecision, deny string, ours bool) 
 		d.Notes = append(d.Notes, agentSprintNote())
 	}
 	if pass := agentSerialSeal(role, l.Shard, m); pass != "" {
-		d.Notes = append(d.Notes, agentSerialNote(m.File, pass))
+		d.Notes = append(d.Notes, agentSerialNote(engine, m.File, pass))
 	}
 	return d, "", true
 }
@@ -476,7 +477,7 @@ func (g *agentGuard) seat(c agentCall, role, text string, expanded bool, l agent
 		g.skip("the party seat", errAgentBrief)
 		return ""
 	}
-	return agentSeatText(role, seat, l, m)
+	return agentSeatText(record.EngineDir(g.w), role, seat, l, m)
 }
 
 // cover refuses the one cross reviewer whose brief leaves out a part.

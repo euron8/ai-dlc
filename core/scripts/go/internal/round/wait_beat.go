@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
 
 // One beat of a wait. It exits 0 when it ran, whether or not everything is delivered, 1 when a path's beats are
@@ -836,7 +837,7 @@ func (b *waitBeat) sayWrongMark(p *waitBeatPath) {
 		}
 		b.say(fmt.Sprintf("WARN: %s: the brief of agent-%s closes %s, a serial repair record, with a seat's mark, and %s takes that mark.", WaitVerb, agent, base.ShownName(p.Target), WaitCompleteFlag),
 			"  A serial record closes with the first line below: resume that agent with it, and wait with the second.",
-			"    "+WaitCommand(WaitMarkRepairVerb, waitBeatWord(p.Target), "<pass>"),
+			"    "+base.EngineCommand(record.EngineDir(b.w), WaitMarkRepairVerb, waitBeatWord(p.Target), "<pass>"),
 			"    "+WaitCommand(WaitVerb, waitBeatWord(p.Target), WaitCompleteRepairFlag, WaitDispatchFlag, agent))
 	}
 }

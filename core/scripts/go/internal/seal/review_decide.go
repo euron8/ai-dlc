@@ -38,7 +38,7 @@ type reviewFacts struct {
 // row, so a ledger that holds none (or does not exist) refuses and never acquits. Under legacy the whole
 // file may match, or the row's body hash may match the file with its closing seat marker dropped; no other
 // last line is ever dropped. In both, a shard whose last tool write was the top-level session's is refused.
-func reviewJudge(f reviewFacts) (status, text string) {
+func reviewJudge(engine string, f reviewFacts) (status, text string) {
 	file := base.ShownName(f.File) // as printed; a remedy's command is given f.File
 	if !f.Has {
 		if f.Legacy {
@@ -52,11 +52,11 @@ func reviewJudge(f reviewFacts) (status, text string) {
 		match = BodyHash(f.Data, false) == f.Newest.BodySHA
 	}
 	if !match {
-		return ReviewRefused, file + " " + changedText(f.Newest, f.Have) + "; " + remedy(f.Newest.Actor, f.Rel, f.File)
+		return ReviewRefused, file + " " + changedText(f.Newest, f.Have) + "; " + remedy(engine, f.Newest.Actor, f.Rel, f.File)
 	}
 	if f.HasTool && f.Tool.Actor == ActorSession {
 		return ReviewRefused, fmt.Sprintf("%s was last written by %s at %s, not by its reviewer; a lead Write or Edit re-seals the bytes but a review shard is the reviewer's own; %s",
-			file, writer(f.Tool.Actor, f.Tool.AgentID, f.Tool.Tool), orWord(f.Tool.TS, "<no ts>"), remedy(f.Tool.Actor, f.Rel, f.File))
+			file, writer(f.Tool.Actor, f.Tool.AgentID, f.Tool.Tool), orWord(f.Tool.TS, "<no ts>"), remedy(engine, f.Tool.Actor, f.Rel, f.File))
 	}
 	return ReviewSound, fmt.Sprintf("%s matches its newest content-seal row (%s at %s)", file, writer(f.Newest.Actor, f.Newest.AgentID, f.Newest.Tool), orWord(f.Newest.TS, "<no ts>"))
 }
