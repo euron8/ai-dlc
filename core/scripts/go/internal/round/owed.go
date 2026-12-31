@@ -226,7 +226,8 @@ func (o *owedRun) judge(step OwedStep) (files int, refusals []string, preAdoptio
 		}
 	}
 	if step.Axis == OwedFiles {
-		// The story files give the count of a sharded round that records none, and otherwise only feed the NOTE.
+		// The story files give the count of a sharded round that records none, and say which recorded stories the
+		// sprint still holds.
 		if in.Stories, fault = o.stories(); fault != "" {
 			if len(in.Parts) > 0 && len(in.Whole) == 0 && owedStated(in) == 0 {
 				return cannot(fault)
@@ -236,6 +237,17 @@ func (o *owedRun) judge(step OwedStep) (files int, refusals []string, preAdoptio
 		}
 	}
 	files, refusals, note := owedSeatsJudge(in)
+	// A round that mixes sharded and unsharded files is refused as that and nothing more.
+	if step.Axis == OwedFiles && (len(in.Whole) == 0 || len(in.Parts) == 0) {
+		bad, covered, recorded, res := o.coverage(in)
+		if res != nil {
+			return 0, nil, "", res
+		}
+		refusals = append(refusals, bad...)
+		if recorded {
+			note = covered
+		}
+	}
 	if note != "" {
 		fmt.Fprintf(o.w.Stdout, "%s: NOTE the party round '%s': %s\n", OwedVerb, step.Word, note)
 	}
@@ -247,6 +259,33 @@ func (o *owedRun) judge(step OwedStep) (files int, refusals []string, preAdoptio
 		refusals = append(refusals, bad...)
 	}
 	return files, refusals, "", nil
+}
+
+// coverage judges a round on the files axis over its cover record. recorded says that a record stands: with none the
+// round is noted, never failed, and the records of the round keep their own note.
+func (o *owedRun) coverage(in owedRound) (refusals []string, note string, recorded bool, stop *base.Result) {
+	cannot := func(why string) ([]string, string, bool, *base.Result) {
+		res := owedCannot(o.w, why)
+		return nil, "", false, &res
+	}
+	path := o.seatDir + "/" + coverFileName(in.Step.Word)
+	data, there, err := joinSeatRead(o.w, path)
+	if err != nil {
+		return cannot(joinSeatUnread("cover record "+path, err))
+	}
+	if !there {
+		fmt.Fprintf(o.w.Stdout, "%s: NOTE the party round '%s': no cover record stands, so its coverage was not judged\n", OwedVerb, in.Step.Word)
+		return nil, "", false, nil
+	}
+	names, why := coverParse(data)
+	if why != "" {
+		return cannot("the cover record " + path + " is malformed: " + why + "; commit and delete the round's seat files and its round record and run it again: the next writer replaces the malformed record")
+	}
+	if len(names) == 0 {
+		return []string{"the party round '" + in.Step.Word + "': the cover record " + path + " names no story, so its coverage cannot be judged; re-run the round under the current engine: commit and delete its seat files and round record, and run it again"}, "", true, nil
+	}
+	refusals, note = coverJudge(in, names)
+	return refusals, note, true, nil
 }
 
 // stories is the names of the sprint's story files.

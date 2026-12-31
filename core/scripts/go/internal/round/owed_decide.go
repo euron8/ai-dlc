@@ -184,8 +184,8 @@ func owedNamed(r owedRound) string {
 	return ""
 }
 
-// owedStated is the number of parts a sharded round on the files axis states in the spawn rows and closing lines of
-// the seat files that are there, 0 when none states one. The largest is taken, so that parts dispatched later are owed by every seat.
+// owedStated is the number of parts a sharded round on the files axis states: the largest count over the closing lines
+// and spawn rows together, 0 when none states one, so that parts dispatched later are owed by every seat.
 func owedStated(r owedRound) int {
 	set := map[string]bool{}
 	for _, n := range r.Parts {
@@ -224,7 +224,7 @@ func owedRecorded(r owedRound) []string {
 }
 
 // owedNote names where the story files and the records of a round on the files axis part, "" when they do not or
-// the records name no story. It decides nothing.
+// the records name no story. It decides nothing; it is the note of a round with no cover record.
 func owedNote(r owedRound) string {
 	named := owedRecorded(r)
 	if len(named) == 0 || r.Unread {
@@ -289,7 +289,7 @@ func owedCount(r owedRound) (k int, why string) {
 func owedSeatsJudge(r owedRound) (owed int, refusals []string, note string) {
 	refuse := func(why string) { refusals = append(refusals, "the party round '"+r.Step.Word+"': "+why) }
 	if len(r.Whole) > 0 && len(r.Parts) > 0 {
-		refuse("sharded and unsharded seat files are mixed (" + strings.Join(append(slices.Clone(r.Whole), r.Parts...), " ") + ") in " + r.Dir + "; an earlier round's seat files are committed and then deleted before the round is run again")
+		refuse("sharded and unsharded seat files are mixed (" + strings.Join(append(slices.Clone(r.Whole), r.Parts...), " ") + ") in " + r.Dir + "; commit and delete every seat file of the round, both shapes, and its round record, then run the round again; when it is sharded its briefs are generated again with `round brief party`")
 		return 0, refusals, ""
 	}
 	type member struct{ name, seat, shard string }

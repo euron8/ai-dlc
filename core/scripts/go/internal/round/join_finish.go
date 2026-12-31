@@ -593,7 +593,7 @@ func joinLaneWorkOf(res JoinWorklistResult, err error) (work joinLaneWork) {
 	}
 	work.Ran, work.Unassessed = true, len(res.Unassessable) > 0
 	if work.Unassessed {
-		work.Fault = "UNASSESSABLE " + res.Unassessable[0].File + ": " + res.Unassessable[0].Reason
+		work.Fault = "UNASSESSABLE " + base.ShownName(res.Unassessable[0].File) + ": " + res.Unassessable[0].Reason
 	}
 	for _, rp := range res.Replaced {
 		for _, t := range rp.Texts {

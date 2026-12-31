@@ -33,7 +33,7 @@ func PartDiffMap(w base.World, o PartDiffOptions) PartDiffAnswer {
 	if o.CapturesSet {
 		data, ok := partDiffRead(w, o.Captures)
 		if !ok {
-			return partDiffNo(2, "--exclude-captures file %s is not a readable file; an unread list would exclude nothing and read exactly like one that matched nothing", o.Captures)
+			return partDiffNo(2, "--exclude-captures file %s is not a readable file; an unread list would exclude nothing and read exactly like one that matched nothing", base.ShownName(o.Captures))
 		}
 		captures = partDiffCaptures(data)
 	}
@@ -50,24 +50,24 @@ func PartDiffMap(w base.World, o PartDiffOptions) PartDiffAnswer {
 	}
 	sha, ok := partDiffCommit(w, wt, o.Sha)
 	if !ok {
-		return partDiffNo(2, "frozen sha %s names no commit in %s", o.Sha, wt)
+		return partDiffNo(2, "frozen sha %s names no commit in %s", o.Sha, base.ShownName(wt))
 	}
 	if sha != o.Sha {
 		return partDiffNo(2, "frozen sha %s resolves to %s; pass the commit object name itself", o.Sha, sha)
 	}
 	from, ok := partDiffCommit(w, wt, o.Base)
 	if !ok {
-		return partDiffNo(2, "base '%s' names no commit in %s", o.Base, wt)
+		return partDiffNo(2, "base '%s' names no commit in %s", o.Base, base.ShownName(wt))
 	}
 	if exit := partDiffAncestor(w, wt, from, sha); exit != 0 {
 		return partDiffNo(exit, "base %s is not an ancestor of the frozen sha %s; the two-dot range would charge the story with every commit on the base's side (pass the merge base)", from, sha)
 	}
 	roots, err := base.ArtifactScanRoots(w, wt, "")
 	if err != nil {
-		return partDiffNo(2, "the scan roots of %s could not be read: %v", wt, err)
+		return partDiffNo(2, "the scan roots of %s could not be read: %v", base.ShownName(wt), err)
 	}
 	if partDiffFilled(roots) == 0 {
-		return partDiffNo(2, "%s declares no scan root", wt)
+		return partDiffNo(2, "%s declares no scan root", base.ShownName(wt))
 	}
 	numstat, fault := partDiffNumstat(w, wt, from, sha)
 	if fault != "" {
@@ -100,7 +100,7 @@ func PartDiffMap(w base.World, o PartDiffOptions) PartDiffAnswer {
 	if o.ShardDir != "" {
 		dir, ok := partDiffReal(w, o.ShardDir, true)
 		if !ok {
-			return partDiffNo(2, "cannot create %s", o.ShardDir)
+			return partDiffNo(2, "cannot create %s", base.ShownName(o.ShardDir))
 		}
 		if err := record.PartDiffManifestWriteSaid(w, dir, o.ShardDir, m); err != nil {
 			exit := 2
@@ -120,11 +120,11 @@ func partDiffNarrowFrom(w base.World, wt, from, sha, prior string, files []partD
 		return nil, nil, "", partDiffNo(exit, format, a...)
 	}
 	if _, ok := partDiffRead(w, prior); !ok {
-		return stop(2, "--narrow-from file %s is not a readable file", prior)
+		return stop(2, "--narrow-from file %s is not a readable file", base.ShownName(prior))
 	}
 	dir, abs, ok := partDiffNamed(w, prior)
 	if !ok {
-		return stop(2, "cannot enter the directory of --narrow-from %s", prior)
+		return stop(2, "cannot enter the directory of --narrow-from %s", base.ShownName(prior))
 	}
 	top := partDiffGit(w, dir, "rev-parse", "--show-toplevel")
 	topDir, err := "", error(nil)
@@ -132,15 +132,15 @@ func partDiffNarrowFrom(w base.World, wt, from, sha, prior string, files []partD
 		_, topDir, err = base.PhysicalPathAsked(w.FS, w.Cwd, partDiffText(top.Stdout))
 	}
 	if err != nil || top.Err != nil || topDir == "" && partDirUnderGit(w, dir) {
-		return stop(2, "git cannot name the work tree that holds --narrow-from %s", abs)
+		return stop(2, "git cannot name the work tree that holds --narrow-from %s", base.ShownName(abs))
 	}
 	if topDir == "" {
-		return stop(1, "--narrow-from file %s is not inside a git work tree, so the manifest cannot record it repo-relative", abs)
+		return stop(1, "--narrow-from file %s is not inside a git work tree, so the manifest cannot record it repo-relative", base.ShownName(abs))
 	}
 	rel = strings.TrimPrefix(abs, topDir+"/")
 	n := PartNarrow(w, wt, abs, sha, "")
 	if n.Word != PartRouteNarrow {
-		return stop(1, "--narrow-from %s does not narrow (--narrow answered '%s'); run the full re-review partition", rel, partDiffFirstLine([]byte(n.Line)))
+		return stop(1, "--narrow-from %s does not narrow (--narrow answered '%s'); run the full re-review partition", base.ShownName(rel), partDiffFirstLine([]byte(n.Line)))
 	}
 	if n.Base != from {
 		return stop(1, "--narrow-from: the base %s is not the prior's reviewed-sha %s; a narrowed partition is of the delta from it", from, n.Base)
@@ -161,7 +161,7 @@ func partDiffGit(w base.World, wt string, args ...string) base.Out {
 func partDiffNumstat(w base.World, wt, from, sha string) (numstat []byte, fault string) {
 	got := partDiffGit(w, wt, "-c", "core.quotePath=false", "diff", "--numstat", "--no-relative", "--no-renames", "--no-textconv", "--no-ext-diff", from+".."+sha)
 	if got.Err != nil || got.Exit != 0 {
-		return nil, fmt.Sprintf("git diff --numstat %s..%s failed in %s: %s", from, sha, wt, partDiffFirstLine(got.Stderr))
+		return nil, fmt.Sprintf("git diff --numstat %s..%s failed in %s: %s", from, sha, base.ShownName(wt), base.ShownName(partDiffFirstLine(got.Stderr)))
 	}
 	return got.Stdout, ""
 }
@@ -266,16 +266,16 @@ func partDiffNamed(w base.World, p string) (dir, abs string, ok bool) {
 func partDiffWorktree(w base.World, p string) (wt, fault string) {
 	wt, ok := partDiffReal(w, p, false)
 	if !ok {
-		return "", "no worktree directory at " + p
+		return "", "no worktree directory at " + base.ShownName(p)
 	}
 	if st, err := w.FS.Stat(wt); err != nil || !st.IsDir {
-		return "", "no worktree directory at " + p
+		return "", "no worktree directory at " + base.ShownName(p)
 	}
 	if _, err := base.OwnGitWorld(w, wt); err != nil {
 		return "", err.Error()
 	}
 	if out := partDiffGit(w, wt, "rev-parse", "--git-dir"); out.Err != nil || out.Exit != 0 {
-		return "", wt + " is not inside a git repository"
+		return "", base.ShownName(wt) + " is not inside a git repository"
 	}
 	return wt, ""
 }

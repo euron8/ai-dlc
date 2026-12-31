@@ -1916,8 +1916,12 @@ installed, a partial one too.
 
 On the files axis a sharded round owes every seat at every part that the spawn rows and closing lines of the seat
 files that are there state, the largest number stated, and the sprint's count of story files only where none states one. An unsharded round owes
-each seat's file, all closed under one `1/1 <story file name>`. Story files the records do not name, and named ones
-the sprint does not hold, are printed in a NOTE that moves no answer.
+each seat's file, all closed under one `1/1 <story file name>`.
+
+On the files axis the round's coverage is judged over its cover record `<step>-cover.md`: a story the record names that
+a seat does not cover fails the row while the sprint still holds it. A story added after the round, and a recorded
+story the sprint no longer holds, are printed in a NOTE. A round with no cover record is
+printed in a NOTE, its coverage not judged.
 
 ### 21. Test-strategy deliverable presence (sprint-review gate).
 <!-- CHECK_LOADED: 21 -->

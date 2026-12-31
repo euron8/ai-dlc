@@ -227,7 +227,7 @@ func TestSeatsOwedSharded(t *testing.T) {
 	part("dev", "cross")
 	s.want("all there, no round record owed", "stories-test-strategy.md", 0, "", "'stories' 12 seat file(s)")
 	s.seat("stories-sm.md", owedSeal("stories", "sm", "1/1 s7-1.md"))
-	s.want("mixed", "stories-test-strategy.md", 1, "", "mixed", "committed and then deleted")
+	s.want("mixed", "stories-test-strategy.md", 1, "", "mixed", "commit and delete every seat file of the round, both shapes")
 	if err := s.w.FS.Remove(s.seats + "/stories-sm.md"); err != nil {
 		t.Fatal(err)
 	}
@@ -387,8 +387,8 @@ func (s *owedScene) unseat(name string) {
 	}
 }
 
-// The round's own records state what it covered. The story files of today are named in a NOTE where they differ
-// from the records, and the NOTE moves no answer.
+// What a round covered is read from its own records and judged over its cover record. A story file of today that the
+// record does not name, or a recorded one the sprint no longer holds, is only noted.
 func TestSeatsOwedRecords(t *testing.T) {
 	basetest.Beside(t)
 	const step = "stories-test-strategy.md"
@@ -398,6 +398,7 @@ func TestSeatsOwedRecords(t *testing.T) {
 	s.sentence()
 	s.story("s7-1.md")
 	s.story("s7-2.md")
+	s.cover("stories")
 	s.parts()
 	at := len(s.c.Stdout())
 	s.want("the records name the stories", step, 0, "", "'stories' 12 seat file(s)")
@@ -426,6 +427,7 @@ func TestSeatsOwedRecords(t *testing.T) {
 	l := owedSceneNew(t, "standard", "feature")
 	l.sentence()
 	l.story("s7-1.md")
+	l.cover("stories")
 	l.parts()
 	for _, seat := range owedSeatsOf(t, step) {
 		l.unseat("stories-" + seat + "-2.md")
@@ -438,7 +440,7 @@ func TestSeatsOwedRecords(t *testing.T) {
 	u.story("s7-1.md")
 	u.one()
 	u.story("s7-2.md")
-	// The limit: nothing records which stories an unsharded round covered beyond the one it names.
+	// This round has no cover record, so what it covered beyond the story it names is not judged.
 	u.want("1 story to 2", step, 0, "", "NOTE", unnamed+"s7-2.md")
 	u.unstory("s7-1.md")
 	u.want("the one story replaced", step, 0, "", unnamed+"s7-2.md", gone+"s7-1.md")
@@ -510,6 +512,7 @@ func TestSeatsOwedStoriesUnread(t *testing.T) {
 	u.sentence()
 	u.story("s7-1.md")
 	u.one()
+	u.cover("stories")
 	shut(u)
 	judged(u, "a complete unsharded round", "'stories' 4 seat file(s)", "stories-dev.md")
 
@@ -517,6 +520,7 @@ func TestSeatsOwedStoriesUnread(t *testing.T) {
 	r.sentence()
 	r.story("s7-1.md")
 	r.parts()
+	r.cover("stories")
 	shut(r)
 	judged(r, "a sharded round whose rows state its parts", "'stories' 12 seat file(s)", "stories-dev-2.md")
 

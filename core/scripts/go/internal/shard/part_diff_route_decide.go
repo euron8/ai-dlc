@@ -297,6 +297,9 @@ func partRouteConserved(a, b, paths []string) bool {
 func partRouteListLine(word string, paths []string) string {
 	s := append([]string{word}, paths...)
 	sort.Strings(s[1:])
+	for i := 1; i < len(s); i++ { // a path that would end the line is quoted by itself
+		s[i] = base.ShownName(s[i])
+	}
 	return strings.Join(s, "\t")
 }
 
@@ -321,9 +324,9 @@ func partRouteDoubt(raw []string) string {
 		case p == "" || len(modes) < 2:
 			continue
 		case modes[0] == link || modes[1] == link:
-			return fmt.Sprintf("the submodule %s, whose content is not in this repository", p)
+			return fmt.Sprintf("the submodule %s, whose content is not in this repository", base.ShownName(p))
 		case p[0] == '"':
-			return fmt.Sprintf("%s, a path git had to quote, which is never parsed", p)
+			return fmt.Sprintf("%s, a path git had to quote, which is never parsed", base.ShownName(p))
 		}
 	}
 	return ""

@@ -7,6 +7,8 @@ import (
 
 	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/record"
+
+	"ai-dlc/internal/base"
 )
 
 // partDiffFile is one reviewable file and its weight: added plus deleted lines, at least 1.
@@ -160,7 +162,7 @@ func partDiffSet(files []partDiffFile, residue []string, k int) (rows []record.P
 		if len(groups) > 0 {
 			one = groups[0]
 		}
-		return nil, fmt.Sprintf("one group (%s); a review with one group has no independent parts", one)
+		return nil, fmt.Sprintf("one group (%s); a review with one group has no independent parts", base.ShownName(one))
 	}
 	partDiffInsert(groups, func(a, b string) bool {
 		return weight[a] < weight[b] || (weight[a] == weight[b] && a > b)
@@ -248,7 +250,7 @@ func partDiffKeyFault(rows []record.PartDiffRow) string {
 				}
 			}
 			return fmt.Sprintf("part %s groups column '%s' carries %s, from the file '%s', so no shard line can carry its key byte for byte; review it whole",
-				r.Ordinal, r.Groups, k.what, from)
+				r.Ordinal, base.ShownName(r.Groups), k.what, base.ShownName(from))
 		}
 	}
 	return ""

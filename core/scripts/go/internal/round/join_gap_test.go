@@ -1,6 +1,7 @@
 package round
 
 import (
+	"strconv"
 	"testing"
 
 	"ai-dlc/internal/basetest"
@@ -93,5 +94,46 @@ func TestJoinGapWhereUnread(t *testing.T) {
 		if got, want := joinGapWhere(w, "", cite), " -- location unresolved ("+cite+", "+at+" cannot be read)"; got != want {
 			t.Errorf("%s: %s", q, got)
 		}
+	}
+}
+
+// Each piece of the line that is a file's name, or is cut from one, is quoted when it would end the line.
+func TestJoinGapWhereShown(t *testing.T) {
+	w, _ := basetest.World(t)
+	joinRulingTestPut(t, w.Root+"/art/o\u2028.md", joinGapTestDoc)
+	joinRulingTestPut(t, w.Root+"/art/prd.md", joinGapTestDoc)
+	doc := w.Root + "/art/p\u2028.md"
+	joinRulingTestPut(t, doc, joinGapTestDoc)
+	manifest := string(record.PartSectionManifestEncode(record.PartSectionManifest{Document: doc, SHA256: "0",
+		Tiles: []record.PartSectionTile{{PartSectionRow: record.PartSectionRow{Ordinal: "02", First: 7, Last: 15, Heading: "B"}}}}))
+	joinRulingTestPut(t, w.Root+"/r/sections/.manifest", manifest)
+	joinRulingTestPut(t, w.Root+"/q\r/sections/.manifest", manifest)
+	for _, c := range []struct{ label, cite, want string }{
+		{"a cite with no line", "art/a\u2028b", ` -- location unresolved ("art/a\u2028b", no line)`},
+		{"a cite that lands", "art/o\u2028.md:5", ` -- lands in "art/o\u2028.md:5" under 'A', which cites D-5`},
+		{"a cite of no file", "art/n\u0085.md:5", ` -- location unresolved ("art/n\u0085.md:5")`},
+		{"a line number with more after it", "art/prd.md:5\rx", ` -- location unresolved ("art/prd.md:5\rx", line "5\rx" is outside the file)`},
+		{"the document of a span", "r/sections/2.md:2", " -- lands in " + strconv.Quote(doc) + ":8 (span of r/sections/2.md:2, lines may have moved) under 'B', which cites D-9"},
+		{"the cite of a span", "q\r/sections/2.md:2", " -- lands in " + strconv.Quote(doc) + `:8 (span of "q\r/sections/2.md:2", lines may have moved) under 'B', which cites D-9`},
+	} {
+		if got := joinGapWhere(w, "", c.cite); got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.label, got, c.want)
+		}
+	}
+	f := &joinUnlookedFS{FS: w.FS, spell: func(p string) string { return p }}
+	w.FS = f
+	const cite = "r/sections/02.md:5"
+	joinGapWhere(w, "", cite)
+	asked := f.asked
+	if len(asked) != 5 {
+		t.Fatalf("asked %q", asked)
+	}
+	f.fail = asked[len(asked)-1] // the document
+	if got, want := joinGapWhere(w, "", cite), " -- location unresolved ("+cite+", "+strconv.Quote(doc)+" cannot be read)"; got != want {
+		t.Errorf("an unread document:\n got %q\nwant %q", got, want)
+	}
+	f.fail = "stat " + w.Root + "/q\r/sections/02.md"
+	if got, want := joinGapWhere(w, "", "q\r/sections/02.md:5"), ` -- location unresolved ("q\r/sections/02.md:5", `+strconv.Quote(w.Root+"/q\r/sections/02.md")+" cannot be read)"; got != want {
+		t.Errorf("an unread place:\n got %q\nwant %q", got, want)
 	}
 }

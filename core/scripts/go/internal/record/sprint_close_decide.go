@@ -103,7 +103,7 @@ func sprintNoSprintLine(path string, n int, known bool) []string {
 	if !known {
 		add, then = "sprint: <N>", "<N> is the number of the sprint whose stories that file lists. Then make the same call again."
 	}
-	return []string{"No `sprint:` line with a number was found at the left margin of " + path + ". Write this line there, above `stories:`, over any other `sprint:` line at the margin:", add, then}
+	return []string{"No `sprint:` line with a number was found at the left margin of " + base.ShownName(path) + ". Write this line there, above `stories:`, over any other `sprint:` line at the margin:", add, then}
 }
 
 // sprintNoStatusLine is that for a view with no status: the line is the one roll writes for an open sprint.
@@ -114,7 +114,7 @@ func sprintNoStatusLine(path string) []string {
 			add = ln
 		}
 	}
-	return []string{"No `status:` line with a value was found at the left margin of " + path + ". Write this line there, above `stories:`, over any other `status:` line at the margin:", add, "Then make the same call again."}
+	return []string{"No `status:` line with a value was found at the left margin of " + base.ShownName(path) + ". Write this line there, above `stories:`, over any other `status:` line at the margin:", add, "Then make the same call again."}
 }
 
 // sprintRollFirst is the roll that has to come before a sprint's status files are there, with the sprint and the root

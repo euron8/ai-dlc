@@ -19,6 +19,25 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1580.0] - 2026-12-31
+
+### An odd file name no longer starts a line in these outputs (BL-1459)
+- A file name that holds a control character, U+2028 or U+2029, or bytes that are not UTF-8 is printed quoted in the `GAPFILL:` line and in the partition and routing answers of a re-review.
+- The `NARROW:`, `RESIDUE:` and `GATE1-RERUN:` lines show such a name quoted.
+- A `sprint` refusal for a view with no sprint number line or no status line, and a `round join-worklist` error, with such a name were quoted whole when printed; the name is now quoted by itself.
+- The refusal for a view with no `sprint:` key holds the name quoted. It was printed raw in the `ai-dlc-precompact:` warning, and in a look's `UNRESOLVED sprint number` row, which turned a line feed into a blank and kept other line-ending characters.
+- An ordinary file name prints as before.
+
+### The story and sprint-review gates now fail a party round that left a story it started over uncovered, for every project that runs one (BL-1620 item 11)
+
+- `round brief party` (files axis) and the first unsharded seat's `round mark` write the stories the round starts over to `_bmad-output/party-mode/s<N>/<step>-cover.md`, and gate row 20a judges each seat's coverage over it.
+- New refusal: a recorded story the sprint still holds that a seat does not cover. Way out: dispatch the missing part for every seat, or commit and delete the round's seat files and its round record and run it sharded over every story the record names. An unsharded round over two or more stories is not sharded: commit and delete its seat files and round record, generate the briefs with `round brief party` and run it sharded.
+- New refusal: a part whose spawn-ledger row names no story. Way out: re-dispatch that seat from its brief.
+- New refusal: a cover record that names no story. Way out: commit and delete the round's seat files and round record and run it again.
+- A malformed or unreadable cover record is exit 2. Way out for a malformed record: commit and delete the round's seat files and round record and run it again, so the next writer replaces it. For an unreadable record: repair what blocks reading it and run again. `round brief party` and `round mark` exit non-zero when they cannot write the record: repair the stories directory or schema they name and run again; after a failed write following a mark, delete the cover record if one stands and mark the seat again.
+- A story added after the round, or gone from the sprint, is a NOTE. Folded bug-fix stories are not part of the `stories` round's record unless that would leave it empty.
+- The limit: a round with no cover record (a round from before these writers, a sharded round dispatched from hand-written or reused briefs, a round whose writer failures were ignored, or a record deleted by hand) is a NOTE and its coverage is not judged.
+
 ## [0.1579.0] - 2026-12-31
 
 ### A cut that was never made no longer lifts the ceiling on releases of a review series (BL-1622, partial)
