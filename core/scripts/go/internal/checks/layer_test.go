@@ -30,7 +30,7 @@ var layerTool = "scripts/ai-dlc-local/" + "tool." + "sh"
 
 // layerFiles is a project whose entries break nothing. The contract, the manifest, the grammar and the schema are
 // the real ones.
-func layerFiles(t *testing.T) map[string]string {
+func layerFiles(t testing.TB) map[string]string {
 	t.Helper()
 	repo := replacedRoot(t)
 	real := func(p string) string {
@@ -454,6 +454,34 @@ func TestLayerEntriesPairs(t *testing.T) {
 	}
 }
 
+// layerPreparing is the testing.TB that layerFiles asks for where no test is: in a preparation.
+type layerPreparing struct{ testing.TB }
+
+func (layerPreparing) Helper()           {}
+func (layerPreparing) Fatal(said ...any) { panic(fmt.Sprint(said...)) }
+
+// layerShallow is a clone of depth 1, in the place sub, of two commits that hold layerFiles: a shape.
+var layerShallow = basetest.Prepare(func(m *basetest.Making) error {
+	root := m.World.Root
+	for p, text := range layerFiles(layerPreparing{}) {
+		at := filepath.Join(root, p)
+		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(at, []byte(text), 0o644); err != nil {
+			return err
+		}
+	}
+	as := []string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q"}
+	for _, args := range [][]string{{"add", "-f", "."}, append(slices.Clone(as), "-m", "base"), append(slices.Clone(as), "--allow-empty", "-m", "two"),
+		{"clone", "-q", "--depth", "1", "file://" + root, m.Place("sub")}} {
+		if out := base.Git(m.World, root, args...); out.Err != nil || out.Exit != 0 {
+			return fmt.Errorf("git %q: %v %s", args, out.Err, out.Stderr)
+		}
+	}
+	return nil
+}, basetest.Installed())
+
 // What git says: a base_sha that is a commit of the project, what is tracked, and no history to read.
 func TestLayerEntriesGit(t *testing.T) {
 	t.Parallel()
@@ -502,8 +530,7 @@ func TestLayerEntriesGit(t *testing.T) {
 		}
 	}
 
-	artpathRunGit(t, w.Root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "two")
-	artpathRunGit(t, wrong.Root, "clone", "-q", "--depth", "1", "file://"+w.Root, "sub")
+	layerShallow.Copy(t, basetest.At("sub", filepath.Join(wrong.Root, "sub")))
 	if r := layerWant(t, wrong, "E16", "sub"); !strings.Contains(r.Findings[0].Text, "shallow") {
 		t.Errorf("a shallow clone is not named: %v", r.Findings)
 	}

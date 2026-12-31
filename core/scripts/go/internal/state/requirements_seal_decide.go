@@ -18,15 +18,15 @@ const (
 func requirementsSealAnswer(file, sha string, rec seal.Recorded, err error) (line string, exit int) {
 	switch {
 	case err != nil:
-		return fmt.Sprintf("%s %s %v", RequirementsSealNot, file, base.ShownName(err.Error())), 2
+		return fmt.Sprintf("%s %s %v", RequirementsSealNot, base.ShownName(file), base.ShownName(err.Error())), 2
 	case rec.Status == seal.RecordAppended:
-		return fmt.Sprintf("%s %s %s", RequirementsSealDone, file, sha), 0
+		return fmt.Sprintf("%s %s %s", RequirementsSealDone, base.ShownName(file), sha), 0
 	case rec.Status == seal.RecordMoved:
 		now := rec.Have + " on disk"
 		if rec.Have == "" {
 			now = "no longer a file there"
 		}
-		return fmt.Sprintf("%s %s was %s when it was read and is %s; no row was recorded", RequirementsSealMoved, file, sha, now), 1
+		return fmt.Sprintf("%s %s was %s when it was read and is %s; no row was recorded", RequirementsSealMoved, base.ShownName(file), sha, now), 1
 	}
-	return fmt.Sprintf("%s %s %s", RequirementsSealNot, file, base.ShownName(rec.Reason)), 2
+	return fmt.Sprintf("%s %s %s", RequirementsSealNot, base.ShownName(file), base.ShownName(rec.Reason)), 2
 }

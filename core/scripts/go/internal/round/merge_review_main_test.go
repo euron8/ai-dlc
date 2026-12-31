@@ -598,7 +598,7 @@ func TestMergeReviewPlaced(t *testing.T) {
 func TestMergeReviewTree(t *testing.T) {
 	basetest.Beside(t)
 	for _, gate := range []string{"code-review", "qa"} {
-		f := newMergeReviewMainFx(t, gate, 2, mergeReviewMainInstall(), nil)
+		f := newMergeReviewMainFx(t, gate, 2, mergeReviewMainInstall(), nil, basetest.BetweenRuns)
 		path := filepath.Join(f.w.Root, ".git", "ai-dlc", "stories", "s1-1-1")
 		mergeRecordPut(t, path, mergeReviewMainRecord(f))
 		f.put()

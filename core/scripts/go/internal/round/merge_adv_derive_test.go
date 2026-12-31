@@ -187,7 +187,7 @@ func TestMergeAdvDerivedSet(t *testing.T) {
 		opts []basetest.Option
 	}{{"distribution", nil}, {"installed", []basetest.Option{basetest.Installed()}}} {
 		t.Run(layout.name, func(t *testing.T) {
-			w, _ := basetest.World(t, layout.opts...)
+			w, _ := basetest.WorldToChange(t, basetest.BetweenRuns, layout.opts...)
 			dir := w.Root + "/st/s1"
 			pass := func(k int) string { return fmt.Sprintf("%s/doc-adversarial-p%d.md", dir, k) }
 			list := mergeAdvDeriveTestList

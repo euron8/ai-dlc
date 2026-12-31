@@ -38,6 +38,9 @@ func (f *conserveFx) git(args ...string) string {
 	f.t.Helper()
 	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "core.autocrlf=false"}, args...)...)
 	cmd.Dir, cmd.Env = f.w.Root, basetest.CleanEnv()
+	if refusal := basetest.MakeRefusal(cmd.Args); refusal != "" {
+		f.t.Fatal(refusal)
+	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		f.t.Fatalf("git %v: %v: %s", args, err, out)

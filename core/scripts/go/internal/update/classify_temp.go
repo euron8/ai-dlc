@@ -34,7 +34,7 @@ func classifyTempNew(w base.World) (*classifyTemp, error) {
 	if st, err := w.FS.Stat(tmp); err != nil {
 		return nil, err
 	} else if !st.IsDir {
-		return nil, fmt.Errorf("%s is not a directory", tmp)
+		return nil, fmt.Errorf("%s is not a directory", base.ShownName(tmp))
 	}
 	// Two containers can share this directory and give two processes one number. The random part makes the name this run's alone; the
 	// number is there for a later run, which looks whether the process still runs.
@@ -65,7 +65,7 @@ func classifyTempNew(w base.World) (*classifyTemp, error) {
 		w.Sleep(0) // does not return when a signal came: the verb says nothing more
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the directory %s could not be made: %w", t.dir, err)
+		return nil, fmt.Errorf("the directory %s could not be made: %w", base.ShownName(t.dir), err)
 	}
 	return t, nil
 }

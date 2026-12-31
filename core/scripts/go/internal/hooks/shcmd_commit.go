@@ -94,8 +94,8 @@ func shcmdCommitReadLive(w base.World, p Payload, live *shcmdCommitLive) (note s
 	case shcmdCommitNoFile(w, p.TranscriptPath):
 		note = "there is no session transcript to read"
 	case set.SkippedSpawn+set.SkippedMeta > 0:
-		unknown(fmt.Sprintf("%d damaged line(s) in %s and %d damaged meta file(s) in %s", set.SkippedSpawn, record.SpawnLedgerPath(w),
-			set.SkippedMeta, record.TranscriptSubagentDir(p.TranscriptPath)))
+		unknown(fmt.Sprintf("%d damaged line(s) in %s and %d damaged meta file(s) in %s", set.SkippedSpawn, base.ShownName(record.SpawnLedgerPath(w)),
+			set.SkippedMeta, base.ShownName(record.TranscriptSubagentDir(p.TranscriptPath))))
 	default:
 		note = "not there: " + strings.Join(set.Missing, ", ")
 	}

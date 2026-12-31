@@ -1,6 +1,7 @@
 package round
 
 import (
+	"fmt"
 	"os"
 	"reflect"
 	"strconv"
@@ -21,6 +22,12 @@ type joinSeatScene struct {
 
 func joinSeatTestScene(t *testing.T) *joinSeatScene {
 	w, _ := basetest.World(t, basetest.Installed())
+	return &joinSeatScene{t: t, w: w, seats: record.OutputPath(w, joinSeatParty+"/s7")}
+}
+
+// joinSeatTestSceneToChange is joinSeatTestScene for a test that then commits to the project.
+func joinSeatTestSceneToChange(t *testing.T, why basetest.WhyChange) *joinSeatScene {
+	w, _ := basetest.WorldToChange(t, why, basetest.Installed())
 	return &joinSeatScene{t: t, w: w, seats: record.OutputPath(w, joinSeatParty+"/s7")}
 }
 
@@ -45,12 +52,20 @@ func (s *joinSeatScene) rulebook() {
 
 func (s *joinSeatScene) git(at int, args ...string) {
 	s.t.Helper()
+	if err := joinSeatTestGit(s.w, at, args...); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// joinSeatTestGit is one git command of the scene at a second of the epoch.
+func joinSeatTestGit(w base.World, at int, args ...string) error {
 	date := "@" + strconv.Itoa(at) + " +0000"
-	o := s.w.Run(base.Cmd{Dir: s.w.Root, Env: []string{"GIT_COMMITTER_DATE=" + date, "GIT_AUTHOR_DATE=" + date},
+	o := w.Run(base.Cmd{Dir: w.Root, Env: []string{"GIT_COMMITTER_DATE=" + date, "GIT_AUTHOR_DATE=" + date},
 		Argv: append([]string{"git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"}, args...)})
 	if o.Err != nil || o.Exit != 0 {
-		s.t.Fatalf("git %v: %v %s", args, o.Err, o.Stderr)
+		return fmt.Errorf("git %v: %v %s", args, o.Err, o.Stderr)
 	}
+	return nil
 }
 
 func (s *joinSeatScene) commit(at int) {
@@ -62,14 +77,18 @@ func (s *joinSeatScene) commit(at int) {
 // row adds one dispatch at a second of the epoch.
 func (s *joinSeatScene) row(role, shard, file string, at int64) {
 	s.t.Helper()
+	if err := joinSeatTestDispatch(s.w, s.seats, role, shard, file, at); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func joinSeatTestDispatch(w base.World, seats, role, shard, file string, at int64) error {
 	sprint := int64(7)
 	r := record.SpawnRow{TS: joinSeatTestStamp(at), Sprint: &sprint, Role: role, RoleContractCited: true, Shard: shard}
 	if file != "" {
-		r.MarkFile = s.seats + "/" + file
+		r.MarkFile = seats + "/" + file
 	}
-	if err := record.SpawnAppend(s.w, r); err != nil {
-		s.t.Fatal(err)
-	}
+	return record.SpawnAppend(w, r)
 }
 
 func joinSeatTestStamp(at int64) string {
@@ -89,7 +108,7 @@ func (s *joinSeatScene) want(label string, skips, refusals []string, line string
 // no skip stands beside the positive line.
 func TestJoinSeatRoundSkips(t *testing.T) {
 	basetest.Beside(t)
-	s := joinSeatTestScene(t)
+	s := joinSeatTestSceneToChange(t, basetest.BetweenRuns)
 	none := []string{joinSeatSkipNone("p", s.seats)}
 	s.want("no directory", none, nil, "")
 	s.seat("p-tea.md", "x")
@@ -117,7 +136,7 @@ func TestJoinSeatRoundSkips(t *testing.T) {
 // Must-not 15: how a round with no row at or after the install is dated.
 func TestJoinSeatRoundEra(t *testing.T) {
 	basetest.Beside(t)
-	s := joinSeatTestScene(t)
+	s := joinSeatTestSceneToChange(t, basetest.BetweenRuns)
 	ledger := record.SpawnLedgerPath(s.w)
 	miss := func(shard string) []string {
 		return joinSeatRefusals([]joinSeatFinding{{Step: "p", File: "p-tea-1.md", Seat: "tea", Ord: "1", K: shard}}, nil, ledger, "7")
@@ -162,7 +181,7 @@ func TestJoinSeatRoundEra(t *testing.T) {
 // A state directory is taken from the project root, its ledger with it.
 func TestJoinSeatRoundStateDir(t *testing.T) {
 	basetest.Beside(t)
-	s := joinSeatTestScene(t)
+	s := joinSeatTestSceneToChange(t, basetest.OnlyThisTest)
 	s.rulebook()
 	s.commit(1000)
 	s.put("other/"+joinSeatParty+"/s7/p-tea-1.md", "x")
@@ -188,7 +207,7 @@ func TestJoinSeatUnreadable(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("every file can be read")
 	}
-	s := joinSeatTestScene(t)
+	s := joinSeatTestSceneToChange(t, basetest.OnlyThisTest)
 	s.rulebook()
 	s.seat("p-tea-1.md", "x")
 	s.row("tea", "1/1", "", 2000)
@@ -222,7 +241,7 @@ func TestJoinSeatUnreadable(t *testing.T) {
 // Must-not 15, 36: the whole check, for a round's records and for one part.
 func TestJoinSeatCheck(t *testing.T) {
 	basetest.Beside(t)
-	s := joinSeatTestScene(t)
+	s := joinSeatTestSceneToChange(t, basetest.BetweenRuns)
 	recs := []joinFile{{Name: "r", Data: []byte("- source: p-tea-1.md#1\n- source: q-tea-1.md#1\n")}}
 	s.seat("p-tea-1.md", "x")
 	s.seat("p-dev-1.md", "seat-complete: p dev 1 findings=0\n")

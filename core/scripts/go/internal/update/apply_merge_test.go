@@ -43,14 +43,27 @@ var applyMergeCases = []struct {
 	{"a pointer", "s.md#Rule", "x\n", ApplyStub, "", "only points to"},
 }
 
-func applyMergeWorld(t *testing.T) (base.World, ClassifyRefs) {
-	t.Helper()
+// applyMergeIDs is the commits of the release of applyMergeMade: base and theirs.
+var applyMergeIDs []string
+
+// applyMergeMade is a project with one empty commit, and beside it the release whose step and stub a merge readopts.
+var applyMergeMade = basetest.Prepare(func(m *basetest.Making) error {
 	const core = "core/skills/ai-dlc/"
 	stub := "## Rule\n\nREAD AND FOLLOW `rule-bodies/rule-7.md`\n"
-	w, _, r := classifyPair(t, classifyFiles{core + "steps/a.md": applyMergeCore[0], core + "s.md": stub},
-		classifyFiles{core + "steps/a.md": applyMergeCore[1]}, classifyFiles{".claude/x": ""})
-	git(t, w, w.Root, "commit", "-q", "--allow-empty", "-m", "project")
-	return w, r
+	t, dir := preparing{}, m.Place("release")
+	must(t, os.Mkdir(dir, 0o755))
+	gitMade(m.World, dir, "init", "-q", "-b", "main")
+	applyMergeIDs = releaseCommits(m.World, dir, []classifyFiles{{core + "steps/a.md": applyMergeCore[0], core + "s.md": stub},
+		{core + "steps/a.md": applyMergeCore[1]}})
+	classifyFiles{".claude/x": ""}.lay(t, m.World.Root)
+	gitMade(m.World, m.World.Root, "commit", "-q", "--allow-empty", "-m", "project")
+	return nil
+}, basetest.Installed())
+
+func applyMergeWorld(t *testing.T) (base.World, ClassifyRefs) {
+	t.Helper()
+	w, _, places := applyMergeMade.Copy(t)
+	return w, releaseRefs(t, w, places["release"], applyMergeIDs)
 }
 
 func applyMergeHead(r ClassifyRefs, shadows string) string {

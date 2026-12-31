@@ -155,15 +155,15 @@ func CloseTrunkCommits(w base.World, args []string) base.Result {
 
 	tree, err := closeTrunkTreeNew(w)
 	if err != nil {
-		return die("%v", err)
+		return die("%s", base.ShownName(err.Error())) // it can carry git's words, and a path
 	}
 	for _, sha := range shas {
 		stop, err := closeTrunkOne(w, tree, tax.Classes, sha, &tally)
 		if err != nil {
 			if !tree.close(w) {
-				return die("%s: %v -- and the temporary directory %s could not be taken away; remove it by hand.", sha, err, base.ShownName(tree.dir))
+				return die("%s: %s -- and the temporary directory %s could not be taken away; remove it by hand.", sha, base.ShownName(err.Error()), base.ShownName(tree.dir))
 			}
-			return die("%s: %v", sha, err)
+			return die("%s: %s", sha, base.ShownName(err.Error()))
 		}
 		if stop {
 			break

@@ -12,8 +12,8 @@ import (
 func TestPullGate(t *testing.T) {
 	basetest.Beside(t)
 	w, c := basetest.World(t, basetest.Installed())
-	u := newPullUpToChange(t, basetest.OnlyThisTest)
-	git(t, w, u.dir, "tag", "-a", "-m", "t", "annotated", u.ships)
+	u, uw := newPullUpToChange(t, basetest.OnlyThisTest)
+	git(t, uw, u.dir, "tag", "-a", "-m", "t", "annotated", u.ships)
 	tagObject := git(t, w, u.dir, "rev-parse", "annotated")
 	var asked []SelfupRange
 	answer := SelfupAnswer{Outcome: SelfupDefer, Rows: []SelfupRow{{"SELF-UPDATE-DEFER", "p", "why"}, {"SELF-UPDATE-OK", "q", "r"}}}

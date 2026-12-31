@@ -92,14 +92,14 @@ func syncAgentsRoleFile(w base.World, role string) (rel string, data []byte, has
 		rel = dir + role + ".md"
 		is, err := syncRegular(w, w.Root+"/"+rel)
 		if err != nil {
-			return "", nil, false, fmt.Errorf("%s: %v", rel, err)
+			return "", nil, false, fmt.Errorf("%s: %v", base.ShownName(rel), err)
 		}
 		if !is {
 			continue
 		}
 		data, err = w.FS.ReadFile(w.Root + "/" + rel)
 		if err != nil {
-			return "", nil, false, fmt.Errorf("%s: %v", rel, err)
+			return "", nil, false, fmt.Errorf("%s: %v", base.ShownName(rel), err)
 		}
 		return rel, data, true, nil
 	}

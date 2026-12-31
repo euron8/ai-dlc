@@ -77,6 +77,7 @@ func TestLifeOddNames(t *testing.T) {
 	for err, want := range map[error]bool{
 		&fs.PathError{Op: "open", Path: "x", Err: fs.ErrPermission}:                                   true,
 		&fs.PathError{Op: "open", Path: "x", Err: errors.New("read-only file system")}:                true,
+		&fs.PathError{Op: "open", Path: "a\nb", Err: errors.New("read-only file system")}:             true,
 		&fs.PathError{Op: "open", Path: "a: read-only file system", Err: errors.New("no space left")}: false,
 	} {
 		if lifeGateShut(err) != want {

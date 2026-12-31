@@ -44,7 +44,7 @@ func pullApprovalTheirs(w base.World, dir string) (string, error) {
 	}
 	s, err := pullSnapshotParse(text)
 	if err != nil {
-		return "", fmt.Errorf("%s does not parse: %w", path, err)
+		return "", fmt.Errorf("%s does not parse: %w", base.ShownName(path), err)
 	}
 	return s.Theirs, nil
 }
@@ -56,7 +56,7 @@ func pullReadThere(w base.World, path string) (text []byte, there bool, err erro
 		if base.NothingThere(err) {
 			return nil, false, nil
 		}
-		return nil, false, fmt.Errorf("%s cannot be read: %w", path, err)
+		return nil, false, fmt.Errorf("%s cannot be read: %w", base.ShownName(path), err)
 	}
 	st, err := w.FS.Stat(path)
 	if err == nil && !st.IsRegular {
@@ -67,7 +67,7 @@ func pullReadThere(w base.World, path string) (text []byte, there bool, err erro
 	}
 	if err != nil {
 		// Not wrapped with %w: a link to nothing must not read as an absent file further up.
-		return nil, true, fmt.Errorf("%s cannot be read: %v", path, err)
+		return nil, true, fmt.Errorf("%s cannot be read: %v", base.ShownName(path), err)
 	}
 	return text, true, nil
 }
@@ -115,7 +115,7 @@ func pullApproval(w base.World, p Proj, dir, theirs string) pullApprovalAnswer {
 		}
 		bound, err := pullApprovalBound(text, heading)
 		if err != nil {
-			return "", fmt.Errorf("%s does not parse: %w", path, err)
+			return "", fmt.Errorf("%s does not parse: %w", base.ShownName(path), err)
 		}
 		return bound, nil
 	})

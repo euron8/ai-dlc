@@ -64,7 +64,7 @@ func HistoryAnswersAppend(w base.World, entry string) error {
 
 func historyAppend(w base.World, path, header, entry string) error {
 	if entry == "" {
-		return errors.New("an empty entry is not appended to " + path)
+		return errors.New("an empty entry is not appended to " + base.ShownName(path))
 	}
 	return appendWithHeader(w, path, header, entry)
 }

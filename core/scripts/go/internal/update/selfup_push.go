@@ -377,7 +377,7 @@ func (p *selfupPush) move() error {
 		return err
 	}
 	if !moved {
-		return fmt.Errorf("git would not move the project onto the self-update: %s", words)
+		return fmt.Errorf("git would not move the project onto the self-update: %s", base.ShownName(words))
 	}
 	paths, _, err := p.changed()
 	if err != nil {
@@ -386,7 +386,7 @@ func (p *selfupPush) move() error {
 	if dirty, err := p.uncommitted(paths); err != nil {
 		return err
 	} else if len(dirty) > 0 {
-		return fmt.Errorf("git moved the project onto the self-update and could not write %d of its files, %s the first: %s", len(dirty), base.ShownName(dirty[0]), words)
+		return fmt.Errorf("git moved the project onto the self-update and could not write %d of its files, %s the first: %s", len(dirty), base.ShownName(dirty[0]), base.ShownName(words))
 	}
 	return nil
 }
@@ -474,7 +474,7 @@ func (p *selfupPush) back() error {
 			return err
 		}
 		if !moved {
-			return fmt.Errorf("the project is still on %s: git would not go back to %s: %s", p.note.Branch, base.ShownName(p.note.Old), words)
+			return fmt.Errorf("the project is still on %s: git would not go back to %s: %s", p.note.Branch, base.ShownName(p.note.Old), base.ShownName(words))
 		}
 	}
 	paths, _, err := p.changed()
@@ -484,7 +484,7 @@ func (p *selfupPush) back() error {
 	if dirty, err := p.uncommitted(paths); err != nil {
 		return err
 	} else if len(dirty) > 0 {
-		return fmt.Errorf("the project is on %s, and %d of its files are not as that has them, %s the first; the next push puts back what git could not write and names the rest: %s", base.ShownName(p.note.Old), len(dirty), base.ShownName(dirty[0]), words)
+		return fmt.Errorf("the project is on %s, and %d of its files are not as that has them, %s the first; the next push puts back what git could not write and names the rest: %s", base.ShownName(p.note.Old), len(dirty), base.ShownName(dirty[0]), base.ShownName(words))
 	}
 	return p.restore()
 }
@@ -799,7 +799,7 @@ func (p *selfupPush) push() base.Result {
 
 func (p *selfupPush) transport(out base.Out) base.Result {
 	if out.Err != nil {
-		fmt.Fprintf(p.w.Stderr, "%s: %v\n", SelfupPushVerb, out.Err)
+		fmt.Fprintf(p.w.Stderr, "%s: %v\n", SelfupPushVerb, shownErr(out.Err))
 	}
 	return p.failed(fmt.Sprintf("TRANSPORT %d", out.Exit), "transport", 2)
 }

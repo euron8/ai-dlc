@@ -122,7 +122,7 @@ func strategyOpen(w base.World, verb string, args []string, extra string) (s str
 	dir := vals["--stories-dir"]
 	files, err := strategyListed(w, dir)
 	if err != nil {
-		r := base.Refuse(w, "%s: %v", verb, err)
+		r := base.Refuse(w, "%s: %v", verb, base.ShownName(err.Error()))
 		return s, &r
 	}
 	stories, bad := strategyStories(files)

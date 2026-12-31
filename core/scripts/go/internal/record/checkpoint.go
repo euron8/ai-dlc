@@ -61,7 +61,7 @@ func checkpointRead(w base.World, path string) (data []byte, present bool, err e
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("cannot read %s: %w", path, err)
+		return nil, false, fmt.Errorf("cannot read %s: %w", base.ShownName(path), err)
 	}
 	return data, true, nil
 }
@@ -182,7 +182,7 @@ func checkpointWriteRow(w base.World, nonce, id, verdict, note string) error {
 		return err
 	}
 	if err := w.FS.WriteFile(path, checkpointLedgerWith(old, checkpointNewRow(id, verdict, note, w.Now())), 0o644); err != nil {
-		return fmt.Errorf("cannot write %s: %w", path, err)
+		return fmt.Errorf("cannot write %s: %w", base.ShownName(path), err)
 	}
 	return nil
 }
@@ -226,7 +226,7 @@ func checkpointDirThere(w base.World) (bool, error) {
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("cannot read %s: %w", dir, err)
+		return false, fmt.Errorf("cannot read %s: %w", base.ShownName(dir), err)
 	}
 	return true, nil
 }
@@ -368,7 +368,7 @@ func checkpointUnderMarkers(w base.World, f func() error) error {
 func checkpointWrite(w base.World, name, text string) error {
 	path := checkpointMarker(w, name)
 	if err := w.FS.WriteFile(path, []byte(text), 0o644); err != nil {
-		return fmt.Errorf("cannot write %s: %w", path, err)
+		return fmt.Errorf("cannot write %s: %w", base.ShownName(path), err)
 	}
 	return nil
 }
@@ -376,7 +376,7 @@ func checkpointWrite(w base.World, name, text string) error {
 func checkpointRemove(w base.World, name string) error {
 	path := checkpointMarker(w, name)
 	if err := w.FS.Remove(path); err != nil {
-		return fmt.Errorf("cannot remove %s: %w", path, err)
+		return fmt.Errorf("cannot remove %s: %w", base.ShownName(path), err)
 	}
 	return nil
 }

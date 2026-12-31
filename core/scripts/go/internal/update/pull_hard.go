@@ -113,7 +113,7 @@ func pullHardDrop(w base.World, p Proj, gitDir string, k pullKept, theirs, why s
 	}
 	path := pullRunsFile(gitDir, "hard-remedies.dropped")
 	if err := w.FS.WriteFile(path, pullDroppedFormat(theirs, rows), 0o644); err != nil {
-		return fmt.Errorf("%s could not be written: %w", path, err)
+		return fmt.Errorf("%s could not be written: %w", base.ShownName(path), err)
 	}
 	return nil
 }

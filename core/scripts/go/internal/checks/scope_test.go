@@ -2,6 +2,7 @@ package checks
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -558,22 +559,72 @@ func scopeCopy(t *testing.T, from, to string) {
 	}
 }
 
+// scopeCommitted makes the directory at, which may hold files, a repository with one commit of them at date.
+func scopeCommitted(m *basetest.Making, at, date string) error {
+	if err := os.MkdirAll(at, 0o755); err != nil {
+		return err
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A", "-f"}, {"commit", "-q", "--allow-empty", "-m", "x"}} {
+		argv := append([]string{"git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)
+		if out := m.World.Run(base.Cmd{Dir: at, Argv: argv, Env: []string{"GIT_AUTHOR_DATE=" + date, "GIT_COMMITTER_DATE=" + date}}); out.Err != nil || out.Exit != 0 {
+			return fmt.Errorf("git %q in %s: %v %s", args, at, out.Err, out.Stderr)
+		}
+	}
+	return nil
+}
+
+// scopeStamped writes the version stamp of each directory below dir.
+func scopeStamped(dir string, below ...string) error {
+	for _, b := range below {
+		at := filepath.Join(dir, b, ".claude")
+		if err := os.MkdirAll(at, 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(at, ".ai-dlc-version"), []byte("version: 0.660.0\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var (
+	// scopeBared is an outer repository, one with an app below its top, and a bare clone of that one: a shape.
+	scopeBared = basetest.Prepare(func(m *basetest.Making) error {
+		outer, whole, bare := m.Place("outer"), m.Place("whole"), m.Place("bare")
+		if err := errors.Join(scopeCommitted(m, outer, "2026-01-01T00:00:00Z"), scopeStamped(whole, "", "app")); err != nil {
+			return err
+		}
+		if err := scopeCommitted(m, whole, "2026-01-15T00:00:00Z"); err != nil {
+			return err
+		}
+		if out := base.Git(m.World, whole, "clone", "-q", "--bare", ".", bare); out.Err != nil || out.Exit != 0 {
+			return fmt.Errorf("git clone --bare: %v %s", out.Err, out.Stderr)
+		}
+		return nil
+	})
+
+	// scopeLinked is a stamped repository, main, with a detached linked worktree of its commit: a shape.
+	scopeLinked = basetest.Prepare(func(m *basetest.Making) error {
+		main, linked := m.Place("main"), m.Place("linked")
+		if err := scopeStamped(main, ""); err != nil {
+			return err
+		}
+		if err := scopeCommitted(m, main, "2026-01-15T00:00:00Z"); err != nil {
+			return err
+		}
+		if out := base.Git(m.World, main, "worktree", "add", "-q", "--detach", linked); out.Err != nil || out.Exit != 0 {
+			return fmt.Errorf("git worktree add: %v %s", out.Err, out.Stderr)
+		}
+		return nil
+	})
+)
+
 func TestScopeDamagedRepository(t *testing.T) {
-	// Each row damages a copy of its own; the repositories are made once: an outer one, one with an app below its top, and a bare one.
+	// Each row damages a copy of its own; the repositories are prepared: an outer one, one with an app below its top, and a bare one.
 	x := scopeNew(t)
 	x.record("scope_confirmed: confirmed", "scope_confirmed_cite: "+coverageSum(scopeAnswer.Body))
-	made := t.TempDir()
-	outer, whole, bare := filepath.Join(made, "outer"), filepath.Join(made, "whole"), filepath.Join(made, "bare")
-	if err := os.Mkdir(outer, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gitCommit(t, outer, "2026-01-01T00:00:00Z")
-	x.put(filepath.Join(whole, ".claude", ".ai-dlc-version"), "version: 0.660.0\n")
-	x.put(filepath.Join(whole, "app", ".claude", ".ai-dlc-version"), "version: 0.660.0\n")
-	gitCommit(t, whole, "2026-01-15T00:00:00Z")
-	if out := base.OSRunEnv(whole, basetest.CleanEnv)(base.Cmd{Argv: []string{"git", "clone", "-q", "--bare", ".", bare}}); out.Err != nil || out.Exit != 0 {
-		t.Fatalf("no bare repository: %v %s", out.Err, out.Stderr)
-	}
+	_, _, places := scopeBared.Copy(t)
+	outer, whole, bare := places["outer"], places["whole"], places["bare"]
 	for _, r := range []struct {
 		name   string
 		damage func(t *testing.T, dir string)
@@ -670,11 +721,7 @@ func TestScopeDamagedRepository(t *testing.T) {
 	x = scopeNew(t)
 	x.record("scope_confirmed: confirmed", "scope_confirmed_cite: "+coverageSum(scopeAnswer.Body))
 	main, linked := filepath.Join(x.w.Cwd, "main"), filepath.Join(x.w.Cwd, "linked")
-	x.put(filepath.Join(main, ".claude", ".ai-dlc-version"), "version: 0.660.0\n")
-	gitCommit(t, main, "2026-01-15T00:00:00Z")
-	if out := base.OSRunEnv(main, basetest.CleanEnv)(base.Cmd{Argv: []string{"git", "worktree", "add", "-q", "--detach", linked}}); out.Err != nil || out.Exit != 0 {
-		t.Fatalf("no linked worktree: %v %s", out.Err, out.Stderr)
-	}
+	scopeLinked.Copy(t, basetest.At("main", main), basetest.At("linked", linked))
 	x.want("a linked worktree", 1, ScopeRefused, "", "which owes it", "--repo", "linked")
 	x.want("a repository asked for in another case", 1, ScopeRefused, "", "which owes it", "--repo", scopeOtherCase(t, main))
 	mutatePut(t, filepath.Join(x.w.Cwd, "plain"), "x", 0o644)

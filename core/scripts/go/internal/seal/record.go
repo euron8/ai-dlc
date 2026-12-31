@@ -16,14 +16,14 @@ func recordPlace(w base.World, state string) (place, Recorded, error) {
 		return p, Recorded{}, err
 	}
 	if !p.exists {
-		return p, notRecorded("the state directory %s does not exist", state), nil
+		return p, notRecorded("the state directory %s does not exist", base.ShownName(state)), nil
 	}
 	dir, err := isDir(w, p.phys+"/"+planningName)
 	if err != nil {
-		return p, Recorded{}, fault(CauseEnvironment, "the %s directory of %s cannot be looked at: %v", planningName, state, err)
+		return p, Recorded{}, fault(CauseEnvironment, "the %s directory of %s cannot be looked at: %v", planningName, base.ShownName(state), err)
 	}
 	if !dir {
-		return p, notRecorded("%s holds no %s directory, so it is not a pipeline state directory", state, planningName), nil
+		return p, notRecorded("%s holds no %s directory, so it is not a pipeline state directory", base.ShownName(state), planningName), nil
 	}
 	return p, Recorded{}, nil
 }
@@ -40,15 +40,15 @@ func appendRow(p place, row record.ArtifactSeal) (Recorded, error) {
 	path := record.ArtifactLedgerPath(p.world)
 	was, err := p.world.FS.ReadFile(path)
 	if err != nil && !base.NothingThere(err) {
-		return Recorded{}, fault(CauseLedger, "the write ledger %s cannot be read, so no row was appended: %v", path, err)
+		return Recorded{}, fault(CauseLedger, "the write ledger %s cannot be read, so no row was appended: %v", base.ShownName(path), err)
 	}
 	if len(was) > 0 && was[len(was)-1] != '\n' {
 		if err := p.world.FS.Append(path, []byte("\n"), 0o644); err != nil {
-			return Recorded{}, fault(CauseLedger, "the last line of %s has no line end and none could be written: %v", path, err)
+			return Recorded{}, fault(CauseLedger, "the last line of %s has no line end and none could be written: %v", base.ShownName(path), err)
 		}
 	}
 	if err := record.ArtifactSealAppend(p.world, row); err != nil {
-		return Recorded{}, fault(CauseLedger, "the row could not be appended to %s: %v", record.ArtifactLedgerPath(p.world), err)
+		return Recorded{}, fault(CauseLedger, "the row could not be appended to %s: %v", base.ShownName(record.ArtifactLedgerPath(p.world)), err)
 	}
 	return Recorded{Status: RecordAppended}, nil
 }
@@ -70,13 +70,13 @@ func Record(w base.World, state, program, sha, file string) (Recorded, error) {
 	}
 	phys, named, err := physicalNamed(w, file)
 	if err != nil {
-		return Recorded{}, fault(CauseEnvironment, "%s cannot be placed: %v", file, err)
+		return Recorded{}, fault(CauseEnvironment, "%s cannot be placed: %v", base.ShownName(file), err)
 	}
 	// The row carries the names the file was asked for: under the stored ones it would replace a row that
 	// refuses the file.
 	rel, ok := under(named, p.named)
 	if !ok {
-		return notRecorded("%s is not under the state directory %s", file, state), nil
+		return notRecorded("%s is not under the state directory %s", base.ShownName(file), base.ShownName(state)), nil
 	}
 	_, have, _, err := hashFile(w, phys)
 	if err != nil {
@@ -101,14 +101,14 @@ func RecordReview(w base.World, state, program, sha string, loc ReviewPlace) (Re
 		return rec, err
 	}
 	if !SealedReview(loc.Rel) || loc.storedOnly {
-		return notRecorded("%s is %s under its worktree root, which is no review shard", loc.File, loc.Rel), nil
+		return notRecorded("%s is %s under its worktree root, which is no review shard", base.ShownName(loc.File), base.ShownName(loc.Rel)), nil
 	}
 	_, main, err := base.PhysicalPathAsked(w.FS, w.Cwd, loc.State)
 	if err != nil && !base.NothingThere(err) {
-		return Recorded{}, fault(CauseEnvironment, "the state directory %s of %s does not resolve: %v", loc.State, loc.File, err)
+		return Recorded{}, fault(CauseEnvironment, "the state directory %s of %s does not resolve: %v", base.ShownName(loc.State), base.ShownName(loc.File), err)
 	}
 	if err != nil || main != p.named {
-		return Recorded{}, fault(CauseUsage, "%s is a review shard whose ledger is under %s, not under %s; no row was recorded", loc.File, loc.State, state)
+		return Recorded{}, fault(CauseUsage, "%s is a review shard whose ledger is under %s, not under %s; no row was recorded", base.ShownName(loc.File), base.ShownName(loc.State), base.ShownName(state))
 	}
 	data, have, _, err := hashFile(w, loc.File)
 	if err != nil {
@@ -135,18 +135,18 @@ func RecordFor(w base.World, state, program, sha, file string, like record.Artif
 		return rec, err
 	}
 	if !strings.HasPrefix(like.Root, "/") {
-		return notRecorded("the row of %s names no tree by its whole path", file), nil
+		return notRecorded("the row of %s names no tree by its whole path", base.ShownName(file)), nil
 	}
 	phys, err := base.PhysicalPath(w.FS, w.Cwd, file)
 	if err != nil {
-		return Recorded{}, fault(CauseEnvironment, "%s cannot be placed: %v", file, err)
+		return Recorded{}, fault(CauseEnvironment, "%s cannot be placed: %v", base.ShownName(file), err)
 	}
 	opens, err := base.PhysicalPath(w.FS, w.Cwd, strings.TrimRight(like.Root, "/")+"/"+like.Path)
 	if err != nil {
-		return Recorded{}, fault(CauseEnvironment, "the file of the row of %s cannot be placed: %v", file, err)
+		return Recorded{}, fault(CauseEnvironment, "the file of the row of %s cannot be placed: %v", base.ShownName(file), err)
 	}
 	if opens != phys {
-		return notRecorded("the row given for %s is of another file, %s", file, opens), nil
+		return notRecorded("the row given for %s is of another file, %s", base.ShownName(file), base.ShownName(opens)), nil
 	}
 	_, have, _, err := hashFile(w, phys)
 	if err != nil {
@@ -180,7 +180,7 @@ func RecordTool(w base.World, state string, t ToolWrite) (rec Recorded, err erro
 	}
 	file := t.FilePath
 	if strings.HasSuffix(file, "/") {
-		return notRecorded("%s names a directory, and no tool writes one", t.FilePath), nil
+		return notRecorded("%s names a directory, and no tool writes one", base.ShownName(t.FilePath)), nil
 	}
 	if !strings.HasPrefix(file, "/") {
 		file = strings.TrimRight(p.rootAs, "/") + "/" + file // the project the state directory resolves into
@@ -193,23 +193,23 @@ func RecordTool(w base.World, state string, t ToolWrite) (rec Recorded, err erro
 	phys, named, perr := physicalNamed(w, file)
 	if perr != nil {
 		if errors.Is(perr, fs.ErrNotExist) {
-			return notRecorded("%s cannot be placed: %v", t.FilePath, perr), nil
+			return notRecorded("%s cannot be placed: %v", base.ShownName(t.FilePath), perr), nil
 		}
-		return Recorded{}, fault(CauseEnvironment, "%s cannot be placed, so no seal row was taken: %v", t.FilePath, perr)
+		return Recorded{}, fault(CauseEnvironment, "%s cannot be placed, so no seal row was taken: %v", base.ShownName(t.FilePath), perr)
 	}
 	if looksReview(phys) || looksReview(named) {
 		return recordToolReview(w, p, file, t)
 	}
 	rel, root, ok := normPath(named, p.name, p.named)
 	if !ok || !Sealed(rel[len(p.name)+1:]) {
-		return notRecorded("%s is not under seal", t.FilePath), nil
+		return notRecorded("%s is not under seal", base.ShownName(t.FilePath)), nil
 	}
 	_, have, _, err := hashFile(w, phys)
 	if err != nil {
 		return Recorded{}, err
 	}
 	if have == "" {
-		return notRecorded("%s is not a file that is there", phys), nil
+		return notRecorded("%s is not a file that is there", base.ShownName(phys)), nil
 	}
 	if _, own := under(named, p.named); own {
 		root = p.rootAs // the session's own state directory: the root Record gives and Check looks under

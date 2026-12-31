@@ -94,7 +94,9 @@ func RetroLand(w base.World, args []string) base.Result {
 		}
 	}
 	l.restore(w)
-	w.Stderr.Write(gitSaid)
+	if said := strings.TrimRight(string(gitSaid), "\n"); said != "" {
+		fmt.Fprintf(w.Stderr, "%s: git: %s\n", RetroLandVerb, base.ShownName(said))
+	}
 	if why == "" {
 		fmt.Fprintln(w.Stdout, "LAND: main at origin/main")
 		return retroAnswer(0, "landed")
@@ -103,7 +105,7 @@ func RetroLand(w base.World, args []string) base.Result {
 	if err != nil {
 		return fail(err)
 	}
-	fmt.Fprintf(w.Stdout, "LAND: HARD_BLOCK — not on main at origin/main; main is checked out in worktree: %s (%s)\n", base.ShownName(elsewhere), why)
+	fmt.Fprintf(w.Stdout, "LAND: HARD_BLOCK — not on main at origin/main; main is checked out in worktree: %s (%s)\n", base.ShownName(elsewhere), base.ShownName(why))
 	return retroAnswer(1, "not-on-main")
 }
 

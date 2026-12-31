@@ -296,7 +296,7 @@ func TestShcmdAdvTranscriptWrites(t *testing.T) {
 	if err := os.Symlink("loop", filepath.Join(x.w.Root, "loop")); err != nil {
 		t.Fatal(err)
 	}
-	for name, to := range map[string]string{"other.log": x.tr, "plain.log": "file"} {
+	for name, to := range map[string]string{"other.log": x.tr, "plain.log": "file", "a\nloop": "a\nloop"} {
 		if err := os.Symlink(to, filepath.Join(x.w.Root, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -314,6 +314,8 @@ func TestShcmdAdvTranscriptWrites(t *testing.T) {
 		// a name the system will not resolve is refused; one that is not there, or lies behind a plain file, is no transcript
 		{x.bash("rm loop/a.jsonl"), true},
 		{x.bash("echo a > loop"), false}, // a link that leads nowhere, by a name no transcript has
+		// the same with a line end in the name: the resolver quotes the name and its reason still ends the text
+		{x.call("Write", tAdvObj{"file_path": filepath.Join(x.w.Root, "a\nloop")}), false},
 		{x.bash("rm shut/in/a.jsonl"), true},
 		{x.bash("rm none/a.jsonl"), false},
 		{x.bash("rm file/a.jsonl"), false},

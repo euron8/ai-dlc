@@ -47,7 +47,6 @@ var startsUnmarked = []struct {
 		"internal/update/classify_diff_test.go":   1,
 	}},
 	{"git in a temporary repository", map[string]int{
-		"internal/base/root_lock_test.go":         1,
 		"internal/basetest/prepare.go":            1,
 		"internal/basetest/repo.go":               1,
 		"internal/checks/artpath_test.go":         1,

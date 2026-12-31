@@ -75,20 +75,42 @@ func TestPartitionReadsTheRoleFileOnce(t *testing.T) {
 	}
 }
 
+// askedTableText is the requirements file with its table, marked in the first half.
+func askedTableText(mark string) string {
+	text := "# P\n\n## One\n\ntext one\n\n## Two\n\n| a | b |\n|---|---|\n"
+	for i := range 900 {
+		if i == 450 {
+			mark = "x"
+		}
+		text += fmt.Sprintf("| row %d | %s |\n", i, strings.Repeat(mark, 60))
+	}
+	return text
+}
+
+// askedTableMade is the brief's base with the table committed on top of it.
+var askedTableMade = basetest.Prepare(func(m *basetest.Making) error {
+	if err := tBriefBase(m); err != nil {
+		return err
+	}
+	w := m.World
+	if err := w.FS.WriteFile(w.Root+"/specs/prd.md", []byte(askedTableText("x")), 0o644); err != nil {
+		return err
+	}
+	if err := joinSeatTestGit(w, 1001, "add", "specs/prd.md"); err != nil {
+		return err
+	}
+	return joinSeatTestGit(w, 1001, "commit", "-q", "-m", "table")
+}, basetest.Installed())
+
 // askedTableScene is the brief's subject with a table in its requirements file that is too long for one part and differs
 // from the base in its first half: which parts a cut table makes is what the base decides in the digests.
 func askedTableScene(t *testing.T) (b *tBriefSubject, write func(mark string)) {
 	t.Helper()
-	b = tBriefSubjectScene(t)
+	w, _, _ := askedTableMade.Copy(t)
+	// The scene's base is the commit below the one that holds the table.
+	b = tBriefSubjectOver(t, w, "HEAD~1")
 	write = func(mark string) {
-		text := "# P\n\n## One\n\ntext one\n\n## Two\n\n| a | b |\n|---|---|\n"
-		for i := range 900 {
-			if i == 450 {
-				mark = "x"
-			}
-			text += fmt.Sprintf("| row %d | %s |\n", i, strings.Repeat(mark, 60))
-		}
-		tWaitPut(t, b.w, "specs/prd.md", text)
+		tWaitPut(t, b.w, "specs/prd.md", askedTableText(mark))
 	}
 	git := func(args ...string) string {
 		o := b.w.Run(base.Cmd{Dir: b.w.Root, Argv: append([]string{"git"}, args...)})
@@ -97,9 +119,6 @@ func askedTableScene(t *testing.T) (b *tBriefSubject, write func(mark string)) {
 		}
 		return strings.TrimSuffix(string(o.Stdout), "\n")
 	}
-	write("x")
-	git("add", "specs/prd.md")
-	git("commit", "-q", "-m", "table")
 	man := record.PartSubjectManifest{Sprint: tBriefSprint, Trunk: "main", Base: git("rev-parse", "HEAD"),
 		Files: []record.PartSubjectFile{{Stem: "SPEC", Path: "specs/SPEC.md"}, {Stem: "prd", Path: "specs/prd.md"}}}
 	tWaitPut(t, b.w, b.manifest, string(record.PartSubjectManifestEncode(man)))

@@ -101,7 +101,7 @@ func pullReport(r *pullRun, d *Dist, pair pullPair, record bool) (ReportRegion, 
 	if err != nil {
 		return region, &pullRefused{What: "report-write", Exit: 2, Told: fmt.Sprintf("the report could not be written: %v", err)}
 	}
-	fmt.Fprintln(r.W.Stdout, "PULL run="+r.Dir)
+	fmt.Fprintln(r.W.Stdout, "PULL run="+base.ShownName(r.Dir))
 	for _, n := range region.Refused {
 		fmt.Fprintf(r.W.Stdout, "NOTE detector-refused %s its rows are not in the report\n", n)
 	}
@@ -159,7 +159,7 @@ func pullReportPut(r *pullRun, d *Dist, pair pullPair, region string) error {
 	if err := fresh(" — " + now); err != nil {
 		return err
 	}
-	fmt.Fprintf(r.W.Stdout, "NOTE report-restarted %s -> %s: the report's prose described another pull; it was set aside at %s\n", from, now, aside)
+	fmt.Fprintf(r.W.Stdout, "NOTE report-restarted %s -> %s: the report's prose described another pull; it was set aside at %s\n", from, now, base.ShownName(aside))
 	if err := pullRestartedAdd(r, pair.theirs, ApplyRow{Kind: ApplyNote, Code: pullRestartedCode, Subject: "ai-dlc-pull/" + r.Name + "/report.previous.md", Detail: from + " -> " + now}); err != nil {
 		fmt.Fprintf(r.W.Stderr, "pull: the pull request will not say that the report was restarted: %v\n", err)
 	}
@@ -178,7 +178,7 @@ func pullRestartedAdd(r *pullRun, theirs string, row ApplyRow) error {
 	if there {
 		have, err := pullRestartedParse(text)
 		if err != nil {
-			return fmt.Errorf("%s: %w", at, err)
+			return fmt.Errorf("%s: %w", base.ShownName(at), err)
 		}
 		if have.Theirs == theirs && !have.Delivered {
 			rec = have

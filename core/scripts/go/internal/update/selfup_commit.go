@@ -35,10 +35,10 @@ func selfupGit(run selfupRun, c base.Cmd, args ...string) (string, error) {
 	c.Argv = append([]string{"git"}, args...)
 	out := run(c)
 	if out.Err != nil {
-		return "", fmt.Errorf("git %s: %w", args[0], out.Err)
+		return "", fmt.Errorf("git %s: %w", args[0], shownErr(out.Err))
 	}
 	if out.Exit != 0 {
-		return "", fmt.Errorf("git %s: exit %d: %s", args[0], out.Exit, base.TrimSpaceC(string(out.Stderr)))
+		return "", fmt.Errorf("git %s: exit %d: %s", args[0], out.Exit, base.ShownName(base.TrimSpaceC(string(out.Stderr))))
 	}
 	return string(out.Stdout), nil
 }
@@ -118,13 +118,13 @@ func selfupSigned(run selfupRun) (bool, error) {
 	out := run(base.Cmd{Argv: []string{"git", "config", "--type=bool", "--get", "commit.gpgSign"}})
 	switch got := strings.TrimSuffix(string(out.Stdout), "\n"); {
 	case out.Err != nil:
-		return false, fmt.Errorf("git config: %w", out.Err)
+		return false, fmt.Errorf("git config: %w", shownErr(out.Err))
 	case out.Exit == 1 && got == "":
 		return false, nil
 	case out.Exit == 0 && (got == "true" || got == "false"):
 		return got == "true", nil
 	}
-	return false, fmt.Errorf("git config: exit %d: commit.gpgSign cannot be read: %s", out.Exit, base.TrimSpaceC(string(out.Stderr)))
+	return false, fmt.Errorf("git config: exit %d: commit.gpgSign cannot be read: %s", out.Exit, base.ShownName(base.TrimSpaceC(string(out.Stderr))))
 }
 
 // selfupHead is the branch the project is on; an error on a detached head.
@@ -148,7 +148,7 @@ func selfupHead(run selfupRun) (string, error) {
 func selfupSwitch(run selfupRun, branch string) (moved bool, words string, err error) {
 	out := run(base.Cmd{Argv: []string{"git", "checkout", "-q", "--no-overwrite-ignore", branch, "--"}})
 	if out.Err != nil {
-		return false, "", fmt.Errorf("git checkout: %w", out.Err)
+		return false, "", fmt.Errorf("git checkout: %w", shownErr(out.Err))
 	}
 	now, err := selfupHead(run)
 	if err != nil {

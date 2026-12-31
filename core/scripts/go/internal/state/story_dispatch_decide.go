@@ -102,7 +102,7 @@ func storyDispatchDiffers(has map[string]string, at storyDispatchPlace) string {
 		{Key: storyDispatchDeliverableKey, Value: at.Deliverable},
 	} {
 		if v, ok := has[l.Key]; ok && v != l.Value {
-			return fmt.Sprintf("the record names `%s: %s`, and this dispatch would work at %s", l.Key, base.ShownName(v), l.Value)
+			return fmt.Sprintf("the record names `%s: %s`, and this dispatch would work at %s", l.Key, base.ShownName(v), base.ShownName(l.Value))
 		}
 	}
 	return ""
@@ -125,7 +125,7 @@ func storyDispatchUnchecked(at storyDispatchPlace, recordPath string, st storyDi
 			out = append(out, what+": "+base.ShownName(err.Error()))
 		}
 	}
-	add(st.WorktreeErr, "whether the worktree "+at.Worktree+" was made")
+	add(st.WorktreeErr, "whether the worktree "+base.ShownName(at.Worktree)+" was made")
 	add(st.BranchErr, "whether the branch "+at.Branch+" was made")
 	add(st.HasErr, "whether "+base.ShownName(recordPath)+" holds the dispatch commit, the worktree line and the deliverable line")
 	add(st.RowErr, "whether the snapshot holds the row of this dispatch")
@@ -144,27 +144,27 @@ func storyDispatchOwed(call storyDispatchCall, at storyDispatchPlace, recordPath
 		return []string{"the whole dispatch: " + base.Command(StoryDispatchVerb, base.ShellWord(call.Name), "<base>") + clear}
 	}
 	if _, ok := st.Has[storyDispatchShaKey]; !ok && st.HasErr == nil {
-		out = append(out, fmt.Sprintf("the dispatch commit: %s <the commit %s was cut from> (<base> names %s now)", base.Command(round.MergeRecordDispatchVerb, base.ShellWord(call.Name)), at.Worktree, sha))
+		out = append(out, fmt.Sprintf("the dispatch commit: %s <the commit %s was cut from> (<base> names %s now)", base.Command(round.MergeRecordDispatchVerb, base.ShellWord(call.Name)), base.ShownName(at.Worktree), sha))
 	}
 	for _, l := range []record.MergeLeadLine{
 		{Key: storyDispatchWorktreeKey, Value: at.Worktree},
 		{Key: storyDispatchDeliverableKey, Value: at.Deliverable},
 	} {
 		if _, ok := st.Has[l.Key]; !ok && st.HasErr == nil {
-			out = append(out, fmt.Sprintf("the line `%s: %s` at the end of %s", l.Key, l.Value, base.ShownName(recordPath)))
+			out = append(out, fmt.Sprintf("the line `%s: %s` at the end of %s", l.Key, base.ShownName(l.Value), base.ShownName(recordPath)))
 		}
 	}
 	if !st.Row && st.RowErr == nil {
 		out = append(out, fmt.Sprintf("the snapshot row: %s", base.Command(StoryTransitionVerb, base.ShellWord(call.Name), storyDispatchFrom, storyDispatchTo, base.ShellWord(call.Teammate), "--no-seam")))
 	}
-	return append(out, "the brief to the teammate, its first line `"+StoryDispatchDeliverable+at.Deliverable+"`")
+	return append(out, "the brief to the teammate, its first line `"+base.ShownName(StoryDispatchDeliverable+at.Deliverable)+"`")
 }
 
 // storyDispatchStands names what a dispatch left behind.
 func storyDispatchStands(at storyDispatchPlace, recordPath string, st storyDispatchState) string {
 	var out []string
 	if st.Worktree {
-		out = append(out, "the worktree "+at.Worktree)
+		out = append(out, "the worktree "+base.ShownName(at.Worktree))
 	}
 	if st.Branch {
 		out = append(out, "the branch "+at.Branch)

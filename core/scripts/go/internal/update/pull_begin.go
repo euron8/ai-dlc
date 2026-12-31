@@ -44,8 +44,8 @@ func pullLock(w base.World, gitDir string) error {
 	pid, isPid := pullPidParse(text)
 	if readErr == nil && isPid {
 		if _, alive := w.Alive(pid); alive {
-			return &pullRefused{What: fmt.Sprintf("apply-running pid=%d lock=%s", pid, dir), Exit: 1,
-				Told: fmt.Sprintf("another step of a pull (pid %d) holds the lock %s and is still running. Wait for it to exit, then run this command again; do not start a second one. Nothing was written.", pid, dir)}
+			return &pullRefused{What: fmt.Sprintf("apply-running pid=%d lock=%s", pid, base.ShownName(dir)), Exit: 1,
+				Told: fmt.Sprintf("another step of a pull (pid %d) holds the lock %s and is still running. Wait for it to exit, then run this command again; do not start a second one. Nothing was written.", pid, base.ShownName(dir))}
 		}
 	}
 	return &pullRefused{What: "driver-lock", Exit: 2, Told: fmt.Sprintf("the pull's lock could not be taken: %v", err)}

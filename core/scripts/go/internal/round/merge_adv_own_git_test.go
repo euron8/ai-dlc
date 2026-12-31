@@ -117,7 +117,7 @@ func TestMergeAdvInheritedGitDirSecondPass(t *testing.T) {
 func TestMergeMapOfASubjectInASecondWorktree(t *testing.T) {
 	tree := filepath.Join(t.TempDir(), "dev")
 	w, ctl := mergeMadeOf(map[string]string{"a": "a\n"}, nil, true).copy(t, tree, []basetest.WhyChange{basetest.OnlyThisTest})
-	s := mergeAdvMainTestOver(t, w, ctl, mergeAdvDeriveSubject, "1", 2)
+	s := mergeAdvMainTestOver(t, w, ctl, mergeAdvDeriveSubject, "1", 2, "")
 	s.save()
 	convTestGit(t, w, w.Root, "2026-01-01T00:00:00Z", "add", "-A", "-f")
 	convTestGit(t, w, w.Root, "2026-01-01T00:00:00Z", "commit", "-q", "-m", "all")

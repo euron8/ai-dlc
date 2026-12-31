@@ -55,7 +55,7 @@ func pullRecord(w base.World, args []string, artifacts pullArtifacts) base.Resul
 		return pullRefuse(w, "record-read", 2, err)
 	}
 	if g.StateWhy != nil {
-		fmt.Fprintf(w.Stderr, "pull: the pipeline's own files cannot be told from the project's (%v), so a file edited since the pull's last step is named only when the pull wrote it\n", g.StateWhy)
+		fmt.Fprintf(w.Stderr, "pull: the pipeline's own files cannot be told from the project's (%v), so a file edited since the pull's last step is named only when the pull wrote it\n", shownErr(g.StateWhy))
 	}
 	command := []string{pair.from, pair.theirs, "--"}
 	left := 0

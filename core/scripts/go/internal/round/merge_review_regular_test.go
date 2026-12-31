@@ -33,7 +33,7 @@ var mergeReviewTestIrregular = []string{mergeReviewKindDir, mergeReviewKindLink,
 // Must-not 21, 27, 42: what the frozen sha holds in a file's place must be a regular file.
 func TestMergeReviewAtIrregular(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.BetweenRuns)
 	r := mergeReviewTestTree{t, w}
 	role := mergeReviewPlaces(mergeReviewRoleDir + "qa.md")[0]
 	wait := mergeReviewPlaces(mergeReviewWaitFile)[0]
@@ -140,7 +140,7 @@ func TestMergeReviewWholeToken(t *testing.T) {
 // Must-not 41: the paths are those of the commit itself, whatever a replace ref names for it.
 func TestMergeReviewTrackedReplaceRef(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	r := mergeReviewTestTree{t, w}
 	at := r.commit(map[string]string{"a/real.go": "1"})
 	other := r.commit(map[string]string{"a/other.go": "1"})

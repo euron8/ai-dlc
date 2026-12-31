@@ -442,6 +442,16 @@ type convElicTestScene struct {
 
 func convElicTestNew(t *testing.T, stories int, opts ...basetest.Option) convElicTestScene {
 	w, _ := basetest.World(t, opts...)
+	return convElicTestOver(t, w, stories)
+}
+
+// convElicTestNewToChange is convElicTestNew for a test that then commits to the project.
+func convElicTestNewToChange(t *testing.T, why basetest.WhyChange, stories int, opts ...basetest.Option) convElicTestScene {
+	w, _ := basetest.WorldToChange(t, why, opts...)
+	return convElicTestOver(t, w, stories)
+}
+
+func convElicTestOver(t *testing.T, w base.World, stories int) convElicTestScene {
 	schema, _ := base.InLayout(w.Layout, "core/schemas/sprint-status.json")
 	convTestPut(t, w, schema, mergeReviewBindTestSchema(t))
 	s := convElicTestScene{t, w, record.OutputName + "/planning-artifacts/s9/"}

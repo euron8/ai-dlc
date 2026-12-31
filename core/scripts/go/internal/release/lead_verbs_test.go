@@ -260,9 +260,8 @@ func TestLeadStampRefusals(t *testing.T) {
 // What an ended or killed stamp left is cleared by the next one of its name, and only that.
 func TestLeadStampAfterAStoppedOne(t *testing.T) {
 	t.Parallel()
-	l := newLeadLab(t)
+	l := newLeadLabLinked(t, labStampTree) // the worktree that a stopped stamp left, at the desk's base
 	good := l.member("First", "one text", "more", nil)
-	l.git("worktree", "add", "-q", "--detach", l.home+"/r/tree", l.base)
 	put(t, base.World{Root: l.home}, "r/tree/left", "x\n")
 	put(t, base.World{Root: l.home}, "r/precheck.rc", "0\n")
 	put(t, base.World{Root: l.home}, "r/push.rc", "0\n")

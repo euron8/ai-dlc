@@ -50,7 +50,7 @@ func applyDeriveLogOf(w base.World, ask applyDeriveAsk) (string, error) {
 	at.Root = ask.Root
 	text, err := record.OwedText(at, record.OwedPath(at))
 	if err != nil && !errors.Is(err, record.ErrOwedAbsent) {
-		return "", fmt.Errorf("the name of this pull's reconcile log is not known: %w", err)
+		return "", fmt.Errorf("the name of this pull's reconcile log is not known: %w", shownErr(err))
 	}
 	if name := applyDeriveLog(record.OwedParseLoose(text), ask.Base+".."+ask.Theirs); name != "" {
 		return name, nil

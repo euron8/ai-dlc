@@ -55,11 +55,18 @@ func (r *lifeRig) signal(after int) {
 	}
 }
 
-// still keeps git's answers for the rest of the test: for rows that change nothing git is asked about. A question is all that git is
-// given, and a git that fails is asked again.
+// still keeps the answers of git's reads, lifeKept and a bare `remote`, for rows that write no file git is asked about. Any other git command
+// clears all that is kept; a command that is not git runs each time, and a git that fails is asked again.
 func (r *lifeRig) still() *lifeRig {
 	run, said := r.w.Run, map[string]base.Out{}
 	r.w.Run = func(c base.Cmd) base.Out {
+		if len(c.Argv) == 0 || c.Argv[0] != "git" {
+			return run(c)
+		}
+		if sub := gitSub(c.Argv); !slices.Contains(lifeKept, sub[0]) && !slices.Equal(sub, []string{"remote"}) {
+			clear(said)
+			return run(c)
+		}
 		key := fmt.Sprintf("%q %q %q %q %q", c.Dir, c.Argv, c.Env, c.Unset, c.Stdin)
 		out, ok := said[key]
 		if !ok {
@@ -70,6 +77,32 @@ func (r *lifeRig) still() *lifeRig {
 		return out
 	}
 	return r
+}
+
+var lifeKept = []string{"rev-parse", "rev-list", "status"}
+
+// gitSub is a git command line from its subcommand on, past git's own options: one empty word when it has none.
+func gitSub(argv []string) []string {
+	for i := 1; i < len(argv); i++ {
+		switch a := argv[i]; {
+		case a == "-C" || a == "-c" || a == "--git-dir" || a == "--work-tree" || a == "--namespace" || a == "--config-env":
+			i++
+		case !strings.HasPrefix(a, "-"):
+			return argv[i:]
+		}
+	}
+	return []string{""}
+}
+
+func TestLifeStillClears(t *testing.T) {
+	r := newLifeHandoffToChange(t, basetest.BetweenRuns).still()
+	head := func() string { return r.git("rev-parse", "HEAD") }
+	was := head()
+	r.git("commit", "-q", "--allow-empty", "-m", "moved")
+	now := strings.TrimSpace(string(base.Git(r.w, r.w.Root, "--no-optional-locks", "rev-parse", "HEAD").Stdout))
+	if got := head(); got != now || got == was {
+		t.Errorf("HEAD after a commit: %q, want %q, not %q", got, now, was)
+	}
 }
 
 // row0 is a handoff with every step done, in the same world.

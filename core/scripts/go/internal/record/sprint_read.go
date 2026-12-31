@@ -59,11 +59,11 @@ func SprintLoadSchema(w base.World) (*SprintSchema, error) {
 	p := w.Root + "/" + rel
 	data, err := w.FS.ReadFile(p)
 	if err != nil {
-		return nil, sprintBroken("cannot read the schema %s (the one statement of this file's grammar; nothing here guesses it): %v", p, err)
+		return nil, sprintBroken("cannot read the schema %s (the one statement of this file's grammar; nothing here guesses it): %v", base.ShownName(p), err)
 	}
 	s, err := sprintParseSchema(data)
 	if err != nil {
-		return nil, sprintBroken("%s: %v", p, err)
+		return nil, sprintBroken("%s: %v", base.ShownName(p), err)
 	}
 	return s, nil
 }
@@ -77,7 +77,7 @@ func SprintTree(w base.World, rootFlag string) (string, error) {
 	if rootFlag != "" {
 		tree, err := base.PhysicalNew(w.FS, w.Cwd, rootFlag)
 		if err != nil {
-			return "", sprintBroken("--root %s does not resolve: %v", rootFlag, err)
+			return "", sprintBroken("--root %s does not resolve: %v", base.ShownName(rootFlag), err)
 		}
 		return tree, nil
 	}
@@ -94,7 +94,7 @@ func SprintTree(w base.World, rootFlag string) (string, error) {
 		if _, err := w.FS.Lstat(d + "/.git"); err == nil {
 			st.HasGit = true
 		} else if !base.NothingThere(err) {
-			return "", sprintBroken("cannot look at %s: %v", d+"/.git", err)
+			return "", sprintBroken("cannot look at %s: %v", base.ShownName(d+"/.git"), err)
 		}
 		steps = append(steps, st)
 		if st.HasView || st.HasGit {
@@ -112,7 +112,7 @@ func sprintIsFile(w base.World, p string) (bool, error) {
 		if base.NothingThere(err) {
 			return false, nil
 		}
-		return false, sprintBroken("cannot look at %s: %v", p, err)
+		return false, sprintBroken("cannot look at %s: %v", base.ShownName(p), err)
 	}
 	return !st.IsDir, nil
 }
@@ -138,22 +138,22 @@ func sprintLook(w base.World, p string) (sprintSeen, error) {
 		if errors.Is(err, fs.ErrNotExist) || sprintUnderAFile(w, p) {
 			return s, nil
 		}
-		return s, sprintBroken("cannot look at %s: %v", p, err)
+		return s, sprintBroken("cannot look at %s: %v", base.ShownName(p), err)
 	}
 	st, err := w.FS.Stat(p)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return s, sprintBroken("cannot look at %s: %v", p, err)
+		return s, sprintBroken("cannot look at %s: %v", base.ShownName(p), err)
 	}
 	if err != nil || st.IsDir {
 		s.Kind = sprintOther // a directory, or a link that leads nowhere
 		return s, nil
 	}
 	if !st.IsRegular {
-		return s, sprintBroken("cannot read %s: it is no plain file", p)
+		return s, sprintBroken("cannot read %s: it is no plain file", base.ShownName(p))
 	}
 	data, err := w.FS.ReadFile(p)
 	if err != nil {
-		return s, sprintBroken("cannot read %s: %v", p, err)
+		return s, sprintBroken("cannot read %s: %v", base.ShownName(p), err)
 	}
 	s.Kind, s.Data = sprintIsAFile, data
 	return s, nil
@@ -229,7 +229,7 @@ func sprintAliased(w base.World, paths []string) string {
 			t = stored // a link may ask for a file by another name than its stored one
 		}
 		if q, ok := at[t]; ok {
-			return fmt.Sprintf("%s and %s are one file on disk (a link between them). This verb writes each as a file of its own and does not write through such a link; NOTHING was written. Remedy: replace the link with a file or a directory of its own, then re-run.", q, p)
+			return fmt.Sprintf("%s and %s are one file on disk (a link between them). This verb writes each as a file of its own and does not write through such a link; NOTHING was written. Remedy: replace the link with a file or a directory of its own, then re-run.", base.ShownName(q), base.ShownName(p))
 		}
 		at[t] = p
 	}
@@ -254,7 +254,7 @@ func sprintUnchanged(w base.World, seen []sprintSeen) error {
 			return err
 		}
 		if now.Kind != was.Kind || !bytes.Equal(now.Data, was.Data) {
-			return sprintBroken("%s changed while this ran; nothing was written. Re-run.", was.Path)
+			return sprintBroken("%s changed while this ran; nothing was written. Re-run.", base.ShownName(was.Path))
 		}
 	}
 	return nil
@@ -272,7 +272,7 @@ func sprintStill(w base.World, seen []sprintSeen, p string) error {
 			return err
 		}
 		if now.Kind != was.Kind || !bytes.Equal(now.Data, was.Data) {
-			return sprintBroken("%s changed while this ran; it was not written. Re-run.", p)
+			return sprintBroken("%s changed while this ran; it was not written. Re-run.", base.ShownName(p))
 		}
 	}
 	return nil
@@ -283,22 +283,22 @@ func sprintStill(w base.World, seen []sprintSeen, p string) error {
 // mode.
 func sprintWrite(w base.World, p string, data []byte, what string) error {
 	if err := w.FS.Mkdir(path.Dir(p), 0o755); err != nil {
-		return sprintBroken("%s: cannot make the directory of %s: %v", what, p, err)
+		return sprintBroken("%s: cannot make the directory of %s: %v", what, base.ShownName(p), err)
 	}
 	target, err := base.PhysicalPath(w.FS, w.Cwd, p)
 	if err != nil {
-		return sprintBroken("%s: cannot resolve %s: %v", what, p, err)
+		return sprintBroken("%s: cannot resolve %s: %v", what, base.ShownName(p), err)
 	}
 	mode := uint32(0o644)
 	if st, err := w.FS.Stat(target); err == nil {
 		mode = st.Mode
 	}
 	if err := w.FS.WriteFile(target, data, mode); err != nil {
-		return sprintBroken("%s: cannot write %s: %v", what, p, err)
+		return sprintBroken("%s: cannot write %s: %v", what, base.ShownName(p), err)
 	}
 	back, err := w.FS.ReadFile(target)
 	if err != nil || !bytes.Equal(back, data) {
-		return sprintBroken("%s: %s does not read back as written (wrote %d bytes, read %d)", what, p, len(data), len(back))
+		return sprintBroken("%s: %s does not read back as written (wrote %d bytes, read %d)", what, base.ShownName(p), len(data), len(back))
 	}
 	return nil
 }
@@ -449,7 +449,7 @@ func sprintResolveOn(w base.World, s *SprintSchema, tree, view string, e SprintE
 		func(dir string) []string {
 			names, lerr := w.FS.ReadDir(sprintUnder(tree, dir))
 			if lerr != nil && !base.NothingThere(lerr) && err == nil {
-				err = sprintBroken("the story files in %s cannot be listed: %v", sprintUnder(tree, dir), lerr)
+				err = sprintBroken("the story files in %s cannot be listed: %v", base.ShownName(sprintUnder(tree, dir)), lerr)
 			}
 			return names
 		})
@@ -463,7 +463,7 @@ func sprintResolveOn(w base.World, s *SprintSchema, tree, view string, e SprintE
 func sprintReadText(w base.World, p string) (string, error) {
 	data, err := base.ReadPlain(w.FS, p)
 	if err != nil {
-		return "", sprintBroken("cannot read %s: %v", p, err)
+		return "", sprintBroken("cannot read %s: %v", base.ShownName(p), err)
 	}
 	return string(data), nil
 }

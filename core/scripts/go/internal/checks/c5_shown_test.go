@@ -75,11 +75,14 @@ func TestBudgetAndHeldRulesQuoteAnOddName(t *testing.T) {
 	})
 }
 
+// oddName holds a line end and an escape character.
+const oddName = "a\nPASS  planted\x1b[2J"
+
 // oddRoot moves a project to a directory whose name holds a line end and an escape character, and
 // gives the World that stands in it.
 func oddRoot(t *testing.T, w base.World) base.World {
 	t.Helper()
-	to := filepath.Join(filepath.Dir(w.Root), "a\nPASS  planted\x1b[2J")
+	to := filepath.Join(filepath.Dir(w.Root), oddName)
 	if err := os.Rename(w.Root, to); err != nil {
 		t.Fatal(err)
 	}
@@ -168,9 +171,13 @@ func TestBudgetAndHeldRulesUnderAnOddRoot(t *testing.T) {
 		hold(t, c, 2, "is not a plain file", ask)
 	})
 	t.Run("held", func(t *testing.T) {
-		h := newHeld(t)
-		h.w = oddRoot(t, h.w)
-		x := heldTreeIn(h)
+		at, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The odd name is the copy's own: a rename would break the worktree's links.
+		x := heldToChange(t, heldOne, basetest.OtherChange("the held story's branch, which this test then commits in"),
+			basetest.At(basetest.Project, filepath.Join(at, oddName)))
 		x.commit(x.tree, "code", "x")
 		ask := func() base.Result { return HeldStories(x.w, nil) }
 		lead := func(dispatch, rel string) string {

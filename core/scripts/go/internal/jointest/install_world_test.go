@@ -107,6 +107,9 @@ func installEnv(t *testing.T, home, cache string) []string {
 // started fails the test.
 func installRun(t *testing.T, env []string, dir string, argv ...string) (string, int) {
 	t.Helper()
+	if refusal := basetest.MakeRefusal(argv); refusal != "" {
+		t.Fatal(refusal)
+	}
 	c := exec.Command(argv[0], argv[1:]...)
 	c.Dir, c.Env = dir, env
 	out := newCapture(t)

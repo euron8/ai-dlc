@@ -14,7 +14,7 @@ import (
 func TestPullMergeStep(t *testing.T) {
 	basetest.Beside(t)
 	const core = "core/skills/ai-dlc/"
-	w, c, refs := classifyPair(t, classifyFiles{core + "steps/a.md": applyMergeCore[0], core + "s.md": "## Rule\n\nREAD AND FOLLOW `rule-bodies/rule-7.md`\n"},
+	w, c, refs := classifyPairToChange(t, basetest.BetweenRuns, classifyFiles{core + "steps/a.md": applyMergeCore[0], core + "s.md": "## Rule\n\nREAD AND FOLLOW `rule-bodies/rule-7.md`\n"},
 		classifyFiles{core + "steps/a.md": applyMergeCore[1]}, classifyFiles{"mine.md": "head\n", "pulled.md": "head\n", ".claude/x": ""})
 	from, err := refs.Dist.Commit(refs.Base)
 	must(t, err)

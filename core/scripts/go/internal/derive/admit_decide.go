@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
 )
 
@@ -313,6 +314,7 @@ func walkSegment(seg string, argv []string, all bool, sameRepo func(dir string) 
 
 // segRefusal is the sentence for a segment's refusal.
 func segRefusal(kind, why string) string {
+	why = base.ShownName(why) // a word of the command, which can name a file
 	switch kind {
 	case kindBad:
 		return "'" + why + "' is not on the read-only allowlist (" + strings.Join(allowedCmds, " ") + ")"

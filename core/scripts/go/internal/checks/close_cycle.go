@@ -151,7 +151,7 @@ func closeCycleGitBroken(w base.World, what string, o base.Out) base.Result {
 	if o.Err != nil {
 		why = o.Err.Error()
 	}
-	return base.Refuse(w, "%s: git could not %s: %s", CloseCycleCommitsVerb, what, why)
+	return base.Refuse(w, "%s: git could not %s: %s", CloseCycleCommitsVerb, what, base.ShownName(why))
 }
 
 func closeCycleEnd(w base.World, a closeCycleAnswer) base.Result {

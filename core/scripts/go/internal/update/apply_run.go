@@ -143,7 +143,7 @@ func (a *applyPull) goBefore(stamp Stamp, files map[string]DistFile) (conflict b
 	case IncomingEdited:
 		done, err := a.goStep(applyGoCheck(a.w, d, p, stamp, theirs))
 		if err == nil && done {
-			err = fmt.Errorf("whether %s was edited is not agreed: %s", applyGoTreeRel, strings.Join(v.Paths, " "))
+			err = fmt.Errorf("whether %s was edited is not agreed: %s", applyGoTreeRel, applyShownList(v.Paths))
 		}
 		return true, err
 	case IncomingAbsent:
@@ -252,7 +252,7 @@ func (a *applyPull) after(in Incoming) error {
 		"--dist", a.refs.Dist.Dir(), "--base", a.refs.Base, "--theirs", a.refs.Theirs)...))
 	a.refs.Proj.moved()
 	if out.Err != nil {
-		return fmt.Errorf("the incoming release's %s did not run: %w", ApplyAfterVerb, out.Err)
+		return fmt.Errorf("the incoming release's %s did not run: %w", ApplyAfterVerb, shownErr(out.Err))
 	}
 	rows, err := applyAfterParse(out.Stdout)
 	if err != nil {
@@ -304,4 +304,13 @@ func (a *applyPull) classifyCheck() (ApplyReport, error) {
 	}
 	a.rep.Outcome = ApplyClear
 	return a.rep, nil
+}
+
+// applyShownList is the names as a message lists them, each on the message's own line.
+func applyShownList(names []string) string {
+	shown := make([]string, len(names))
+	for i, n := range names {
+		shown[i] = base.ShownName(n)
+	}
+	return strings.Join(shown, " ")
 }

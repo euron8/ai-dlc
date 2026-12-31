@@ -92,57 +92,6 @@ func TestLayoutOf(t *testing.T) {
 	}
 }
 
-// The real World, in a real second worktree and under the override: the entry directory resolves the
-// worktree it is in, not the main checkout, and the override beats it.
-func TestRealWorldRoot(t *testing.T) {
-	main, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	git := func(dir string, args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"}, args...)...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
-	git(main, "init", "-q")
-	os.MkdirAll(filepath.Join(main, "core/skills/ai-dlc"), 0o755)
-	os.MkdirAll(filepath.Join(main, "core/scripts/go"), 0o755)
-	os.WriteFile(filepath.Join(main, "core/skills/ai-dlc/x"), nil, 0o644)
-	os.WriteFile(filepath.Join(main, "core/scripts/go/x"), nil, 0o644)
-	git(main, "add", "-A")
-	git(main, "commit", "-q", "-m", "seed")
-	second := filepath.Join(filepath.Dir(main), filepath.Base(main)+"-second")
-	git(main, "worktree", "add", "-q", "--detach", second)
-	t.Cleanup(func() { os.RemoveAll(second) })
-	elsewhere := t.TempDir()
-
-	for _, c := range []struct {
-		label          string
-		override, entr string
-		wantRoot       string
-		wantLayout     Layout
-	}{
-		{"from the second worktree's entry directory", "", filepath.Join(second, "core/scripts/go"), second, Distribution},
-		{"from the main checkout's entry directory", "", filepath.Join(main, "core/scripts/go"), main, Distribution},
-		{"the override beats the entry directory", elsewhere, filepath.Join(main, "core/scripts/go"), filepath.Clean(elsewhere), Installed},
-	} {
-		t.Setenv("AI_DLC_PROJECT_ROOT", c.override)
-		t.Setenv("AI_DLC_ENTRY_DIR", c.entr)
-		t.Setenv("CLAUDE_PROJECT_DIR", "")
-		w := RealWorld()
-		if w.Root != c.wantRoot || w.Layout != c.wantLayout {
-			t.Errorf("%s: root %q layout %v, want %q %v", c.label, w.Root, w.Layout, c.wantRoot, c.wantLayout)
-		}
-		if w.Cwd == "" || w.Pid != os.Getpid() || w.FS == nil || w.Run == nil || w.Lock == nil {
-			t.Errorf("%s: the real World is not whole: %+v", c.label, w)
-		}
-	}
-}
-
 func TestOSAlive(t *testing.T) {
 	started, ok := OSAlive(os.Getpid())
 	if !ok || started.IsZero() || time.Since(started) < 0 || time.Since(started) > 24*time.Hour {

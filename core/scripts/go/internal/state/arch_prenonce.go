@@ -206,7 +206,7 @@ func archArm(w base.World, say func(arm, verdict, rest string), arm string, rule
 		if len(said) > 0 {
 			why = fmt.Errorf("it could not be evaluated: %s", base.TrimSpaceC(said[0])) // whole: it names the file
 		}
-		say(arm, "PENDING", why.Error())
+		say(arm, "PENDING", base.ShownName(why.Error()))
 		return true
 	}
 	return false

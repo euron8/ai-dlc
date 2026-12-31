@@ -26,7 +26,7 @@ func (f applyFailFS) WriteFile(at string, data []byte, mode uint32) error {
 
 func TestApplyWrite(t *testing.T) {
 	basetest.Beside(t)
-	w, _, r := classifyPair(t, classifyFiles{"core/a": "a1\n", "core/old": "old\n"}, classifyFiles{"core/a": "a2\n", "core/t": "made\n"},
+	w, _, r := classifyPairToChange(t, basetest.OnlyThisTest, classifyFiles{"core/a": "a1\n", "core/old": "old\n"}, classifyFiles{"core/a": "a2\n", "core/t": "made\n"},
 		classifyFiles{"d/a": "a1\n", "d/old": "old\n", "d/kept": "kept\n", "d/new": "new\n"})
 	git(t, w, w.Root, "add", "d/old", "d/kept")
 	git(t, w, w.Root, "commit", "-q", "-m", "project")

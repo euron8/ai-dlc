@@ -696,14 +696,14 @@ func (c *classifyDiffer) write(owed []record.OwedRow) error {
 	}
 	unlock, err := c.w.Lock(base.LockSpec{Dir: dir + "/ai-dlc-pull/owed.lock", Wait: classifyOwedWait})
 	if err != nil {
-		return refuse("the record of owed derivations is held by another run: %v", err)
+		return refuse("the record of owed derivations is held by another run: %v", shownErr(err))
 	}
 	defer unlock()
 	at := record.OwedPath(c.w)
 	have, err := record.OwedText(c.w, at)
 	absent := errors.Is(err, record.ErrOwedAbsent)
 	if err != nil && !absent {
-		return refuse("%v", err)
+		return refuse("%v", shownErr(err))
 	}
 	text, already := classifyOwedNew(have, owed, c.fullRange)
 	if c.unasked != nil {

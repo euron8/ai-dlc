@@ -35,7 +35,7 @@ func SyncArtifactPaths(w base.World, args []string) base.Result {
 	}
 	w, err := base.OwnGitWorld(w, w.Root)
 	if err != nil {
-		return base.Refuse(w, "%s: %v; nothing was moved", SyncArtifactPathsVerb, err)
+		return base.Refuse(w, "%s: %v; nothing was moved", SyncArtifactPathsVerb, base.ShownName(err.Error()))
 	}
 	in := base.Git(w, w.Root, "rev-parse", "--is-inside-work-tree", "--show-prefix")
 	prefix, ok := syncPathsPrefix(in.Stdout)
@@ -44,7 +44,7 @@ func SyncArtifactPaths(w base.World, args []string) base.Result {
 	}
 	r, grammar, err := SyncPathsDeclared(w, a.Grammar)
 	if err != nil {
-		return base.Refuse(w, "%s: %v", SyncArtifactPathsVerb, err)
+		return base.Refuse(w, "%s: %v", SyncArtifactPathsVerb, base.ShownName(err.Error()))
 	}
 	if a.Apply {
 		st := base.Git(w, w.Root, "status", "--porcelain")
@@ -62,7 +62,7 @@ func SyncArtifactPaths(w base.World, args []string) base.Result {
 
 	p, err := syncPathsMakePlan(w, r, syncPathsRecords(ls.Stdout))
 	if err != nil {
-		return base.Refuse(w, "%s: %v", SyncArtifactPathsVerb, err)
+		return base.Refuse(w, "%s: %v", SyncArtifactPathsVerb, base.ShownName(err.Error()))
 	}
 	res := base.Result{Findings: p.refused, Values: map[string]string{
 		"planned": strconv.Itoa(len(p.moves)), "refused": strconv.Itoa(len(p.refused))}}
@@ -105,7 +105,7 @@ func SyncArtifactPaths(w base.World, args []string) base.Result {
 	}
 	if err != nil {
 		fmt.Fprintf(w.Stderr, "%s: %s\n", SyncArtifactPathsVerb, base.ShownName(err.Error()))
-		return end(1, "failed", "stopped after %d of %d planned move(s), which are staged: %v", moved, len(p.moves), err)
+		return end(1, "failed", "stopped after %d of %d planned move(s), which are staged: %v", moved, len(p.moves), base.ShownName(err.Error()))
 	}
 	if len(stay) > 0 {
 		return end(1, "failed", "%d of %d planned move(s) applied, each verified; %d could not be made and are named, with nothing of them changed. What was moved is staged.", moved, len(p.moves), len(stay))
@@ -126,7 +126,7 @@ func SyncPathsDeclared(w base.World, given string) (r SyncPathsRules, grammar st
 		return r, "", err
 	}
 	if r.Roots = syncPathsWords(lines); len(r.Roots) == 0 {
-		return r, "", fmt.Errorf("%s declares only blank scan roots", grammar)
+		return r, "", fmt.Errorf("%s declares only blank scan roots", base.ShownName(grammar))
 	}
 	r.Asked = append(append(r.Asked, lines...), r.Roots...)
 	var unread error
@@ -189,7 +189,7 @@ func syncPathsMakePlan(w base.World, r SyncPathsRules, files []string) (p syncPa
 	for _, m := range moves {
 		_, err := syncPathsFree(w, m, tracked)
 		if up := syncPathsListedAbove(listed, m.Dest); up != "" {
-			err = fmt.Errorf("its destination %s is not made: %s is itself in the index (a file, a link or a submodule), and a directory of that name, in any letter case, is not put beside it", m.Dest, up)
+			err = fmt.Errorf("its destination %s is not made: %s is itself in the index (a file, a link or a submodule), and a directory of that name, in any letter case, is not put beside it", base.ShownName(m.Dest), base.ShownName(up))
 		}
 		if err != nil {
 			p.refused = append(p.refused, base.Finding{Rule: syncPathsDestExists, Path: base.ShownName(m.Src), Text: base.ShownName(err.Error()) + "; resolve which of them is the artifact and run again"})
@@ -299,7 +299,7 @@ func syncPathsListedAbove(listed map[string]string, dest string) string {
 // directory or nothing. caseOnly: what is there is the source itself, listed under the source's spelling.
 func syncPathsFree(w base.World, m SyncPathsMove, tracked map[string]bool) (caseOnly bool, err error) {
 	if tracked[m.Dest] {
-		return false, fmt.Errorf("its destination %s is a tracked path already and is never overwritten", m.Dest)
+		return false, fmt.Errorf("its destination %s is a tracked path already and is never overwritten", base.ShownName(m.Dest))
 	}
 	parts := strings.Split(m.Dest, "/")
 	for i := 1; i < len(parts); i++ {
@@ -309,10 +309,10 @@ func syncPathsFree(w base.World, m SyncPathsMove, tracked map[string]bool) (case
 			return false, nil
 		}
 		if err != nil {
-			return false, fmt.Errorf("its destination %s cannot be made: %w", m.Dest, err)
+			return false, fmt.Errorf("its destination %s cannot be made: %w", base.ShownName(m.Dest), err)
 		}
 		if st.IsLink || !st.IsDir {
-			return false, fmt.Errorf("its destination %s cannot be made: %s is there and is no directory (a file or a link), and is never replaced", m.Dest, up)
+			return false, fmt.Errorf("its destination %s cannot be made: %s is there and is no directory (a file or a link), and is never replaced", base.ShownName(m.Dest), base.ShownName(up))
 		}
 	}
 	_, err = w.FS.Lstat(w.Root + "/" + m.Dest)
@@ -320,12 +320,12 @@ func syncPathsFree(w base.World, m SyncPathsMove, tracked map[string]bool) (case
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("its destination %s cannot be looked at: %w", m.Dest, err)
+		return false, fmt.Errorf("its destination %s cannot be looked at: %w", base.ShownName(m.Dest), err)
 	}
 	if same, err := w.FS.SameFile(w.Root+"/"+m.Src, w.Root+"/"+m.Dest); err == nil && same && syncPathsOnDisk(w, m.Dest) == m.Src {
 		return true, nil
 	}
-	return false, fmt.Errorf("its destination %s exists already and is never overwritten", m.Dest)
+	return false, fmt.Errorf("its destination %s exists already and is never overwritten", base.ShownName(m.Dest))
 }
 
 // syncPathsOnDisk is a path as the directories list it, name by name; "" when a name is not listed, or two
@@ -465,7 +465,7 @@ func (a *syncPathsApply) batch(w base.World, moves []SyncPathsMove) (stay []base
 	for _, m := range moves {
 		entry, ok := index[m.Src]
 		if !ok {
-			return stay, fmt.Errorf("%s has no single entry in the index, so it was not moved", m.Src)
+			return stay, fmt.Errorf("%s has no single entry in the index, so it was not moved", base.ShownName(m.Src))
 		}
 		if tracked[m.Dest] || syncPathsListedAbove(listed, m.Dest) != "" {
 			stay = append(stay, base.Finding{Rule: syncPathsNotMoved, Path: base.ShownName(m.Src),
@@ -495,7 +495,7 @@ func (a *syncPathsApply) batch(w base.World, moves []SyncPathsMove) (stay []base
 	}
 	for _, m := range done {
 		if !syncPathsStaged(index, m) {
-			return stay, fmt.Errorf("the index does not hold %s as the rename of %s", m.Dest, m.Src)
+			return stay, fmt.Errorf("the index does not hold %s as the rename of %s", base.ShownName(m.Dest), base.ShownName(m.Src))
 		}
 	}
 	return stay, a.guarded(false, func() error {
@@ -539,13 +539,13 @@ func (a *syncPathsApply) move(w base.World, m syncPathsMoved) (syncPathsMoved, e
 		return m, err
 	}
 	if !syncPathsGone(w, src, dest, m.CaseOnly) {
-		return m, fmt.Errorf("verification failed for %s -> %s: the source is still there", m.Src, m.Dest)
+		return m, fmt.Errorf("verification failed for %s -> %s: the source is still there", base.ShownName(m.Src), base.ShownName(m.Dest))
 	}
 	if data, err = w.FS.ReadFile(dest); err != nil {
-		return m, fmt.Errorf("verification failed for %s -> %s: the destination cannot be read: %w", m.Src, m.Dest, err)
+		return m, fmt.Errorf("verification failed for %s -> %s: the destination cannot be read: %w", base.ShownName(m.Src), base.ShownName(m.Dest), err)
 	}
 	if after := sha256.Sum256(data); after != before {
-		return m, fmt.Errorf("verification failed for %s -> %s: sha256 %x before, %x after", m.Src, m.Dest, before, after)
+		return m, fmt.Errorf("verification failed for %s -> %s: sha256 %x before, %x after", base.ShownName(m.Src), base.ShownName(m.Dest), before, after)
 	}
 	return m, nil
 }

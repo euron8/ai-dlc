@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	regexp "ai-dlc/internal/base/lazyre"
+
+	"ai-dlc/internal/base"
 )
 
 // The two views of the status file. The implementation view is the primary: every writer writes it first and
@@ -162,6 +164,15 @@ type sprintEntryNames struct {
 	Names []string
 }
 
+// sprintShownNames is each name as a message shows it.
+func sprintShownNames(names []string) []string {
+	out := make([]string, len(names))
+	for i, n := range names {
+		out[i] = base.ShownName(n)
+	}
+	return out
+}
+
 // sprintSelect resolves a --story argument to entry keys, over the entries of both views. In this order: an
 // entry key as written, when some view carries it; a story file, by its base name; a gate index (`1-4` or
 // `1.4`) through its story file, and with no such file through the keys whose index stem is `story-<idx>`,
@@ -184,7 +195,7 @@ func sprintSelect(arg string, sprint int, entries []sprintEntryNames, storyNames
 		}
 		hits := sprintIndexFiles(storyNames, idx)
 		if len(hits) > 1 {
-			return nil, fmt.Sprintf("--story %s names %d story files (%s) in %s; pass the story file", arg, len(hits), strings.Join(hits, ", "), storiesDir)
+			return nil, fmt.Sprintf("--story %s names %d story files (%s) in %s; pass the story file", arg, len(hits), strings.Join(sprintShownNames(hits), ", "), base.ShownName(storiesDir))
 		}
 		if len(hits) == 0 {
 			for _, e := range entries {

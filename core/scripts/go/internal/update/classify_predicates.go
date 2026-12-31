@@ -91,7 +91,7 @@ func classifyPrepare(w base.World, r ClassifyRefs, tmp *classifyTemp, name, ref 
 	cmd := s.in.Command(s.root, classifyProgram, base.VerbsWord)
 	cmd.Timeout = classifyRunLimit
 	if out = w.Run(cmd); out.Err != nil || out.Exit != 0 {
-		return s, fmt.Errorf("%s of the %s release did not list its verbs: exit %d, %v", classifyProgram, name, out.Exit, out.Err)
+		return s, fmt.Errorf("%s of the %s release did not list its verbs: exit %d, %s", classifyProgram, name, out.Exit, base.ShownName(fmt.Sprint(out.Err)))
 	}
 	s.verbs, s.why = strings.Split(string(out.Stdout), "\n"), ""
 	return s, nil

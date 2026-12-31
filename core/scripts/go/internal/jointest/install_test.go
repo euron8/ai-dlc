@@ -3,6 +3,7 @@ package jointest
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -61,6 +62,10 @@ func TestInstallJoin(t *testing.T) {
 		t.Fatal(err)
 	}
 	proj, home, cache := filepath.Join(tmp, "project"), filepath.Join(tmp, "home"), filepath.Join(tmp, "programs")
+	second := filepath.Join(tmp, "second")
+	// Before the first write: a copy goes where nothing is.
+	unbornShape.CopyToChange(t, basetest.OtherChange("the project this test installs into, which it then commits in, and its linked worktree"),
+		basetest.At("repo", proj), basetest.At("linked", second))
 	for _, d := range []string{filepath.Join(proj, "_bmad"), home} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
@@ -74,8 +79,11 @@ func TestInstallJoin(t *testing.T) {
 	gitIn := func(dir string, args ...string) string {
 		return installMust(t, env, dir, append(append([]string{}, git...), args...)...)
 	}
-	gitIn(tmp, "init", "-q", proj)
-
+	w, _ := basetest.World(t)
+	made := func(dir string, why basetest.WhyMake, args ...string) {
+		t.Helper()
+		basetest.MadeByGit(t, w, dir, why, append(slices.Clone(git[1:]), args...)...)
+	}
 	// What the project's people had before: settings of their own with a hook, a permission and a tuned role, one
 	// hook of ours from an older release, an agent definition of their own, and an ignore rule over a scaffolded file.
 	for name, text := range map[string]string{
@@ -172,9 +180,9 @@ func TestInstallJoin(t *testing.T) {
 	}
 	gitIn(proj, add...)
 	gitIn(proj, "commit", "-q", "-m", "install")
-	clone, second := filepath.Join(tmp, "clone"), filepath.Join(tmp, "second")
-	gitIn(tmp, "clone", "-q", proj, clone)
-	gitIn(proj, "worktree", "add", "-q", "--detach", second)
+	clone := filepath.Join(tmp, "clone")
+	made(tmp, basetest.OtherMake("a fresh clone of what this test installed and committed"), "clone", "-q", proj, clone)
+	gitIn(second, "checkout", "-q", "--detach", strings.TrimSpace(gitIn(proj, "rev-parse", "HEAD")))
 	trees := []string{proj, clone, second}
 	for _, tree := range trees {
 		before := installListing(t, tree)

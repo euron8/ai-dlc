@@ -113,7 +113,7 @@ func waitStatusDispatchLines(w base.World, o waitOptions, rows []waitDispatchRow
 
 func waitStatusRun(w base.World, args []string) base.Result {
 	refuse := func(word, text string) base.Result {
-		fmt.Fprintf(w.Stderr, "REFUSED: %s: %s\n", WaitStatusVerb, text)
+		fmt.Fprintf(w.Stderr, "REFUSED: %s: %s\n", WaitStatusVerb, base.ShownName(text))
 		return base.Result{Exit: 2, Values: map[string]string{WaitValueRefused: word}}
 	}
 	o, refusal := waitArgs(WaitStatusVerb, args)

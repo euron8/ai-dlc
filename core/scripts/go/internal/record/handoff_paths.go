@@ -47,7 +47,7 @@ func HandoffDriverDir(w base.World) (string, error) {
 	if d := w.Env(handoffDriverDirEnv); d != "" {
 		dir, err := namedDir(w, d)
 		if err != nil {
-			return "", errors.New(handoffDriverDirEnv + "=" + d + " does not resolve: " + err.Error())
+			return "", errors.New(handoffDriverDirEnv + "=" + base.ShownName(d) + " does not resolve: " + err.Error())
 		}
 		return dir, nil
 	}

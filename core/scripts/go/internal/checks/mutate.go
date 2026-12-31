@@ -92,7 +92,7 @@ func mutateCannot(w base.World, arm, format string, a ...any) base.Result {
 	if arm != "" {
 		arm = " (" + arm + ")"
 	}
-	fmt.Fprintf(w.Stderr, "%s: UNEVALUABLE%s — %s\n", MutateVerb, arm, fmt.Sprintf(format, a...))
+	fmt.Fprintf(w.Stderr, "%s: UNEVALUABLE%s — %s\n", MutateVerb, arm, checksLine(format, a...))
 	return mutateResult(2, MutateUnevaluable)
 }
 

@@ -102,13 +102,12 @@ func PartDiffMap(w base.World, o PartDiffOptions) PartDiffAnswer {
 		if !ok {
 			return partDiffNo(2, "cannot create %s", o.ShardDir)
 		}
-		if err := record.PartDiffManifestWrite(w, dir, m); err != nil {
+		if err := record.PartDiffManifestWriteSaid(w, dir, o.ShardDir, m); err != nil {
 			exit := 2
 			if errors.Is(err, record.ErrPartDiffManifestDiffers) {
 				exit = 1
 			}
-			// Said in the caller's words.
-			return partDiffNo(exit, "%s", strings.Replace(err.Error(), dir, o.ShardDir, 1))
+			return partDiffNo(exit, "%s", err.Error())
 		}
 	}
 	return PartDiffAnswer{Rows: rows, Manifest: m}

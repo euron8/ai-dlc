@@ -96,6 +96,15 @@ func mergeUnreadTestAdv(change func(t *testing.T, s *mergeAdvMainTestScene) *mer
 	}
 }
 
+// mergeUnreadTestRuled is mergeUnreadTestAdv over a scene whose rulebook is committed.
+func mergeUnreadTestRuled(change func(t *testing.T, s *mergeAdvMainTestScene) *mergeAdvMainTestScene) mergeUnreadTestBuild {
+	return func(t *testing.T) (*base.World, func() base.Result) {
+		s := change(t, mergeAdvMainTestRuled(t, mergeAdvDeriveFiles, "1", 3))
+		s.save()
+		return &s.w, func() base.Result { r, _ := s.merge(); return r }
+	}
+}
+
 func mergeUnreadTestShard(mode string, count int) mergeUnreadTestBuild {
 	return func(t *testing.T) (*base.World, func() base.Result) {
 		s := mergeAdvMainTestNew(t, mode, "1", 3)
@@ -665,7 +674,7 @@ func mergeUnreadTestCalledBy(name string) bool {
 // What the frozen sha, or the worktree's own copy, holds of a role file and cannot be read is a refusal of its reader.
 func TestMergeUnreadEra(t *testing.T) {
 	basetest.Beside(t)
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	r := mergeReviewTestTree{t, w}
 	role := mergeReviewPlaces(mergeReviewRoleDir + "qa.md")[0]
 	wait := mergeReviewPlaces(mergeReviewWaitFile)[0]

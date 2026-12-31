@@ -36,10 +36,10 @@ func LookWorklistRead(w base.World, nonce string) (rows []LookWorklistRow, there
 		}
 	}
 	if err != nil {
-		return nil, true, fmt.Errorf("cannot read %s: %w", path, err)
+		return nil, true, fmt.Errorf("cannot read %s: %w", base.ShownName(path), err)
 	}
 	if rows, err = LookWorklistParse(data); err != nil {
-		return nil, true, fmt.Errorf("%s: %w", path, err)
+		return nil, true, fmt.Errorf("%s: %w", base.ShownName(path), err)
 	}
 	return rows, true, nil
 }

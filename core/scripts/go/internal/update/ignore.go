@@ -136,7 +136,7 @@ func ignoreState(w base.World, rel string) (state, rule string, err error) {
 	q := applyGit(w, "check-ignore", "-q", "--", at)
 	switch {
 	case q.Err != nil:
-		return ignoreUnchecked, "", fmt.Errorf("git check-ignore did not run: %w", q.Err)
+		return ignoreUnchecked, "", fmt.Errorf("git check-ignore did not run: %w", shownErr(q.Err))
 	case q.Exit == 1:
 		return ignoreSeen, "", nil
 	case q.Exit != 0:
@@ -144,7 +144,7 @@ func ignoreState(w base.World, rel string) (state, rule string, err error) {
 	}
 	v := applyGit(w, "check-ignore", "-v", "--", at)
 	if v.Err != nil {
-		return ignoreUnchecked, "", fmt.Errorf("git check-ignore did not run: %w", v.Err)
+		return ignoreUnchecked, "", fmt.Errorf("git check-ignore did not run: %w", shownErr(v.Err))
 	}
 	rule, exact, ok := ignoreRule(string(v.Stdout), rel)
 	switch {

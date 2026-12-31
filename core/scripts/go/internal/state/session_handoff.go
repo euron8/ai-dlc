@@ -30,7 +30,7 @@ func sessionGit(w base.World, args ...string) (string, error) {
 		return "", fmt.Errorf("git %s: %w", args[0], out.Err)
 	}
 	if out.Exit != 0 {
-		return "", fmt.Errorf("git %s: exit %d: %s", args[0], out.Exit, base.TrimSpaceC(string(out.Stderr)))
+		return "", fmt.Errorf("git %s: exit %d: %s", args[0], out.Exit, base.ShownName(base.TrimSpaceC(string(out.Stderr))))
 	}
 	return strings.TrimRight(string(out.Stdout), "\n"), nil
 }

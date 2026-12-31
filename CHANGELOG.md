@@ -19,6 +19,24 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1567.0] - 2026-12-30
+
+### The tests of every package must say why they change a repository, and fewer tests start git past the check (BL-1585)
+
+For work on ai-dlc itself; only test files, the test kit `basetest` and the rules for tests change, and nothing changes in a project that uses it.
+
+- The check that a test says why it changes a repository now holds in every package that has tests; the packages below `internal/update` run the tests of `update`. A new test fails when a package with tests is not named.
+- 30 of the 34 listed starts of git that made a repository or a worktree past the check no longer do: 1 goes through `basetest.MadeByGit`, 10 are empty repositories written without git, and 19 come from prepared copies. The shared test helpers that start git past the World fail a test that hands them such a command.
+- Four stay, where the git command inside a shell's text is itself the case under test. A new test that writes such a command inside a shell's text is still not seen.
+- A test may keep git's answers within one test in one of two bounded forms, and the standard says which; the hooks tests that keep answers now drop them at any other git command.
+
+### A file's name or git's words no longer break a message into several lines (BL-1459)
+
+- Many more messages now show a path, git's error text or a decoder's error text quoted on one line when it holds a line break, a control character or bytes that are not UTF-8. A name that could look like a line of its own stays inside the message that names it.
+- A command the update prints for you to run writes such a word as bash's `$'...'`, so the shell reads the same name back. The command ai-dlc's own release tool prints does the same.
+- Ordinary names and commands print as before.
+- Output passed through from git, hooks or tests is unchanged, as are lines that a program reads. Some messages have not been traced yet, so this is not every message.
+
 ## [0.1566.0] - 2026-12-30
 
 ### Six backlog entries are closed: three were built, one lost its subject and two are dropped as not met

@@ -72,6 +72,9 @@ func git(t *testing.T, w base.World, args ...string) string {
 	cmd := exec.Command("git", append([]string{"-C", w.Root}, args...)...)
 	cmd.Dir = w.Root
 	cmd.Env = basetest.CleanEnv()
+	if refusal := basetest.MakeRefusal(cmd.Args); refusal != "" {
+		t.Fatal(refusal)
+	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v: %v: %s", args, err, out)

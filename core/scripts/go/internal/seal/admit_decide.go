@@ -130,17 +130,17 @@ func windowClosed(kind, role string) bool {
 
 func bodyDiffersText(file string, m marker, have string) string {
 	return fmt.Sprintf("%s ends in a %s: marker whose sha=%s is not the body above it (%s): the file changed after it was marked; restore it, then mark it again with `%s`",
-		file, m.Kind, orWord(m.Sha, "<empty>"), orWord(have, "<unreadable>"), markAgain(file, m))
+		base.ShownName(file), m.Kind, orWord(m.Sha, "<empty>"), orWord(have, "<unreadable>"), markAgain(file, m))
 }
 
 func noRoleText(file string, m marker, root string) string {
 	return fmt.Sprintf("%s ends in a bare %s: marker (no sha=) and no readable role file for seat '%s' resolves under %s (.claude/team-roles/ or core/team-roles/), so the legacy window for a bare marker cannot be shown open; run `%s`, which seals it",
-		file, m.Kind, m.Seat, root, markAgain(file, m))
+		base.ShownName(file), m.Kind, m.Seat, base.ShownName(root), markAgain(file, m))
 }
 
 func closedText(file string, m marker, roleFile string) string {
 	return fmt.Sprintf("%s ends in a bare %s: marker (no sha=), and %s already instructs the mark, so the legacy window is closed and any writer could have appended this line; run `%s`, which seals it",
-		file, m.Kind, roleFile, markAgain(file, m))
+		base.ShownName(file), m.Kind, base.ShownName(roleFile), markAgain(file, m))
 }
 
 // roleFiles is where a seat's role file may be, in the order tried.

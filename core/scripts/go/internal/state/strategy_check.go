@@ -32,7 +32,7 @@ func StrategyCheck(w base.World, args []string) base.Result {
 		data, err = w.FS.ReadFile(path)
 	}
 	if err != nil {
-		return base.Refuse(w, "%s: %v", StrategyCheckVerb, err)
+		return base.Refuse(w, "%s: %v", StrategyCheckVerb, base.ShownName(err.Error()))
 	}
 	want := strategyMapping(s.Sprint, s.Stories, s.Counts)
 	lines, outcome, bad := strategyCompare(s.Sprint, strategyFile{Path: path, Data: data}, want)

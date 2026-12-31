@@ -18,10 +18,12 @@ type leadLab struct {
 	w            base.World
 	c            *basetest.Control
 	origin, home string
+	tree         string // the linked worktree of a lab of newLeadLabLinked
 	base         string // origin's main at the start
 	pulls        []leadLabPull
 	ghFails      string // the gh word that does its work and then answers 1
 	ghCalls      []string
+	unwrapped    func(base.Cmd) base.Out // the World's own, before any stand-in or wrapper of a test
 }
 
 type leadLabPull struct{ number, branch, state, head, title, merge string }
@@ -35,41 +37,78 @@ const (
 		"echo words >&2\n[ ! -f \"$d/hook.exit\" ] || exit \"$(cat \"$d/hook.exit\")\"\n"
 )
 
-// labMade is the desk every lab begins from: the main checkout, detached, and its origin.
+// labMade is the desk every lab begins from: the main checkout, detached, and its origin. labLinked is that desk with a linked
+// worktree, detached at its base, which a test checks out elsewhere: a shape.
 var (
-	labBase string // the commit of labMade, once that is made
-	labMade = basetest.Prepare(func(m *basetest.Making) error {
-		root, origin := m.World.Root, m.Place(labOrigin)
-		err := layFiles(root, map[string]string{leadVersionPath: "1.5.0\n", leadChangelogPath: leadLabLog, leadBacklogPath: leadLabLive, leadArchivePath: leadLabArch,
-			"tool.txt": "a\nb\nc\nd\ne\n", leadHook: leadLabHook})
-		if err == nil {
-			err = os.Chmod(filepath.Join(root, leadHook), 0o755)
-		}
-		if err != nil {
+	labBase, labLinkedBase string // the commits of labMade and labLinked, once each is made
+	labMade                = basetest.Prepare(func(m *basetest.Making) (err error) {
+		labBase, err = labDesk(m)
+		return err
+	})
+	labLinked = basetest.Prepare(func(m *basetest.Making) (err error) {
+		if labLinkedBase, err = labDesk(m); err != nil {
 			return err
 		}
-		labBase, err = gitRuns(m.World, []string{"config", "user.name", "t"}, []string{"config", "user.email", "t@example.invalid"},
-			[]string{"config", "core.hooksPath", root + "/." + "githooks"}, []string{"config", "gc.auto", "0"}, []string{"config", "maintenance.auto", "false"},
-			[]string{"add", "-A"}, []string{"commit", "-q", "-m", "1.5.0: base"}, []string{"init", "-q", "--bare", "-b", "main", origin},
-			[]string{"remote", "add", "origin", origin}, []string{"push", "-q", "--no-verify", "origin", "main"},
-			[]string{"checkout", "-q", "--detach"}, []string{"branch", "-q", "-D", "main"}, []string{"rev-parse", "--verify", "HEAD"})
+		_, err = gitRuns(m.World, []string{"worktree", "add", "-q", "--detach", m.Place(labTree)})
 		return err
 	})
 )
 
-const labOrigin = "origin.git"
+// labDesk makes the desk in m and gives the commit origin's main starts at.
+func labDesk(m *basetest.Making) (string, error) {
+	root, origin := m.World.Root, m.Place(labOrigin)
+	err := layFiles(root, map[string]string{leadVersionPath: "1.5.0\n", leadChangelogPath: leadLabLog, leadBacklogPath: leadLabLive, leadArchivePath: leadLabArch,
+		"tool.txt": "a\nb\nc\nd\ne\n", leadHook: leadLabHook})
+	if err == nil {
+		err = os.Chmod(filepath.Join(root, leadHook), 0o755)
+	}
+	if err != nil {
+		return "", err
+	}
+	return gitRuns(m.World, []string{"config", "user.name", "t"}, []string{"config", "user.email", "t@example.invalid"},
+		[]string{"config", "core.hooksPath", root + "/." + "githooks"}, []string{"config", "gc.auto", "0"}, []string{"config", "maintenance.auto", "false"},
+		[]string{"add", "-A"}, []string{"commit", "-q", "-m", "1.5.0: base"}, []string{"init", "-q", "--bare", "-b", "main", origin},
+		[]string{"remote", "add", "origin", origin}, []string{"push", "-q", "--no-verify", "origin", "main"},
+		[]string{"checkout", "-q", "--detach"}, []string{"branch", "-q", "-D", "main"}, []string{"rev-parse", "--verify", "HEAD"})
+}
+
+const (
+	labOrigin = "origin.git"
+	labTree   = "linked"
+)
 
 func newLeadLab(t *testing.T) *leadLab {
 	t.Helper()
-	w, c, places := labMade.CopyToChange(t, basetest.BetweenRuns)
+	return leadLabFrom(t, labMade, &labBase, nil)
+}
+
+// newLeadLabLinked is a lab whose desk has its linked worktree at the path that at gives for the release home, or beside the
+// desk when at is nil.
+func newLeadLabLinked(t *testing.T, at func(home string) string) *leadLab {
+	t.Helper()
+	return leadLabFrom(t, labLinked, &labLinkedBase, at)
+}
+
+// labStampTree is where a stamp of the release r makes its worktree.
+func labStampTree(home string) string { return home + "/r/tree" }
+
+func leadLabFrom(t *testing.T, made *basetest.Prepared, start *string, at func(home string) string) *leadLab {
+	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := &leadLab{t: t, w: w, c: c, origin: places[labOrigin], home: dir + "/home of releases", base: labBase}
+	home := dir + "/home of releases"
+	var opts []basetest.Option
+	if at != nil {
+		opts = append(opts, basetest.At(labTree, at(home)))
+	}
+	w, c, places := made.CopyToChange(t, basetest.BetweenRuns, opts...)
+	l := &leadLab{t: t, w: w, c: c, origin: places[labOrigin], tree: places[labTree], home: home, base: *start}
 	c.SetEnv(leadHomeEnv, l.home)
 	c.SetEnv("TMPDIR", t.TempDir())
 	run := w.Run
+	l.unwrapped = run
 	l.w.Run = func(cmd base.Cmd) base.Out {
 		if cmd.Argv[0] == "gh" {
 			return l.gh(cmd.Argv[1:])
@@ -83,6 +122,22 @@ func (l *leadLab) git(args ...string) string {
 	l.t.Helper()
 	return strings.TrimSuffix(git(l.t, l.w, args...), "\n")
 }
+
+// move checks the desk's linked worktree out, detached, at rev. The start is the test's own, so it goes past what a test put
+// over the World's Run, the variables of another caller among it (callersGit).
+func (l *leadLab) move(rev string) {
+	l.t.Helper()
+	// Git takes an empty directory for the World's root, the desk's main checkout.
+	if l.tree == "" {
+		l.t.Fatal("this lab has no linked worktree to move: newLeadLabLinked makes one")
+	}
+	w := l.w
+	w.Run = l.unwrapped
+	if out := base.Git(w, l.tree, "checkout", "-q", "--detach", rev); out.Err != nil || out.Exit != 0 {
+		l.t.Fatalf("checkout %s in %s: exit %d, %v: %s", rev, l.tree, out.Exit, out.Err, out.Stderr)
+	}
+}
+
 func (l *leadLab) rev(name string) string { l.t.Helper(); return l.git("rev-parse", "--verify", name) }
 
 // commit makes a commit on a parent without touching a work tree, in one start of git. A text of leadLabGone takes a

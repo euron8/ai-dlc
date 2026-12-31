@@ -104,9 +104,9 @@ func TestLeadStopped(t *testing.T) {
 // void one beside it.
 func TestLeadReadsTheShellsState(t *testing.T) {
 	t.Parallel()
-	l := newLeadLab(t)
+	l := newLeadLabLinked(t, labStampTree)
 	sha := l.commit(l.base, "plain\n", map[string]string{"x": "x\n"})
-	l.git("worktree", "add", "-q", "--detach", l.home+"/r/tree", sha)
+	l.move(sha) // the worktree of a stamp as the shell program left it
 	home := base.World{Root: l.home}
 	for _, dir := range []string{"r", "r.void-" + l.base[:9]} {
 		for name, text := range map[string]string{"branch": "r\n", "base": l.base + "\n", "version": "\n", "on": "\n", "stamp": sha + "\n", "members": sha + "\n",
@@ -133,7 +133,7 @@ func TestLeadReadsTheShellsState(t *testing.T) {
 // its directory: the main checkout is the one git lists first.
 func TestLeadFindsTheMainCheckout(t *testing.T) {
 	t.Parallel()
-	l := newLeadLab(t)
+	l := newLeadLabLinked(t, nil)
 	sha := l.commit(l.base, "plain\n", map[string]string{"x": "x\n"})
 	sha = l.want(LeadStamp, 0, "", "--branch", "r", sha).Values["stamp"]
 	top := l.w.Root

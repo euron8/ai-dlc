@@ -10,7 +10,7 @@ import (
 // The stamp of a branch is read from its commit, whatever the project's files say.
 func TestStampShow(t *testing.T) {
 	basetest.Beside(t)
-	w, ctl := basetest.World(t)
+	w, ctl := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	var h ledgerTestHistory
 	for _, b := range [][]string{
 		{"whole", StampRel, "version: 1.2.3\ncommit: abc1234\nskill_version: 1.3.0\nskill_commit: def5678\ninstalled_at: then\n"},

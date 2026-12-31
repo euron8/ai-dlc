@@ -105,12 +105,12 @@ func sprintStorySetupOf(w base.World, vals map[string]string) (sprintStorySetup,
 		// there, or a view it cannot read, is an error: never "absent from both".
 		if len(st.Ask.Selected) == 0 && vals["--lead-root"] != "" {
 			if lead, err = base.PhysicalPath(w.FS, w.Cwd, vals["--lead-root"]); err != nil {
-				return st, sprintBroken("the lead checkout %s does not resolve: %v", vals["--lead-root"], err)
+				return st, sprintBroken("the lead checkout %s does not resolve: %v", base.ShownName(vals["--lead-root"]), err)
 			}
 			if leadKeys, err = sprintSelected(w, st.S, lead, st.Ask.Story, st.Ask.Sprint); err != nil {
 				var se *SprintError
 				if errors.As(err, &se) {
-					se.Msg = "the lead checkout " + lead + ": " + se.Msg
+					se.Msg = "the lead checkout " + base.ShownName(lead) + ": " + se.Msg
 				}
 				return st, err
 			}
@@ -144,7 +144,7 @@ func sprintStorySetupOf(w base.World, vals map[string]string) (sprintStorySetup,
 			same, err = w.FS.SameFile(sprintUnder(tree, one), own)
 		}
 		if err != nil {
-			sprintNote(fault, sprintBroken("cannot tell whether %s and %s are one file: %v", one, own, err))
+			sprintNote(fault, sprintBroken("cannot tell whether %s and %s are one file: %v", base.ShownName(one), base.ShownName(own), err))
 		}
 		return same && err == nil
 	}

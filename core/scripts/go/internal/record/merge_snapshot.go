@@ -25,7 +25,7 @@ func MergeSnapshotRead(w base.World, sprintDir, sha string) (data []byte, ok boo
 		data, err = w.FS.ReadFile(p)
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("the snapshot %s cannot be read: %w", p, err)
+		return nil, false, fmt.Errorf("the snapshot %s cannot be read: %w", base.ShownName(p), err)
 	}
 	if !MergeSnapshotIs(sha, data) {
 		return nil, false, nil

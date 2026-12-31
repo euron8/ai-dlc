@@ -94,11 +94,10 @@ func TestConvClosedDirectory(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root lists every directory")
 	}
-	s := convSceneNew(t)
+	s := convSceneRuled(t)
 	for n := 1; n <= 3; n++ {
 		s.pass(n, convVerdictNotMet, 1, 0, "a")
 	}
-	s.rulebook("2026-05-01T00:30:00Z")
 	asks := map[string]func(base.World, []string) base.Result{"state": ConvergeState, "hooks": ConvHookState, "gate": Converge}
 	open := map[string]string{}
 	for name, ask := range asks {
@@ -215,7 +214,7 @@ func TestConvOddNames(t *testing.T) {
 // A commit that took the file away holds no bytes of it; bytes git cannot give are an error.
 func TestConvRecover(t *testing.T) {
 	basetest.Beside(t)
-	s := convSceneNew(t)
+	s := convSceneNewToChange(t, basetest.OnlyThisTest)
 	s.commits(convKDay1, "a b.md", "one\n")
 	s.commits(convKDay2, "a b.md", "two\n")
 	convTestGit(t, s.w, s.w.Root, convKDay3, "rm", "-q", "a b.md")

@@ -15,11 +15,11 @@ func sprintClosingLoad(w base.World, tree string) ([]sprintClosing, error) {
 		return nil, nil
 	case sprintIsAFile:
 	default:
-		return nil, sprintBroken("%s is not a file that can be read", got.Path)
+		return nil, sprintBroken("%s is not a file that can be read", base.ShownName(got.Path))
 	}
 	list, err := sprintClosingOf(got.Data)
 	if err != nil {
-		return nil, sprintBroken("%s is malformed: %v", got.Path, err)
+		return nil, sprintBroken("%s is malformed: %v", base.ShownName(got.Path), err)
 	}
 	for _, c := range list {
 		by, err := sprintLook(w, tree+"/"+c.By)
@@ -27,10 +27,10 @@ func sprintClosingLoad(w base.World, tree string) ([]sprintClosing, error) {
 			return nil, err
 		}
 		if by.Kind != sprintIsAFile {
-			return nil, sprintBroken("%s: the file %s that it names for `%s` is not a file that can be read", got.Path, c.By, c.Status)
+			return nil, sprintBroken("%s: the file %s that it names for `%s` is not a file that can be read", base.ShownName(got.Path), base.ShownName(c.By), c.Status)
 		}
 		if !sprintClosingNamed(string(by.Data), c.Status) {
-			return nil, sprintBroken("%s: the file %s that it names for `%s` is no text that holds that status", got.Path, c.By, c.Status)
+			return nil, sprintBroken("%s: the file %s that it names for `%s` is no text that holds that status", base.ShownName(got.Path), base.ShownName(c.By), c.Status)
 		}
 	}
 	return list, nil

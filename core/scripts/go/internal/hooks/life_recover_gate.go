@@ -242,7 +242,7 @@ func lifeGateOpen(w base.World, path string, near bool) (f lifeGateFile, err err
 
 type lifeNoFile string
 
-func (e lifeNoFile) Error() string { return string(e) + " is no plain file" }
+func (e lifeNoFile) Error() string { return base.ShownName(string(e)) + " is no plain file" }
 
 // lifeGatePlace says which of the recovery's files the call reads. A path counts as one of them only when it is
 // written with the same names: one that goes through a link or a ".." is any other file. Two of them that carry

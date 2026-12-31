@@ -39,16 +39,30 @@ type applyKit struct {
 	from, now classifyFiles
 }
 
-// newApplyKit has a release of the test's own, which it may commit to.
+// newApplyKit has a release of the test's own, which it may commit to, and an empty project. newPullKit calls it for
+// makeNewerKit and for a test of its own in TestPullApplyAgain's file, so two callers begin from one state: the two releases
+// are prepared.
 func newApplyKit(t *testing.T, opts ...basetest.Option) *applyKit {
 	t.Helper()
 	from, theirs := applyKitFiles(t)
-	why := basetest.OtherChange("applyReleased holds these two releases with a third on them, so no prepared copy stands here, and each caller commits further releases")
-	w, _, r := classifyPairOver(t, why, from, theirs, nil, func() (base.World, *basetest.Control) {
-		return basetest.World(t, append(opts, basetest.Installed())...)
-	})
-	return applyKitOf(w, r, from, theirs)
+	why := basetest.OtherChange("each caller commits further releases on the prepared two, and has a project of its own with git over them")
+	_, _, places := applyPair.CopyToChange(t, why)
+	w, _ := basetest.WorldToChange(t, why, append(opts, basetest.Installed())...)
+	return applyKitOf(w, releaseRefs(t, w, places["release"], applyPairIDs), from, theirs)
 }
+
+// applyPairIDs is the commits of applyPair: base, and theirs, where its HEAD is.
+var applyPairIDs []string
+
+// applyPair is the release of applyKitFiles, beside an empty project.
+var applyPair = basetest.Prepare(func(m *basetest.Making) error {
+	dir := m.Place("release")
+	must(preparing{}, os.Mkdir(dir, 0o755))
+	gitMade(m.World, dir, "init", "-q", "-b", "main")
+	from, theirs := applyKitFiles(preparing{})
+	applyPairIDs = releaseCommits(m.World, dir, []classifyFiles{from, theirs})
+	return nil
+})
 
 // newApplyKitCopy is that kit with a copy of the prepared release and an empty project: an apply and a finish write into the git directory of
 // the release.
@@ -520,7 +534,7 @@ func TestApplyFinishSitedFiles(t *testing.T) {
 	maps.Copy(from, core)
 	// Later releases are committed between two runs of the finish.
 	w, _, r := classifyPairOver(t, basetest.BetweenRuns, from, theirs, nil, func() (base.World, *basetest.Control) {
-		return basetest.World(t, basetest.Installed())
+		return basetest.WorldToChange(t, basetest.BetweenRuns, basetest.Installed())
 	})
 	k := applyKitOf(w, r, from, theirs)
 	request := ApplyRequest{Dist: k.r.Dist, Base: k.r.Base, Theirs: k.r.Theirs}

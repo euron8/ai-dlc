@@ -196,7 +196,7 @@ func syncIgnoreTracked(w base.World, patterns []string) base.Result {
 	for _, pat := range patterns {
 		out := base.Git(w, w.Root, "ls-files", "-z", "--", pat, strings.TrimSuffix(pat, "/"))
 		if out.Err != nil || out.Exit != 0 {
-			return base.Refuse(w, "%s: the block is in place, but git could not say whether %s is still tracked: %s", SyncIgnoreVerb, pat, bytes.TrimRight(out.Stderr, "\n"))
+			return base.Refuse(w, "%s: the block is in place, but git could not say whether %s is still tracked: %s", SyncIgnoreVerb, base.ShownName(pat), base.ShownName(string(bytes.TrimRight(out.Stderr, "\n"))))
 		}
 		if n := bytes.Count(out.Stdout, []byte{0}); n > 0 {
 			still = append(still, fmt.Sprintf("%s(%d)", pat, n))

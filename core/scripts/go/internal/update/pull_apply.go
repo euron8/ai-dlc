@@ -56,7 +56,7 @@ func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result
 	if err != nil {
 		return pullStop(w, "dirty-snapshot", err)
 	}
-	fmt.Fprintln(w.Stdout, "TIMING "+r.Dir+"/timing.tsv")
+	fmt.Fprintln(w.Stdout, "TIMING "+base.ShownName(r.Dir+"/timing.tsv"))
 	region, err := pullReport(r, d, pair, true)
 	if err != nil {
 		return pullStop(w, "report", err)

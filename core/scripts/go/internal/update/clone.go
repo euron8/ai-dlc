@@ -117,7 +117,7 @@ func cloneStarted(w base.World) (base.World, func(error) error) {
 		}
 		out := run(c)
 		if out.Err != nil && stop == nil && !errors.Is(out.Err, base.ErrTimeout) && !errors.Is(out.Err, base.ErrIdle) {
-			stop = &CloneStop{c.Argv[0] + " could not be started, so nothing was found out about the clone: " + out.Err.Error(), "run this again"}
+			stop = &CloneStop{c.Argv[0] + " could not be started, so nothing was found out about the clone: " + base.ShownName(out.Err.Error()), "run this again"}
 		}
 		return out
 	}
@@ -277,10 +277,10 @@ func (c *cloneRepo) ref(ref string) (string, error) {
 		}
 		if !ok {
 			if out := c.fetch(ref); out.Err != nil || out.Exit != 0 {
-				return "", &CloneStop{ref + " could not be fetched from " + from + distSaid(out), typo}
+				return "", &CloneStop{base.ShownName(ref) + " could not be fetched from " + from + distSaid(out), typo}
 			}
 			if id, ok = c.resolve(ref); !ok {
-				return "", &CloneStop{ref + " is no commit of " + from, typo}
+				return "", &CloneStop{base.ShownName(ref) + " is no commit of " + from, typo}
 			}
 		}
 		if len(ref) == 40 {

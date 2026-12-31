@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 )
 
 // refShas is the commits of that history, by the names above.
@@ -29,10 +30,22 @@ type refRepo struct {
 	alpha, beta string
 }
 
-func newRefRepo(t *testing.T) *refRepo {
-	x := &refRepo{tw: newWorld(t)}
+// refMade is a project that holds the schema and that history, and refMadeShas its commits, set once that is made.
+var (
+	refMadeShas refShas
+	refMade     = basetest.Prepare(func(m *basetest.Making) error {
+		var err error
+		refMadeShas, err = refBuild(m)
+		return err
+	})
+)
+
+// newRefRepoToChange is a copy of refMade for a test that then changes the repository with git itself.
+func newRefRepoToChange(t *testing.T, why basetest.WhyChange) *refRepo {
+	t.Helper()
+	w, c, _ := refMade.CopyToChange(t, why)
+	x := &refRepo{tw: &tw{t: t, w: w, c: c, s: schemaOf(t)}, refShas: refMadeShas}
 	x.alpha, x.beta = x.storyRel(3, "story-3-1-alpha.md"), x.storyRel(3, "story-3-2-beta.md")
-	x.refShas = refHistory(x.s, x.put, x.commit)
 	return x
 }
 
@@ -67,7 +80,7 @@ func refHistory(s *SprintSchema, put func(rel, content string), commit func(msg 
 }
 
 func TestSprintReadsAtARef(t *testing.T) {
-	x := newRefRepo(t)
+	x := newRefRepoToChange(t, basetest.BetweenRuns)
 	root := x.w.Root
 	// The commit is read, never the working tree.
 	f, found, err := SprintReadAt(x.w, root, x.second)
@@ -168,7 +181,7 @@ func TestSprintViewHistory(t *testing.T) {
 }
 
 func TestSprintRefIgnoresReplaceObjectsAndGrafts(t *testing.T) {
-	x := newRefRepo(t)
+	x := newRefRepoToChange(t, basetest.OnlyThisTest)
 	root := x.w.Root
 	// A replace object over the view's blob at the second commit.
 	blob := x.git("rev-parse", x.second+":"+implView)

@@ -81,14 +81,35 @@ func convJoinedForeign() string {
 
 const convJoinedOpen = "2026-05-01T01:00:00Z" // when the open series' first pass was invoked
 
+// convJoinedSeriesMade is the rulebook and the two installs convJoinedOpenSeries begins from, in each layout.
+var convJoinedSeriesMade = [2]*basetest.Prepared{convJoinedSeriesState(), convJoinedSeriesState(basetest.Installed())}
+
+func convJoinedSeriesState(opts ...basetest.Option) *basetest.Prepared {
+	return basetest.Prepare(func(m *basetest.Making) error {
+		for _, c := range [][3]string{
+			{convKDay3, convEraRulebook, "rule: " + ConvEraToken + " caps.\n"},
+			{convKDay1, convKVersionFile, "version: 0.600.0\n"},
+			{convKDay4, convKVersionFile, "version: 0.960.0\n"},
+		} {
+			if err := convPreparedCommit(m.World, c[0], c[1], c[2], "x"); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, opts...)
+}
+
 // convJoinedOpenSeries is a requirements series whose second pass stands open, with a fault for each of the arms
 // K3, N, R, H, J3-DEFERRAL and D, in a project that installed every rule before the series opened.
-func convJoinedOpenSeries(t *testing.T, opts ...basetest.Option) convJoined {
+func convJoinedOpenSeries(t *testing.T, installed bool, opts ...basetest.Option) convJoined {
 	t.Helper()
-	s := convJoined{convScene: convSceneNew(t, opts...)}
+	made := convJoinedSeriesMade[0]
+	if installed {
+		made = convJoinedSeriesMade[1]
+	}
+	w, c, _ := made.Copy(t, opts...)
+	s := convJoined{convScene: convSceneOver(t, w, c)}
 	s.series = s.dir + "/requirements-adversarial-"
-	s.commits(convKDay3, convEraRulebook, "rule: "+ConvEraToken+" caps.\n")
-	s.installs("0.600.0", convKDay1, "0.960.0", convKDay4)
 
 	filler := strings.Join(mergeAdvRepairTestFiller(40), "\n") + "\n"
 	old, now := filler, filler+mergeAdvRepairTestNew+"\n"
@@ -126,7 +147,7 @@ func convJoinedGits(w *base.World) *[]string {
 // of the gate's arms, or starts a command for one.
 func TestConvJoinedStateAsksNoGateArm(t *testing.T) {
 	basetest.Beside(t)
-	s := convJoinedOpenSeries(t)
+	s := convJoinedOpenSeries(t, false)
 	said := convJoinedGits(&s.w)
 
 	full, out := s.run(Converge, s.args()...)
@@ -181,7 +202,7 @@ func TestConvJoinedStateAsksNoGateArm(t *testing.T) {
 // pass that walks on the record and for the count of releases.
 func TestConvJoinedRunsAreRepeatable(t *testing.T) {
 	basetest.Beside(t)
-	s := convJoined{convScene: convSceneNew(t)}
+	s := convJoined{convScene: convSceneNewToChange(t, basetest.OnlyThisTest)}
 	s.series = s.dir + "/x-adversarial-"
 	s.installs("0.600.0", convKDay1, "0.960.0", convKDay4)
 	s.approves(1)
@@ -226,15 +247,16 @@ func TestConvJoinedPathsAndLayouts(t *testing.T) {
 	basetest.Beside(t)
 	first := ""
 	for _, l := range []struct {
-		name string
-		opts []basetest.Option
+		name      string
+		installed bool
+		opts      []basetest.Option
 	}{
-		{"distribution", nil},
-		{"installed", []basetest.Option{basetest.Installed()}},
-		{"distribution, below the root", []basetest.Option{basetest.In("sub/dir")}},
-		{"installed, below the root", []basetest.Option{basetest.Installed(), basetest.In("sub/dir")}},
+		{"distribution", false, nil},
+		{"installed", true, nil},
+		{"distribution, below the root", false, []basetest.Option{basetest.In("sub/dir")}},
+		{"installed, below the root", true, []basetest.Option{basetest.In("sub/dir")}},
 	} {
-		s := convJoinedOpenSeries(t, l.opts...)
+		s := convJoinedOpenSeries(t, l.installed, l.opts...)
 		s.w.Run = convMemoRun(s.w.Run)
 		rel := strings.TrimPrefix(s.series, s.w.Root+"/")
 		if below, ok := strings.CutPrefix(s.w.Cwd, s.w.Root+"/"); ok {
@@ -274,7 +296,7 @@ func TestConvJoinedPathsAndLayouts(t *testing.T) {
 // The gate's exit is its findings alone; an arm that could not judge is a line of its values.
 func TestConvJoinedExitAndValues(t *testing.T) {
 	basetest.Beside(t)
-	s := convJoined{convScene: convSceneNew(t)}
+	s := convJoined{convScene: convSceneNewToChange(t, basetest.OnlyThisTest)}
 	s.series = s.dir + "/x-adversarial-"
 	s.installs("0.600.0", convKDay1, "0.960.0", "2026-05-01T09:00:01Z")
 	s.put(s.dir+"/"+convJ2Spec, "moved\n")

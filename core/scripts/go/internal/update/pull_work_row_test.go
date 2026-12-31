@@ -20,7 +20,7 @@ func TestPullWorkRowLeadsToTheFile(t *testing.T) {
 // The Go updater can take over a pull that the shell engine began. A row of the ledger that names a file by its place in
 // the project is judged at that place.
 func TestLedgerRowOfAPlaceIsJudgedThere(t *testing.T) {
-	w, _ := basetest.World(t, basetest.Installed())
+	w, _ := basetest.WorldToChange(t, basetest.OnlyThisTest, basetest.Installed())
 	r := w.Root
 	places := []string{"tests/fixtures/x/f.sh", ".github/workflows/c.yml", ".githooks/g", ".claude/fixtures/x/o.sh"}
 	rows := ""

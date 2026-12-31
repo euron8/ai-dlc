@@ -54,7 +54,7 @@ func TestSnapshotRotateOutsideARepository(t *testing.T) {
 }
 
 func TestSnapshotUpdateBranchIsTheProjects(t *testing.T) {
-	f := snapshotUpdateWorld(t)
+	f := snapshotUpdateWorldToChange(t, basetest.OnlyThisTest)
 	git := func(w base.World, args ...string) {
 		t.Helper()
 		if out := base.Git(w, w.Root, args...); out.Err != nil || out.Exit != 0 {
@@ -121,7 +121,7 @@ func TestTranscriptIsNotAnothersByGitDir(t *testing.T) {
 
 // A commit of the project is read as the project holds it: what HEAD names does not follow the caller's variables.
 func TestRecordReadsHeadOfTheProject(t *testing.T) {
-	w := newWorld(t).w
+	w := newWorldToChange(t, basetest.OnlyThisTest).w
 	commit := func(msg string) string {
 		t.Helper()
 		if out := base.Git(w, w.Root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", msg); out.Err != nil || out.Exit != 0 {

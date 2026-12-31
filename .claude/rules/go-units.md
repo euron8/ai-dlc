@@ -43,7 +43,7 @@ pass for the same inputs.
   What still offends stands in the package's `testdata/makes_repositories.txt`: a line for each top-level test, and `kit <function>`
   for a function that starts git in the first test that asks. `AI_DLC_LIST_REPOSITORY_MAKERS=<file>` writes every offender down and refuses none:
   make a list from that, never by hand, and only shorten it. It does not see git inside a shell's text, a branch that did not run, a listed test
-  that has stopped offending, a new test that calls a helper counted in `startsPastTheWorld`, `submodule update`, which clones, or what a `Prepare` makes: one that
+  that has stopped offending, a new test that calls a helper counted in `startsPastTheWorld` that does not call `basetest.MakeRefusal`, `submodule update`, which clones, or what a `Prepare` makes: one that
   a single test takes is right for a shape only (a clone, a linked worktree, a second repository), and any other state of one test is degree 4.
   `TestTheProgramsMakers` holds `programMakers` to the source.
 - **A test that changes a repository with git says why** (`docs/go-unit-standards.md` 5.10, degree 4). In the packages of `wordsHeldIn`

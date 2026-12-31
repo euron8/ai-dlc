@@ -274,7 +274,7 @@ func TestConvStateCeiling(t *testing.T) {
 
 func TestConvStateCap(t *testing.T) {
 	basetest.Beside(t)
-	s := convSceneNew(t)
+	s := convSceneNewToChange(t, basetest.BetweenRuns)
 	s.approves(3)
 	for n := 1; n <= 3; n++ {
 		s.pass(n, "EXIT_CONDITION_NOT_MET", 1, 0, "a")
@@ -306,7 +306,7 @@ func TestConvStateCap(t *testing.T) {
 	}
 
 	// Opened before the rule was committed.
-	s = convSceneNew(t, basetest.Installed())
+	s = convSceneNewToChange(t, basetest.OnlyThisTest, basetest.Installed())
 	for n := 1; n <= 3; n++ {
 		s.pass(n, "EXIT_CONDITION_NOT_MET", 1, 0, "a")
 	}
@@ -488,7 +488,12 @@ func TestConvStateAttestation(t *testing.T) {
 	basetest.Beside(t)
 	merged := []string{"shard_tool_use_ids: 01=toolu_x", "repair_share_measure: words 1/9", "findings_major_repair_introduced: 2"}
 	build := func(commit bool) (*convScene, string) {
-		s := convSceneNew(t)
+		var s *convScene
+		if commit {
+			s = convSceneNewToChange(t, basetest.OnlyThisTest)
+		} else {
+			s = convSceneNew(t)
+		}
 		s.pass(1, "EXIT_CONDITION_NOT_MET", 0, 5, "a")
 		s.pass(2, "EXIT_CONDITION_NOT_MET", 0, 5, "b", merged...)
 		data, err := os.ReadFile(s.passAt(2))
@@ -575,11 +580,10 @@ func TestConvStateLinkedCorpusAndUsage(t *testing.T) {
 func TestConvStateCapBesideDivergence(t *testing.T) {
 	basetest.Beside(t)
 	for verdict, arm := range map[string]string{"DIVERGENT_HARD_BLOCK": "f", "EXIT_CONDITION_NOT_MET": "c"} {
-		s := convSceneNew(t)
+		s := convSceneRuled(t)
 		s.pass(1, "EXIT_CONDITION_NOT_MET", 1, 0, "a")
 		s.pass(2, "EXIT_CONDITION_NOT_MET", 1, 0, "a")
 		s.pass(3, verdict, 2, 0, "a")
-		s.rulebook("2026-05-01T00:30:00Z")
 		s.want(verdict, "DIVERGENT")
 		if g := s.gate(); g.core.CapLive != (arm == "c") {
 			t.Errorf("%s: the cap is live: %v", verdict, g.core.CapLive)
@@ -753,7 +757,17 @@ func TestConvStateLedgerUnread(t *testing.T) {
 // convLinkedScene is a series whose directory is reached through a link: proj/out leads to real/in.
 func convLinkedScene(t *testing.T, passes int) *convScene {
 	t.Helper()
-	s := convSceneNew(t)
+	return convLinkedOver(t, convSceneNew(t), passes)
+}
+
+// convLinkedSceneToChange is convLinkedScene for a test that then commits to it.
+func convLinkedSceneToChange(t *testing.T, why basetest.WhyChange, passes int) *convScene {
+	t.Helper()
+	return convLinkedOver(t, convSceneNewToChange(t, why), passes)
+}
+
+func convLinkedOver(t *testing.T, s *convScene, passes int) *convScene {
+	t.Helper()
 	s.put(s.w.Root+"/real/in/s1/keep", "")
 	s.put(s.w.Root+"/proj/keep", "")
 	if err := os.Symlink("../real/in", s.w.Root+"/proj/out"); err != nil {
@@ -777,7 +791,7 @@ func TestConvStateLinkedRulebook(t *testing.T) {
 		convTestGit(t, s.w, s.w.Root, "2026-05-01T00:30:00Z", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-q", "-m", "x")
 		return at
 	}
-	s := convLinkedScene(t, 3)
+	s := convLinkedSceneToChange(t, basetest.BetweenRuns, 3)
 	s.want("no rulebook", "CONTINUE")
 	at := book(s, "/proj", token)
 	s.want("above the link", "CAPPED")
@@ -801,7 +815,7 @@ func TestConvStateLinkedRulebook(t *testing.T) {
 	}
 	s.want("read again", "CAPPED")
 
-	s = convLinkedScene(t, 3)
+	s = convLinkedSceneToChange(t, basetest.BetweenRuns, 3)
 	book(s, "/real", token)
 	s.want("above the link's target only", "CONTINUE")
 	book(s, "/real/in", token)
@@ -811,7 +825,7 @@ func TestConvStateLinkedRulebook(t *testing.T) {
 
 	// A `..` after a link: taken where the link leads while no directory stands at the path read as text; refused
 	// by every verb once one does, since the files and the rules would come from two directories.
-	s = convLinkedScene(t, 0)
+	s = convLinkedSceneToChange(t, basetest.BetweenRuns, 0)
 	s.dir = s.w.Root + "/real/s1"
 	for n := 1; n <= 3; n++ {
 		s.pass(n, convVerdictNotMet, 1, 0, "a")
@@ -939,7 +953,7 @@ func TestConvStateBadBytes(t *testing.T) {
 
 	// The bytes the merge wrote, read back from history, are held to the same; of their other values none is read.
 	for _, value := range []string{"5", "\xff5", "5\nartifact_sha: \u00e9"} {
-		s := convSceneNew(t)
+		s := convSceneNewToChange(t, basetest.OnlyThisTest)
 		s.put(s.passAt(1), string(convCoreBlock("verdict: EXIT_CONDITION_NOT_MET", "findings_critical: 0", "findings_major: "+value, "shard_tool_use_ids: 01=toolu_x")))
 		data, _ := os.ReadFile(s.passAt(1))
 		convTestGit(t, s.w, s.w.Root, "", "add", "-f", s.passAt(1))
@@ -1074,7 +1088,12 @@ func TestConvStateCeilingCountsLetters(t *testing.T) {
 // records the bytes wrote, and disk stands there now.
 func convChangedScene(t *testing.T, wrote, disk string, keep bool) *convScene {
 	t.Helper()
-	s := convSceneNew(t)
+	var s *convScene
+	if keep {
+		s = convSceneNewToChange(t, basetest.OtherChange("the scene commits the merged pass for each caller that keeps it"))
+	} else {
+		s = convSceneNew(t)
+	}
 	s.pass(1, convVerdictNotMet, 1, 0, "a")
 	s.put(s.passAt(2), wrote)
 	if keep {
@@ -1230,7 +1249,12 @@ func TestConvHookState(t *testing.T) {
 	basetest.Beside(t)
 	const token = "rule: " + ConvEraToken + " caps.\n"
 	scene := func(books ...string) *convScene {
-		s := convLinkedScene(t, 0)
+		var s *convScene
+		if len(books) > 0 {
+			s = convLinkedSceneToChange(t, basetest.OnlyThisTest, 0)
+		} else {
+			s = convLinkedScene(t, 0)
+		}
 		s.dir = s.w.Root + "/real/s1"
 		for n := 1; n <= 3; n++ {
 			s.pass(n, convVerdictNotMet, 1, 0, "a")
@@ -1450,14 +1474,19 @@ func TestConvStateRulebookUnresolved(t *testing.T) {
 	basetest.Beside(t)
 	const token, none = "rule: " + ConvEraToken + " caps.\n", "no such rule\n"
 	for _, text := range []string{token, none} {
-		s := convSceneNew(t)
+		var s *convScene
+		if text == token {
+			s = convSceneRuled(t) // holds that rulebook, committed at 2026-05-01T00:30:00Z
+		} else {
+			s = convSceneNewToChange(t, basetest.OnlyThisTest)
+			at := s.w.Root + "/" + convEraRulebook
+			s.put(at, text)
+			convTestGit(t, s.w, s.w.Root, "2026-05-01T00:30:00Z", "add", "-f", at)
+			convTestGit(t, s.w, s.w.Root, "2026-05-01T00:30:00Z", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-q", "-m", "x")
+		}
 		for n := 1; n <= 3; n++ {
 			s.pass(n, convVerdictNotMet, 1, 0, "a")
 		}
-		at := s.w.Root + "/" + convEraRulebook
-		s.put(at, text)
-		convTestGit(t, s.w, s.w.Root, "2026-05-01T00:30:00Z", "add", "-f", at)
-		convTestGit(t, s.w, s.w.Root, "2026-05-01T00:30:00Z", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-q", "-m", "x")
 		open := map[bool]string{true: "CAPPED", false: "CONTINUE"}[text == token]
 		s.want("resolved", open)
 		w := s.w
@@ -1516,11 +1545,10 @@ func TestConvStateRulebookUnseen(t *testing.T) {
 // cannot say there is a repository as none, where the rule binds.
 func TestConvStateRulebookGit(t *testing.T) {
 	basetest.Beside(t)
-	s := convSceneNew(t)
+	s := convSceneRuled(t)
 	for n := 1; n <= 3; n++ {
 		s.pass(n, convVerdictNotMet, 1, 0, "a")
 	}
-	s.rulebook("2026-05-01T00:30:00Z")
 	s.want("git answers", "CAPPED")
 	has := func(c base.Cmd, word string) bool {
 		for _, a := range c.Argv {
@@ -1570,8 +1598,7 @@ func TestConvStateRulebookGit(t *testing.T) {
 // told, so the gate does not run, and the state verb names the stop by the rulebook above it.
 func TestConvStateRulebookLongPath(t *testing.T) {
 	basetest.Beside(t)
-	s := convSceneNew(t)
-	s.rulebook("2026-05-01T00:30:00Z")
+	s := convSceneRuled(t)
 	for len(s.dir) < 985 {
 		n := 985 - len(s.dir) - 1
 		if n > 200 {
@@ -1594,11 +1621,10 @@ func TestConvStateRulebookLongPath(t *testing.T) {
 // read again leaves the gate none, and the state verb, which then judges once more, the stop.
 func TestConvStateRulebookGitHistory(t *testing.T) {
 	basetest.Beside(t)
-	s := convSceneNew(t)
+	s := convSceneRuledToChange(t, basetest.BetweenRuns)
 	for n := 1; n <= 3; n++ {
 		s.pass(n, convVerdictNotMet, 1, 0, "a")
 	}
-	s.rulebook("2026-05-01T00:30:00Z")
 	s.want("git answers", "CAPPED")
 	w, asked := s.w, 0
 	w.Run = func(cmd base.Cmd) base.Out {

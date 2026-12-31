@@ -107,7 +107,7 @@ type view struct {
 func sealedPath(w base.World, p place, load ledgerRows, file string) (seat, error) {
 	phys, name, err := physicalNamed(w, file)
 	if err != nil {
-		return seat{}, fault(CauseEnvironment, "%s cannot be placed: %v", file, err)
+		return seat{}, fault(CauseEnvironment, "%s cannot be placed: %v", base.ShownName(file), err)
 	}
 	s := seat{phys: phys}
 	s.views[asAsked] = view{how: asAsked, dir: p.named, root: p.rootAs, at: []string{name}}
@@ -122,7 +122,7 @@ func sealedPath(w base.World, p place, load ledgerRows, file string) (seat, erro
 		}
 	case notThere(w, name, err):
 	default:
-		return seat{}, fault(CauseEnvironment, "%s cannot be followed to the file it opens: %v", file, err)
+		return seat{}, fault(CauseEnvironment, "%s cannot be followed to the file it opens: %v", base.ShownName(file), err)
 	}
 	rows, err := load()
 	if err != nil {
@@ -226,13 +226,13 @@ func (v *view) fileRows(w base.World, p place, rows []record.ArtifactRow, paths 
 				// Another tree, when a directory is there; a file there is no tree.
 				dir, derr := isDir(w, r.Seal.Root)
 				if derr != nil {
-					return "", false, fault(CauseEnvironment, "the tree %s of a ledger row cannot be looked at: %v", r.Seal.Root, derr)
+					return "", false, fault(CauseEnvironment, "the tree %s of a ledger row cannot be looked at: %v", base.ShownName(r.Seal.Root), derr)
 				}
 				lost = lost || !dir
 			case notThere(w, r.Seal.Root, err):
 				lost = true
 			default:
-				return "", false, fault(CauseEnvironment, "the tree %s of a ledger row cannot be told from this one: %v", r.Seal.Root, err)
+				return "", false, fault(CauseEnvironment, "the tree %s of a ledger row cannot be told from this one: %v", base.ShownName(r.Seal.Root), err)
 			}
 		}
 		if !byPath {
@@ -263,7 +263,7 @@ func (v *view) fileRows(w base.World, p place, rows []record.ArtifactRow, paths 
 						none = one || !info.IsRegular // no look, no plain file
 					}
 					if err != nil && !base.NothingThere(err) {
-						return "", false, fault(CauseEnvironment, "the file of a ledger row at %s cannot be looked at: %v", opens[1][v.how], err)
+						return "", false, fault(CauseEnvironment, "the file of a ledger row at %s cannot be looked at: %v", base.ShownName(opens[1][v.how]), err)
 					}
 				}
 				if none {
@@ -320,7 +320,7 @@ func rowOpens(w base.World, p place, full string) (opens [2]led, err error) {
 			at = led{asAsked: strings.TrimRight(asked, "/"), asStored: strings.TrimRight(stored, "/")}
 		case notThere(w, dir, err):
 		default:
-			return opens, fault(CauseEnvironment, "the directory %s of a ledger row cannot be searched, so the file it seals cannot be told: %v", dir, err)
+			return opens, fault(CauseEnvironment, "the directory %s of a ledger row cannot be searched, so the file it seals cannot be told: %v", base.ShownName(dir), err)
 		}
 		p.dirs[dir] = at
 	}
@@ -337,7 +337,7 @@ func rowOpens(w base.World, p place, full string) (opens [2]led, err error) {
 			to = led{asAsked: strings.TrimRight(asked, "/"), asStored: strings.TrimRight(stored, "/")}
 		case notThere(w, file, err):
 		default:
-			return opens, fault(CauseEnvironment, "the file %s of a ledger row cannot be followed, so the file it seals cannot be told: %v", file, err)
+			return opens, fault(CauseEnvironment, "the file %s of a ledger row cannot be followed, so the file it seals cannot be told: %v", base.ShownName(file), err)
 		}
 		p.dirs[key] = to
 	}
@@ -526,7 +526,7 @@ func ownRoots(w base.World, p place, rows []record.ArtifactRow) ([]record.Artifa
 		if !asked {
 			var err error
 			if same, err = w.FS.SameFile(root, p.root); err != nil && !notThere(w, root, err) {
-				return nil, fault(CauseEnvironment, "the tree %s of a ledger row cannot be told from this one: %v", root, err)
+				return nil, fault(CauseEnvironment, "the tree %s of a ledger row cannot be told from this one: %v", base.ShownName(root), err)
 			}
 			own[root] = same
 		}
@@ -556,7 +556,7 @@ func ProgramRow(w base.World, state, program string, files []string) ([]Attest, 
 		}
 		phys, named, err := physicalNamed(kept(w), f)
 		if err != nil {
-			return nil, fault(CauseEnvironment, "%s cannot be placed: %v", f, err)
+			return nil, fault(CauseEnvironment, "%s cannot be placed: %v", base.ShownName(f), err)
 		}
 		rel, ok := under(named, p.named)
 		if !ok {
@@ -659,7 +659,7 @@ func runCheck(w base.World, args []string) base.Result {
 func checkReview(w base.World, file string, asked *ReviewAsked) (fs FileSeal, review bool, err error) {
 	phys, named, perr := physicalNamed(w, file)
 	if perr != nil && !base.NothingThere(perr) {
-		return fs, false, fault(CauseEnvironment, "%s cannot be placed: %v", file, perr)
+		return fs, false, fault(CauseEnvironment, "%s cannot be placed: %v", base.ShownName(file), perr)
 	}
 	if perr != nil || !looksReview(phys) && !looksReview(named) {
 		return fs, false, nil

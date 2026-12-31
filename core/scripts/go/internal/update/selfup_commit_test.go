@@ -21,9 +21,28 @@ type selfupRepo struct {
 	c    *basetest.Control
 }
 
-func selfupRepoMake(t *testing.T, files map[string]string) *selfupRepo {
+func selfupRepoMake(t *testing.T, why basetest.WhyChange, files map[string]string) *selfupRepo {
 	t.Helper()
-	return selfupRepoOn(t).first(files)
+	return selfupRepoOn(t, why).first(files)
+}
+
+// selfupOneMade is a repository whose one commit holds the file a, and selfupOneHead and selfupOneOn are that commit and its branch.
+var (
+	selfupOneHead, selfupOneOn string
+
+	selfupOneMade = basetest.Prepare(func(m *basetest.Making) error {
+		r := selfupRepoOver(preparing{}, m.World, m.Control).first(map[string]string{"a": "a1"})
+		selfupOneHead, selfupOneOn = r.head, r.on
+		return nil
+	}, basetest.Installed())
+)
+
+// selfupRepoCopied is the repository of a copy of selfupOneMade.
+func selfupRepoCopied(t *testing.T, w base.World, c *basetest.Control) *selfupRepo {
+	t.Helper()
+	r := selfupRepoOver(t, w, c)
+	r.head, r.on = selfupOneHead, selfupOneOn
+	return r
 }
 
 // first makes the repository's first commit, of these files.
@@ -40,9 +59,9 @@ func (r *selfupRepo) first(files map[string]string) *selfupRepo {
 }
 
 // selfupRepoOn is a repository with nothing in it yet.
-func selfupRepoOn(t *testing.T) *selfupRepo {
+func selfupRepoOn(t *testing.T, why basetest.WhyChange) *selfupRepo {
 	t.Helper()
-	w, c := basetest.World(t, basetest.Installed())
+	w, c := basetest.WorldToChange(t, why, basetest.Installed())
 	return selfupRepoOver(t, w, c)
 }
 
@@ -100,7 +119,7 @@ func (r *selfupRepo) commit(entries ...selfupEntry) selfupCommit {
 
 func TestSelfupCommitLeavesTheProjectAlone(t *testing.T) {
 	basetest.Beside(t)
-	r := selfupRepoMake(t, map[string]string{"a": "a1", "gone": "g", "file": "f", "mine": "m1", "part": "p1"})
+	r := selfupRepoMake(t, basetest.OnlyThisTest, map[string]string{"a": "a1", "gone": "g", "file": "f", "mine": "m1", "part": "p1"})
 	r.put("mine", "m2")
 	r.git("add", "mine")
 	r.put("part", "p2")
@@ -153,7 +172,7 @@ func TestSelfupCommitLeavesTheProjectAlone(t *testing.T) {
 // Each kind of work that can stand where the slice goes stops the whole move.
 func TestSelfupSwitchRefuses(t *testing.T) {
 	basetest.Beside(t)
-	r := selfupRepoMake(t, map[string]string{"a": "a1", "z": "z1", ".gitignore": "ign/\n"})
+	r := selfupRepoMake(t, basetest.BetweenRuns, map[string]string{"a": "a1", "z": "z1", ".gitignore": "ign/\n"})
 	c, err := selfupCommitMake(r.run, r.w.FS, r.commit(selfupEntry{"a", "100644", r.blob("a2")},
 		selfupEntry{"ign/f", "100644", r.blob("theirs")}, selfupEntry{"u", "100644", r.blob("theirs")}, selfupEntry{"z", "100644", r.blob("z2")}))
 	if err != nil {
@@ -193,7 +212,8 @@ func TestSelfupSwitchRefuses(t *testing.T) {
 
 func TestSelfupCommitSigns(t *testing.T) {
 	basetest.Beside(t)
-	r := selfupRepoMake(t, map[string]string{"a": "a1"})
+	w, ctl, _ := selfupOneMade.CopyToChange(t, basetest.BetweenRuns)
+	r := selfupRepoCopied(t, w, ctl)
 	signer := func(body string) {
 		r.put(".git/signer", "#!/bin/sh\n"+body)
 		if err := os.Chmod(filepath.Join(r.w.Root, ".git/signer"), 0o755); err != nil {
@@ -258,7 +278,7 @@ func TestSelfupIndexInfoRefuses(t *testing.T) {
 // was never in the commit's list.
 func TestSelfupCommitTakesNoNeighbour(t *testing.T) {
 	basetest.Beside(t)
-	r := selfupRepoMake(t, map[string]string{"file": "f", "dir/one": "1", "dir/two": "2"})
+	r := selfupRepoMake(t, basetest.OnlyThisTest, map[string]string{"file": "f", "dir/one": "1", "dir/two": "2"})
 	for name, e := range map[string]selfupEntry{"over a file": {"file/under", "100644", r.blob("u")}, "over a directory": {"dir", "100644", r.blob("u")}} {
 		if _, err := selfupCommitMake(r.run, r.w.FS, r.commit(e)); err == nil || !strings.Contains(err.Error(), "not in it") {
 			t.Errorf("%s: %v", name, err)
@@ -269,7 +289,8 @@ func TestSelfupCommitTakesNoNeighbour(t *testing.T) {
 // A checkout that fails without a word has still not moved.
 func TestSelfupSwitchSilentRefusal(t *testing.T) {
 	basetest.Beside(t)
-	r := selfupRepoMake(t, map[string]string{"a": "a1"})
+	w, ctl, _ := selfupOneMade.Copy(t)
+	r := selfupRepoCopied(t, w, ctl)
 	silent := func(c base.Cmd) base.Out {
 		if c.Argv[1] == "checkout" {
 			return base.Out{Exit: 1}

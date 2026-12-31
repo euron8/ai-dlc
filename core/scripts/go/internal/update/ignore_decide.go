@@ -111,7 +111,7 @@ func ignoreTreeRemedy(files []string) string {
 func ignoreRemedy(rel, rule string) string {
 	s := "IGNORED HERE (" + base.ShownName(rule) + "): `git add -A` skips this path and a plain `git add` of it is refused, so no other checkout will have it. Commit it with `" +
 		ignoreAdd(rel) + "`."
-	if strings.ContainsAny(rel, `\*?[`) || strings.HasPrefix(rel, "!") || strings.HasPrefix(rel, "#") || strings.HasSuffix(rel, " ") {
+	if strings.ContainsAny(rel, `\*?[`) || strings.HasPrefix(rel, "!") || strings.HasPrefix(rel, "#") || strings.HasSuffix(rel, " ") || base.ShownName(rel) != rel {
 		return s // git reads such a line as a pattern, or not at all, so there is no exact line for it
 	}
 	return s + " Or, to keep it untracked on purpose, ignore it by its exact path: the line `" + rel +

@@ -66,16 +66,25 @@ func tBriefWorlds(t *testing.T, run func(t *testing.T, w base.World, c *basetest
 	}
 }
 
+// tBriefFilesText is what tBriefFiles writes, by path from the project root.
+func tBriefFilesText() map[string]string {
+	return map[string]string{
+		tBriefRoleFile("adversary"):  "# Adversary\n\n" + tBriefRegion("adversary-pass") + "\n\ntail\n",
+		tBriefRoleFile("remediator"): "# Remediator\n",
+		"in/focus.txt":               "Look at the seams.\n\n",
+		"in/map.tsv":                 "1\ta.md\n2\tb.md\n",
+		"stories/a.md":               "# A\n",
+		"stories/b.md":               "# B\n",
+	}
+}
+
 // tBriefFiles seeds a files-axis round: the adversary and remediator role files, a focus, a two-row map and
 // the two stories. It answers the arguments both a review and a repair take.
 func tBriefFiles(t *testing.T, w base.World) (sdir, out string) {
 	t.Helper()
-	tWaitPut(t, w, tBriefRoleFile("adversary"), "# Adversary\n\n"+tBriefRegion("adversary-pass")+"\n\ntail\n")
-	tWaitPut(t, w, tBriefRoleFile("remediator"), "# Remediator\n")
-	tWaitPut(t, w, "in/focus.txt", "Look at the seams.\n\n")
-	tWaitPut(t, w, "in/map.tsv", "1\ta.md\n2\tb.md\n")
-	tWaitPut(t, w, "stories/a.md", "# A\n")
-	tWaitPut(t, w, "stories/b.md", "# B\n")
+	for rel, text := range tBriefFilesText() {
+		tWaitPut(t, w, rel, text)
+	}
 	return tBriefShards("stories-p1"), tBriefRounds("r1")
 }
 

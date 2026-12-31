@@ -327,7 +327,9 @@ func TestFrameEntryFileSaysTheWayOut(t *testing.T) {
 		for dir, word := range map[string]string{fp.dir: "started", other: "other"} {
 			write(filepath.Join(in(dir), "launch"), "#!/bin/sh\necho "+word+"\n")
 			write(filepath.Join(in(dir), "unit.go"), word)
-			sh(`cd "` + dir + `" && git init -q . && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -q -m tree`)
+			w, _ := basetest.World(t)
+			basetest.EmptyAtToChange(t, w, dir, basetest.OtherChange("a project moved to a name with a space, and another one, each committed as this case wrote it"))
+			sh(`cd "` + dir + `" && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -q -m tree`)
 		}
 		// The nearest quiet case: the tree in its place is started, and nothing is said.
 		if r := fp.hookRun(payload, nil, "PreToolUse"); r.exit != 0 || r.stdout != "started\n" || r.stderr != "" {

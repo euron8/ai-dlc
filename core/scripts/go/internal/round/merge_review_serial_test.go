@@ -16,9 +16,9 @@ func mergeReviewSerialText(f *mergeReviewMainFx) string {
 }
 
 // mergeReviewSerialFx is the fixture with a serial review file, its recorded run and its dispatch record.
-func mergeReviewSerialFx(t *testing.T, gate string, install, change map[string]string) (f *mergeReviewMainFx, record, run string) {
+func mergeReviewSerialFx(t *testing.T, gate string, install, change map[string]string, why ...basetest.WhyChange) (f *mergeReviewMainFx, record, run string) {
 	t.Helper()
-	f = newMergeReviewMainFx(t, gate, 2, install, change)
+	f = newMergeReviewMainFx(t, gate, 2, install, change, why...)
 	k := "run." + filepath.Base(f.out) + "."
 	run = k + "sha: " + f.sha + "\n" + k + "invocation: python3 -m pytest\n" + k + "result: 812 passed, 3 skipped\n"
 	record = filepath.Join(f.w.Root, ".git", "ai-dlc", "stories", "s1-1-1")
@@ -166,7 +166,11 @@ func TestMergeCheckSerialEras(t *testing.T) {
 		h := shared[c.install[role]]
 		if h == nil {
 			h = &serial{}
-			h.f, h.record, h.run = mergeReviewSerialFx(t, "qa", c.install, nil)
+			var why []basetest.WhyChange
+			if c.install[role] == held { // the other history is never written by git
+				why = append(why, basetest.BetweenRuns)
+			}
+			h.f, h.record, h.run = mergeReviewSerialFx(t, "qa", c.install, nil, why...)
 			shared[c.install[role]] = h
 		}
 		f, record, run := h.f, h.record, h.run

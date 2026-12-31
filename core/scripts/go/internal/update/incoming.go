@@ -155,14 +155,14 @@ func (i Incoming) build(w base.World, program string) error {
 	said := base.TrimSpaceC(string(out.Stderr))
 	switch {
 	case out.Err != nil:
-		return fmt.Errorf("the build of %s of the release %s could not be run: %w", program, i.Commit, out.Err)
+		return fmt.Errorf("the build of %s of the release %s could not be run: %w", program, i.Commit, shownErr(out.Err))
 	case out.Exit == 0:
 		return nil
 	case out.Exit != 1:
 		if said == "" { // the exits of launch's build
 			said = map[int]string{2: "no Go of the version it asks for is on the path", 3: "the build cache cannot be written"}[out.Exit]
 		}
-		return fmt.Errorf("%s of the release %s could not be built here (exit %d): %s", program, i.Commit, out.Exit, said)
+		return fmt.Errorf("%s of the release %s could not be built here (exit %d): %s", program, i.Commit, out.Exit, base.ShownName(said))
 	}
 	// The launcher prints nothing for a build that failed; it keeps the compiler's words beside the program.
 	if len(cache) == 1 {
@@ -174,6 +174,7 @@ func (i Incoming) build(w base.World, program string) error {
 	if said == "" {
 		said = "the compiler's words were not kept; to see them, run `" + nextQuote(i.Launch) + " " + program + "`"
 	}
+	said = base.ShownName(said) // the compiler's words are lines of their own
 	if err := i.buildsHere(w, cache); err != nil {
 		return fmt.Errorf("%s of the release %s could not be built, and neither can the smallest program be built here (%w): %s", program, i.Commit, err, said)
 	}
@@ -480,7 +481,7 @@ func incomingTry(w base.World, d *Dist, in Incoming) (wrong string, err error) {
 	c.Env = append(c.Env, incomingCache(w)...)
 	out := w.Run(c)
 	if out.Err != nil {
-		return "", fmt.Errorf("the release's program could not be tried: %w", out.Err)
+		return "", fmt.Errorf("the release's program could not be tried: %w", shownErr(out.Err))
 	}
 	if out.Exit != 0 || string(out.Stdout) != version+"\n" {
 		return fmt.Sprintf("the release's program was asked for its version, %s, and answered %q with exit %d%s", version, out.Stdout, out.Exit, distSaid(out)), nil

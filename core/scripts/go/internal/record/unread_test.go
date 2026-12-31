@@ -78,7 +78,7 @@ func askedOf(w base.World, fail string, from int) (base.World, *askedWorld) {
 // Every question the story readers ask is made to fail in turn, from each of its askings on. The answer is then
 // the error, or the very answer given with nothing failed (the question did not bear on it): never another one.
 func TestSprintNoFailedReadIsAnAnswer(t *testing.T) {
-	x := newWorld(t, basetest.In("a/b"))
+	x := newWorldToChange(t, basetest.OnlyThisTest, basetest.In("a/b"))
 	// The second story names no file and is found by the listing; the third is found by its declared path.
 	x.put(implView, viewText(3, "in_progress",
 		entry("story-3-1", "review", "story-3-1-alpha.md"),

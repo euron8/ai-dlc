@@ -73,18 +73,7 @@ func heldQuoted(s string) string {
 	if base.ShownName(s) == s {
 		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 	}
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		switch c := s[i]; {
-		case c == '\\':
-			b.WriteString(`\\`)
-		case c < 0x20 || c >= 0x7F || c == '\'': // an interactive bash 3.2 takes \' as the end of the word
-			fmt.Fprintf(&b, `\%03o`, c)
-		default:
-			b.WriteByte(c)
-		}
-	}
-	return "$'" + b.String() + "'"
+	return ShellControlWord(s)
 }
 
 // heldWord is a branch name as one word of a shell command, quoted only when it has to be.

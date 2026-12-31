@@ -49,7 +49,7 @@ func prepushSame(t *testing.T, w base.World, calls *basetest.KeptCalls, label, d
 }
 
 func TestPrepushStateAgainstTheShell(t *testing.T) {
-	w, _ := basetest.World(t)
+	w, _ := basetest.WorldToChange(t, basetest.BetweenRuns)
 	file := filepath.Join(w.Root, ".git", "ai-dlc-prepush-refusals")
 	outside, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

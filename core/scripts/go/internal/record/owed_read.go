@@ -25,16 +25,16 @@ func OwedText(w base.World, path string) (string, error) {
 		if errors.Is(err, fs.ErrNotExist) {
 			return "", ErrOwedAbsent
 		}
-		return "", fmt.Errorf("%s exists and cannot be read as a file: %v", path, err)
+		return "", fmt.Errorf("%s exists and cannot be read as a file: %v", base.ShownName(path), err)
 	}
 	// Only a regular file is opened: opening a pipe or a device can wait for ever.
 	st, err := w.FS.Stat(path)
 	if err != nil || !st.IsRegular {
-		return "", fmt.Errorf("%s exists and cannot be read as a file", path)
+		return "", fmt.Errorf("%s exists and cannot be read as a file", base.ShownName(path))
 	}
 	b, err := w.FS.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("%s exists and cannot be read as a file: %v", path, err)
+		return "", fmt.Errorf("%s exists and cannot be read as a file: %v", base.ShownName(path), err)
 	}
 	return string(b), nil
 }
@@ -48,7 +48,7 @@ func OwedRead(w base.World, path string) ([]OwedRow, error) {
 	}
 	rows, err := OwedParse(text)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %v", path, err)
+		return nil, fmt.Errorf("%s: %v", base.ShownName(path), err)
 	}
 	return rows, nil
 }

@@ -72,7 +72,9 @@ or a reviewer names both files and tells the hand to Read them whole first.
 6. An answer from git is asked for once and handed on, under these rules. They bind all code of the module.
    - **Lifetime.** It lives inside one call of a verb, or of one row of a hook. It is handed on as an argument, in an
      unexported field of a value the call made, or in a field of the answer a lower package returned. It is never kept in a
-     package variable, in a `World`, in a file or from one test to the next.
+     package variable, in a `World`, in a file or from one test to the next. A test may keep git's answers within that one
+     test in one of two bounded forms: a fixed list of questions whose answers nothing in the test changes, or git reads
+     that any other git command clears.
    - **Key.** It is kept under what it was asked with: the physical directory, the question, and the git variables dropped
      or set.
    - **Content by full id** (the bytes of a blob, the files of a tree, the parents of a commit) holds for the whole call.

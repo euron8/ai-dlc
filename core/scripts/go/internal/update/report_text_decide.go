@@ -185,6 +185,17 @@ func reportNormal(region, theirs string) string {
 
 // reportWordLen is the length of the one word that opens s, plain or quoted as nextQuote quotes; 0 for none.
 func reportWordLen(s string) int {
+	if strings.HasPrefix(s, "$'") { // a word with a control character in it: a backslash takes the byte behind it
+		for at := 2; at < len(s); at++ {
+			switch s[at] {
+			case '\\':
+				at++
+			case '\'':
+				return at + 1
+			}
+		}
+		return 0
+	}
 	if !strings.HasPrefix(s, "'") {
 		n := 0
 		for n < len(s) && nextQuote(s[n:n+1]) == s[n:n+1] {

@@ -33,7 +33,7 @@ func MergeAdvCheckShard(w base.World, path string, data []byte, findings int) ba
 		for _, r := range refusals {
 			mergeSay(w.Stdout, "REFUSED: %s", r)
 		}
-		return base.Result{Exit: 1, Values: map[string]string{"refused": strings.Join(refusals, "\n")}}
+		return base.Result{Exit: 1, Values: map[string]string{"refused": strings.Join(mergeAdvShownAll(refusals), "\n")}}
 	case skip != "":
 		mergeSay(w.Stdout, "SKIP: %s", skip)
 		return base.Result{Status: "SKIP", Reason: "empty", Values: map[string]string{"skip": skip}}
@@ -282,4 +282,13 @@ func mergeAdvCSBeside(w base.World, dir, own string) (out []mergeAdvCSSealed, re
 		}
 	}
 	return out, "", nil
+}
+
+// mergeAdvShownAll is each refusal on one line, quoted before the list is joined for a caller that prints it.
+func mergeAdvShownAll(refusals []string) []string {
+	out := make([]string, len(refusals))
+	for i, r := range refusals {
+		out[i] = base.ShownName(r)
+	}
+	return out
 }

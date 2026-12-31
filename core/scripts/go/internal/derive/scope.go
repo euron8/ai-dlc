@@ -36,12 +36,12 @@ func rootPath(w base.World, p string) (string, error) {
 		return got, nil
 	}
 	if err != nil && !base.NothingThere(err) {
-		return against(w, p), fmt.Errorf("the root %s cannot be resolved: %v", p, err)
+		return against(w, p), fmt.Errorf("the root %s cannot be resolved: %v", base.ShownName(p), err)
 	}
 	at := against(w, p)
 	if err == nil {
 		if at = strings.TrimRight(at, "/"); !straight(w, at) {
-			return at, fmt.Errorf("the root %s cannot be resolved: it is given by another name than the stored one, through a link or a dot; give %s", p, got)
+			return at, fmt.Errorf("the root %s cannot be resolved: it is given by another name than the stored one, through a link or a dot; give %s", base.ShownName(p), base.ShownName(got))
 		}
 	}
 	return at, nil

@@ -281,7 +281,7 @@ func (t *transitionRun) armsFailed(o armsOutcome) {
 		failed = true
 		remedy := t.failure(r.ID)
 		if r.ID == "16" {
-			remedy = "take Check 16 through Gate Failure in the gate-validation step now, while no adjudicator runs; commit its repair in " + t.tree +
+			remedy = "take Check 16 through Gate Failure in the gate-validation step now, while no adjudicator runs; commit its repair in " + base.ShownName(t.tree) +
 				", then " + t.again() + ": the freeze decides whether the gate-2 pin still holds, and when it refuses pin gate 2 again as it says"
 		}
 		t.refuse("check-"+r.ID, remedy, "%s: row %s failed (%s): %s", ArmsVerb, r.ID, r.Evidence, r.Message)

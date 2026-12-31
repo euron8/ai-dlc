@@ -56,7 +56,7 @@ type waitBeat struct {
 // directories it made.
 func waitRun(w base.World, args []string) base.Result {
 	refuse := func(word, text string) base.Result {
-		fmt.Fprintf(w.Stderr, "REFUSED: %s: %s No beat ran, and this call armed no join.\n", WaitVerb, text)
+		fmt.Fprintf(w.Stderr, "REFUSED: %s: %s No beat ran, and this call armed no join.\n", WaitVerb, base.ShownName(text))
 		return base.Result{Exit: 2, Values: map[string]string{WaitValueRefused: word}}
 	}
 	refuseAs := func(err error) base.Result {
@@ -555,7 +555,7 @@ func (b *waitBeat) broken(why string) base.Result {
 			waitJoinedDrop(b.w, waitCounterDir(b.w)+"/"+waitChainName(b.w.Ppid))
 		}
 	}
-	fmt.Fprintf(b.w.Stderr, "REFUSED: %s: %s\n", WaitVerb, why)
+	fmt.Fprintf(b.w.Stderr, "REFUSED: %s: %s\n", WaitVerb, base.ShownName(why))
 	for _, p := range b.paths {
 		if p.last.Class == WaitClassDelivered && !p.ended {
 			p.last.Class = WaitClassWaiting // seen, and not taken: the next beat says so

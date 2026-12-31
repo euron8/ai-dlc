@@ -164,6 +164,22 @@ func TestApplyAfterRowsOfEachCheck(t *testing.T) {
 // schemas in place, the ignore block written.
 func applyTree(t *testing.T, both ...string) (base.World, *basetest.Control, ClassifyRefs) {
 	t.Helper()
+	return applyTreeOver(t, func(from, theirs, project classifyFiles) (base.World, *basetest.Control, ClassifyRefs) {
+		return classifyPair(t, from, theirs, project)
+	}, both...)
+}
+
+// applyTreeToChange is applyTree for a test that then changes the project with git.
+func applyTreeToChange(t *testing.T, why basetest.WhyChange) (base.World, *basetest.Control, ClassifyRefs) {
+	t.Helper()
+	return applyTreeOver(t, func(from, theirs, project classifyFiles) (base.World, *basetest.Control, ClassifyRefs) {
+		return classifyPairToChange(t, why, from, theirs, project)
+	})
+}
+
+// applyTreeOver lays that tree in the pair that pair gives.
+func applyTreeOver(t *testing.T, pair func(from, theirs, project classifyFiles) (base.World, *basetest.Control, ClassifyRefs), both ...string) (base.World, *basetest.Control, ClassifyRefs) {
+	t.Helper()
 	hook := "core/hooks/" + base.FrameHookFile
 	var hooks []string
 	for _, e := range base.FrameEvents {
@@ -193,7 +209,7 @@ func applyTree(t *testing.T, both ...string) (base.World, *basetest.Control, Cla
 		}
 		project[at] = strings.NewReplacer("{ownership_paths}", "src", "{qa_ownership_paths}", "tests").Replace(string(text)) // as setup fills them in
 	}
-	w, c, r := classifyPair(t, from, classifyFiles{hook: "hook\n"}, project)
+	w, c, r := pair(from, classifyFiles{hook: "hook\n"}, project)
 	must(t, os.Chmod(filepath.Join(w.Root, ".claude/hooks", base.FrameHookFile), 0o755))
 	if got := base.Call(w, "sync ignore"); got.Exit != 0 {
 		t.Fatalf("the ignore block: %d %s", got.Exit, got.PrintedErr)
@@ -217,7 +233,7 @@ func applyAt(t *testing.T, w base.World, name, text string, f func()) {
 // The real checks answer on a real tree: a rule of theirs that gets another name comes out as unparsed here.
 func TestApplyAfterWrite(t *testing.T) {
 	basetest.Beside(t)
-	w, _, r := applyTree(t)
+	w, _, r := applyTreeToChange(t, basetest.BetweenRuns)
 	args := []string{"--dist", r.Dist.Dir(), "--base", r.Base, "--theirs", r.Theirs}
 	ask := func(name string, exit int, want string) []ApplyRow {
 		t.Helper()

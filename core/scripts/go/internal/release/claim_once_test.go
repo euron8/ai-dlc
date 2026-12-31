@@ -11,7 +11,7 @@ import (
 // another question, but bytes that two commits share are read once, and the next claim reads for itself.
 func TestClaimReadsAFileOfACommitOnce(t *testing.T) {
 	t.Parallel()
-	l := newLeadLab(t)
+	l := newLeadLabLinked(t, nil)
 	a, b := l.member("First", "one text", "**PARTIAL (v"+leadPH+").** x", nil), l.member("Second", "two text", "y", nil)
 	stamp := l.want(LeadStamp, 0, "", "--version", "1.6.0", "--branch", "r", a, b).Values["stamp"]
 	w := l.at(stamp)

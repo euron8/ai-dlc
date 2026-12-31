@@ -24,7 +24,7 @@ func sprintGround(w base.World, a record.SprintSetGroundAsk) (g record.SprintSet
 	story := a.Tree + "/" + a.File
 	data, err := base.ReadPlain(w.FS, story)
 	if err != nil {
-		return g, fmt.Errorf("cannot read %s: %w", story, err)
+		return g, fmt.Errorf("cannot read %s: %w", base.ShownName(story), err)
 	}
 	read := []round.QARead{{Path: story, Data: data}}
 	line, none, err := sprintGroundStory(a.File, data, a.ID)

@@ -41,14 +41,14 @@ func HandoffRoutingRead(w base.World) (HandoffRouting, error) {
 	}
 	var r HandoffRouting
 	if err := json.Unmarshal(data, &r); err != nil {
-		return HandoffRouting{}, errors.New(p + " is not JSON: " + err.Error())
+		return HandoffRouting{}, errors.New(base.ShownName(p) + " is not JSON: " + err.Error())
 	}
 	for name, v := range map[string]string{
 		"pause_branch_text": r.BranchText, "prompt_pause_preamble": r.PromptPreamble, "answer_pause_preamble": r.AnswerPreamble,
 		"handoff_intent_pattern": r.IntentPattern, "handoff_mention_exclusion_pattern": r.MentionPattern,
 	} {
 		if v == "" {
-			return HandoffRouting{}, errors.New(p + " declares no " + name)
+			return HandoffRouting{}, errors.New(base.ShownName(p) + " declares no " + name)
 		}
 	}
 	return r, nil

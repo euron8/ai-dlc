@@ -535,7 +535,7 @@ func (r *ledgerRun) sh(entry, text string, named ledgerNaming) error {
 	}
 	if parsed.Exit != 0 {
 		said, _, _ := strings.Cut(string(parsed.Stderr), "\n")
-		return review("the receipt does not parse as one line of shell (%s). A receipt is read to the end of its line.", said)
+		return review("the receipt does not parse as one line of shell (%s). A receipt is read to the end of its line.", base.ShownName(said))
 	}
 	plan := ledgerShRead(text)
 	if plan.DistAsPath {

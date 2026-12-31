@@ -22,6 +22,15 @@ func openProj(t *testing.T, opts ...basetest.Option) (base.World, Proj) {
 	return w, p
 }
 
+// openProjToChange is openProj for a test that then changes the project with git.
+func openProjToChange(t *testing.T, why basetest.WhyChange) (base.World, Proj) {
+	t.Helper()
+	w, _ := basetest.WorldToChange(t, why, basetest.Installed())
+	p, err := ProjOpen(w, w.Root)
+	must(t, err)
+	return w, p
+}
+
 // A name that could leave the project is refused by every reader, and never called absent.
 func TestProjRefusesAPathThatLeaves(t *testing.T) {
 	basetest.Beside(t)

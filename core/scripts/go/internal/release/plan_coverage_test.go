@@ -65,24 +65,25 @@ func TestPlanCoverageVerb(t *testing.T) {
 	}
 	for _, c := range []struct {
 		label  string
+		git    bool // the case changes the repository with git
 		do     func(w base.World)
 		exit   int
 		status string
 		found  int
 	}{
-		{"no report", func(w base.World) { put(w, "") }, 0, "SKIP", 0},
-		{"every step", func(w base.World) { put(w, planReportText(both...)); commit(w) }, 0, "", 0},
-		{"every step, not committed", func(w base.World) { put(w, planReportText(both...)) }, 0, "", 0},
-		{"a step file missing", func(w base.World) { put(w, planReportText("a.md", planUpdateStep)); commit(w) }, 1, "", 1},
-		{"the update entry missing", func(w base.World) { put(w, planReportText("a.md", "b.md")); commit(w) }, 1, "", 1},
-		{"a step added after the report", func(w base.World) {
+		{"no report", false, func(w base.World) { put(w, "") }, 0, "SKIP", 0},
+		{"every step", true, func(w base.World) { put(w, planReportText(both...)); commit(w) }, 0, "", 0},
+		{"every step, not committed", false, func(w base.World) { put(w, planReportText(both...)) }, 0, "", 0},
+		{"a step file missing", true, func(w base.World) { put(w, planReportText("a.md", planUpdateStep)); commit(w) }, 1, "", 1},
+		{"the update entry missing", true, func(w base.World) { put(w, planReportText("a.md", "b.md")); commit(w) }, 1, "", 1},
+		{"a step added after the report", true, func(w base.World) {
 			put(w, planReportText(both...))
 			commit(w)
 			planPut(t, w, planStepsDir+"/c.md", "c\n")
 			planPut(t, w, planReportName, planReportText(both...)+"more\n")
 			commit(w)
 		}, 0, "", 0},
-		{"a step added, then the report edited in a later commit", func(w base.World) {
+		{"a step added, then the report edited in a later commit", true, func(w base.World) {
 			put(w, planReportText(both...))
 			commit(w)
 			planPut(t, w, planStepsDir+"/c.md", "c\n")
@@ -90,7 +91,7 @@ func TestPlanCoverageVerb(t *testing.T) {
 			planPut(t, w, planReportName, planReportText(both...)+"more\n")
 			commit(w)
 		}, 0, "", 0},
-		{"the report deleted, a step added, the report added again", func(w base.World) {
+		{"the report deleted, a step added, the report added again", true, func(w base.World) {
 			put(w, planReportText(both...))
 			commit(w)
 			os.Remove(w.Root + "/" + planReportName)
@@ -100,7 +101,7 @@ func TestPlanCoverageVerb(t *testing.T) {
 			planPut(t, w, planReportName, planReportText(both...))
 			commit(w)
 		}, 0, "", 0},
-		{"the report renamed after a step was added: the new name's first commit is the rename", func(w base.World) {
+		{"the report renamed after a step was added: the new name's first commit is the rename", true, func(w base.World) {
 			put(w, "")
 			planPut(t, w, planReportDir+"/"+planReportHead+"s899.md", planReportText(both...))
 			commit(w)
@@ -110,7 +111,7 @@ func TestPlanCoverageVerb(t *testing.T) {
 			commit(w)
 			planPut(t, w, planStepsDir+"/d.md", "d\n") // not committed: no step of the rename's commit
 		}, 1, "", 1},
-		{"the report renamed after a step was added, in a repository set to follow renames", func(w base.World) {
+		{"the report renamed after a step was added, in a repository set to follow renames", true, func(w base.World) {
 			put(w, "")
 			planGit(t, w, "config", "log.follow", "true")
 			planPut(t, w, planReportDir+"/"+planReportHead+"s899.md", planReportText(both...))
@@ -120,13 +121,13 @@ func TestPlanCoverageVerb(t *testing.T) {
 			planGit(t, w, "mv", planReportDir+"/"+planReportHead+"s899.md", planReportName)
 			commit(w)
 		}, 1, "", 1},
-		{"a step gone since the report", func(w base.World) {
+		{"a step gone since the report", true, func(w base.World) {
 			put(w, planReportText("a.md", planUpdateStep))
 			commit(w)
 			os.Remove(w.Root + "/" + planStepsDir + "/b.md")
 			commit(w)
 		}, 1, "", 1},
-		{"a step file missing, and a replace ref to a commit without that step", func(w base.World) {
+		{"a step file missing, and a replace ref to a commit without that step", true, func(w base.World) {
 			put(w, planReportText("a.md", planUpdateStep))
 			commit(w)
 			bad := strings.TrimSpace(git(t, w, "rev-parse", "HEAD"))
@@ -136,25 +137,31 @@ func TestPlanCoverageVerb(t *testing.T) {
 			planGit(t, w, "reset", "-q", bad)
 			planGit(t, w, "replace", bad, good)
 		}, 1, "", 1},
-		{"no step file", func(w base.World) { planPut(t, w, planReportName, planReportText(both...)) }, 2, "", 0},
-		{"no step file at the report's commit", func(w base.World) {
+		{"no step file", false, func(w base.World) { planPut(t, w, planReportName, planReportText(both...)) }, 2, "", 0},
+		{"no step file at the report's commit", true, func(w base.World) {
 			planPut(t, w, planReportName, planReportText(both...))
 			commit(w)
 			put(w, "")
 			commit(w)
 		}, 2, "", 0},
-		{"a report that links nothing", func(w base.World) { put(w, "# Report\n") }, 1, "", 2},
-		{"a link below the fifth line", func(w base.World) { put(w, "\n\n\n"+planReportText(both...)) }, 1, "", 2},
-		{"old reports alone", func(w base.World) {
+		{"a report that links nothing", false, func(w base.World) { put(w, "# Report\n") }, 1, "", 2},
+		{"a link below the fifth line", false, func(w base.World) { put(w, "\n\n\n"+planReportText(both...)) }, 1, "", 2},
+		{"old reports alone", false, func(w base.World) {
 			put(w, "")
 			planPut(t, w, planReportDir+"/"+planReportHead+"s317-s318.md", "# Old\n")
 		}, 1, "", 1},
-		{"a report that is a link", func(w base.World) {
+		{"a report that is a link", false, func(w base.World) {
 			put(w, planReportText(both...))
 			os.Symlink(w.Root+"/"+planReportName, w.Root+"/"+planReportDir+"/"+planReportHead+"s901.md")
 		}, 1, "", 1},
 	} {
-		w, ctl := basetest.World(t)
+		var w base.World
+		var ctl *basetest.Control
+		if c.git {
+			w, ctl = basetest.WorldToChange(t, basetest.OnlyThisTest)
+		} else {
+			w, ctl = basetest.World(t)
+		}
 		c.do(w)
 		res := planCoverage(w, nil)
 		if res.Exit != c.exit || res.Status != c.status || len(res.Findings) != c.found {
@@ -165,7 +172,7 @@ func TestPlanCoverageVerb(t *testing.T) {
 		}
 	}
 	// A git that cannot say whether the report is tracked is no answer.
-	wg, _ := basetest.World(t)
+	wg, _ := basetest.WorldToChange(t, basetest.OnlyThisTest)
 	put(wg, planReportText(both...))
 	commit(wg)
 	real := wg.Run

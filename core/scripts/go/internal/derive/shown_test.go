@@ -27,3 +27,19 @@ func TestUnmeasuredIsOneLine(t *testing.T) {
 		}
 	}
 }
+
+// A refusal that another verb prints as it stands begins no line with what follows a line end in a name.
+func TestRefusalsQuoteAName(t *testing.T) {
+	x := newWorld(t)
+	gone := x.w.Root + "/a\nOK: forged.md"
+	rep := Run(x.w, Options{Targets: []string{gone}})
+	_, err := List(x.w, Options{Targets: []string{gone}})
+	if err == nil {
+		t.Fatal("a target that is not there was listed")
+	}
+	for _, said := range []string{rep.Refused, err.Error(), segRefusal(kindBadOpt, "uniq a\nOK: forged.md")} {
+		if strings.Contains(said, "\n") || !strings.Contains(said, `a\nOK: forged.md`) {
+			t.Errorf("said:\n%s", said)
+		}
+	}
+}

@@ -3,6 +3,8 @@ package record
 import (
 	"fmt"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // JoinPartitionName is the route file's name in a repair directory: the findings the lead gives to the serial
@@ -91,12 +93,12 @@ func JoinPartitionValidate(path string, data []byte) (rows []JoinPartitionRow, f
 	lines := partSectionLines(data)
 	if len(lines) == 0 || lines[0] != JoinPartitionHeader {
 		return nil, []JoinPartitionFault{{Kind: JoinPartitionBadHeader, Line: 1,
-			Text: path + ": line 1 is not exactly '" + JoinPartitionHeader + "'; a malformed route file is never dealt from: fix it, or delete it and brief those findings to the writer by hand"}}
+			Text: base.ShownName(path) + ": line 1 is not exactly '" + JoinPartitionHeader + "'; a malformed route file is never dealt from: fix it, or delete it and brief those findings to the writer by hand"}}
 	}
 	seen := map[string]bool{}
 	for i, l := range lines[1:] {
 		n := i + 2
-		at := fmt.Sprintf("%s:%d: ", path, n)
+		at := fmt.Sprintf("%s:%d: ", base.ShownName(path), n)
 		f, ok := joinPartitionFields(l)
 		if !ok {
 			faults = append(faults, JoinPartitionFault{JoinPartitionBadFields, n, "", at + "a route line is exactly three TAB-separated fields: serial, key, files"})
@@ -181,7 +183,7 @@ func JoinPartitionAdd(path string, there bool, old []byte, rows []JoinPartitionR
 	for _, r := range rows {
 		if strings.ContainsAny(r.Key+r.Files, "\t\n\x00") {
 			faults = append(faults, JoinPartitionFault{Kind: JoinPartitionBadRow, Key: r.Key,
-				Text: fmt.Sprintf("%s: the row for %q is not one line of three fields", path, r.Key)})
+				Text: fmt.Sprintf("%s: the row for %q is not one line of three fields", base.ShownName(path), r.Key)})
 		}
 		b.WriteString(r.Line() + "\n")
 	}

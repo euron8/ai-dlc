@@ -3,6 +3,7 @@ package state
 import (
 	"fmt"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/round"
 )
@@ -13,20 +14,20 @@ import (
 func sprintGroundStory(path string, data []byte, id string) (line int, why string, err error) {
 	text, at, bad := strategyRead(data)
 	if bad != "" {
-		return 0, "", fmt.Errorf("%s, line %d: %s", path, at, bad)
+		return 0, "", fmt.Errorf("%s, line %d: %s", base.ShownName(path), at, bad)
 	}
 	if text.Open > 0 {
-		return 0, fmt.Sprintf("%s: %s", path, strategyOpenText(text.Open)), nil
+		return 0, fmt.Sprintf("%s: %s", base.ShownName(path), strategyOpenText(text.Open)), nil
 	}
 	s := strategyStory{Path: path, Text: text}
 	var in []bool
 	s.ACs, s.Sections, in = strategySection(text)
 	if no := strategyUnderived(s); len(no) > 0 {
-		return 0, fmt.Sprintf("%s, line %d: %s", path, no[0].Line, no[0].Text), nil
+		return 0, fmt.Sprintf("%s, line %d: %s", base.ShownName(path), no[0].Line, no[0].Text), nil
 	}
 	for i, l := range text.Lines {
 		if in[i] && round.NamesAC(l, id) {
-			return 0, fmt.Sprintf("%s names %s, or a case of it, in its Acceptance Criteria section, at line %d", path, id, i+1), nil
+			return 0, fmt.Sprintf("%s names %s, or a case of it, in its Acceptance Criteria section, at line %d", base.ShownName(path), id, i+1), nil
 		}
 	}
 	return s.Sections[0], "", nil
@@ -52,7 +53,7 @@ func sprintGroundSay(a record.SprintSetGroundAsk, line int, none string, met rou
 		return g
 	}
 	g.Lines = []string{
-		fmt.Sprintf("  %s was listed in error: %s (%s, line %d)", a.ID, ground, from, line),
+		fmt.Sprintf("  %s was listed in error: %s (%s, line %d)", a.ID, ground, base.ShownName(from), line),
 		"  the line for the gate log:",
 		fmt.Sprintf("not-deferred: %s %s %s", a.Key, a.ID, from),
 	}

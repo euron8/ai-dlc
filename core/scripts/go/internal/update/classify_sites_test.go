@@ -183,7 +183,7 @@ func TestClassifySiteTextAgainstTheShell(t *testing.T) {
 		{"a site twice", siteImpl, siteImplText + "({smoke_command}) and log output in the story file.\n", siteImplText,
 			nowhere + " implementation-smoke-command; " + drift + " 5", ""},
 	}
-	w, _, r := classifyPair(t, siteTree(), nil, classifyFiles{"x": "1"})
+	w, _, r := classifyPairToChange(t, basetest.OnlyThisTest, siteTree(), nil, classifyFiles{"x": "1"})
 	dw := w
 	dw.Root = r.Dist.Dir()
 	dir := t.TempDir()

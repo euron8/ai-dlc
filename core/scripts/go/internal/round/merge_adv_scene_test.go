@@ -71,16 +71,65 @@ func mergeAdvMainTestJSON(t *testing.T, rows ...mergeAdvMainTestObject) string {
 	return b.String()
 }
 
+// The installed projects a scene of a merge begins from: with the base commit a subject's manifest names, with the rulebook, and with both, the
+// base first.
+var mergeAdvBasedMade, mergeAdvRuledMade, mergeAdvBasedRuledMade = mergeAdvMainTestMade(true, false), mergeAdvMainTestMade(false, true), mergeAdvMainTestMade(true, true)
+
+func mergeAdvMainTestMade(based, ruled bool) *basetest.Prepared {
+	return basetest.Prepare(func(m *basetest.Making) error {
+		w := m.World
+		if based {
+			const date = "2026-01-01T00:00:00Z"
+			out := w.Run(base.Cmd{Dir: w.Root, Env: []string{"GIT_COMMITTER_DATE=" + date, "GIT_AUTHOR_DATE=2020-01-01T00:00:00Z"},
+				Argv: []string{"git", "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "--allow-empty", "-m", "base"}})
+			if out.Err != nil || out.Exit != 0 {
+				return fmt.Errorf("git commit: %v %s", out.Err, out.Stderr)
+			}
+		}
+		if ruled {
+			return convPreparedCommit(w, "2028-01-01T00:00:00Z", convEraRulebook, ConvEraToken+"\n"+ConvNarrowEraToken+"\n", "rule")
+		}
+		return nil
+	}, basetest.Installed())
+}
+
 // mergeAdvMainTestNew is a sound repository. files: k stories; document: one whose parts are counted, k
 // ignored; subject: two files that are one part each. pass "" is the elicitation round.
 func mergeAdvMainTestNew(t *testing.T, mode, pass string, k int) *mergeAdvMainTestScene {
 	t.Helper()
+	if mode == mergeAdvDeriveSubject {
+		w, ctl, _ := mergeAdvBasedMade.Copy(t)
+		return mergeAdvMainTestOver(t, w, ctl, mode, pass, k, "HEAD")
+	}
 	w, ctl := basetest.World(t, basetest.Installed())
-	return mergeAdvMainTestOver(t, w, ctl, mode, pass, k)
+	return mergeAdvMainTestOver(t, w, ctl, mode, pass, k, "")
 }
 
-// mergeAdvMainTestOver is the scene in a project that is there.
-func mergeAdvMainTestOver(t *testing.T, w base.World, ctl *basetest.Control, mode, pass string, k int) *mergeAdvMainTestScene {
+// mergeAdvMainTestRuled is mergeAdvMainTestNew in a project whose rulebook, holding the rules an owed set is bound by, was committed before any
+// pass opened.
+func mergeAdvMainTestRuled(t *testing.T, mode, pass string, k int) *mergeAdvMainTestScene {
+	t.Helper()
+	made, at := mergeAdvRuledMade, ""
+	if mode == mergeAdvDeriveSubject {
+		made, at = mergeAdvBasedRuledMade, "HEAD~1"
+	}
+	w, ctl, _ := made.Copy(t)
+	return mergeAdvMainTestOver(t, w, ctl, mode, pass, k, at)
+}
+
+// mergeAdvMainTestRuledToChange is mergeAdvMainTestRuled for a test that then changes the repository with git.
+func mergeAdvMainTestRuledToChange(t *testing.T, why basetest.WhyChange, mode, pass string, k int) *mergeAdvMainTestScene {
+	t.Helper()
+	made, at := mergeAdvRuledMade, ""
+	if mode == mergeAdvDeriveSubject {
+		made, at = mergeAdvBasedRuledMade, "HEAD~1"
+	}
+	w, ctl, _ := made.CopyToChange(t, why)
+	return mergeAdvMainTestOver(t, w, ctl, mode, pass, k, at)
+}
+
+// mergeAdvMainTestOver is the scene in a project that is there. at names the base commit a subject's manifest holds; "" has it committed here.
+func mergeAdvMainTestOver(t *testing.T, w base.World, ctl *basetest.Control, mode, pass string, k int, at string) *mergeAdvMainTestScene {
 	t.Helper()
 	storiesTestSchema(t, w, "")
 	s := &mergeAdvMainTestScene{t: t, w: w, ctl: ctl, Mode: mode, Files: map[string]string{}, Raw: map[string]string{}}
@@ -100,8 +149,11 @@ func mergeAdvMainTestOver(t *testing.T, w base.World, ctl *basetest.Control, mod
 		}
 		s.Files[mergeAdvMainTestDoc] = doc
 	case mergeAdvDeriveSubject:
-		convTestGit(t, w, w.Root, "2026-01-01T00:00:00Z", "commit", "-q", "--allow-empty", "-m", "base")
-		head := strings.TrimRight(string(mergeGit(w, w.Root, "rev-parse", "HEAD").Stdout), "\n")
+		if at == "" {
+			convTestGit(t, w, w.Root, "2026-01-01T00:00:00Z", "commit", "-q", "--allow-empty", "-m", "base")
+			at = "HEAD"
+		}
+		head := strings.TrimRight(string(mergeGit(w, w.Root, "rev-parse", at).Stdout), "\n")
 		s.Files["d/SPEC.md"], s.Files["d/prd.md"] = "# Spec\n\nwhat is wanted\n", "# PRD\n\nwhat is built\n"
 		s.Files[mergeAdvMainTestSubject] = string(record.PartSubjectManifestEncode(record.PartSubjectManifest{Sprint: "9", Trunk: "main", Base: head,
 			Files: []record.PartSubjectFile{{Stem: "SPEC", Path: "d/SPEC.md"}, {Stem: "prd", Path: "d/prd.md"}}}))

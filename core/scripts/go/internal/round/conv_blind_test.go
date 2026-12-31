@@ -70,12 +70,11 @@ func TestConvBlindNoFile(t *testing.T) {
 	basetest.Beside(t)
 	for verdict, want := range map[string]string{convVerdictDivergent: ConvStateDivergent, convVerdictNotMet: ""} {
 		capped := convOr(want, ConvStateCapped)
-		s := convSceneNew(t)
+		s := convSceneRuled(t)
 		for n := 1; n <= 3; n++ {
 			s.pass(n, convVerdictNotMet, 1, 0, "a")
 		}
 		s.pass(4, verdict, 1, 0, "b")
-		s.rulebook("2026-05-01T00:30:00Z")
 		w := s.w
 		w.Run = func(base.Cmd) base.Out { return base.Out{Exit: 128} }
 		if r := ConvergeState(w, s.args()); r.Values[ConvValueState] != capped || r.Exit != 1 {
@@ -115,7 +114,7 @@ func TestConvBlindDiffers(t *testing.T) {
 // stands, but where a pass or the list of them cannot be read.
 func TestConvBlindEach(t *testing.T) {
 	basetest.Beside(t)
-	s := convSceneNew(t)
+	s := convSceneNewToChange(t, basetest.BetweenRuns)
 	s.approves(1)
 	span := "the export path writes a second copy of every row it reads"
 	old, art := "# plan\n"+span+"\n", s.w.Root+"/docs/plan.md"

@@ -104,7 +104,7 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 			scan.lost = append(scan.lost, lostLine{file: f, damagedLine: d})
 		}
 	}
-	notes := []string{fmt.Sprintf("timed: scanned %d transcript(s) from %s", len(o.files), o.id)}
+	notes := []string{fmt.Sprintf("timed: scanned %d transcript(s) from %s", len(o.files), base.ShownName(o.id))}
 	shown := func(file string) string { return base.ShownName(absolute(w, file)) }
 	// unread is a history that a message's reading depends on and that cannot be read: of two, the first one.
 	unread := ""
@@ -155,7 +155,7 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 				}
 			}
 			if len(list) > 0 {
-				notes = append(notes, fmt.Sprintf("timed: %s is named by session(s) %s, whose transcript is not on disk in %s", q.ID, strings.Join(list, ", "), o.beside))
+				notes = append(notes, fmt.Sprintf("timed: %s is named by session(s) %s, whose transcript is not on disk in %s", q.ID, strings.Join(list, ", "), base.ShownName(o.beside)))
 				return no(TimedPruned)
 			}
 		}

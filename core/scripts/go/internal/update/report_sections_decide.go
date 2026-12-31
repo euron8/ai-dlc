@@ -484,7 +484,7 @@ func reportHookSaid(out base.Out, project, build string) (said, unread string) {
 	case out.Err != nil:
 		return said, "the check could not be run"
 	case out.Exit != 0 && out.Exit != 1:
-		return said, fmt.Sprintf("the check could not judge (exit %d): %s", out.Exit, reportSteady(string(out.Stderr), project, build))
+		return said, fmt.Sprintf("the check could not judge (exit %d): %s", out.Exit, base.ShownName(base.TrimSpaceC(reportSteady(string(out.Stderr), project, build))))
 	case base.TrimSpaceC(said) == "":
 		return "", fmt.Sprintf("the check said nothing (exit %d)", out.Exit)
 	}

@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -151,7 +152,14 @@ func escTestStand(t *testing.T, w base.World, dir string) base.World {
 		t.Fatal(err)
 	}
 	w.Cwd = real
-	w.Run = base.OSRunEnv(real, basetest.CleanEnv)
+	run := base.OSRunEnv(real, basetest.CleanEnv)
+	w.Run = func(c base.Cmd) base.Out {
+		if refusal := basetest.MakeRefusal(c.Argv); refusal != "" {
+			t.Error(refusal)
+			return base.Out{Exit: -1, Err: fmt.Errorf("%s", refusal)}
+		}
+		return run(c)
+	}
 	return w
 }
 
@@ -687,9 +695,7 @@ func TestEscPlacesOnTheSearch(t *testing.T) {
 func TestEscNoCommitIsGitsOwnAnswer(t *testing.T) {
 	w, _, _ := escTestWorld(t)
 	at := escTestStand(t, w, t.TempDir())
-	if out := at.Run(base.Cmd{Argv: []string{"git", "init", "-q", "."}}); out.Err != nil || out.Exit != 0 {
-		t.Fatalf("git init: %v %s", out.Err, out.Stderr)
-	}
+	basetest.EmptyAt(t, w, at.Cwd)
 	escTestPut(t, escTestPending(at.Cwd), escTestEntry("## S50 the block", "DECIDED_AUTONOMOUSLY", "why"))
 	args := []string{"sprint", "50"}
 	if res := EscResolution(at, args); res.Exit != 0 || res.Values["unjudged"] == "" {

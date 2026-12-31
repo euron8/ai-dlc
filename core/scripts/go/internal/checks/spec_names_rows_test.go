@@ -170,7 +170,7 @@ func TestSpecNamesInEachAnswer(t *testing.T) {
 		}, Scope, []string{"--repo", specEsc}, 1, "is not a git work tree"},
 		{"scope, no commit", scoped, func(t *testing.T, w base.World) {
 			scopeRecord(yes, cite)(t, w)
-			base.OSRunEnv(filepath.Join(w.Cwd, specEsc), basetest.CleanEnv)(base.Cmd{Argv: []string{"git", "init", "-q"}})
+			basetest.EmptyAt(t, w, filepath.Join(w.Cwd, specEsc))
 		}, Scope, []string{"--repo", specEsc}, 1, "has no commit"},
 		{"scope, no stamp", scoped, func(t *testing.T, w base.World) {
 			scopeRecord(yes, cite)(t, w)

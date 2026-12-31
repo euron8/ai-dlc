@@ -40,6 +40,12 @@ func pushHookText(t *testing.T) []byte {
 
 func newPushProject(t *testing.T, more ...string) *pushProject {
 	t.Helper()
+	return pushProjectIn(t, false, more...)
+}
+
+// pushProjectIn is newPushProject; linked starts it from linkedShape, with that worktree beside the project.
+func pushProjectIn(t *testing.T, linked bool, more ...string) *pushProject {
+	t.Helper()
 	at, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +64,10 @@ func newPushProject(t *testing.T, more ...string) *pushProject {
 	p.goTree = filepath.Join(p.dir, "scripts", "ai-"+"dlc", "go")
 	p.entry = filepath.Join(p.goTree, "ai-"+"dlc-push")
 	p.recordFile = filepath.Join(p.dir, ".git", "ai-dlc-prepush-refusals")
+	if linked { // before the first write: a copy goes where nothing is
+		linkedShape.CopyToChange(t, basetest.OtherChange("the project whose hook this test runs by real pushes, and its linked worktree"),
+			basetest.At("repo", p.dir), basetest.At("linked", filepath.Join(at, "linked")))
+	}
 	for _, d := range []string{p.hooks, filepath.Dir(p.goTree), filepath.Join(p.dir, ".claude"), p.home, filepath.Join(at, "tmp")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
@@ -65,8 +75,11 @@ func newPushProject(t *testing.T, more ...string) *pushProject {
 	}
 	p.write(filepath.Join(p.hooks, "pre-push"), string(pushHookText(t)))
 	p.write(filepath.Join(p.dir, ".claude", "keep"), "")
-	p.must(p.dir, "init", "-q", "--bare", p.remote)
-	p.must(p.dir, "-c", "init.defaultBranch=main", "init", "-q", p.dir)
+	w, _ := basetest.World(t)
+	basetest.EmptyBareAtToChange(t, w, p.remote, basetest.OtherChange("the remote this test pushes to"))
+	if !linked {
+		basetest.EmptyAtToChange(t, w, p.dir, basetest.OtherChange("the project whose hook this test runs by real pushes"))
+	}
 	return p
 }
 
@@ -91,6 +104,9 @@ func (p *pushProject) git(dir string, args ...string) (string, int) {
 	// Nothing here outlives the test, so git need not wait for the disk after each file it writes.
 	cmd := exec.Command("git", append([]string{"-c", "core.fsync=none", "-c", "user.name=t", "-c", "user.email=t@example.invalid"}, args...)...)
 	cmd.Dir, cmd.Env = dir, p.env
+	if refusal := basetest.MakeRefusal(cmd.Args); refusal != "" {
+		p.t.Fatal(refusal)
+	}
 	out := newCapture(p.t)
 	cmd.Stdout, cmd.Stderr = out.File, out.File
 	if err := cmd.Run(); err != nil {
@@ -155,7 +171,7 @@ func (p *pushProject) wantBlocked(label, dir, sha string) {
 // The hook file alone, with a stand-in for the program.
 func TestPushHookFile(t *testing.T) {
 	basetest.Beside(t)
-	p := newPushProject(t)
+	p := pushProjectIn(t, true)
 	sha := p.commit(p.dir)
 
 	out, exit := p.push(p.dir, p.hooks, "none")
@@ -164,7 +180,7 @@ func TestPushHookFile(t *testing.T) {
 	}
 	p.wantBlocked("no program", p.dir, sha)
 	linked := filepath.Join(filepath.Dir(p.dir), "linked")
-	p.must(p.dir, "worktree", "add", "-q", "--detach", linked)
+	p.must(linked, "checkout", "-q", "--detach", sha)
 	second := p.commit(linked)
 	if out, exit := p.push(linked, p.hooks, "none"); exit == 0 || second == sha {
 		t.Errorf("no program, from a linked worktree: exit %d: %s", exit, out)
@@ -311,7 +327,7 @@ func TestPushHookWithTheProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	cache := t.TempDir()
-	p := newPushProject(t, "AI_DLC_GO_CACHE="+cache, "GOCACHE="+strings.TrimSpace(string(gocache)))
+	p := pushProjectIn(t, true, "AI_DLC_GO_CACHE="+cache, "GOCACHE="+strings.TrimSpace(string(gocache)))
 	for _, at := range []string{"Library/Application Support", ".config"} {
 		p.write(filepath.Join(p.home, at, "go", "telemetry", "mode"), "off\n")
 	}
@@ -365,7 +381,7 @@ func TestPushHookWithTheProgram(t *testing.T) {
 	// The same hook file, for a commit checked out in a linked worktree: that tree is judged, not this one. Its
 	// source is the same, so it is given the program already built.
 	linked := filepath.Join(filepath.Dir(p.dir), "linked")
-	p.must(p.dir, "worktree", "add", "-q", "--detach", linked)
+	p.must(linked, "checkout", "-q", "--detach", sha)
 	p.write(filepath.Join(linked, "file"), "")
 	second := p.commit(linked)
 	built := func(goTree string) string {
