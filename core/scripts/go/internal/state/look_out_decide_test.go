@@ -101,7 +101,7 @@ func TestLookRowIsOneLine(t *testing.T) {
 func TestLookCommand(t *testing.T) {
 	for word, want := range map[string]string{
 		"a/b-c_1.md:3,4@x%y+z=": "a/b-c_1.md:3,4@x%y+z=", "": "''", "a b": "'a b'", "it's": `'it'\''s'`, "$x": "'$x'", "a;b": "'a;b'",
-		"é": "'é'", "a\tb": `$'a\011b'`, "it's\n\\ \xff": `$'it\'s\012\\ \377'`, "\u0085": `$'\302\205'`, "*": "'*'", "~": "'~'",
+		"é": "'é'", "a\tb": `$'a\011b'`, "it's\n\\ \xff": `$'it\047s\012\\ \377'`, "\u0085": `$'\302\205'`, "*": "'*'", "~": "'~'",
 	} {
 		if got := lookQuoted(word); got != want {
 			t.Errorf("%q: %s, want %s", word, got, want)

@@ -15,7 +15,7 @@ func TestShownNames(t *testing.T) {
 	const odd = "a\nGATE-RUN 'x' \\12\x7f3"
 	w, _ := basetest.World(t)
 	word := ShellWord(odd)
-	if out := w.Run(base.Cmd{Argv: []string{"bash", "-c", "printf %s " + word}}); strings.Contains(word, "\n") || string(out.Stdout) != odd {
+	if out := w.Run(base.Cmd{Argv: []string{"/bin/bash", "-c", "printf %s " + word}}); strings.Contains(word, "\n") || string(out.Stdout) != odd {
 		t.Errorf("%s reads back as %q", word, out.Stdout)
 	}
 	if got := ShellWord("it's\u00e9"); got != `'it'\''sé'` {
@@ -28,6 +28,21 @@ func TestShownNames(t *testing.T) {
 	for _, name := range []string{odd, "f\nile", "loop\n", odd + "/x"} {
 		if _, err := namedRoot(w, name); err == nil || strings.Contains(err.Error(), "\n") || !strings.Contains(err.Error(), base.ShownName(name)) {
 			t.Errorf("%q: %v", name, err)
+		}
+	}
+}
+
+// A word that a print would quote as a name, and that holds no ordinary control character, is still one line in a
+// command, and a shell reads it back to the same bytes. It starts bash because only bash says what a word reads as.
+func TestShellWordLineEnds(t *testing.T) {
+	w, _ := basetest.World(t)
+	for _, name := range []string{"a\u2028b", "a\u0085b", "\xff"} {
+		word := ShellWord(name)
+		if base.ShownName(word) != word {
+			t.Errorf("%q: the word %q does not stand on one line", name, word)
+		}
+		if out := w.Run(base.Cmd{Argv: []string{"/bin/bash", "-c", "printf %s " + word}}); out.Err != nil || out.Exit != 0 || string(out.Stdout) != name {
+			t.Errorf("%q: %q reads back as %q", name, word, out.Stdout)
 		}
 	}
 }
