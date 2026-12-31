@@ -203,7 +203,7 @@ var typedJoin = map[string][]string{
 
 	"operAckConfirm shcmdProgram":   {"TestPrintedPauseCommands"},
 	"operAckPauseDeny shcmdProgram": {"TestPrintedPauseCommands", "TestPrintedPauseCommands"},
-	"operAckRule8 shcmdProgram":     {"TestPrintedPauseCommands"},
+	"operAckRule8 shcmdProgram":     {"TestPrintedPauseCommands", "TestPrintedPauseCommands"},
 	"operAckStopText shcmdProgram":  {"TestPrintedPauseCommands"},
 	"operAckRule8 operAckProceed":   {"TestPrintedPauseCommands"},
 	"operAckProceed shcmdProgram":   {"TestPrintedPauseCommands"},

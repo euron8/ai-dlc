@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // The words a caller of the sprint verbs branches on (Result.Values["outcome"]).
@@ -17,6 +19,7 @@ const (
 	SprintOutcomeNoStoryFiles    = "no-story-files"
 	SprintOutcomeStoryAbsent     = "story-absent"
 	SprintOutcomePlanned         = "planned"
+	SprintOutcomeNulAtSprint     = "sprint-nul"
 )
 
 // sprintViewTop is what the sprint decisions read of one view that is there.
@@ -25,6 +28,7 @@ type sprintViewTop struct {
 	HasSprint  bool
 	Sprint     int
 	Status     string
+	NulLine    int // SprintFile.NulLine
 }
 
 // sprintDisagreeText is the refusal for views that hold different sprint numbers. One home: the id, the
@@ -65,11 +69,30 @@ func sprintDisagree(views []sprintViewTop) (map[string]int, bool) {
 	return sprints, len(distinct) > 1
 }
 
+// sprintNulText is the refusal for views whose sprint a NUL byte leaves unread, "" for none. It is one line that names
+// every such view and the line: two callers show this text alone.
+func sprintNulText(views []sprintViewTop) string {
+	var damaged []string
+	for _, v := range views {
+		if v.NulLine > 0 {
+			damaged = append(damaged, fmt.Sprintf("%s at line %d", base.ShownName(v.Path), v.NulLine))
+		}
+	}
+	if damaged == nil {
+		return ""
+	}
+	return "no sprint number is read past a NUL byte in " + strings.Join(damaged, " and in ") + ". Never guess the number."
+}
+
 // sprintNextDecide is the sprint a new pipeline uses. views holds the views that are there, primary first.
-// No view at all: 1, a new project. Views that disagree: refused. Any view with no sprint key: refused, even
-// beside one that carries it, because reading it as a new project re-stamps a live one from 1. Otherwise the
-// primary view decides: a sprint that is done gives the next number, any other status the same number.
+// A view whose sprint a NUL byte leaves unread: refused, ahead of every other answer, because a number another line
+// of it gives is not to be compared. No view at all: 1, a new project. Views that disagree: refused. Any view with no
+// sprint key: refused, even beside one that carries it, because reading it as a new project re-stamps a live one from
+// 1. Otherwise the primary view decides: a sprint that is done gives the next number, any other status the same number.
 func sprintNextDecide(views []sprintViewTop) (n int, outcome, refusal string) {
+	if text := sprintNulText(views); text != "" {
+		return 0, SprintOutcomeNulAtSprint, text
+	}
 	if sprints, differ := sprintDisagree(views); differ {
 		return 0, SprintOutcomeViewsDisagree, sprintDisagreeText(sprints)
 	}

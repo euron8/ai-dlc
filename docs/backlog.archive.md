@@ -64615,3 +64615,602 @@ Provenance: batch 286, cluster PULLAPPROVE, owner ai-dlc-b1; id allocated by lea
 
 verify: manual
 
+## BL-1284 — a one-file defect costs a distribution release 30-40 minutes of process, most of it fixed per-release overhead
+
+**DEFECT (efficiency).** Filed 2026-12-01 (batch 275, close), on operator instruction. Owner: CLAUDE.md "Build process", `docs/plans/graph-ledger-full-drain.md` action 0 (owner-rules block) and `.claude/rules/operator-rulings.md` "A tightly scoped defect is fast-tracked".
+
+Goal: the distribution's release process costs a small, single-file defect time in proportion to the change, not a fixed chain. One done condition: the next release that edits `ledger-reverify.sh` (operator ruling, batch 284; this replaced "the next single-file defect shipped under the reshaped path") is timed step by step against the baseline below, and the outcome line records the difference.
+
+Baseline (batch 275, cluster S, BL-1283: the ledger closer cut a label at a dash inside parentheses; the fix replaced one cut at four sites with one shared function). Clock times in UTC from ai-dlc-73's transcript, git committer dates and file mtimes:
+
+| Step | Start | End | Minutes |
+|---|---|---|---|
+| Assignment to ACCEPTED | 10:33:20 | 10:33:23 | 0.1 |
+| Owner reread (roll call) | 10:34:16 | 10:34:25 | 0.2 |
+| Fix hand: spawn to release commit 6f996e0c4 | 10:34:10 | 10:40:29 | 6.3 |
+| Seeds (3 ledger-reverify shards) | 10:41:26 | untimed | — |
+| Pregate on de9642607, rc 0 | 10:42:14 | 11:00:22 | 18.1 |
+| Hand report | — | 11:03:43 | (probe inside, untimed) |
+| Opus tip adversary | 11:03:43 | 11:07:12 | 3.5 |
+| Fold hand: resume to release commit a7b76db19 | 11:07:35 | 11:10:58 | 3.4 |
+| Reseed, then re-pregate on 06e2edd43, rc 0 | 11:11:03 | 11:29:47 | 18.7 |
+
+To the first shippable sha: 34 min, of which the pregate was 18.1 (53%) and the code change 6.3. The reread and the delegation hops are not the cost; the lead's first explanation to the operator said they were, and the measurement refutes it.
+
+Measured waste per fix:
+- Builder step 5's first pregate on a tree that edits `ledger-reverify.sh` ran 18.1 min, for a 6.3 min code change. Hypothesis, tested by work item 1: the cost scales with the fixtures that read the edited file, not with the size of the edit. The seeds of three ledger-reverify shards started 48 s before it on the same box; whether they share work with it or contend for it is unmeasured.
+- Each fold pays the reseed and pregate again: the fold's code took 3.4 min, and its reseed plus re-pregate took 18.7 min (11:11:03 to 11:29:47, `pg2.out` mtime), the same cost as the first pregate for a fold one third the size of the fix.
+- The opus tip adversary took 3.5 min.
+
+Work list:
+
+1. From the gate's own record, split the 18.1 min pregate on de9642607 by unit: `.git/ai-dlc-fixture-durations` and the pregate log. Name which units dominate, and whether the hand's concurrent seeds (builder step 4) re-ran the same ledger-reverify shards the pregate then ran (builder step 5).
+2. Step 4's seeds and step 5's pregate did not run the same fixtures twice: the pregate reused the seeds of `ledger-reverify`, `ledger-reverify-b` and `ledger-reverify-c`, so builder step 4's "seed each edited fixture" clause was redundant, not duplicated (pregate section f's own routes already seed every edited fixture). The seed clause is removed from CLAUDE.md "Build process" step 4. The plain run of an edited `.undeclarable` fixture stays in step 4, because the pregate's `drop_undeclared` only prints that it runs plain in the push and never runs it.
+3. Item 3 as worded skips 0 of 96 units: the fold edited `ledger-reverify.sh` itself, so every unit that reads it moved. The measured lever is ordering. The tip adversary review now runs at the end of builder step 4, before the pregate, so a fold lands before the expensive pregate rather than voiding it. `scripts/seed-verdict-store.sh` no longer holds a phase barrier: it runs the plain pool and the `@consumer` census concurrently, each dispatched longest-first from the durations record, within `--jobs` in all.
+4. Re-time the next release that edits `ledger-reverify.sh` against this table and record the outcome.
+
+
+**PARTIAL (v0.1316.0).** Items 1 to 3 are delivered; item 4 stays open. Item 1: of the pregate's 1088 s on a tree editing `ledger-reverify.sh`, 871 s were section f, seeding 96 units (57 plain, 39 `@consumer`) through `scripts/seed-verdict-store.sh --jobs 10`; the seeder ran the plain pool to completion and only then the `@consumer` census, and `reconcile-pull-driver` and `reconcile-pull-driver@consumer` cost 463 s each in `.git/ai-dlc-fixture-durations`, so each phase was held at 463 s or more (926 s or more) against a summed cost of 5272 s over 10 workers (527 s). Item 2: no re-run found; the step 4 seed clause is removed and the plain run of an edited `.undeclarable` fixture stays in step 4. Item 3: the review moves to the end of step 4, before the pregate and the seeder drops its phase barrier. The 0.1315.0 push dispatched 0 fixtures and reused the pregate's passes (push.log:355-359: 0 of 240 read-set keys run, 61 plain and 39 consumer fixtures skipped on recorded passes), so the pregate is where a release's fixtures are measured.
+
+Baseline recorded at v0.1316.0: no graph pipeline step; the cost lives in the builder's pregate and seeder, a release chain outside any graph sprint. Baseline only, after-figure owed by item 4. Baseline from the recorded logs: pregate 1088 s, section f 871 s (80%), seeder phases at least 926 s against a 527 s width bound.
+
+Step: n/a
+
+Ruling: `.claude/rules/operator-rulings.md` "A step with no measured value goes" and "No needless timing runs" bind this entry; the reordered review step and the seeder barrier each carry a measured cost above.
+
+Related: BL-819 (the consumer pipeline's lead hours; this entry is the distribution's release chain). BL-868: zero tests depend on load.
+
+Provenance: batch 275, operator question "why is this last fix taking so long" and instruction "file it"; rulings.log; id allocated by lead ai-dlc-88.
+
+**Operator ruling (batch 284, 2026-12-11).** On batch 283's question, the trigger was ambiguous: the done condition said "the next single-file defect" and item 4 said "the next release that edits `ledger-reverify.sh`". The operator took the recommendation: "use the trigger "the next release that edits `ledger-reverify.sh`" (recommended)". The wording lives only in this entry, so the done condition now names that trigger, matching item 4. No code or step file changes. The entry stays PARTIAL, and item 4 stays open.
+
+Dropped, not met: operator 2026-12-30, "Take your recommendations (as I already ruled is the default for this batch)."
+
+**LANDED (v0.1566.0).** Batch 286, RECORDSCLOSE, checked on 68fe4a42e. Closed as dropped, not met. The trigger fired in v0.1408.0, v0.1410.0 and v0.1419.0, which edited `ledger-reverify.sh`, and no timing of any of them is recorded. `ledger-reverify.sh` was deleted in v0.1506.0. Nothing was built or measured for this close.
+
+verify: manual
+
+## BL-1363 — `core/fixtures/enforcement-map-derivations` lost a finding once under box load, and its output could not say why
+
+**DEFECT.** Filed 2026-12-22 (batch 286). Owner: `core/fixtures/enforcement-map-derivations/run.sh` and `scripts/validate-enforcement-map.sh`.
+
+**PARTIAL (v0.1362.0).** Work items 1, 2 and 7 are built: the next red prints the evidence for its cause. The cause of the red below is not established, so item 3 is open.
+
+**PARTIAL (batch 286, LOADSTATUS).** Work items 4, 5 and 6 are built. Item 3 is open, because the cause of the red below is still not established, and item 8 records the reads that item 4 left.
+
+**PARTIAL (batch 286, TOOLFAIL2).** Item 8 is built except one read in a shipped script and the limits it lists: a tool that fails in the remaining reads of the validator is reported as a failed tool, never as a pass or a finding, and `ledger-status-vocabulary` prints the exit status and the whole output of a run it cannot judge. Item 3 stays open, because the cause of the red below is still not established.
+
+**PARTIAL (v0.1400.0).** Batch 286, cluster CONV878B. The read recorded as OWED under item 8 is built: the four byte-identical copies of `cite_nlen` (`validate-adversarial-convergence.sh`, `validate-escalation-resolution.sh`, `validate-gate-adjudication.sh` and the gate remediation guard hook) count in bash, 256 bytes at a time, and start no program, so a failing `wc` or `tr` can no longer void a valid citation. Measured with a failing `wc`: before, NONE and exit 1; after, AUTHORIZED and exit 0. Measured over 74 inputs in 2 locales: 0 differences between old and new answers. Cost, one reading each, old to new: 200 characters 0.015 to 0.001 s, 2,000 characters 0.015 to 0.005 s, 20,000 characters 0.024 to 0.063 s. Still owed: item 3 with the done condition and its two forced paths, the limits under item 8, and the I81 extraction failure carried from BL-1008 (LOADREDS block below). The `cite_nlen` read that block lists as owed is built here.
+
+**LANDED (v0.1566.0).** Batch 286, RECORDSCLOSE, checked on 68fe4a42e. Closed as subject deleted, not as fixed. The validator `scripts/validate-enforcement-map.sh` and the fixtures went in v0.1475.0, and `core/scripts/validate-escalation-resolution.sh` went in v0.1506.0. The cause of the lost finding was never found. Item 3, its two forced paths, the limits of item 8 and the I81 extraction failure are dropped with the files. The Go program `ai-dlc-release check enforcement-map` replaced the validator; it has no I117 rule and no `--arms`, so the arm that lost the finding is gone. Operator, 2026-12-30: "Take your recommendations (as I already ruled is the default for this batch)."
+
+Goal: no verdict of a test that runs `validate-enforcement-map.sh` moves with load (BL-868). One done condition: the cause of a red of this shape is read from the evidence item 1 prints and removed, and items 4 to 6 are built or closed by a reading.
+
+Occurrence: a pregate on tree 2e8e146ff (commit dad797295 on 4ede0f8da) ended 18:22 EST on 2026-12-22; the lead's assignment records three pregates running and a 1-minute load of 52 at 18:23. Assertion A48 seeds an off-shape verdict into a copy of `validate-steering-budget.sh`; `--arms I117` reported nothing, and the other 81 assertions passed. The kept output shows that the capture held no `FAIL:` line, that the exit status was not 2, and that the test itself wrote nothing to stderr. The test dropped the exit status and the rest of the captured output.
+
+Each way to lose the finding, forced one at a time by a stub on a private copy, with no load and no timing:
+
+| Forced on the unfixed code | Exit | What the unfixed test showed | Reading |
+|---|---|---|---|
+| the owner scan answers with only the verdicts before the seeded one, awk status 2 | 0 | the red's bare message | possible; refused by item 2 |
+| the same short answer with awk status 0 | 0 | not run through the test; the validator printed `OK:` | possible; not refused, item 3 |
+| a process cannot be forked inside the validator | 128 | the red's bare message | possible; now reported |
+| the finding's own write fails | 1 | the red's bare message | possible; refused by items 1 and 2 |
+| the seeded edit is cut short, so the offender is never written | 0 | not run through the test; the validator printed `OK:` | possible; not refused, item 3 |
+| the owner scan answers nothing | 1 | the bare message plus `FAIL: I117 derived 0` | ruled out: the kept output has no such line |
+| the reader scan answers nothing | 1 | the bare message plus `FAIL: I117 IN-CORPUS CONTROL FAILED` | ruled out the same way |
+| the validator is killed, by signal 9 and by signal 15 | 137, 143 | the red's bare message | possible; now reported |
+
+Work list:
+
+1. BUILT. The test accepts only exit 0 with the `OK:` line and no `FAIL:` line, or exit 1 with a `FAIL:` line. Anything else is FIXTURE BROKEN, and every failure that judges a validator run prints its exit status and whole captured output.
+2. BUILT. I117 reads the status of the awk that lifts its grammar, the awk over the owner and the scan of `core/`, and exits 2 with a `tool-fail:` line when one failed. A finding whose line could not be written makes the whole validator exit 2 in place of 1.
+3. OPEN. Read the cause from the printed evidence at the next occurrence, then remove it in the test. What the red prints tells the surviving causes apart:
+
+   | Printed by the red | Cause |
+   |---|---|
+   | exit status 128 and `fork: Resource temporarily unavailable` | a process could not be forked inside the validator |
+   | exit status 137, 143 or another above 128, and the shell's `Killed: 9` or `Terminated: 15` | the validator was killed by a signal |
+   | exit status 2 and `tool-fail: at least one finding could not be written`, with the shell's own error for the write above it | the finding's write failed |
+   | exit status 2 and `tool-fail: I117 could not read the --cite verdicts` | the owner scan failed, with a partial answer or none |
+   | exit status 0 and the `OK:` line | a short read that nothing reported: the owner scan with awk status 0, or the seeded edit |
+
+   The last row does not separate its two cases. The grammar does not say whether it reached the end of the `if (CITE) {` block, and `edit` checks only that the bytes changed, not that the seed was written.
+4. BUILT, except the reads in item 8. A tool that fails while the validator reads something is now reported as a failed tool: a `tool-fail:` line with what was being read and the exit status, and exit 2, never a finding and never a pass. A failed tool still turns a test red. Read, one row per place: 344 places in the validator (the 236 assignments that take the output of awk, grep, sed or python3 themselves, 96 that take it through a function, 12 loops, conditions or embedded reads), of which 335 changed and 9 left. Left: 5 whose status the validator already refuses by name, 3 that only fill in the text of a finding already decided, 1 that runs no tool. Changed besides these: nine loops that were fed by an unread process substitution, and seven reads found on the way. Forms outside those 344, 33 more places: 9 loops fed by a command inside a heredoc (I3, I29, I36, I38, I62, I64, I93 twice, I112), 1 command inside an argument (I118), 2 conditions (I48, I118) and 16 redirects to a file (I58, I59, I62, I65, I87) now have their status read; 3 (the uninstall.sh join, I43, I76) run no tool any more; 2 (I33c, I123) were read and never ran one. A directory that is not there gives the same exit and findings as before the change, by a test in front of the read, in I13, I16, I19, I43, I43b, I55, I60, I75, I82, I83, I84, I87, I96, I108 and I118; one that is there and cannot be read is a failed tool. A role file (I121 to I124) or a file of `core/scripts` (I93) that cannot be read is the finding it was before. Two states change from exit 1 to exit 2 on purpose, because the findings printed there were false: a declared emitter of I93 that cannot be read, and `scripts/install.sh` unreadable in I67. With no `core/fixtures`, I115 no longer prints its false finding of 0 sourcers. The status of each stage of a pipeline is read, and no changed pipeline has a reader that leaves early. 23 counts of a text already in memory no longer start a process.
+5. BUILT. `core/fixtures/enforcement-map-sites/run.sh` accepts only a run that printed its own verdict: exit 0 with the `OK:` line and no line starting `FAIL:`, or exit 1 with a line starting `FAIL:`. Anything else is FIXTURE BROKEN with the exit status and the whole output. The rule covers `vrun`, the control A00, the two command-line cells and the full-mode run.
+6. BUILT. `core/fixtures/derived-fence-binding/run.sh` `guard_sel` has the same rule, the control and the I75 cases go through it, and `says` prints the exit status and the whole output on a miss.
+7. BUILT. I63's reverse arm (a declared `prose_home` that is not pinned `role: home`) called `err` inside a piped loop, so its finding was printed and the validator still exited 0. The loop now runs in the validator's own shell. Probe, `--arms I63` with the pin of `core/skills/ai-dlc/extensions/README.md` removed: exit 0 with one `FAIL:` and one `OK:` line before, exit 1 with one `FAIL:` and no `OK:` line after; on the clean tree, exit 0 with `OK:`. The whole validator exits 0 on this release's tree, so the arm reports nothing there. A text scan that saw 624 `err` calls found no other inside a piped loop.
+8. BUILT, except six limits. A tool that fails in the places below now gives a `tool-fail:` line and exit 2, or no tool runs there any more. A file that is absent keeps the exit and the findings it had, by a test in front of the read. What was built, per class:
+
+   - `grep -q`: 39 of the 65 lines go through one helper that returns the answer of the grep and refuses any status above 1, in 38 calls, because the two greps of I69 became one call in a loop. 22 more ask a builtin, because the text was already in memory. The other 4 are one whose status was already read, one whose failure changes nothing (the first of two greps in I86, whose second decides) and two that hold the words as text and run no grep.
+   - Assignments that run other tools: the joins by `comm`, the listings, `jq`, `node`, `mktemp`, the hashers and the child scripts read their status, each stage of a pipeline included. A `basename`, `tr`, `cut`, `paste` or `wc` that only reshaped a value in memory at these places is a builtin, and so is the `cat` of each table written in the validator itself (the sites of I17, the drift policy of I12), with a test that the table is not empty. I13 no longer skips an unreadable settings template, and the probe scan of I117 reads its status. A `jq` that refuses the content of the settings template (its status 5) stays the finding it was.
+   - `getline` in the programs of I59, I87 and I129, and in the program of I55 that reads the line a `copy-only` comment cites: a file that does not open ends the program with 2. A cited file that is absent stays the finding it was. An unreadable shipped script in I59 moves from exit 1 to exit 2 on purpose.
+   - Existence tests in the I116 and I118 programs: bash lists the markers, drivers and hooks that exist and hands the list over, so a file that is there and cannot be read is no longer read as absent.
+   - The python of I95: a directory or file that cannot be read ends the program. `UNPARSED` stays for a schema whose JSON is bad.
+   - `$(<file)` in I7, I36, I38, I65, I93, I112 and the child bash of I120, and the list of claimed clauses I65 loops over.
+   - Conditions: the I116 control row, `cmp` and the git question of I58 (a repository with no commit yet keeps its exit; one in a linked worktree, where `.git` is a file, is reported as a failed tool), `jq -e` of I22b, the audit-anchors validator on its template, and the hashers of I75 and I79, which are now picked once by name, so one that fails is not replaced by the other.
+   - A schema that does not open, which the walker `SCHEMA_PY` prints as a row at status 0: I112 refuses that row by its `[Errno` text.
+   - Two limits of the form: a pipeline reports the stage that failed and not the 141 of the stage that wrote to it, and a file that is readable and does not open (no file descriptor left) is a failed tool in I83, I84, I93, I119 and I121 to I124, while an unreadable one stays the finding it was.
+   - `core/fixtures/ledger-status-vocabulary/run.sh` accepts only a run that printed its own verdict, as item 5 states it; anything else is FIXTURE BROKEN, and every miss prints the exit status and the whole output.
+
+   BUILT (the CONV878B paragraph above; it was owed): `cite_nlen` in `core/scripts/validate-escalation-resolution.sh:209-213`. It counted with `tr` and `wc` and read the status of neither. A failed one gave a short count, which in I120's check is a false finding or has no effect, by reading and not by a run. The script ships to consumers, so the fix is a change to them and not to this validator.
+
+   Limits, not built:
+
+   - The process substitutions that only print a variable. bash 3.2 gives no status for `<( )`, and this one can read as a pass: a writer that dies in the first join of I1 leaves the list of missing checks empty.
+   - A `$( )` whose pipe cannot be created gives status 0 and an empty value, so there is no status to read.
+   - A grep for a pattern over a `<<<` (the carrier reason in I79) stays a grep, because no builtin gives the same answer per line. A `<<<` that cannot be set up gives status 1, the same as no match.
+   - The areas and scan roots I82 asks `core/scripts/artifact-path-config.sh` for: only a status of 126 or more is a failed tool. That script exits 2 on a grammar it cannot use, which is the finding, so another failure with a low status still reads as that finding.
+   - The `getline` of I55 that reads the `+` lines of a fixture's `inputs.decl`: a fixture with no `inputs.decl` is legitimate there, and awk gives an absent file and one that does not open the same answer. A failed open drops the `+` lines, so it reads as a finding and not as a pass.
+   - Lines that run a tool inside the text of a finding: the verdict is already decided when they run.
+
+**Progress (batch 286, LOADREDS; reading of 2026-12-23; stays open).** Window: 2026-12-22 15:22:52 EST to 2026-12-23 15:22:52 EST. The A48 red above, at about 18:22 EST 2026-12-22, is inside it, so the operator's 24-hour rule for load-only reds is not met at this reading. No recurrence since. Every count is a floor: 34 runs in the lead's gate logs, 12 of those with box samples and 7 of those loaded, and 146 verdict-store passes (approximate, with samples / loaded: 66/36). A run is "loaded" when at least 25% of the box samples across it are under 5% idle; samples exist only from 04:29:19 EST on 2026-12-23, so load before that is unknown, not zero. One other red of this unit in the window was content: A46 at 06:53 EST 2026-12-23, a second emitter, fixed. The first search globbed only the top level of the lead's log directory and missed the preserved red log `push33.red2/push33.log`; the corrected search over 86 logs finds it as its positive control, and a made-up unit name finds 0. That search finds two content reds in the window, neither a unit run: push 17 (21:46 EST 2026-12-22, `validate-fixture-inprocess.sh` P2 on `core/fixtures/readset-skip/run.sh`, all four shards) and push 33 (04:42-04:50 EST 2026-12-23, the git-env scrub step on `core/fixtures/snapshot-update-stamps/run.sh`). Not determined: reds in other sessions' runs that reached neither the rulings log nor a kept pregate red. The verdict store holds passes only, and a same-key re-run overwrites one. The entry stays open whatever a later reading says, on what it still owes: item 3 with the done condition (the cause read from a red's printed evidence and removed); the `cite_nlen` read in `core/scripts/validate-escalation-resolution.sh`; the two forced paths that nothing refuses (a short owner scan with awk status 0, and a seeded edit cut short); the six limits item 8 lists as not built; and one item now carried here from BL-1008: a transient extraction failure in I81 (`i81_expr_of`) still moves a test's verdict, as a named exit 2. BL-1008, the sibling test's load red, is closed as not reproduced in the same batch.
+
+Step: n/a
+
+Related: BL-1008 (the sibling test `enforcement-map-sites`, a load red on the same validator, closed in batch 286 as not reproduced, cause never found). BL-868: zero tests depend on load.
+
+Provenance: batch 286, cluster LOADRED; the red was reported by ai-dlc-3a; id allocated by lead ai-dlc-99.
+
+verify: manual
+
+## BL-1372 — after a pull that changes a role file, apply and finish exit 0 and the rendered `.claude/agents/` files stay stale until someone re-renders
+
+**DEFECT.** Filed 2026-12-23 (batch 286). Owner: `core/scripts/go/internal/update/apply_after_decide.go` (`applyAfterAgents`), `core/scripts/go/internal/state/sync_agents.go`, `core/scripts/go/internal/push/rules.go` and `core/scripts/go/internal/hooks/agent_dispatch_*`.
+
+**PARTIAL (v0.1388.0).** Batch 286, cluster AGENTSTALE. Item 1 is built; items 2 to 9 are open, so the entry stays open, `verify: manual`.
+
+**PARTIAL (v0.1412.0).** Batch 286, cluster AGENTDEFS. Items 4, 5 and 7 are built, item 9 is closed by a reading, item 10 is filed; items 2, 3, 6, 8 and 10 are open, so the entry stays open.
+
+**PARTIAL (v0.1418.0).** Batch 286, cluster AGENTDEFS. Items 2, 3, 8 and 10 are built; item 6 is open, so the entry stays open, `verify: manual`.
+
+**LANDED (v0.1566.0).** Batch 286, cluster ASKREADY. Item 6 is closed without being built, by the operator's decision, 2026-12-30 20:58 EST: "Take your recommendations (as I already ruled is the default for this batch)." The automatic render is not built. With no code change, the owner line and item 6 name the Go code; the shell files that the older items name (`apply.sh`, `render-agent-definitions.sh`, `pull.sh`, `ai-dlc-dispatch-guard.sh`) are deleted.
+
+Goal: no session after a pull runs on a stale agent definition without the lead having been told the true cause and the true effect of the remedy. One done condition: item 6 is built or closed by the operator's decision.
+
+Occurrence: ai-dlc-e7's consumer rehearsal, 2026-12-23. A consumer installed at 1f9b893a9 was pulled to a commit that changes a role file. `pull.sh apply` and then `finish` exited 0, the stamp moved, and 19 definitions were byte-unchanged. The only signal was `DECIDE agent-definitions .claude/agents/ advisory`.
+
+Consequence, narrower than first reported:
+
+- Where the project's pre-push hook is enabled, a lead who skips the advisory row gets a red deliver push that names the command. Sessions started between the finish and that push run on stale definitions.
+- The dispatch guard makes a teammate of a stale role Read the new role file (`core/hooks/ai-dlc-dispatch-guard.sh:749-807`), so the cost there is one role-file Read per spawn, not measured in tokens. Item 4 holds the case it missed.
+- The reference consumer's record shows that its lead ran the render by hand on at least 18 pulls, 15 of them with a pull-decisions line (for example its commit c43f70ebc); 59be15db6 records it in its reconcile log instead (item 9).
+
+Method: read from the code at 1f9b893a9 and from the reference consumer's committed record; neither the pull nor the hook was run for this entry. The owner's first call-site search was limited by file extension and could not see `core/git-hooks/pre-push`, so the premise first sent said that nothing in the pull's path gated stale definitions. It was corrected before the lead's ruling.
+
+Lead ruling (ai-dlc-99): an automatic render by the pull was designed and not built, because it is more mechanism than the defect carries. The pull still leaves the render to the lead.
+That ruling was the lead's, not the operator's. The operator closed item 6 on 2026-12-30.
+
+Work list:
+
+1. BUILT. The advisory row and the two passages in `core/skills/ai-dlc-update/SKILL.md` and `core/skills/ai-dlc-update/reconcile/detector-rows.md` name the re-render command and the push that fails where the hook is enabled. The row also names the true causes, what the command overwrites, and that it does not clear an unresolvable model key. It no longer says that the command leaves hand-written definitions alone.
+2. BUILT. Where no pre-push hook runs, only the advisory row speaks, and it did not say so. `agent_definitions_row` in `core/skills/ai-dlc-update/reconcile/apply.sh` now asks git for the path it runs (`git rev-parse --git-path hooks/pre-push`, not `core.hooksPath`, which a project can leave unset while `.git/hooks/pre-push` works). When no executable file is there, the row says that no pre-push check stops a push or a session on stale definitions, names the path, and says what enables this project's hook, its exec bit included. The row claims only that absent case. Known limit: an executable hook of another kind still gets the usual sentence, which speaks only of this project's `.githooks/pre-push`. Cases: `core/fixtures/reconcile-pull-driver` ids `adv-text`, `adv-hook-git`, `adv-hook-path`, `adv-hook-noexec`.
+3. BUILT, as disclosure only. A tracked definition that was already modified when the pull began and is then re-rendered is left out of deliver's commit, while the hook judges the working tree and passes, so a stale copy can be pushed. `deliver` (`pl_deliver_select` in `core/skills/ai-dlc-update/reconcile/pull.sh`) now prints `NOTE deliver-agents-uncommitted`, which names each tracked definition that carries the renderer's marker, was already modified when the pull began, has changed since and is left out of the commit. It gives the remedy: `git add` the named files and re-run deliver, which commits them whole, the operator's own edit included. What deliver selects is unchanged and nothing is refused. Known limits:
+   - A deleted definition is not named, because there is no marker to read. In general a path whose current content is absent, a symlink or unreadable is skipped.
+   - A file rewritten to exactly what was staged is not named, because `git add` would move nothing.
+   - It needs a version-2 snapshot; an older one holds no record of the file's content.
+   - It cannot fire where `.claude/agents` is ignored by git, which is the reference consumer's state (0 tracked definitions).
+   - The printed `git add --` names paths unquoted, so a marked file whose name holds a space gives a command that needs quoting by hand (a rendered role name cannot hold a space).
+
+   Cases: `core/fixtures/reconcile-pull-driver` ids `ag-note`, `ag-unchanged`, `ag-outside`, `ag-unmarked`, `ag-gone`, `ag-staged`, `ag-ignored`, `ag-clean`, `ag-remedy`.
+4. BUILT. The dispatch guard was silent when a prompt named the role path without ordering a Read, because the path alone counted as the citation. The guard (`dg_mention_only` in `core/hooks/ai-dlc-dispatch-guard.sh`) now puts the standing Read line at the head of the prompt of a definition-bound dispatch when all of these hold:
+   - The prompt names this role's file with no Read order: no sentence naming `team-roles/<role>.md` has the whole word `read`, in any case, and the next sentence does not start `Read it`.
+   - The session's snapshot of the definition is not a current carrier: it is missing, or its embedded contract is stale.
+   - The role file is readable.
+   - Identity is unambiguous: exactly one role path, no `Your operating contract is` sentence for another file, and a `role:` line and `subagent_type` that, where present, agree with the role.
+
+   A brief that says only "Your operating contract is <role file>." with no Read order gets the line too. No ledger field changes meaning and no deny is added. An injected dispatch leaves the guard with decision `allow` where, needing no other correction, it left with none. NOT BUILT: a dispatch with no bound definition, because no definition is selected and so there is no stale carrier. Evidence, the contract adversary's count over the reference consumer's executed gate-adjudicator calls: of 753 calls, 432 carry the standing line, 223 order the Read in other words, 4 name the path with no Read order and 94 name no path. Cases: `core/fixtures/dispatch-model-guard` ids o1 o2 o3 cur w1-w5 i1-i5 fb ub ur g6m.
+5. BUILT. The check hid a hand edit or a settings change behind a role-file change in the same definition. In `core/scripts/render-agent-definitions.sh`:
+   - `--check` names a definition on the role-file line and on the DRIFTED line when both differ. The role-file line means that the embedded copy differs from the role file: the role file changed, or the copy was edited by hand. The DRIFTED line covers differences outside the embedded copy: a hand edit elsewhere in the definition, a settings change or a renderer change. Neither line tells its own causes apart.
+   - Known limit: when the sentence `The next region is a copy of the base contract.` is deleted by hand from an `-escalated` definition while its base role file also changed, only the role-file line names the definition.
+   - A file at a pinned role's name without the generated marker is named only on its own line, and write mode names the ones it overwrote.
+   - Roles still declared that render no definition are reported apart from roles no longer in `aiDlcRoles`, each with its reason: no model, a model key that does not resolve, or a name outside the role-name grammar.
+   - A differing file named by no cause still reads DRIFTED, so a red check always names a definition.
+
+   The two comparison rules, verbatim: "the remainder also drops the own region and, for `<r>-escalated`, the region of `<r>`, even when this render writes neither; a region for any OTHER role stays in the remainder and reads DRIFTED" and "the role-file line pair outside the markers counts as an own-region difference only when the target carries the other line of the pair; a pair line edited or deleted by hand reads DRIFTED". Exit codes and options are unchanged; write mode still overwrites and still deletes. Cases: `core/fixtures/agent-definition-render`, arms `check_names_both_causes`, `check_deleted_pair_line_beside_role_file_change`, `check_role_file_change_alone`, `check_hand_edit_alone`, `check_red_always_names_a_definition`, `unmarked_file_named_apart`, `declared_role_without_definition`, `removed_role_named_apart`, `settings_change_and_role_file_gone` and `base_sentence_moves_role_file_line_only`.
+6. CLOSED, not built, by the operator's decision of 2026-12-30. The automatic render: the pull's apply step would render when role-file drift is the check's only finding. Finding: the smallest form is unsafe. `sync agents --check` (`internal/state/sync_agents.go`) cannot tell a changed role file from a hand-edited embedded copy, so an unguarded render would overwrite the hand edit, which a render does not copy aside in a generated definition, and where `.claude/agents` is ignored git holds no copy to restore. The guarded design, which is not built: render only when the role-file line is the check's sole finding AND each named definition's embedded region equals the role file as committed at HEAD before the pull; any miss prints today's row (`applyAfterAgents` in `internal/update/apply_after_decide.go`, called from `apply_after.go`). Its cost would be a new NOTE kind among the pull's notes (`internal/update/pull_deliver_notes_decide.go` holds deliver's), a print clause where it is printed, and restated behaviour in `applyAfterAgents` and the update `SKILL.md`. The push side renders for an installed project that has no `.claude/agents/` and then checks (`internal/push/rules.go`); the dispatch guard is `internal/hooks/agent_dispatch_*`.
+7. BUILT. An untouched consumer got two `extra-executable` rows, for `gate_run.py` and `gate_adjudication.py`, because `scripts/install.sh` set the executable bit on every top-level file it copied from `core/scripts`. It now gives a top-level `core/scripts` file its executable bit from the index, as it already did for a nested one, with an explicit `chmod -x`, so a re-install clears a stale bit. Hand reading on an install into an empty directory: 111 executable top-level files before, 109 after, against 109 at 100755 and 2 at 100644 in the index. Known limit: a consumer installed earlier keeps the two bits until it re-runs `install.sh` or follows the row's own `chmod -x` remedy. Cases: `core/fixtures/schema-install-fallback` XB1, XB2.
+8. BUILT. `the hard-remedies record could not be written` printed when a pull started on an `ai-dlc-update/*` branch, where the driver takes no snapshot and so keeps no record by design, and its report had a `HARD-` row. On such a branch with no snapshot, both places that print the warning (apply's, and the one after `register-drift`; `pl_hr_lost` in `core/skills/ai-dlc-update/reconcile/pull.sh`) now say that no record is kept there, that deliver on that branch commits every changed path, the operator's own uncommitted and untracked files included, and what happens to an uncommitted remedy if the lead leaves the branch and runs apply again. The old text prints in every other state, including an empty `register-drift` path list, which means the paths were lost. No case covers that last state. Exit codes are unchanged. Cases: `core/fixtures/reconcile-pull-driver`, the seven `hr-l` cells (branch, register-drift, deliver, snapshot, snapshot refused, refused, off-branch).
+9. CLOSED BY READING. The row was raised and worked: the reference consumer's commit 59be15db6 adds `_bmad-output/ai-dlc-update/reconcile-log-20261213T033018Z.md`, whose line 23 records the render of 19 definitions under `WORKLISTs worked`. Only the hand-written `agent-definitions` line in `pull-decisions.tsv` is absent (0 lines there, 1 in the control commit c43f70ebc). Not established: the engine's raw printed row for that pull (the lead's log is the evidence, not captured output), and why that lead wrote no pull-decisions line. An earlier pull, c915745e6, changed 4 role files and its log records no render; whether the row was raised there is not established.
+10. BUILT. Item 5 made two sentences out of date: the advisory row (`agent_definitions_row` in `core/skills/ai-dlc-update/reconcile/apply.sh`) and the passage on an `agent-definitions` row in `core/skills/ai-dlc-update/reconcile/detector-rows.md` both said that the check cannot tell a hand edit from other causes. The renderer's own role-file line named one cause only, a role file that changed. All three now say that "a role file it embeds was changed, added or removed, or the embedded copy was edited by hand". The row and the passage also say what a DRIFTED line covers: a hand edit elsewhere in the definition, a settings change or a renderer change. Cases: `core/fixtures/reconcile-pull-driver` id `adv-text`; `core/fixtures/agent-definition-render` arm `check_role_file_change_alone`.
+
+Known limits: the hook itself renders an absent `.claude/agents/`, an absent renderer omits the hook step, and a project with no `aiDlcRoles` leaves both the row and the hook quiet.
+
+Step: n/a
+
+Provenance: batch 286, cluster AGENTSTALE, owner ai-dlc-8e; found by ai-dlc-e7; id allocated by lead ai-dlc-99.
+
+verify: manual
+
+
+## BL-1384 — product logic moves out of shell into Python functions tested in one process
+
+**NOTE (efficiency).** Filed 2026-12-24 (batch 286, PORT0), on operator instruction. Owner: every script under `scripts/` and `core/scripts/`, the update engine under `core/skills/ai-dlc-update/reconcile/`, and the hooks' decision logic.
+
+Goal: logic becomes Python functions that take data and return findings, and their tests call them in one process. Every script name stays, as a wrapper with no logic. The approved design is `PORTDESIGN-design.md` in the batch 286 handoff directory; where its section "Changes at approval" differs from its body, that section is what was approved.
+
+Done condition (one): no script under `scripts/` or `core/scripts/` outside the list below carries logic in shell, and every logic case of the 244 fixtures is a unit test or is recorded as deleted with its reason.
+
+What stays shell: `install.sh`, `uninstall.sh` and `bootstrap-update-skill.sh`; the two `pre-push` files' entry and orchestration; each script name a caller uses, as a wrapper; the entry and early exit of each Claude Code hook; the slot pool, `pool-run.sh` and the session driver; shell a user writes (receipts, derivation commands, CI steps); and the real-world tests whose subject is a shell entry point or an installed tree.
+
+Baseline, derived on 5d21576ba. No target number.
+- 23,109 bash starts declared for one whole-suite run: the sum of the `*` rows of the 242 `core/fixtures/*/invocations.decl`. That counter does not count awk, grep, sed or git starts.
+- 244 fixtures with 174,787 lines of `run.sh`.
+- 148 scripts with 127,582 lines of shell: `scripts/*.sh` and `core/scripts/*.sh`.
+
+Decision rule: "A step with no measured value goes" (`.claude/rules/operator-rulings.md`).
+
+Work list, in the order the operator set on 2026-12-24 (a hard subsystem first, to show the relief is real):
+
+1. Phase 0, enabling, three releases in order. 0-carry: the installer and the pull carry a directory under `core/scripts/`, the self-update gate sees library changes, the installer checks for Python 3.9. 0-core: the package `core/scripts/ai_dlc/`, its unit tests, the fixture that runs them, the wrapper helper `py-exec.sh`. 0-supply: a fixture that declares a wrapper is keyed on the package by rule.
+2. Phase 0b, `core/scripts/audit-layer-debt.sh` (PORT0B, its own owner). It gives a measured before and after and a proven delivery to a consumer.
+3. Phase 1, group B, 20 scripts: gate, join and seal (PORTHARD, ai-dlc-14). Its behaviour is redesigned into one package, design first. It is not converted script by script.
+4. Under phase 1: `core/fixtures/check-24-adversarial-convergence/run.sh:2188` (cell k3-pin) alters a copy of `partition-document.sh` with no guard that the alteration applied. That is a defect today, whatever happens to the port.
+5. Under phase 1, a decision owed. A finding heading such as "MINOR-3 — folded into CRITICAL-1" is MINOR to `merge-adversarial-shards.sh` and `validate-adversarial-convergence.sh`, where the first severity word wins. The serial carry-over join counts it as blocking: `join-remediator-shards.sh:3865` matches CRITICAL or MAJOR anywhere in the heading. 16 of 23,185 finding headings in the consumer's committed passes and shards have this shape (PORTHARD's figures). The port keeps both answers, through one reader with a parameter per caller. To decide: whether the join should use the first word, which would stop a block.
+6. Under phase 1, a known gap the port keeps on purpose, and a decision owed. A superseded remediator's shard can still be merged under `--rerun` when its meta file is forged to look like an adversary dispatch and the probe ledger has no row for it. The old fixture states it as a known gap (`core/fixtures/adversarial-shard-merge/run.sh:513`, arm RR5). The port behaves the same, held by a named test. To decide: whether a missing probe row should refuse the merge. No real case has been looked for in the consumer (PORTHARD's account).
+7. After phase 1, its own release: the waiting loop of `wait-for-deliverable.sh`, ported with an injected clock. PORTHARD moves only its `--mark` and `--mark-repair` judgements. 238 of the 273 arms of `wait-beat-liveness` test the script's own waiting, and that fixture is recorded at 175 loaded seconds (PORTHARD's figures).
+8. Phase 2, the standalone scripts, in batches ordered by the recorded cost of the tests that run them. Each batch is its own small release, and none is assigned until phase 0b's number is in. 82 of the 133 scripts that no other shipped script sources or reads have no edge to another shell script in either direction. The same holds for 14 of the 32 that only `validate-enforcement-map.sh` reads. Each of the rest ports after, or with, the helper or script it reads itself.
+9. Phase 3, group A, 28 files: the two pre-push hooks and the update engine. One release.
+10. Phase 4, the remaining small groups and the helper libraries.
+11. Phase 5, the Claude Code hooks' decision logic. Shell entry and early exit stay.
+12. Unphased, for whoever ports that script: `core/scripts/validate-provenance-block.sh:599` sources `lib/meta-gate.sh` when it is readable, and no tracked file has that name. A defect to read.
+
+Changes to the port's design are approved by the lead (ai-dlc-99), not the operator: the operator's ruling of 2026-12-24.
+
+Rules of every port:
+- The shell body is deleted in the port's own release. No logic ships twice.
+- The script's old shell fixtures keep running against the Python through the unchanged name for one release. Their logic cases are deleted in the next.
+- Before a port, derive three counts for the script: the fixtures that run it in place, that copy it alone, and that alter the copy's text. An altered copy of a wrapper tests nothing, so those cases move to unit tests in the port's own release.
+
+Costs each port pays, per script:
+- A fixture that copies the script alone, without the package, calls `fx_py_home` after its scrub loop or copies the package too. 134 of the 244 fixtures scrub `AI_DLC_*`, so no runner can supply the setting for them.
+- The script's I75 root-block arm moves or goes when the wrapper drops the root block. For `audit-layer-debt.sh` that arm is A52 in `derived-fence-binding`.
+- When the script prints EXAMINED NOTHING, its `empty_subject_verdict` emitter row (`enforcement-map.yaml`, I93) moves to the `.py` file and `docs/vocabulary-index.md` is rendered again.
+- The I93 sweep of the package ships with phase 0b. Limits that remain: a file three or more directories down, or one without a `.py` name, is not read; arm E sees only statements that start with `print(` or `say(`, so a verdict line sent with `yield` escapes it; and only a `#` line counts as a comment, so a module names the token in a `#` comment, never in a docstring.
+- A fixture that DECLARES by a file line a script that calls `ai_dlc_py "$d" <module>` gets the launcher, `python3` and the files those modules import by rule; the package lists them (`ai_dlc/deps.py`), and a fixture whose list cannot be made is refused. A fixture that declares it through a directory row declares `python3` itself. A fixture that COPIES a script alone still calls `fx_py_home` or copies the package.
+- **The first port that relies on derived rows needs this rule in the consumer's own pre-push hook.** The self-update never writes a consumer-modified machinery path (`self-update-refusals.md:10-16`, `self-update-gate.sh:1311`), so that port's pull runbook rehearses on a scratch consumer that the hook carries the rule before the port ships. Read from the code; no pull was rehearsed for this unit.
+
+Which old fixtures stay unedited, and why group B moves together. One hand's reading on 5d21576ba, nothing run, 13 sites checked by the owner, shards folded into their parent. In the copied text the "phase 1 cluster" is eight of group B's scripts, and "phase 2" beside `validate-enforcement-map` is the design's earlier numbering; that script is in a small group of phase 4 here. Fixtures per script that run it in place, copy it without the package, alter a copy, or declare it:
+
+| script | in place | copy alone | alter | declare |
+|---|---|---|---|---|
+| audit-layer-debt (0b) | 1 | 1 | 1 (text only, A52) | 5 |
+| partition-document | 9 | 4 | 1 | 30 |
+| partition-subject | 5 | 5 | 1 | 20 |
+| partition-review-diff | 2 | 0 | 0 | 12 |
+| merge-adversarial-shards | 9 | 7 | 0 | 33 |
+| merge-review-shards | 4 | 3 | 2 (text only) | 12 |
+| join-remediator-shards | 3 | 4 | 2 | 8 |
+| validate-adversarial-convergence | 10 | 9 | 2 | 41 |
+| content-seal | 6 | 6 | 1 (text only) | 25 |
+| validate-enforcement-map (phase 2) | 4 | 2 | 0 | 10 |
+
+- "Old fixtures stay unedited for one release" holds only for a fixture that RUNS the script as a program in place.
+  A fixture that copies it without the package adds one `fx_py_home` call. A fixture that alters a copy, sources
+  the script to call an inner function, or reads its text is edited or replaced by unit tests in the port's own
+  release. Executed altered copies: 9 sites in 5 fixtures; on a wrapper 8 go red on their own guards and one
+  (`check-24-adversarial-convergence/run.sh:2188`, cell k3-pin) would pass for the wrong reason.
+- **The phase 1 cluster cannot be ported one script at a time.** Its scripts source each other and call functions
+  (`merge-adversarial-shards.sh:2352,2357`; `wait-for-deliverable.sh`; `core/hooks/ai-dlc-content-seal.sh:74`;
+  `validate-adversarial-convergence.sh:880,892`), lift each other's text and eval it
+  (`join-remediator-shards.sh:1837-1839`; `wait-for-deliverable.sh:932-942`; four places in
+  `merge-adversarial-shards.sh`), and the convergence validator runs historical copies of the partitioners out of
+  git and greps them for option names (`validate-adversarial-convergence.sh:2919-2934`). "The name stays, so callers
+  do not change" covers only callers that run the script. The eight scripts, `wait-for-deliverable.sh` and the
+  content-seal hook's sourcing move in one release; the historical-copy reader needs its own answer for commits
+  after the port.
+- The first counted instance of an altered copy is `core/fixtures/derived-fence-binding/run.sh:963-969` (A52, `audit-layer-debt.sh`). It moves to `validate-audit-anchors.sh` in phase 0b's commit.
+
+Which scripts are free to port alone, and which travel as a group. The same hand's reading on a71f25daf, by scanner and reading, nothing run. It is a floor; 9 sites were checked by the owner. Per shipped script, the count is of OTHER shipped scripts or hooks that source it or read its text; running it does not count, and fixtures do not count. Population 221: `core/scripts` 106, `scripts` 42, `core/hooks` 38, `core/skills` 33, the two pre-push hooks. 231 edges (118 source, 113 text).
+
+- **Free: 133 scripts have figure 0** (68 / 29 / 19 / 17 by directory, hooks named pre-push 0). 82 of them have no
+  edge in either direction; 51 source a helper or read another script's text themselves. 32 more are read only by
+  `validate-enforcement-map.sh` and are free once its arm moves in the same commit.
+- **Group A, 28: the two pre-push hooks and the update engine.** Eleven tools read spans out of
+  `.githooks/pre-push`; ten update-engine scripts eval functions out of `preclassify.sh` (`apply.sh:799`); the hooks
+  read `suite-content-key.sh` and `hermetic-run.sh`.
+- **Group B, 20: gates, joins and seals** — the eight phase 1 scripts plus `wait-for-deliverable`, `look`,
+  `gen-round-briefs`, `sprint-status`, `record-only-diff`, `render-agent-definitions`, `validate-artifact-budget`,
+  `validate-gate-adjudication`, `validate-handoff-evidence` and the content-seal hook.
+- **Small groups:** `install.sh` with three fixture validators (5); `validate-enforcement-map` with its two
+  renderers and `fork-profile` (4); the backlog trio (3); four pairs.
+- **Helpers:** 17 files exist only to be sourced and 10 are sourced and also run; a helper's port moves every
+  sourcer (`lib` 17, `ai-dlc-context-provenance` 14, `consumer-read` 14, `slot-pool` 8).
+- Unresolved: `validate-provenance-block.sh:599` sources `lib/meta-gate.sh`, which no tracked file is. Validators
+  that sweep scripts by glob are not counted as edges.
+
+The order inside phase 2, from the same reading. "The figure above" is the 133:
+
+- **"Free" means free in both directions: 82 scripts, not 133.** The figure above counts inbound readers only. Of
+  the 133 with no inbound reader, 82 have no outbound edge and 51 themselves source a shell helper or read another
+  script's text; of the 32 read only by `validate-enforcement-map.sh`, 14 have no outbound edge and 18 do (owner's
+  join of the two tables: 96 and 69 of 165). A Python port cannot source shell or lift its text: each of the 69
+  ports after, or with, what it reads (`wait-for-deliverable` reads five group B scripts and belongs to group B).
+  The helper libraries decide when those 69 open up. Tables: the owner's edge and
+  cost tables (batch 286 handoff).
+- **Recorded cost, for the ordering** (same hand, a71f25daf, no run; LOADED seconds from
+  `.git/ai-dlc-fixture-durations` and declared `*` rows; one row checked end to end by the owner). All fixtures:
+  11,045 s and 23,189 starts. Fixtures whose only population script is the one ported and that start no other
+  shipped script ("strict sole"): 1,221 s, 2,675 starts, 48 scripts — an upper bound on what standalone batches
+  remove; the rest falls only when the last script a fixture runs is ported. 28 of the 165 have no fixture that
+  runs them. Per-script figures: the owner's edge and cost tables (batch 286 handoff).
+
+Delivery order: an engine older than 0-carry, when a pull's self-update is DEFERred, writes the files of `scripts/ai-dlc/ai_dlc/` that changed in the pulled range (its changed-files pass goes file by file), then its one-level listing pass takes the directory for a file, leaves `ai_dlc.incoming.<pid>` inside it, and reports the directory `declared-missing`, falsely (PORT0B's rehearsal on the consumer's installed engine). 0-carry's ordinary run removes such a file; its `--finish` did not, so the pull committed it. From item 0b's release `finish`, which runs on the delivered engine, removes it before the commit. The false row stays: the older engine prints it before any delivered code runs. A package file missing on the consumer that did not change in the pulled range (PORT0B's runs, one each): 0-carry's engine puts it back byte-equal, with no leftover; the 0.1389.0 engine leaves it absent, commits one `.incoming` file, names only the directory `declared-missing`, and its finish still stamps; no sequence of completed pulls was found that reaches that state. So a consumer on any release older than 0.1402.0 takes two pulls: 0-carry's release, 0.1402.0, first, then any later release.
+
+Known cost: until the old fixtures are deleted, a release that changes the package runs again every fixture that declares a wrapper.
+
+BL-878: the operator stopped its conversions on 2026-12-24, when this design was commissioned. This entry does not close or edit BL-878. The operator decides whether it closes as superseded when the port reaches the scripts its open items name, or stays open for the fixtures that remain shell. The operator decided on 2026-12-29 that it closes, in the release of BL-1581.
+
+Expected movement: each port turns fixture cases that start the script into unit tests in one process, so the declared bash starts and the lines of `run.sh` fall by what that port's release records. Phase 0b's release gives the first figure.
+
+**PARTIAL (v0.1402.0).** Batch 286, PORT0, unit 0-carry. The first of phase 0's three releases is built; every other item is open.
+
+Result, 0-carry: case 13 of `core/fixtures/apply-legacy-script-path` was red on the engine before this change, for the reason stated under "Delivery order", and is green with it.
+
+**PARTIAL (v0.1405.0).** Batch 286, PORT0, unit 0-core. The second of phase 0's three releases is built: the package `core/scripts/ai_dlc/` with its unit tests, `core/scripts/py-exec.sh`, `core/fixtures/lib/py-home.sh` and the fixture `py-unit`. The update comparison's two entries that run `validate-adversarial-convergence.sh` carry the package. No script is ported.
+
+Result, 0-core: the unit tests pass under Python 3.9.6 and 3.15.2. `root.py` gave the shell root block's answer in 936 of 936 cases, run under each of the two. In the update comparison, `validate-adversarial-convergence.sh` was run without six shell scripts it loads from beside itself. Asked of eight seeded series before this change, arm K2 could not judge its subject and arm L stayed PENDING on two, one of them a stories elicitation missing a shard, which read PASS; a series naming a resolution record, two whose sharded passes arm N binds after the first, one of a sectioned document and one only arm R binds each exited 2 with no verdict. With the six scripts all eight are judged, and the old and new sides agree. `py-unit` declares the package one file a line, with no whole-directory line: its run is a copy that holds only declared files, so a package file with no line would be neither run nor keyed. Arm W2 of `scripts/validate-verdict-identity.sh`, a step of every push of this repository, fails on a package file the declaration does not name and on a line that names no file; a later phase adds one line a file it adds.
+
+**PARTIAL (v0.1407.0).** Batch 286, PORT0B, phase 0b. The first script is ported: `core/scripts/audit-layer-debt.sh` is a wrapper, its logic is `core/scripts/ai_dlc/audit_layer_debt.py` with 116 unit tests, and its shell body is deleted. The I93 sweep reads the package. `validator-path-resolution` keeps a wrapper in its wrong-project runs when the module it starts imports or calls the package's root lookup, or names `AI_DLC_PROJECT_ROOT` or `CLAUDE_PROJECT_DIR`; a module that takes its root through another module's helper is not seen. Owed: the next release deletes `core/fixtures/layer-debt-due-and-discharge`, and the saving is read from that release's push.
+
+Result, phase 0b: old and new gave the same output and exit code in 528 of 528 cases, and answered about the same project in 936 of 936, each under Python 3.9.6 and 3.15.2. The old fixture passes unedited.
+
+**PARTIAL (v0.1409.0).** Batch 286, PORT0, unit 0-supply. The third of phase 0's three releases is built: a fixture that declares by a file line a script calling the package is keyed on, and its sandbox holds, the launcher, `python3` and the package files the script's modules import, as the package's own `deps.py` lists them. `py-unit` declares the package as one directory and arm W2 is deleted. No script is ported.
+
+Result, 0-supply: on this unit's tree, which sits above phase 0b, one script is a wrapper, `core/scripts/audit-layer-debt.sh`, and five of the 243 declared fixtures declare it by a file line. Under the old and the new rule the parsed rows of the other 238 are equal, while a scratch wrapper fixture in the same run gains 5. `gate-transition` and `story-evidence-scaffold-b`, `-c` and `-g` each gain five file rows (the launcher, the package's two entry files, `audit_layer_debt.py` and `root.py`), so each runs once more before its recorded pass is reused. `layer-debt-due-and-discharge` gets the same five rows, which repeat the five lines phase 0b wrote into its `inputs.decl` by hand. On phase 0's own tree, before phase 0b, with 0b's files laid over it, that fixture without its hand-written package lines exits 2 under the old rule and passes under the new one. The hook first read imports with its own awk parser; the lead replaced that with the package's walk before release, and for every declaring fixture the two give the same 51 package rows, in the same order (one run of the hook's own `readset_decl_parse` per fixture on each form). Residual: a `.py` that git ignores is copied into the sandbox and has no key row. The launcher runs Python in a subshell: on bash 3.2 a script that loads `py-exec.sh` after running a command could read a failing Python as status 0 when a process number was reused (found by ai-dlc-4e under BL-1387, forced on the real file); the four statuses for a `python3` that cannot be started are unchanged.
+
+Test debt, 0-supply: two defects its tip review found in the hooks' `readset_py_rows` path are repaired and proved by one hand probe each, with no fixture cell. A consumer-layout fixture whose package listing is refused was reported with the mapper's reason (`mapcount`) and now carries the listing's own. A fixture declaring scripts in two script homes lost the second home's derived rows and now keeps both.
+
+**PARTIAL (v0.1414.0).** Batch 286, cluster HARNESS. The deletion phase 0b owed is done: `core/fixtures/layer-debt-due-and-discharge` is gone, 5 files and 48 assertions. No script is ported, and the entry stays open. Owed: the saving, read from this release's push. The durations record held 10 loaded seconds for the fixture here and 9 in the installed layout, and no row for `py-unit`.
+
+Result, the deletion: read arm by arm before it, 45 of the 48 assertions are covered by `core/scripts/ai_dlc/tests/test_audit_layer_debt.py`, which `py-unit` runs, and two (rows 13 and 33 of that reading) in part. One, row 48, had no survivor: the real wrapper's command line, exit status and split of stdout from stderr. So `core/fixtures/validator-path-resolution/run.sh` first gained the `WRAPPER CLI` arm, two runs in each of the two layouts, 176 assertions to 180 and 391 counted bash starts to 395. Two hand mutants of the wrapper turned it red: without `"$@"` all 4 failed, and with the status swallowed 2 failed. `scripts/uninstall.sh` moves the name from its live list to its retired list, and both manifests lose its line. A consumer keeps its installed copy until its next pull reports it as `RETIRED-FIXTURE-ORPHAN` (`core/skills/ai-dlc-update/reconcile/retired-fixtures.sh:189`; by reading, no pull was run).
+
+Left, the deletion: comments that still speak of the deleted fixture, at `core/scripts/ai_dlc/audit_layer_debt.py:334`, `:353-354` and `:437-438` and at `core/scripts/ai_dlc/tests/test_audit_layer_debt.py:69`. Go was decided since, and v0.1506.0 deleted both files and `core/scripts/audit-layer-debt.sh`, so neither the comments nor the source guard remains.
+
+Reading at v0.1414.0: no graph pipeline step; the cost lives in the distribution's own test suite, outside any sprint. One script is ported and no saving is read yet: its old fixture (10 loaded seconds here, 9 in the installed layout, 2 bash starts and 11 in-process passes) is deleted in v0.1414.0, and the saving is read from that release's push.
+
+Step: n/a
+
+Related: BL-878 (in-process fixtures).
+
+Provenance: batch 286, PORT0, session ai-dlc-cb; id allocated by the lead.
+
+Dropped, not met: operator 2026-12-30, "Take your recommendations (as I already ruled is the default for this batch)."
+
+**LANDED (v0.1566.0).** Batch 286, RECORDSCLOSE, checked on 68fe4a42e. Closed as dropped, not met. The port was done in Go, not in Python. The tracked `*.sh` files under `scripts/` and `core/scripts/` are three, all on the list of what stays shell, and `core/scripts/go/launch` is a bash script with build logic and no suffix. No per-case record of the logic cases of the 244 fixtures exists. Item 5, which severity word counts, is still undecided in the Go: `internal/round/join_coe_decide.go` counts CRITICAL or MAJOR anywhere in a finding heading. Item 6 was not determined. Neither is carried to another entry. No reading of the saving owed since v0.1414.0 is recorded, and it is dropped. Items 4 and 12 went with their shell files: the `check-24-adversarial-convergence` fixture, `partition-document.sh` and `validate-provenance-block.sh` are not tracked. Item 7 is done in Go: `wait-for-deliverable.sh` is gone and `ai-dlc round wait` waits on the clock it is handed. Nothing was built or measured for this close.
+
+verify: manual
+
+## BL-1405 — the pipeline snapshot's writer and archive rotation in Go
+
+**LANDED (v0.1566.0).** Batch 286, cluster SNAPWRITE. Item 6 is built, a change to tests only: one story transition reaches all four rules of the writer. The call is first refused by conservation while no tracked file holds the line it deletes, then accepted; its added lines pass the stamp check, the budget moves an older Recent Activity entry to the history, and the held-stories rule names an aged hold. The test of the snapshot's writers now sees the write of `snapshot rotate --absorb`. That scan goes by names: a write through a field of another name that was filled in another function is still unseen. Items 1 to 5 landed in 0.1423.0 and items 7 to 9 in 0.1427.0.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/record/` (`snapshot_*.go`, `replaced_r2.go`).
+
+Goal, one done condition: the snapshot is written and its history rotated by Go verbs that hold every refusal of the two shell scripts they replace, and one write passes through the Go stamp, budget, conservation and held-stories rules.
+
+Work list:
+
+1. BUILT. The verb `snapshot update`: the twenty operations of `snapshot-update.sh` with their arguments, guards and usage text; one lock from the first read to the write; the candidate, payload and exempt files beside the snapshot, removed on every return of the verb; history first, then the snapshot; exit 0, 1 and 2 and the five `refused` words.
+2. BUILT. The verb `snapshot rotate`: the cut at the Nth-last entry heading, never at one of the seven sections; the archive appended and staged before the history is cut; a stale snapshot absorbed and emptied; a report without `--apply` that writes nothing.
+3. BUILT. The shared reader: `SnapshotParse`, `SnapshotKey`, `SnapshotPosition`, `SnapshotSprintID`, `SnapshotBranchLine`, `SnapshotGateRecorded`, `SnapshotStampKey`, the section and word constants, the lock and the paths.
+4. BUILT. The rows that say what replaces the two scripts, with a test that each names a registered verb.
+5. BUILT. Tests: functions on written text, the verbs on a real temporary repository with the four rules as stand-ins, and the lock with the test binary started as twenty processes.
+6. BUILT. One write through all four rules. Three verbs cover them (BL-1423), for `check artifact-budget` holds both the stamp rule and the budget; `TestStoryTransitionThroughTheChecks` shows all four answering one call.
+7. BUILT. A writer ended by INT, TERM or HUP cleans up as the shell did: its exit function removes the candidate, payload and exempt files, the runner then releases the lock, and from the moment the exit function has run the call writes no file, so nothing it removed comes back and neither the history nor the snapshot is written after the lock is gone.
+8. BUILT. `SnapshotStepFile`: the step file read only from the bullets of Pipeline Position that name the step file key, as `resume-preflight.sh` check 4 counts them. `SnapshotPosition` also counts a bullet naming the step or the phase, so a snapshot that holds a phase bullet beside its step file bullet reads there as two names; the narrow reader gives one.
+9. BUILT. `SnapshotBranch` and `SnapshotBranchValue`: the recorded branch's value, from the first line of Pipeline Position and then of Recent Activity that reads as the recorded branch, as `resume-preflight.sh` check 5 reads it.
+
+Limits: the pipeline runs on these since 0.1475.0 (BL-1478). The four rules are asked by name and are built with unit C5 (BL-1423). Rows of the In-Flight table are located by the table reader of this package, so an unpiped line whose cell count differs from the header's is not a row here where the shell counted it. A table row written as free text is compared, like the row operations, with the table's rows only: a line above the header or a line the table reader does not take for a row can carry the same agent id. The lock waits on the real clock. A writer ended by a signal other than INT, TERM and HUP leaves its lock and its candidate and payload files behind: the next writer breaks the dead lock, and nothing removes the files. A call that moved lines to the history and is ended before it writes the snapshot leaves them in both files, a duplicate and never a loss. The step file and branch readings match the shell preflight on text without these: a carriage return at a line's end (the shell keeps it in the name, the Go drops it), a colon standing between two words of the step file key (the shell counts that bullet, the Go does not), and a blank that is not ASCII (the shell's classes take it as a blank, the Go as part of a word). The rotation has no exit function and its writes are not held back after a signal: one ended between its steps leaves what the shell documents for that step, and a re-run is safe. The rotation tells its three files apart by resolved path with letter case folded, so two files that are one under a hard link are not seen as the same file; its re-read before each cut refuses where the file changed under it. A history whose only headings are the seven section names is refused by the rotation, a fresh-start absorb beside it included, where the shell cut at those headings.
+
+Step: n/a
+
+Provenance: batch 286, Go unit R2, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1441 — the backlog and plan rules in Go: receipts, re-verify, rotate, size, plan shape, plan rotate
+
+**PARTIAL (v0.1439.0).** Batch 286, Go unit RL2. Items 1 to 10 are built. The entry stays open until the push check and the release steps call these verbs and the nine shell files they replace have no caller left, `verify: manual`.
+
+**LANDED (v0.1566.0).** Batch 286, RECORDSCLOSE, checked on 68fe4a42e. The nine shell files are no longer tracked and none of them has a caller; `core/scripts/go/internal/release/replaced_rl2.go` and the old pointer form in `plan_rotate_decide.go` still name them. The push hook runs `ai-dlc-release check`, whose group holds the backlog receipts, closes and size, plan shape and plan coverage verbs, and the stamp step in `release/lead_stamp.go` calls `BacklogRotate`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/release/` (the `backlog_*` and `plan_*` files and `replaced_rl2.go`) and `core/scripts/go/internal/record/ledger_entry.go`.
+
+Goal, one done condition: every reading, judgement and rotation of the backlog, its archive, the plans and the efficiency reports goes through package `release`, and `backlog-rotate.sh`, `backlog-reverify.sh`, `validate-backlog-receipts.sh`, `validate-backlog-size.sh`, `validate-plan-shape.sh`, `validate-efficiency-report-coverage.sh`, `plan-rotate.sh`, `cite-grammar.sh` and `backlog-receipt-lib.sh` have no caller.
+
+Work list:
+
+1. BUILT. The line grammar of a ledger, once, in package `record`: for each line whether it opens an entry as a heading or a bullet, its id and level, whether it is a relabel line or a deeper heading the entry above keeps, and whether it is inside a fence; the id rule, the backlog label and the efficiency tag. It exports no splitter: where an entry ends is each caller's.
+2. BUILT. The backlog's reading of an entry: it ends at the next labelled line or at a heading with no id at its own level or above; a bullet with no backlog label is body text. An efficiency tag in a section under an entry is read as that entry's, and an outcome line there counts only for an entry tagged there: an entry tagged in its own text needs its outcome line in its own text. An entry is OPEN, PARTIAL, PENDING (a close line with no sha, for a release that is not out, or for the placeholder) or CLOSED (any other close line that names a version by number; rotation moves it only in one of its two forms, a verified sha or a version that is out).
+3. BUILT. `backlog rotate` (report) and `backlog rotate-apply`, and the function `BacklogRotate` the release steps call. Only CLOSED entries move. It refuses, exit 1 with `Values["outcome"]`, and changes nothing: `fence` (a backlog label inside a fence, an open fence), `no-outcome` (an efficiency close with no outcome line), `receipt` (the receipt of a moved entry fails or cannot measure), `sha` (a verified sha that does not resolve), `changelog` (a version with no changelog heading), `conservation` (a line would be lost or doubled, or a ledger or archive it cannot move safely), `marker` (no entry would stay, and a backlog id is still written in what stays or the moved text holds more lines that open like an entry than entries moved), `archive-is-ledger`. The apply writes the archive, then the ledger, each in one write, under a lock; receipts run before the lock and the files are read again under it. A run after a stop between the two writes finishes the move and appends nothing twice (`completed`). The ledger's trailing blank lines stay as they were; when the last entry moves the empty marker is written as the last line. Nothing to move is SKIP `empty`.
+4. BUILT. `backlog reverify`: one row per entry (`CLOSE-CANDIDATE`, `STILL-LIVE`, `HAND-REVIEW`, `NEEDS-REVIEW`, `ALREADY-CLOSED`, `PENDING`), nothing written. A shell receipt is run by `bash` with `set -uo pipefail`, nothing on standard input, in the ledger's repository, with the caller's git variables dropped and no time limit. An exit of 9, and the shell's own `command not found`, `No such file or directory` or `syntax error` under the receipt's name on exit 1, 2 or 127, read `NEEDS-REVIEW`, never as a failure.
+5. BUILT. `backlog size`: exit 1 over the ceiling (104, or `AI_DLC_BACKLOG_MAX_ENTRIES`), for a ledger with no entry and no empty marker, and for a marker left as last line over entries; exit 2 for a ceiling that is not a number.
+6. BUILT. `backlog receipts`, the push rule over the live ledger. Open shell receipts are each run in fresh checkouts of the pushed commit, made under the temporary directory (`TMPDIR`, else `/tmp`) in a directory kept for this repository, and classed; the ceilings are prose-closable 1 (R2), unscorable 28 (R3), outside the population 1 (R4), unstable 0 (R6), cannot measure 0 (R7), and a receipt whose script is gone is told from one that fails (M1). The receipt of every entry closed on the branch, by a close line or by rotation, must pass at the pushed commit (R8). An open receipt must anchor each file it reads before it tests (R10). A verified sha must be on the base (R11). A partial entry stays `verify: manual` (R12). A close line is in a form rotation moves (R14). A citation `path:N "phrase"` on an evidence line of a changed entry must name a tracked file of this repository that still holds the phrase at that line (CITE1). An efficiency entry carries a baseline, a step, an expected movement and no target number, and its close an outcome line with direction, script and figures (E1, E2, E3, E3b, E3c). Each open shell receipt is traced by access times and run again with each file it read removed: a receipt that still answers as a measurement is an unguarded read (R13, ceiling 0, binding from both sides). With no argument the ceilings are the push's; typed by hand it takes `--base` and one option per ceiling.
+7. BUILT. The access-time rule's own guards: before it judges it proves, where the checkouts are made, that a read moves a file's access time and that a file not opened, or read before the reset, does not; a failed proof is exit 2. A receipt that measures nothing while it is traced and answers otherwise when run as the other rules run it, a receipt whose script its own run did not read, one that reads none of the files it names, and a receipt it cannot trace whole are exit 2, never cut short. A pass is recorded under the git common directory, keyed on the receipt, the files it names with their content ids, the base, and the shell's and git's versions; a record that is not whole or was written for anything else is measured again.
+8. BUILT. `backlog closes`: the efficiency closes this push adds to the archive, against the merge-base with `origin/main`. An entry the archive already held there is not judged; a push that adds none is SKIP `empty`.
+9. BUILT. The plans. `plan shape`: rules P1 to P16 with P3b and P14b over every plan in `docs/plans` and, with no file named, the rule files, the agent files, `CLAUDE.md` and the roll-call document (P0: no plan found, exit 1); a plan with a closed banner in its first twelve lines is not held to the handoff rules or to its cites. `plan coverage`: every efficiency report names every step file of the first commit that added the report under its present name, whatever the repository's rename settings; no report is SKIP `empty`. `plan rotate` and `plan rotate-apply`: the split of a plan over its byte ceiling (150,000, or `AI_DLC_PLAN_BYTES`, or `--ceiling`), archive first, then plan, under a lock; each block written to the archive is headed by a line naming the lines that moved and the digest of the plan they were cut from, a stopped move is finished, and an archive it cannot tell from a finished one is refused (`conservation`); with outcomes `fence`, `shape`, `no-candidate`, `still-over`, `conservation`, `live-set`, `batch-order`, `archive-is-plan`.
+10. BUILT. The citation grammar as functions for the release-version rule (`BacklogCiteLoc`, `BacklogCiteTail`, `BacklogCiteConsumerPrefixes`, `BacklogCiteTokens`, `BacklogCiteSkeleton`, `BacklogCiteEvidence`, `BacklogCiteResolve`, `BacklogCitePhraseIn`), the empty marker and its two tests, the close-line form, and the rows of what replaces each form of the nine shell files, in the package's own `replaced_rl2.go`, with a test that each row with a command names a verb the package registers and that every backlog and plan verb is named by a row.
+11. BUILT by BL-1478 (0.1475.0): the callers: this repository's push hook, the release steps, and the rule and process text.
+
+Not built, each with its reason: the rule that compared a character class copied between two shell files, and the rule that parsed the text two shell programs print (in Go each pair is one function, so neither has a subject); the floor on the count of shell receipts (it is 0 and the push names none).
+
+Every verb is exit 2 outside the distribution. Exits are 0, 1 and 2: a finding about the repository is 1, could-not-run is 2, and a rule that could not judge (no base, an unreadable ledger, a checkout that cannot be shown whole, a caller's checkout that changed while receipts ran) is 2 after its findings are printed, never a pass.
+
+Limits: the pipeline runs on these since 0.1475.0 (BL-1478). Before that each verb was judged by its own tests (135 test functions) and by one hand run on this repository's ledger, archive and plans at the commit this unit was built on, where every verb answered 0 or SKIP. Receipts run one after another. Letters and white space in a ledger, a plan and a receipt are matched as bytes: no letter outside ASCII is folded, and only the listed white space separates. The step table the efficiency rules read is a data file beside the Go source; the step names still come from the step files on disk. The access-time rule needs a file system that records access times where the temporary directory is. A record of an earlier pass written by anything but this rule is never replayed.
+
+Step: n/a
+
+Provenance: batch 286, Go unit RL2, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1424 — the rules on the installed layout in Go: rule files, layer entries, hook registration, artifact paths, drivability, write format
+
+**PARTIAL (v0.1460.0).** Batch 286, Go unit C6. Items 1 to 9 are built.
+
+**LANDED (v0.1566.0).** Batch 286, cluster ASKREADY. Item 10 is closed by the operator's decision, 2026-12-30 20:58 EST: "Take your recommendations (as I already ruled is the default for this batch)." `check artifact-paths` judges by name only. Items 1 to 9 and 11 are built, and none of the six shell scripts is in `core/scripts`; no code changes here.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/checks/` (the `rulefile*`, `layer*`, `hookreg*`, `artpath*`, `drivable*` and `writefmt*` files and `replaced_c6.go`).
+
+Goal, one done condition: every rule on what an install holds (the text of the rules, a project's own layer entries, the registration of the hook program, the names of tracked artifacts, tests with no driver, the declared entry formats) goes through package `checks`, and `audit-rule-files.sh`, `validate-layer-entries.sh`, `validate-hook-registration.sh`, `validate-artifact-paths.sh`, `validate-fixture-drivability.sh` and `validate-write-format-steering.sh` have no caller.
+
+Work list:
+
+1. BUILT. `check rule-files`: twelve scans of the rule text, each finding with its owner, and `--fail-on` with the four thresholds, which picks the findings the exit answers for. The list of files it reads is a function (`RulefileCorpus`).
+2. BUILT. `check layer-entries`: the layer contract, every override and extension entry, the crosswalk, the project's own machinery list, and, with `--check-refs`, the citations it cannot decide. A test changes one thing in a sound project for each code, and the nearest thing that is not wrong. By hand, 455 changed projects were judged by both programs, each in the C and a UTF-8 locale.
+3. BUILT. The layer grammars as functions for the update engine: rule headings, bold anchors, defined anchors and rules, the normal form of a title, the anchor arm, the shadow parts, the unquoting, the kinds and the band; and one reader of the layer contract, `LayerClauses` (id, level, code, enforcer, prose_home and since of every clause) and `LayerTopLevel` (its own values), which `check layer-entries` uses too.
+4. BUILT. `check hook-registration`: every event of `base.FrameEvents`, one by one, the entry file, and what is left of older hooks.
+5. BUILT. `check artifact-paths`, and the class of a path as a function (`ArtpathClassify`). By hand, 123 path and setup cells were judged by both programs in both locales.
+6. BUILT. `check drivability`, one finding for a directory, and the marker text as a constant. By hand, 49 directory shapes were judged by both programs in both locales.
+7. BUILT. `check write-format`, with the declarations as a table in the program.
+8. BUILT. The rows of what replaces each form of the six scripts, in `replaced_c6.go`, with a test that each row names a verb the package registers and that the one form with no command is a written list.
+9. BUILT. No declared format names a shell file any more. The last three rows (`writefmtRows`) were moved by the release of BL-1472: the seat grammar is read in `internal/round/brief_party_decide.go`, the capability block in `internal/checks/specshape_format.go`, the ledger entry shape in `internal/record/ledger_entry.go`.
+10. CLOSED, not built, by the operator's decision of 2026-12-30: `check artifact-paths` judges by name only, so a story is judged by its path alone. Reading the story's own `**Sprint:**` line would refuse pushes that pass today.
+11. BUILT by BL-1478 (0.1475.0): the callers.
+
+Exits are 0, 1 and 2 only: a finding about the project is 1; a bad argument or something that cannot be read is 2 and never a pass; nothing to judge is exit 0 with SKIP and the words `EXAMINED NOTHING`. A tree with no rule file is exit 1. The numbers a caller needs are in `Result.Values`, not in the text.
+
+What the Go decides, each with a test. All six rules judge the project root, and a relative path argument is taken from where the caller stands; the shell judged the working directory in three of them. Rule files: with a finding and no readable core list the answer is exit 2, so no finding is without an owner; a file further down than a core pattern reaches is the project's own; a rule file that is not UTF-8 is exit 2; with no `gh` on the PATH the look at path-filtered workflows is `SKIPPED`, never clean, and a `gh` that is there and fails, does not start or is not executable is a finding; a pointer below a plain file is a finding. Layer entries: a tree with no installed skill is SKIP, and exit 2 when the caller named it; warnings are printed as `WARN <code>` and never set the exit; an entry that is not valid text or cannot be read, a linked directory of entries, an unreadable contract and a repository git cannot read are exit 2, after every finding is printed; so is a contract with a line that is not in the known form (a clause without one of its six fields or with one twice, an id twice, a since that is no version, a key twice, a value that is not one plain word on the key's own line, a line end of another kind), and the line is named; a heading set off by a blank outside ASCII is read as a heading where it could collide with core, and it neither ends a section of the project's own check nor clears a citation; a code fence set off by such a blank is read as one, as none, and as one only when the blank is a no-break space, and a row or a line clears an entry only where it does in every reading; a `Check <n>` row of the crosswalk does not answer for a retired `Rule <n>`; an inventory line that leaves the project's machinery directory through `..` is refused; an absent history reports a retired id; a path an entry names below a plain file is not there, and a plain file named `extensions` holds no entry; an anchor that holds a tab names nothing; a project named on the command line is judged by its own declarations. Hook registration: each event must run its own command on every call, in the harness's own shape, with no matcher and no `if` that narrows it, and `disableAllHooks` in either settings file is a finding, whatever the other one says; an entry file that is not executable is a finding, which is new; an old command or hook file of ours is a finding; a registration in `settings.local.json` alone is named and passes. Artifact paths: an area whose own name is a sprint is exit 2 wherever it stands in the list, where the shell asks about the first one only; a declared id that is no sprint matches in ASCII letter case only; a name git had to quote is judged as its own bytes; a tab or a line break in a name is reported. Drivability: the marker counts only on a line that is valid UTF-8. The reader of the declared state paths (`internal/record/statefile_schema_decide.go`, which `sync ignore` uses too) refuses text that is not UTF-8 and a key that differs from a declared one in letter case alone. A path contract that is missing or lacks its key is exit 2, and so is, for the layer rule, a missing sprint status schema (it names the stories directory). Every rule prints a file name that holds a line end or a control character quoted. Write format: the closing line of a seat file is held to the Go file that states it and no longer to `wait-for-deliverable.sh`; a format is declared only while its file holds the anchor; a component whose directory is missing, or is a plain file, is skipped; an artifact without one is counted, and is a finding only above `--max-undeclared`. Inherited `GIT_DIR`-style variables are dropped by every git a rule starts.
+
+Limits: the pipeline runs on these since 0.1475.0 (BL-1478). `audit-rule-files.sh`, `validate-hook-registration.sh` and `validate-write-format-steering.sh` start python3, so they were read and not run beside the Go. The comparisons were taken on one machine (bash 3.2, BSD awk and grep); a second reader ran 384 more cells with its own inputs. In one the Go passes what a script refuses, on purpose: a tree with no installed skill that the caller did not name. An inherited `GIT_DIR` naming another repository is refused (BL-1488 item 4). A Kelvin sign or a dotted capital I in a title is never taken as `k` or `i`, as awk does in a UTF-8 locale, so a warning that rests on two equal titles (W1, W4, W12) is not given for one; the exit is the same. The two summary lines `LAYER_CONFORMANCE v1` and `LAYER_MEASURED v1` are not printed: no program reads them, and their numbers are values of the result. A remedy that another unit's verb will carry out is said in words, with no command. A sprint written `s007` counts as the same sprint as `s7`.
+
+Step: n/a
+
+Provenance: batch 286, Go unit C6, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1472 — what every part of the update engine shares, in Go, and whether a project holds the newest release
+
+**PARTIAL (v0.1466.0).** Batch 286, Go unit U1. Items 1 to 10 are built. The old scripts are deleted and nothing calls them. The entry stays open for item 12, `verify: manual`.
+
+**PARTIAL (v0.1547.0).** Batch 286, HANDSTEPS. The second half of item 12 is built; the entry stays open for the first.
+
+**LANDED (v0.1566.0).** Batch 286, RECORDSCLOSE, checked on 68fe4a42e. The five shell programs are not tracked and have no caller. The first half of item 12 is deliberately NOT BUILT: `scripts/bootstrap-update-skill.sh` still reads and rewrites the stamp, because it is the installer for installs older than the update skill, which may lack Go, and it is on the list of what stays shell in BL-1384. Operator, 2026-12-30: "Take your recommendations (as I already ruled is the default for this batch)."
+
+Filed 2026-12-26 (batch 286). Owner: `core/scripts/go/internal/update/` (the files `dist*`, `clone*`, `incoming*`, `proj*`, `stamp*`, `key*`, `ovr*`, `sect*`, `grammar*`, `latest*`, `next*` and `replaced_u1.go`) and `core/scripts/go/internal/base/text_fold_decide.go`.
+
+Goal, one done condition: the update engine reads a release, a project, the stamp, its asks, its record of resolved overrides and the ledger's close grammar in one place, package `update`, and the five shell programs above have no caller.
+
+Work list:
+
+1. BUILT. `CloneFetch` and `CloneFind`: the project's private bare clone of the release, at the place the shell engine keeps it, `ai-dlc-dist` in the shared git directory. A first clone is built beside that place and moved there whole. Every fetch brings the clone's main to where upstream's is, so whether a commit is on main is read from the clone's HEAD. A tag or a branch is what upstream has under that name now, never a copy an earlier fetch left. Every stop names its cause and a remedy, and no directory is offered in the clone's place.
+2. BUILT. `Dist`: a release at any ref, its files, their bytes, what changed between two commits and which commit is older. A commit's tree is listed once and a file's text read once.
+3. BUILT. `IncomingBuild`: the Go tree of any release laid down whole at a place of its own and its `ai-dlc-update` built there. A tree is kept while a process that marked it may still be running, and a damaged one is laid down again. `IncomingSafe`, asked before the first Go file is written into a project: the project's Go tree must equal, whole, the one of the release its rulebook is at, of the release its update tool is at, or of the incoming one, every program of the incoming one must build, and its `ai-dlc-update` must give its own version. A build that fails is held against the release only when the smallest program does build here; with no Go, a Go older than the release asks for, or a cache that cannot be written, the answer is an error and no verdict.
+4. BUILT. `Proj`: the project's files, its HEAD and its git directories. A path that could leave the project is refused. `Proj.OwnGit` is for a verb to ask before it judges a project by its git repository or writes there: it refuses a caller whose `GIT_DIR` names another repository or none, and lets the project's own through, which git hooks export.
+5. BUILT. `StampRead` and `StampWrite`: the stamp's six lines and the older one-line form. A write moves the pairs it is given, keeps every other line and reads the result back. When the rulebook's pair moves alone and the stamp has no line for the tool's commit, the tool gets lines that name the commit it is still at.
+6. BUILT. The asks: the one table of ask families, an ask's digest, the asking rows of a report's region, the ledger of asks and the ask of a merge that left a conflict.
+7. BUILT. The record of overrides a pull merged, stamped or retired, which rows still hold, and the merge of three versions of an override, stored or as text with git's marks.
+8. BUILT. The sections and comparable lines of a rule file, and the ledger's close grammar.
+9. BUILT. `ai-dlc-update latest [<root>]`, by default of the directory it is called from: exit 0 when the project holds the newest release or a later one, 1 when it is behind, 2 when that could not be told (no stamp, a stamp that cannot be read, no `curl`, no answer).
+10. BUILT. `NextStep`, the one way a verb of the engine prints the command to run next, and the five rows of what replaces each old program.
+11. BUILT by BL-1478 (0.1475.0): the callers, which are the update's verbs. No verb but `latest` is registered here.
+12. The first half is NOT BUILT, deliberately; the second is built. `bootstrap-update-skill.sh` reads and rewrites the stamp itself, and keeps doing so: it is for installs older than the update skill, which can lack Go, it does not look for Go, and a verb called there would fail after both directories are written. BUILT, the second half: `ai-dlc-update stamp show <ref>` prints the versions and commits of the stamp at a commit of the project, read by the rule of item 5 (exit 1: that commit holds no stamp; exit 2: the ref or the stamp cannot be read), and the update skill names it where it had the session read a branch's stamp with `git show`.
+
+What the Go decides otherwise than the shell. Stricter, where the shell went on:
+
+- An object the release names and git cannot read is an error; it was an absence. So are a project with no commit, a directory that cannot be listed, a `theirs` that names no commit and an index git cannot be asked for: the shell took them for "no such file", for an empty list, for a digest of the name and for "no entry".
+- A tag or a branch that upstream moved, and that cannot be fetched, stops the pull; so does one upstream deleted. The shell went on with the copy in the clone. A name that is neither a tag nor a branch upstream has now stops it too: `@`, `heads/main`, `tags/v1`, or what `git describe` prints. The shell let git read those in the clone.
+- A stamp that gives one name two values, or a value of more than one word, is refused. The one-line form is read only as `X.Y.Z @ <sha>`; the shell took the last word of any first line. A stamp without tool lines does not let the tool's commit move with the rulebook's.
+- A line of the ask ledger or of the override record that cannot be read is an error naming the file, and such a file is not added to. A row of four fields, as engines before 0.1361.0 wrote, is read, and names no release.
+- A row of the report that asks something and names no path is an error; the shell gave it a digest.
+- A `GIT_DIR` that names another repository stops the clone; the shell put the clone into that repository. One that names none stopped the shell too.
+- A project whose git directory has a colon in its path is refused before anything is fetched: git cannot be kept to a repository there.
+
+Otherwise, and not stricter:
+
+- `latest` ends with 0 for a project that is ahead of upstream; `check-version.sh` ended with 1 for every difference.
+- The questions of two ask families, a file upstream dropped and a file it never shipped, name the labels of their answers, `Keep` and `Delete`. The shell's table does not; the digests are the same.
+- `CloneFetch` uses a lock of its own on the clone. The shell engine's is neither waited for nor removed.
+- In a project below the top of its git repository an override's row is compared with the project's own file in HEAD. The shell looks the path up from the top of the repository, finds nothing, and records `unsure`.
+
+Changed in landed files: `base.sameProcess` is exported as `base.SameProcess`, the name only; three rows of the declared formats in `internal/checks/writefmt_decide.go` name Go files in place of shell files (BL-1424 item 9).
+
+Limits: the pipeline runs on these since 0.1475.0 (BL-1478). `CloneFetch`, the close grammar and its title join, `SectSpan`, `SectLines`, the ask families, the digests of a region and of a conflict, and `OvrRecord` are held to the answers of the shell's own functions too, 182 of them in `testdata/answers`; everything else is not compared with the shell engine. The answers were recorded on 2026-12-26 from the scripts as commit e84e87ca0 has them, twice with equal results, by a program that is not in the repository. A row of the report's bucket list names a file by its place in the release, `core/...`, and its digest looks that place up in the project's HEAD; an installed project has no such path, so the blob part of the digest is `-` there, as it is in the shell. Two digests differ from the shell's, and an answer given to the older engine is asked for again: of a file whose name holds a blank, and of any file in a project that is not the top of its git repository. The last pull's source tree of the incoming release stays in the clone until the next pull. Three Greek capitals with an accent are lowered to the right letters, where the tools of macOS give wrong ones, so two texts that differ only there compare otherwise than in the shell.
+
+Step: n/a
+
+Provenance: batch 286, Go unit U1, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1471 — the update's ledger of candidate fixes, in Go: re-verify, rotate, drain
+
+**PARTIAL (v0.1466.0).** Batch 286, Go unit U6. Items 1 to 6 are built. The old scripts are deleted and nothing calls them. The entry stays open for item 8, `verify: manual`.
+
+**PARTIAL (v0.1547.0).** Batch 286, HANDSTEPS. Item 8 is built.
+
+**LANDED (v0.1566.0).** Batch 286, RECORDSCLOSE, checked on 68fe4a42e. Item 8 was built in v0.1547.0. The three shell scripts are no longer tracked and none of them has a caller; `replaced_u6.go`, a path `ledger_rows_decide.go` leaves out of the search of the project's tracked files, and the list of old file names in `life_continue_jobs_decide.go` still name them. The update skill names `ledger reverify`, `ledger rotate`, `ledger rotate-apply`, `ledger drain` and `ledger drain-apply`.
+
+Filed 2026-12-26 (batch 286). Owner: `core/scripts/go/internal/update/` (the `ledger*.go` and `drain_apply*.go` files and `replaced_u6.go`).
+
+Goal, one done condition: a project's push-candidate ledger is re-verified, rotated and drained by package `update`, and `ledger-reverify.sh`, `ledger-rotate.sh` and `push-drain.sh` have no caller.
+
+Work list:
+
+1. BUILT. `ledger reverify`: each open entry's receipts are held against the release the project is on and the one it goes to, and the distribution's history is searched for commits that name the entry. One row a finding: status, entry, detail.
+2. BUILT. `ledger rotate` and `ledger rotate-apply`: closed entries move to the archive, under a lock. A move that was stopped between the two files is finished by the next run, entry by entry; a lock whose holder is gone is broken.
+3. BUILT. `ledger drain`: one row for each block of every extension with `push_candidate: true`, refused or candidate, held against the record of refusals at the incoming release.
+4. BUILT. `ledger digest`: the digest of each block of one file, for writing a row of that record.
+5. BUILT. `LedgerReverify`, `LedgerRotate` and `LedgerDrain`, the same work for the other units of the update.
+6. BUILT. The rows of what replaces each form of the three scripts.
+7. BUILT by BL-1478 (0.1475.0): the callers.
+8. BUILT. `ledger drain-apply [<theirs>] --digest <digest> --id <id>`: one block that `ledger drain` offers becomes one open entry at the ledger's end, with the block's place, its digest and `verify: manual`, under the lock of a rotation. The session picks the id. A block whose digest line an entry of the ledger or the archive holds is `ALREADY-FILED`, exit 0, and nothing is written; an id either file holds, in any letter case, and a block upstream declined are refused with exit 1. The update skill names the verb in place of a copy by hand. An entry with digest lines is closed as rejected when each of those digests has a row and every such row is a refusal, where an entry without one waits for every block of its extension. Closing an entry stays an edit of the session's, on purpose: a close is a judgement and never automatic. Not known to the verb: a block that was filed by hand before, for such an entry has no digest line; the skill has the session look for one first.
+
+Where the Go is stricter than the shell, each with a test. A release that does not resolve ends the run with exit 2; the shell offered to close entries on it. A receipt that ended on a signal or on git's own failure, or that reads a script which is not at the incoming release, is `NEEDS-REVIEW`, never a close; so is one that exits non-zero and may name a script through a variable, and one that ends in a character only some locales take for a space. A ledger that cannot be read, is not text, starts with a byte-order mark or is a link to nothing is exit 2, where the shell exited 0 and printed no row (unreadable, a link to nothing), lost the first entry (a byte-order mark before it) or read on (not text). A receipt with nothing after `verify:` gets a row. A failed git command ends the run instead of reading as "not found". A closed entry that holds no receipt before a bold note, where the note ends in a colon or takes the entry's only receipt, is refused by a rotation also when the close stands in the title, and so is a rotation after which an entry that stays would read as part of another. A ledger that is a link is not rotated. An inherited `GIT_DIR` that names nothing or another repository, and a project that is no git repository, end `reverify`, `drain` and both rotations with exit 2. Where it names the project's own repository, as a git hook exports it, `reverify` and `drain` answer as they do without it; the shell held the `theirs_*` receipts for review, offered to close a live `sh` receipt and refused the drain. An extension that is a link is read when it leads to a file of the project, and refused otherwise; the shell skipped it without a word. `ledger-rotate.sh` with `--archive` naming the ledger itself loses the closed entries and exits 0; the Go refuses with exit 1 and writes nothing, and the shell is not changed.
+
+Limits: the pipeline runs on these since 0.1475.0 (BL-1478). No shipped text or program starts `ledger digest`. A release that holds a symbolic link cannot be laid down for a receipt that reads `$THEIRS_TREE`; such a receipt is not run and says so. None of the 1486 commits that changed `VERSION` on the main line up to 0.1460.0 holds one. As in the shell, a prose bullet below a closed entry (`- **Evidence.** ...`), with no colon and no receipt under it, or below the entry's own receipt, stays in the ledger when the entry leaves, because it may be a filing of its own. As in the shell, a heading with a no-break or wide space after `##` is not read as an entry. A script that a receipt never names by its path, because it entered the directory first (`cd "$THEIRS_TREE/core/scripts"`), wrote a pattern, built the path from a variable, or a default, that already ends in `core`, or walked base's own list of files, is not checked for its absence, as in the shell.
+
+Step: n/a
+
+Provenance: batch 286, Go unit U6, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1616 — the installer's file copy fails when the reading tar ends first
+
+**DEFECT.** Filed 2026-12-30 (batch 286). In `scripts/install.sh:664-665` the nested files of `core/scripts/` are copied by `printf … | tar -C "$AI_DLC_ROOT/core/scripts" -cf - --null -T - | tar -C "$PROJECT_ROOT/scripts/ai-dlc" -xmpf -` in a subshell under `set -o pipefail`. `/usr/bin/tar` is bsdtar 3.5.3: the creating tar pads its last 10240-byte block, the extracting tar stops at the end-of-archive marker and exits 0, and bsdtar ignores SIGPIPE (its status is 1, not 141). The creating tar's write of the remaining padding fails, and pipefail fails the copy with `tar: Write error`, `tar: Error exit delayed from previous errors.` and the installer's `Error: copying the directories of core/scripts/ failed` (push of 0.1566.0, stamp 4c47440c8, jointest TestPushHookWithTheProgram). The volume was not shown full.
+The same shape stood at `scripts/install.sh:458-460` (`core/skills/ai-dlc-update/`) and `scripts/bootstrap-update-skill.sh:175` (`land()`).
+
+Fix: each reading stage becomes `{ tar … -xmpf - && cat >/dev/null; }`, keeping `set -o pipefail`: after a successful extract the reader drains the creating tar's padding, so the creating tar finishes with status 0, and `&&` runs `cat` only on the reader's exit 0, so a real extraction failure still fails the pipeline and prints the script's own error line.
+
+Proved by hand once in scratch (not in a test): with `-b 2048` forced on the creating tar, the old pipeline exits 1 at each of the three sites with the red log's two stderr lines and the script's own error line, and the fixed `scripts/install.sh` exits 0 with all 3059 nested files identical to their sources; removing `&& cat >/dev/null` makes the forced probe fail again. A target that cannot be written still exits 1 with the script's error line (under `scripts/ai-dlc` and under `.claude/skills/ai-dlc-update`). A `{ tar … || true; cat >/dev/null; }` mutant is caught there: at the update-skill site it exits 0 and prints success, and at the `scripts/ai-dlc` site the error line is gone and the run ends at a later `chmod`.
+
+Limits: at the default block size the failure was not reproduced (0 of 60 tries, tarpipe-2005); that the gate hit this case is inference from the forced run and the log. `core/scripts/go/internal/update/apply_gotree_decide.go:129` is not changed: its `applyGoPut` line is printed for the operator, not run by the program, and has no `pipefail`, so its status is the reader's alone and this failure cannot occur there; a failing `git archive` is masked there instead (a different fault). Measured: `git archive HEAD core/scripts/go` is 27,842,560 bytes, an exact multiple of 10240.
+
+**LANDED (v0.1566.0).** Batch 286, cluster TARPIPE.
+
+verify: manual
+
+## BL-1617 — a busy loop of a base test keeps running after its test run is dead
+
+**DEFECT.** Filed 2026-12-30 (batch 286, cluster ORPHANLOOP). A test's busy loops outlived a dead test run and burned processors for hours: five `sh -c` at about 100% cpu each, parent pid 1, 4 h 49 m old, found 20:24 EST Dec 30. They were children of `TestTerminalNotLent` (`core/scripts/go/internal/base/terminal_darwin_test.go`).
+
+Goal: no loop of a base test is left spinning by a dead test binary.
+
+Work list:
+
+1. The ten rows of `TestTerminalNotLent` whose command busy-loops. No code change: five rows measured, the other five by the same reading.
+2. `out_times_test.go`, `TestOutHoldsTheProcessorTime`: the command past its 300 ms limit runs `while :; do :; done` in a process group of its own, with no pseudo-terminal under `go test`. A test binary that dies inside that window leaves it spinning, with no HUP ever coming. Fixed: the loop is `while kill -0 $PPID 2>/dev/null; do :; done`, still busy, so the row times out as before.
+
+Measured for item 2: binary ended by TERM inside the window, old loop: 1 of 1 left (orphan); fixed loop, the same: 0 of 1 left; fixed loop, binary not ended: the test passes and 0 are left, so the row still times out; mutant with the parent check replaced by `:` (the old line again): 1 of 1 left.
+
+Measured for item 1: four probe runs with the test binary ended by TERM and five of the ten rows held. The ten use six busy scripts; the five held rows cover five of them: `interrupt key, caught`, `INT taken, then TERM, apart`, `TERM to the program, told`, `TERM to the program, outlasted` and `INT to the program, whose TERM the command passes to the group`. The probe binaries were patched so that a held row stays in its loop (nothing typed, no signal sent, no `stopping` file written, in `terminal_darwin_test.go` and `group_signals_test.go`), so no run, the control included, is of the bare tree. Run directories under `/private/tmp/claude-501/s/825220541690/scratchpad/probe/`, which a restart empties.
+
+- 68fe4a42e, default disposition, `M.test-default-hold.yZBmGQ`: 0 left.
+- 68fe4a42e, HUP ignored, `M.test-hupignored-hold.FGG4dp`: 0 left.
+- 68fe4a42e, INT ignored, `M.test-intignored-hold.ko4BtW`: 0 left.
+- Control, 3539ef5b4 (0.1560.0, before BL-1615), HUP ignored, `Ohold.test-hupignored-hold.SAPM3i`: 5 left. They include the busy loop of each of the three scripts identified in the dead run: that of `interrupt key, caught` by its own row; that of `INT to the program, outlasted` by `TERM to the program, outlasted`, which runs the same script; and that of `INT taken, no TERM, and told too` by `INT taken, then TERM, apart`, which shares the loop and differs only after it. The dead run's `INT taken, no TERM, and told too` was never held by its own row, nor was `INT to the program, outlasted`.
+
+Reading of item 1: BL-1615 (0.1561.0) covers the ten rows. `TestMain` (`exits_test.go`) takes an ignored HUP or INT with `signal.Notify`, and execve resets a caught signal to its default, so the command's shell has the default HUP, and the HUP of the closing pseudo-terminal ends it when the test binary dies. The dead run is read as a binary from before 0.1561.0, whose ignored HUP passed into the shell. A parent check in those rows would be a guard whose removal changes no outcome.
+
+Left: `childEnds` and `childDeaf` in `ends_own_test.go`. Their loops sleep 0.02 s and end when the test's process is gone. The one wait without a parent check, `until [ -e "$1/child" ]`, is for a file their own child writes: if that write fails it polls every 0.02 s without end, but it never spins a processor.
+
+Limits: the test binary was ended by TERM, not KILL. KILL is reasoned to behave the same, since the pseudo-terminal closes either way, and was not run. The probe ran the held rows under their pseudo-terminal, as `TestTerminalNotLent` always does; a run with no pseudo-terminal was not measured for them, because the test never produces one. The sixth script, of `INT taken, no TERM, and told too`, was not held, and it is one of the dead run's three. Its loop is that of `INT taken, then TERM, apart`; the two differ only after the loop. None of the six traps HUP, so the same result is reasoned for the rows not held, not measured.
+
+Done when: the ten rows are covered by BL-1615's HUP take-over (five rows measured, five by the same reading), and `out_times_test.go` holds the parent check (probed with the binary dead and with it alive).
+
+**LANDED (v0.1566.0).** Batch 286, cluster ORPHANLOOP.
+
+verify: sh f=core/scripts/go/internal/base/out_times_test.go; grep -qF 'TestOutHoldsTheProcessorTime' "$f" || exit 9; grep -qF 'signal.Notify(make(chan os.Signal, 1), s)' core/scripts/go/internal/base/exits_test.go || exit 1; grep -qF '"while kill -0 $PPID 2>/dev/null; do :; done"' "$f" || exit 1; if grep -qF '"while :; do :; done"' "$f"; then exit 1; fi

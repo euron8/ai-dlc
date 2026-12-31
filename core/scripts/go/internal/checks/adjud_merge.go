@@ -176,7 +176,9 @@ func (c *adjudCase) mergeParts(nonce string, paths []string) (record.AdjudVerdic
 		_, bad = adjudCoverage(v, c.expected)
 	}
 	if bad == nil {
-		bad = c.carriedWrong(v)
+		if bad, err = c.carriedWrong(v); err != nil {
+			return none, err
+		}
 	}
 	if bad != nil {
 		return none, checksErrorf("the merged verdict would not stand: %s", bad.Text)

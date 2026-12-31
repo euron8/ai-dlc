@@ -172,7 +172,7 @@ land() {
   fi
   mkdir -p "$PROJECT_ROOT/$2"
   while IFS= read -r -d '' path; do printf '%s\0' "${path#"$1"/}"; done < "$WORK/tracked" > "$WORK/names"
-  ( set -o pipefail; tar -C "$AI_DLC_ROOT/$1" -cf - --null -T "$WORK/names" | tar -C "$PROJECT_ROOT/$2" -xmpf - ) \
+  ( set -o pipefail; tar -C "$AI_DLC_ROOT/$1" -cf - --null -T "$WORK/names" | { tar -C "$PROJECT_ROOT/$2" -xmpf - && cat >/dev/null; } ) \
     || { echo "Error: copying $1 failed; run this again with --force" >&2; exit 1; }
   echo "  Landed $2/"
 }

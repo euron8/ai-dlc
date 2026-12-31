@@ -13,7 +13,8 @@ const SprintIDVerb = "sprint id"
 func sprintTops(views []sprintViewFile) []sprintViewTop {
 	out := make([]sprintViewTop, len(views))
 	for i, v := range views {
-		out[i] = sprintViewTop{View: v.View, Path: v.Path, HasSprint: v.File.HasSprint, Sprint: v.File.Sprint, Status: v.File.Status}
+		out[i] = sprintViewTop{View: v.View, Path: v.Path, HasSprint: v.File.HasSprint, Sprint: v.File.Sprint, Status: v.File.Status,
+			NulLine: v.File.NulLine}
 	}
 	return out
 }
@@ -26,6 +27,7 @@ func SprintNext(w base.World, tree string) (int, error) {
 
 // SprintNextNulAsText is SprintNext with a NUL byte in a view read as text. It is for the picker of the live review series
 // and the ruling lookup, which each arm a refusal by the number: with no number, what they deny would be let through.
+// A NUL byte that leaves the sprint unread (SprintFile.NulLine) is refused all the same, as SprintOutcomeNulAtSprint.
 func SprintNextNulAsText(w base.World, tree string) (int, error) {
 	return sprintNextBy(w, tree, sprintParsedNulAsText)
 }

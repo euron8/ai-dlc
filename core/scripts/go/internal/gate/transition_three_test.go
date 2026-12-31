@@ -104,7 +104,7 @@ func TestTransitionThree(t *testing.T) {
 		t.Errorf("logs %q", logs)
 	}
 	talk, _ := base.PhysicalPath(b.w.FS, "/", b.tree+"/../talk")
-	want := armsAsk{Gate: "implementation-g3", Sprint: "7", Step: "implementation" + ".md", Base: b.base, Sha: b.sha, TranscriptDir: talk, Worktree: b.tree, Review: "none", Stories: []string{transitionStory}}
+	want := armsAsk{Gate: "implementation-g3", Sprint: "7", Step: "implementation" + ".md", Base: b.base, Sha: b.sha, TranscriptDir: talk, Worktree: b.tree, Review: "none", Stories: []string{transitionStory}, Story: "1-1"}
 	if len(b.asked) != 1 || !reflect.DeepEqual(b.asked[0], want) {
 		t.Errorf("asked %+v", b.asked)
 	}

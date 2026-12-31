@@ -457,7 +457,7 @@ ai_dlc_src_git ls-files -z -- ":(literal)core/skills/ai-dlc-update" > "$AI_DLC_L
 # One tar pipeline, modes kept (-p). It writes each file anew, so a file that was there does not keep its old mode.
 ( set -o pipefail; while IFS= read -r -d '' up_path; do printf '%s\0' "${up_path#core/skills/ai-dlc-update/}"; done < "$AI_DLC_LS" \
   | tar -C "$AI_DLC_ROOT/core/skills/ai-dlc-update" -cf - --null -T - \
-  | tar -C "$PROJECT_ROOT/.claude/skills/ai-dlc-update" -xmpf - ) || { echo "Error: copying core/skills/ai-dlc-update/ failed" >&2; exit 1; }
+  | { tar -C "$PROJECT_ROOT/.claude/skills/ai-dlc-update" -xmpf - && cat >/dev/null; } ) || { echo "Error: copying core/skills/ai-dlc-update/ failed" >&2; exit 1; }
 echo "  ai-dlc-update installed"
 
 # Install team roles (always overwrite with AI/DLC versions)
@@ -662,7 +662,7 @@ fi
 # One tar pipeline for every nested file.
 if [ "${#core_nst[@]}" -gt 0 ]; then
   ( set -o pipefail; printf '%s\0' "${core_nst[@]}" | tar -C "$AI_DLC_ROOT/core/scripts" -cf - --null -T - \
-    | tar -C "$PROJECT_ROOT/scripts/ai-dlc" -xmpf - ) || { echo "Error: copying the directories of core/scripts/ failed" >&2; exit 1; }
+    | { tar -C "$PROJECT_ROOT/scripts/ai-dlc" -xmpf - && cat >/dev/null; } ) || { echo "Error: copying the directories of core/scripts/ failed" >&2; exit 1; }
   [ "${#core_nst_x[@]}" -eq 0 ] || chmod +x "${core_nst_x[@]}"
   [ "${#core_nst_nx[@]}" -eq 0 ] || chmod -x "${core_nst_nx[@]}"
   echo "  ${#core_nst[@]} files installed in the directories of scripts/ai-dlc/"

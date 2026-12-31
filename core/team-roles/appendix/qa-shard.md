@@ -73,7 +73,7 @@ files may not exist yet. Do every duty that reads no part file first: the
 canonical run and every item above except the handed-over
 replays and the per-AC table. Then join the part shard files your brief names
 with `AI_DLC_WAIT_BEAT_SECS=540 AI_DLC_STATE_DIR=<the beat state directory your brief names>
-scripts/ai-dlc/go/ai-dlc round wait --complete --since <the round epoch your brief names> <part paths>`,
+<lead engine>/go/ai-dlc round wait --complete --since <the round epoch your brief names> <part paths>`,
 each call in the foreground at the Bash `timeout: 600000`, re-called until every path is DELIVERED. A path it reports
 NON-DELIVERY goes to the lead in your shard as a finding, never a guess. Once
 the join completes, the cross shard reads every part shard

@@ -270,6 +270,20 @@ func TestPrintedPauseCommands(t *testing.T) {
 	if _, err := c.w.FS.Lstat(record.HandoffPauseFlagPath(c.w)); !base.NothingThere(err) {
 		t.Errorf("the flag stands: %v", err)
 	}
+
+	// The refusal over a sprint that a NUL byte leaves unread names the clearing too.
+	d := operConvergeRig(t)
+	d.sprint("7\x00")
+	d.pause(basetest.Start)
+	damaged := d.call("Agent", "", operAckM{"subagent_type": "ops"}).Deny
+	// The pause's own refusal prints the same command, so this one is held to be the damaged one.
+	if !strings.Contains(damaged, sprintNulSays) {
+		t.Errorf("not the refusal over an unread sprint: %q", damaged)
+	}
+	printedTaken(t, d.w, printedTicked(t, damaged, shcmdProgram+" "+steer.VerbSessionClearPause))
+	if _, err := d.w.FS.Lstat(record.HandoffPauseFlagPath(d.w)); !base.NothingThere(err) {
+		t.Errorf("the flag stands: %v", err)
+	}
 }
 
 // The stop blocks of a review series name the verbs that judge it. Each is typed exactly as printed, with the series the convergence rule

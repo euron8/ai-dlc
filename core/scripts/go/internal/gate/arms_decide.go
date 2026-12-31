@@ -20,6 +20,8 @@ type armsAsk struct {
 	Worktree, Review          string
 	Stories, Series           []string
 	Repaired                  []string // the checks named as repaired, each once
+	ByTransition              bool     // asked by the gate-3 transition, never by a command line
+	Story                     string   // the story index that transition was asked for, as asked
 }
 
 // armsRow is one row and what it came to.

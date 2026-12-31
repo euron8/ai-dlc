@@ -428,3 +428,307 @@ func TestLockNameTakenWhileItIsFilled(t *testing.T) {
 	}
 	l.wantNothingBeside("refused")
 }
+
+// lookAs replaces the look at a lock's name until the test ends.
+func lookAs(t *testing.T, look func(string) (os.FileInfo, error)) {
+	old := lockLook
+	t.Cleanup(func() { lockLook = old })
+	lockLook = look
+}
+
+// A holder whose own pid file it may not read any more releases its lock: the name is still the directory it made.
+// TestLockReleaseLeavesOneItMayNotRead is its neighbour, where the name is another directory.
+func TestLockReleaseWithItsOwnPidNotToBeRead(t *testing.T) {
+	l := newBrokenLock(t)
+	l.take(brokenFirst)
+	l.want("a free lock", brokenFirst)
+	must(t, os.Chmod(filepath.Join(l.dir, lockPidFile), 0))
+	l.release(brokenFirst)
+	l.want("after the release", 0)
+	l.wantNothingBeside("after the release")
+}
+
+// A release in a directory that was closed since the take leaves no pid under the name: with mode 0 neither the pid
+// nor the name can be looked at, and with mode 0555 only the rename and the rmdir are refused. The empty directory
+// that stays is broken once it is old.
+func TestLockReleaseInAClosedDirectory(t *testing.T) {
+	for _, mode := range []os.FileMode{0, 0o555} {
+		l := newBrokenLock(t)
+		parent := filepath.Dir(l.dir)
+		l.take(brokenFirst)
+		l.want("a free lock", brokenFirst)
+		t.Cleanup(func() { os.Chmod(parent, 0o755) })
+		must(t, os.Chmod(parent, mode))
+		l.release(brokenFirst)
+		must(t, os.Chmod(parent, 0o755))
+		if h := readHolder(l.dir); !h.exists || h.pid != 0 {
+			t.Errorf("mode %o: the lock is there: %v, and names %d; want an empty directory", mode, h.exists, h.pid)
+		}
+		if names := listNames(t, l.dir); len(names) != 0 {
+			t.Errorf("mode %o: left in the lock: %q", mode, names)
+		}
+		l.wantNothingBeside("released in a closed directory")
+		makeOld(l.dir)
+		l.take(brokenBreaker)
+		l.want("the next take", brokenBreaker)
+		l.release(brokenBreaker)
+	}
+}
+
+// A take whose rename was done and answered with an error, and whose look then fails, is refused and leaves no lock.
+func TestLockTakeWhoseLookFails(t *testing.T) {
+	real := renameNew
+	t.Cleanup(func() { renameNew = real })
+	l := newBrokenLock(t)
+	renamed, looked := 0, 0
+	renameNew = func(from, to string) error {
+		renamed++
+		must(t, real(from, to))
+		return syscall.EIO
+	}
+	lookAs(t, func(string) (os.FileInfo, error) { looked++; return nil, syscall.EIO })
+	l.take(brokenFirst)
+	l.want("a take that was refused", 0)
+	l.wantNothingBeside("a take that was refused")
+	if renamed != 1 || looked == 0 {
+		t.Errorf("renamed %d times, looked %d times", renamed, looked)
+	}
+}
+
+// A take that is refused because another has made the name removes nothing of the other's: not the empty directory
+// of an older release's holder, and not a plain file.
+func TestLockRefusedTakeLeavesWhatHasTheName(t *testing.T) {
+	for _, c := range []struct {
+		what string
+		make func(at string) error
+	}{
+		{"an empty directory", func(at string) error { return os.Mkdir(at, 0o755) }},
+		{"a plain file", func(at string) error { return os.WriteFile(at, nil, 0o644) }},
+	} {
+		l := newBrokenLock(t)
+		var was os.FileInfo
+		lockFillPause = func(string) {
+			if was != nil {
+				return
+			}
+			must(t, c.make(l.dir))
+			keepYoung(l.dir)
+			st, err := os.Lstat(l.dir)
+			must(t, err)
+			was = st
+		}
+		l.take(brokenBreaker)
+		if was == nil || len(l.in) != 0 || !isDir(was, l.dir) {
+			t.Errorf("%s: made: %v; taken: %v; still there: %v", c.what, was != nil, len(l.in) != 0, was != nil && isDir(was, l.dir))
+		}
+		l.wantNothingBeside(c.what)
+	}
+}
+
+// A release whose rename is refused, and whose look fails, removes its lock all the same.
+func TestLockReleaseRefusedWhoseLookFails(t *testing.T) {
+	real := renameAway
+	t.Cleanup(func() { renameAway = real })
+	l := newBrokenLock(t)
+	l.take(brokenFirst)
+	l.want("a free lock", brokenFirst)
+	refused := 0
+	renameAway = func(string, string) error { refused++; return syscall.EACCES }
+	lookAs(t, func(string) (os.FileInfo, error) { return nil, syscall.EIO })
+	l.release(brokenFirst)
+	l.want("after the release", 0)
+	l.wantNothingBeside("after the release")
+	if refused != 1 {
+		t.Errorf("the rename was asked %d times", refused)
+	}
+}
+
+// A release whose rename was done and answered with an error leaves what has the name since, though a look would
+// still answer with the released directory: another's whole lock, or an older holder's empty directory.
+func TestLockReleaseWhoseLookIsStale(t *testing.T) {
+	real := renameAway
+	t.Cleanup(func() { renameAway = real })
+	for _, whole := range []bool{true, false} {
+		l := newBrokenLock(t)
+		l.take(brokenFirst)
+		l.want("a free lock", brokenFirst)
+		was, err := os.Lstat(l.dir)
+		must(t, err)
+		var others os.FileInfo
+		renameAway = func(from, to string) error {
+			renameAway = real // the other one's release
+			must(t, real(from, to))
+			if whole {
+				l.take(brokenBreaker)
+			} else {
+				must(t, os.Mkdir(l.dir, 0o755))
+			}
+			st, err := os.Lstat(l.dir)
+			must(t, err)
+			others = st
+			lookAs(t, func(string) (os.FileInfo, error) { return was, nil })
+			return syscall.EIO
+		}
+		l.release(brokenFirst)
+		lockLook = os.Lstat
+		if others == nil || !isDir(others, l.dir) {
+			t.Errorf("a whole lock: %v: the other's directory was not made, or is gone", whole)
+		}
+		if whole {
+			l.want("after the first's release", brokenBreaker)
+		} else if h := readHolder(l.dir); len(l.in) != 0 || h.pid != 0 {
+			t.Errorf("an empty directory: %d holders, and it names %d", len(l.in), h.pid)
+		}
+		l.wantNothingBeside("after the first's release")
+		l.release(brokenBreaker)
+	}
+}
+
+// A release that may not read the pid, and whose look at the name fails, renames nothing by that name: its own lock
+// is removed, and one that another made since is kept.
+func TestLockReleaseThatMayNotReadOrLook(t *testing.T) {
+	for _, anothers := range []bool{false, true} {
+		l := newBrokenLock(t)
+		l.take(brokenFirst)
+		l.want("a free lock", brokenFirst)
+		old := l.dir + TempMark + "-gone." + strconv.Itoa(brokenFirst) // left empty by an earlier release
+		if !anothers {
+			must(t, os.Mkdir(old, 0o755))
+		}
+		if anothers {
+			must(t, os.RemoveAll(l.dir))
+			plantLock(t, l.dir, 4242)
+		}
+		must(t, os.Chmod(filepath.Join(l.dir, lockPidFile), 0))
+		was, err := os.Lstat(l.dir)
+		must(t, err)
+		looked := 0
+		lookAs(t, func(string) (os.FileInfo, error) { looked++; return nil, syscall.EIO })
+		l.release(brokenFirst)
+		lockLook = os.Lstat
+		if !anothers {
+			l.want("its own lock", 0)
+			if err := os.Remove(old); err != nil { // still there: it did not stand in for the name
+				t.Error(err)
+			}
+		} else if names := listNames(t, filepath.Dir(l.dir)); len(names) != 1 || !isDir(was, l.dir) || len(listNames(t, l.dir)) != 1 {
+			t.Errorf("another's lock: beside %q; still there: %v", names, isDir(was, l.dir))
+		}
+		l.wantNothingBeside("after the release")
+		if looked == 0 {
+			t.Errorf("another's: %v: the release did not look", anothers)
+		}
+	}
+}
+
+// A release whose rename was done and answered with an error, and whose temporary name then cannot be removed,
+// leaves what another has put at the lock's name: an empty directory that a look shows to be another, and a plain
+// file also where the look fails.
+func TestLockReleaseLeftBesideAFile(t *testing.T) {
+	real := renameAway
+	t.Cleanup(func() { renameAway = real })
+	for _, c := range []struct {
+		what  string
+		make  func(at string) error
+		blind bool // the look fails
+	}{
+		{"an empty directory", func(at string) error { return os.Mkdir(at, 0o755) }, false},
+		{"a plain file", func(at string) error { return os.WriteFile(at, nil, 0o644) }, true},
+	} {
+		l := newBrokenLock(t)
+		l.take(brokenFirst)
+		l.want("a free lock", brokenFirst)
+		var others os.FileInfo
+		renameAway = func(from, to string) error {
+			must(t, real(from, to))
+			must(t, os.WriteFile(filepath.Join(to, "more"), nil, 0o644))
+			must(t, c.make(l.dir))
+			st, err := os.Lstat(l.dir)
+			must(t, err)
+			others = st
+			return syscall.EIO
+		}
+		if c.blind {
+			lookAs(t, func(string) (os.FileInfo, error) { return nil, syscall.EIO })
+		}
+		l.release(brokenFirst)
+		lockLook = os.Lstat
+		if others == nil || !isDir(others, l.dir) {
+			t.Errorf("%s: the rename ran: %v; what another made is gone", c.what, others != nil)
+		}
+		l.wantNothingBeside(c.what)
+	}
+}
+
+// Another's lock whose pid file cannot be read, here a directory, is left.
+func TestLockReleaseLeavesAnothersUnreadablePid(t *testing.T) {
+	l := newBrokenLock(t)
+	l.take(brokenFirst)
+	l.want("a free lock", brokenFirst)
+	must(t, os.RemoveAll(l.dir))
+	must(t, os.MkdirAll(filepath.Join(l.dir, lockPidFile), 0o755))
+	was, err := os.Lstat(l.dir)
+	must(t, err)
+	l.release(brokenFirst)
+	if names := listNames(t, filepath.Dir(l.dir)); len(names) != 1 || !isDir(was, l.dir) {
+		t.Errorf("beside %q; still there: %v", names, isDir(was, l.dir))
+	}
+}
+
+// A release while a breaker has the lock renamed away removes its files all the same, so what the breaker puts
+// back names nobody: also when a third program holds the name at the release, whose pid it can read or not.
+func TestLockReleaseWhileABreakerHasIt(t *testing.T) {
+	for _, c := range []struct {
+		what          string
+		third, hidden bool
+	}{{"the name is free", false, false}, {"a third holds the name", true, false}, {"its pid cannot be read", true, true}} {
+		l := newBrokenLock(t)
+		plantLock(t, l.dir, 99)
+		came, released := false, false
+		lockBreakPause = func() {
+			if came {
+				return
+			}
+			came = true
+			must(t, os.RemoveAll(l.dir)) // the dead holder's lock goes, and a live one takes the name
+			l.take(brokenFirst)
+			l.want(c.what+": taken after the breaker's second look", brokenFirst)
+		}
+		lockTookPause = func() {
+			released = true
+			if c.third {
+				l.take(brokenThird)
+				if l.in[brokenThird] == nil {
+					t.Errorf("%s: the third did not take the free name", c.what)
+				}
+				if c.hidden {
+					must(t, os.Chmod(filepath.Join(l.dir, lockPidFile), 0))
+				}
+			}
+			l.release(brokenFirst)
+			l.release(brokenThird)
+			keepYoung(l.dir + TempMark + "-dead." + strconv.Itoa(brokenBreaker))
+		}
+		l.take(brokenBreaker)
+		if h := readHolder(l.dir); len(l.in) != 0 || !h.exists || h.pid != 0 || len(listNames(t, l.dir)) != 0 {
+			t.Errorf("%s: %d holders; what was put back: there: %v, names %d", c.what, len(l.in), h.exists, h.pid)
+		}
+		l.wantNothingBeside(c.what)
+		if !came || !released {
+			t.Errorf("%s: taken: %v; released while renamed away: %v", c.what, came, released)
+		}
+	}
+}
+
+// A lock that is still the released one's directory, with another pid written in it, is left as it is.
+func TestLockReleaseLeavesItsOwnWithAnotherPid(t *testing.T) {
+	l := newBrokenLock(t)
+	l.take(brokenFirst)
+	l.want("a free lock", brokenFirst)
+	must(t, os.WriteFile(filepath.Join(l.dir, lockPidFile), []byte("4242\n"), 0o644))
+	l.release(brokenFirst)
+	if h := readHolder(l.dir); h.pid != 4242 || len(listNames(t, l.dir)) != 2 {
+		t.Errorf("there: %v, names %d; want both files and pid 4242", h.exists, h.pid)
+	}
+	l.wantNothingBeside("left")
+}

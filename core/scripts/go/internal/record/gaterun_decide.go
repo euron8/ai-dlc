@@ -25,6 +25,9 @@ type GateRun struct {
 	// Repaired is the core checks whose expired suppression the first half set aside, so that they are judged
 	// again. A record written without it names none.
 	Repaired []string
+	// Story is the story index the transition of a gate 3 was asked for, as it was asked: the story its metrics
+	// rows are written under. A record written without it names none.
+	Story string
 }
 
 // gateRunFile is a run record's bytes, key for key.
@@ -42,6 +45,7 @@ type gateRunFile struct {
 	Order    []string            `json:"order"`
 	Kinds    map[string]string   `json:"kinds"`
 	Repaired []string            `json:"repaired,omitempty"`
+	Story    string              `json:"story,omitempty"`
 }
 
 // GateRunEncode is a run record's bytes. A record that would not read back is an error, and so is one with an id,
@@ -49,7 +53,7 @@ type gateRunFile struct {
 // not valid text is replaced.
 func GateRunEncode(r GateRun) ([]byte, error) {
 	names := append(append([]string{r.Gate, r.GateType, r.Sprint, r.Step, r.Nonce, r.TS}, r.Judgment...), r.Stories...)
-	names = append(names, r.Repaired...)
+	names = append(append(names, r.Repaired...), r.Story)
 	for _, e := range r.Ext {
 		names = append(names, e.ID, e.Entry)
 	}
@@ -63,7 +67,7 @@ func GateRunEncode(r GateRun) ([]byte, error) {
 	}
 	f := gateRunFile{Gate: r.Gate, GateType: r.GateType, Sprint: r.Sprint, Step: r.Step, Nonce: r.Nonce, TS: r.TS,
 		Judgment: append([]string{}, r.Judgment...), Stories: append([]string{}, r.Stories...),
-		Ext: [][]string{}, Results: map[string][]string{}, Order: []string{}, Kinds: map[string]string{}, Repaired: r.Repaired}
+		Ext: [][]string{}, Results: map[string][]string{}, Order: []string{}, Kinds: map[string]string{}, Repaired: r.Repaired, Story: r.Story}
 	for _, e := range r.Ext {
 		f.Ext = append(f.Ext, []string{e.ID, e.Entry})
 	}
@@ -105,7 +109,12 @@ func GateRunParse(data []byte) (GateRun, error) {
 			return GateRun{}, fmt.Errorf("%s is not in the form a run record has: %w", k.key, err)
 		}
 	}
-	// The one key a record may lack.
+	// The two keys a record may lack.
+	if raw, ok := known.Fields["story"]; ok {
+		if err := json.Unmarshal(raw, &r.Story); err != nil || r.Story == "" {
+			return GateRun{}, fmt.Errorf("story holds %s, which is no story index", raw)
+		}
+	}
 	if raw, ok := known.Fields["repaired"]; ok {
 		if err := json.Unmarshal(raw, &r.Repaired); err != nil || string(raw) == "null" || slices.Contains(r.Repaired, "") {
 			return GateRun{}, fmt.Errorf("repaired holds %s, which is no list of checks", raw)

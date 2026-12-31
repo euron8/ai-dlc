@@ -1,7 +1,6 @@
 package release
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"slices"
 	"strings"
@@ -153,14 +152,16 @@ func TestRepoRulesBelow(t *testing.T) {
 	if _, err := repoRulesBelow("## x\n### Rule\n### Rule x\n", 5); err == nil {
 		t.Error("a skill with no rule was judged")
 	}
-	got, err := repoRulesBelow(repoCutSkill("x\n**Carrier:** `p` (y)\n```\n## no end\n**Carrier:** no\n```\nz\n### Rule of thumb\n### Rule \n## End\nw\n### Rule 3 -- d\n**Carrier:** q\n**Carrier:** r\n"), 20)
+	// The `## ` line in the fence does not end Rule 2, so the carrier line after it is counted as fenced. The `## `
+	// heading outside one does, so the carrier line under it is nobody's.
+	got, err := repoRulesBelow(repoCutSkill("x\n**Carrier:** `p` (y)\n```\n## no end\n**Carrier:** no\n```\nz\n### Rule of thumb\n### Rule \n## End\n**Carrier:** w\n### Rule 3 -- d\n**Carrier:** q\n**Carrier:** r\n"), 20)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("%v %v", got, err)
 	}
-	if r := got[0]; r.Number != "2" || r.Line != 4 || strings.Join(r.Body, ",") != "x,```,## no end,**Carrier:** no,```,z,### Rule of thumb,### Rule " || strings.Join(r.Carriers, ",") != "`p` (y)" {
+	if r := got[0]; r.Number != "2" || r.Line != 4 || r.Fenced != 1 || strings.Join(r.Carriers, ",") != "`p` (y)" {
 		t.Errorf("%+v", r)
 	}
-	if r := got[1]; r.Number != "3" || strings.Join(r.Carriers, ",") != "q,r" || r.Body != nil {
+	if r := got[1]; r.Number != "3" || r.Fenced != 0 || strings.Join(r.Carriers, ",") != "q,r" {
 		t.Errorf("%+v", r)
 	}
 	// Bytes are counted, not letters: the heading of Rule 1 ends at byte 18.
@@ -173,100 +174,70 @@ func TestRepoRulesBelow(t *testing.T) {
 const carrierGoDir = "scripts/ai-dlc/" + "go/"
 
 func TestRepoCarriers(t *testing.T) {
-	ours := map[string]string{"scripts/ai-dlc/a": "core/scripts/a", ".claude/rules/r.md": "core/rules/r.md", carrierGoDir + "ai-dlc-push": "core/scripts/go/ai-dlc-push"}
+	ours := map[string]bool{"scripts/ai-dlc/a": true, ".claude/rules/r.md": true, carrierGoDir + "ai-dlc-push": true}
 	const mapText = "checks:\n  - id: \"2\"\n  - id: 14a\n    text: Check 9\n"
-	for _, c := range []struct{ name, says, path, want string }{
-		{"a file", "**Carrier:** `scripts/ai-dlc/a` -- x\n", "core/scripts/a", ""},
-		{"a file with no backticks", "**Carrier:** scripts/ai-dlc/a\r\n", "core/scripts/a", ""},
-		{"a rule file", "**Carrier:** `.claude/rules/r.md`", "core/rules/r.md", ""},
-		{"a program and its verb", "**Carrier:** `" + carrierGoDir + "ai-dlc-push check b` -- x `c`", "core/scripts/go/ai-dlc-push", ""},
-		{"a verb of a program that is not there", "**Carrier:** `" + carrierGoDir + "ai-dlc-pull check a`", "", "I79 SKILL.md:4"},
-		{"a verb before the program", "**Carrier:** `check " + carrierGoDir + "ai-dlc-push`", "", "I79 SKILL.md:4"},
-		{"a program and words with no backticks", "**Carrier:** " + carrierGoDir + "ai-dlc-push check `b` c", "", "I79 SKILL.md:4"},
-		{"a program and its verb with one backtick", "**Carrier:** `" + carrierGoDir + "ai-dlc-push check b", "", "I79 SKILL.md:4"},
-		{"a rule file and words", "**Carrier:** `.claude/rules/r.md or nothing`", "", "I79 SKILL.md:4"},
-		{"a script and words", "**Carrier:** `scripts/ai-dlc/a is gone`", "", "I79 SKILL.md:4"},
-		{"a check", "**Carrier:** `Check 2` -- x", "", ""},
-		{"a check with a letter", "**Carrier:** Check 14a", "", ""},
-		{"none, and why", "**Carrier:** none -- nothing sees it", "", ""},
-		{"no carrier", "x", "", "I79 SKILL.md:4"},
-		{"a carrier inside a fence", "```\n**Carrier:** `Check 2`\n```", "", "I79 SKILL.md:4"},
-		{"two carriers", "**Carrier:** `Check 2`\n**Carrier:** `Check 2`", "", "I79 SKILL.md:4"},
-		{"a carrier in a fence beside one outside", "**Carrier:** `Check 2`\n```\n**Carrier:** `Check 2`\n```", "", "I79 SKILL.md:4"},
-		{"a rule that stands twice", "**Carrier:** `Check 2`\n### Rule 2 -- d\n**Carrier:** `Check 2`", "", "I79 SKILL.md:6"},
-		{"the number of a rule above the cut", "**Carrier:** `Check 2`\n### Rule 1 -- d\n**Carrier:** `Check 2`", "", "I79 SKILL.md:6"},
-		{"an empty carrier", "**Carrier:** ``", "", "I79 SKILL.md:4"},
-		{"none", "**Carrier:** none", "", "I79 SKILL.md:4"},
-		{"none with a dash", "**Carrier:** none -- ", "", "I79 SKILL.md:4"},
-		{"none with a dash and a non-ASCII space", "**Carrier:** none --\u00a0", "", "I79 SKILL.md:4"},
-		{"none with no dash", "**Carrier:** none, nothing sees it", "", "I79 SKILL.md:4"},
-		{"a check of no row", "**Carrier:** `Check 9`", "", "I79 SKILL.md:4"},
-		{"a check by a pattern", "**Carrier:** `Check .`", "", "I79 SKILL.md:4"},
-		{"a file that is not there", "**Carrier:** `scripts/ai-dlc/b`", "", "I79 SKILL.md:4"},
-		{"a path from this repository's root", "**Carrier:** `core/scripts/a`", "", "I79 SKILL.md:4"},
+	for _, c := range []struct{ name, says, want string }{
+		{"a file", "**Carrier:** `scripts/ai-dlc/a` -- x\n", ""},
+		{"a file with no backticks", "**Carrier:** scripts/ai-dlc/a\r\n", ""},
+		{"a rule file", "**Carrier:** `.claude/rules/r.md`", ""},
+		{"a program and its verb", "**Carrier:** `" + carrierGoDir + "ai-dlc-push check b` -- x `c`", ""},
+		{"a verb of a program that is not there", "**Carrier:** `" + carrierGoDir + "ai-dlc-pull check a`", "I79 SKILL.md:4"},
+		{"a verb before the program", "**Carrier:** `check " + carrierGoDir + "ai-dlc-push`", "I79 SKILL.md:4"},
+		{"a program and words with no backticks", "**Carrier:** " + carrierGoDir + "ai-dlc-push check `b` c", "I79 SKILL.md:4"},
+		{"a program and its verb with one backtick", "**Carrier:** `" + carrierGoDir + "ai-dlc-push check b", "I79 SKILL.md:4"},
+		{"a rule file and words", "**Carrier:** `.claude/rules/r.md or nothing`", "I79 SKILL.md:4"},
+		{"a script and words", "**Carrier:** `scripts/ai-dlc/a is gone`", "I79 SKILL.md:4"},
+		{"a check", "**Carrier:** `Check 2` -- x", ""},
+		{"a check with a letter", "**Carrier:** Check 14a", ""},
+		{"none, and why", "**Carrier:** none -- nothing sees it", ""},
+		{"no carrier", "x", "I79 SKILL.md:4"},
+		{"a carrier inside a fence", "```\n**Carrier:** `Check 2`\n```", "I79 SKILL.md:4"},
+		{"two carriers", "**Carrier:** `Check 2`\n**Carrier:** `Check 2`", "I79 SKILL.md:4"},
+		{"a carrier in a fence beside one outside", "**Carrier:** `Check 2`\n```\n**Carrier:** `Check 2`\n```", "I79 SKILL.md:4"},
+		{"a rule that stands twice", "**Carrier:** `Check 2`\n### Rule 2 -- d\n**Carrier:** `Check 2`", "I79 SKILL.md:6"},
+		{"the number of a rule above the cut", "**Carrier:** `Check 2`\n### Rule 1 -- d\n**Carrier:** `Check 2`", "I79 SKILL.md:6"},
+		{"an empty carrier", "**Carrier:** ``", "I79 SKILL.md:4"},
+		{"none", "**Carrier:** none", "I79 SKILL.md:4"},
+		{"none with a dash", "**Carrier:** none -- ", "I79 SKILL.md:4"},
+		{"none with a dash and a non-ASCII space", "**Carrier:** none --\u00a0", "I79 SKILL.md:4"},
+		{"none with no dash", "**Carrier:** none, nothing sees it", "I79 SKILL.md:4"},
+		{"a check of no row", "**Carrier:** `Check 9`", "I79 SKILL.md:4"},
+		{"a check by a pattern", "**Carrier:** `Check .`", "I79 SKILL.md:4"},
+		{"a file that is not there", "**Carrier:** `scripts/ai-dlc/b`", "I79 SKILL.md:4"},
+		{"a path from this repository's root", "**Carrier:** `core/scripts/a`", "I79 SKILL.md:4"},
 	} {
 		rules, err := repoRulesBelow(repoCutSkill(c.says), 20)
 		if err != nil {
 			t.Fatal(err)
 		}
-		files, found := repoCarriers(rules, mapText, ours)
-		path := ""
-		for _, f := range files {
-			path += f.Path
-		}
-		if path != c.path || repoSaid(found) != c.want {
-			t.Errorf("%s: %q %q, want %q %q", c.name, path, repoSaid(found), c.path, c.want)
+		if found := repoCarriers(rules, mapText, ours); repoSaid(found) != c.want {
+			t.Errorf("%s: %q, want %q", c.name, repoSaid(found), c.want)
 		}
 	}
 }
 
-func TestRepoStamps(t *testing.T) {
+func TestRepoJudgeCarriers(t *testing.T) {
 	basetest.Alone(t)
 	w, _ := basetest.World(t)
 	was := repoSeamC5
 	t.Cleanup(func() { repoSeamC5 = was })
 	repoSeamC5 = func() repoCut { return repoCut{Window: 5, Divisor: 4} }
-	const carrier, own = "core/rules/r.md", repoBodiesDir + "/rule-2.md"
-	rule := func(body string) string {
-		return repoCutSkill(body + "\n**Carrier:** `.claude/rules/r.md`\n\n")
-	}
 	put(t, w, repoMapFile, "checks:\n")
-	hash := func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
-	// The hashed text: the rule's lines less its heading and its carrier line, then the rule body.
-	record := func(n string) map[string]repoStamp {
-		return map[string]repoStamp{n: {hash("x\nq\ny\n"), hash("c\xff\x00\n")}}
-	}
-	for _, c := range []struct {
-		name, body, own, carrier, number, want, says string
-	}{
-		{"neither moved", "x", "q\ny\n", "c\xff\x00\n", "2", "", ""},
-		{"line ends after the last line do not count", "x", "q\ny\n\n", "c\xff\x00\n", "2", "", ""},
-		{"the rule's lines moved", "z", "q\ny\n", "c\xff\x00\n", "2", "I79 SKILL.md:4", "the rule's text has moved since it was recorded, and the carrier has not"},
-		{"the rule body moved", "x", "q\nz\n", "c\xff\x00\n", "2", "I79 SKILL.md:4", "the rule's text has moved since it was recorded, and the carrier has not"},
-		{"the carrier moved", "x", "q\ny\n", "c\n", "2", "I79 SKILL.md:4", "the carrier has moved since it was recorded, and the rule's text has not: read one against the other, then record \"2\": {\"" + hash("x\nq\ny\n") + "\", \"" + hash("c\n") + "\"}"},
-		{"both moved", "z", "q\ny\n", "c\n", "2", "I79 SKILL.md:4", "have both moved"},
-		{"a rule with no stamp, and a stamp with no rule", "x", "q\ny\n", "c\xff\x00\n", "7", "I79 SKILL.md:0, I79 SKILL.md:4", "no recorded stamp"},
+	put(t, w, "core/rules/r.md", "r\n")
+	put(t, w, "core/scripts/go/ai-dlc", "")
+	for _, c := range []struct{ name, carrier, want string }{
+		{"a rule file, by its installed path", "`.claude/rules/r.md`", ""},
+		{"a program and its verb", "`" + carrierGoDir + "ai-dlc check locked-anchor`", ""},
+		{"a rule file that is not there", "`.claude/rules/s.md`", "I79 SKILL.md:4"},
 	} {
-		put(t, w, repoSkillFile, rule(c.body))
-		put(t, w, own, c.own)
-		put(t, w, carrier, c.carrier)
-		got, err := repoJudgeCarriers(newRepoTree(w), record(c.number))
-		if err != nil || repoSaid(got) != c.want || c.says != "" && !strings.Contains(got[0].Text, c.says) {
+		put(t, w, repoSkillFile, repoCutSkill("**Carrier:** "+c.carrier+"\n"))
+		if got, err := repoJudgeCarriers(newRepoTree(w)); err != nil || repoSaid(got) != c.want {
 			t.Errorf("%s: %v %v", c.name, got, err)
 		}
 	}
-	put(t, w, repoSkillFile, repoCutSkill("**Carrier:** `"+carrierGoDir+"ai-dlc check locked-anchor`\n"))
-	put(t, w, "core/scripts/go/ai-dlc", "")
-	if got, err := repoJudgeCarriers(newRepoTree(w), record("2")); err != nil || repoSaid(got) != "I79 SKILL.md:0" {
-		t.Errorf("a carrier that is no rule file needs no stamp, and its stamp is stale: %v %v", got, err)
-	}
-	if r := (repoSkillRule{Body: []string{"a", ""}}); repoRuleText(r, "") != "a\n" {
-		t.Errorf("%q", repoRuleText(r, ""))
-	}
-	put(t, w, repoSkillFile, rule("x"))
-	put(t, w, own, "\xff")
-	if _, err := repoJudgeCarriers(newRepoTree(w), nil); err == nil {
-		t.Error("a rule body that is no text was judged")
+	put(t, w, repoSkillFile, "### Rule 1 -- a\n")
+	if _, err := repoJudgeCarriers(newRepoTree(w)); err == nil {
+		t.Error("a skill with no rule below the cut was judged")
 	}
 	if c := was(); c.Window*c.Divisor != 20000 {
 		t.Errorf("the cut is %+v", c)

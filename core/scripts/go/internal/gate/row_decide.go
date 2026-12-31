@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/checks"
 )
 
 // The words a row can answer. The last two are close's: a FAIL the operator waived, never counted as a pass.
@@ -155,18 +156,22 @@ func skipText(res base.Result, text string) string {
 // when it has none. Each line is cut on its own, so none hides another.
 func failingLines(r ruleRun, exit int) string {
 	var said []string
+	var whole []bool // of a line that carries the commands for a held story, which a cut would break
 	for _, f := range r.Result.Findings {
 		said = append(said, trimBlanks(base.FindingLine(f)))
+		whole = append(whole, f.Rule == checks.SuppressRuleExpired && (strings.Contains(f.Text, Command(TransitionVerb)) || strings.Contains(f.Text, Command(ArmsVerb))))
 	}
 	if len(said) == 0 {
 		_, text := r.says()
-		said = []string{text}
+		said, whole = []string{text}, []bool{false}
 	}
 	for i, l := range said {
 		if i == 0 {
 			l = trimBlanks("rc=" + strconv.Itoa(exit) + " " + l)
 		}
-		said[i] = clip(oneLine(l), 160)
+		if said[i] = oneLine(l); !whole[i] {
+			said[i] = clip(said[i], 160)
+		}
 	}
 	return strings.Join(said, " | ")
 }

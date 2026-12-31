@@ -87,6 +87,6 @@ const (
 	closeUsage = "--gate <id> --nonce <nonce> --sprint <N> --step <step file>.md [--verdict <file>] " +
 		"[--transcript <file>] [--transcript-dir <dir>] [--root <dir>]"
 	transitionUsage = "<story-index> 1|2|3|close [--pass <M>] -C <worktree> --base <sha> --sprint <N> " +
-		"--story-file <path> [--transcript-dir <dir>]"
+		"--story-file <path> [--transcript-dir <dir>] [--repaired <check id>]..."
 	rotateUsage = "(--sprint s<N> [--series <exact id>] | --legacy-through <nonce>) [--apply] [--state-dir <dir>]"
 )

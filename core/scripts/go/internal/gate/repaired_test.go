@@ -196,9 +196,9 @@ func TestArmsRepairedFlag(t *testing.T) {
 		t.Error("an empty check was taken")
 	}
 	w, c := armsProject(t)
-	out := Transition(w, []string{"1-1", "1", "--sprint", "4", "--repaired", "4"})
-	if out.Exit != 2 || !strings.Contains(c.Stderr(), "unknown flag --repaired") {
-		t.Errorf("transition took the flag: %+v %s", out, c.Stderr())
+	out := Transition(w, []string{"1-1", "1", "-C", ".", "--base", "b", "--sprint", "4", "--story-file", "s.md", "--repaired", "4"})
+	if out.Exit != 2 || !strings.Contains(c.Stderr(), "--repaired is taken at gate 3 alone") {
+		t.Errorf("gate 1 took the flag: %+v %s", out, c.Stderr())
 	}
 }
 

@@ -375,7 +375,9 @@ func AdjudVerdict(w base.World, args []string) base.Result {
 		return cannot(err)
 	}
 	if bad == nil {
-		bad = c.carriedWrong(v)
+		if bad, err = c.carriedWrong(v); err != nil {
+			return cannot(err)
+		}
 	}
 	var fails []string
 	if bad == nil {

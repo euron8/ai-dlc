@@ -352,6 +352,38 @@ func TestAdjudCarryDerivationsUnrun(t *testing.T) {
 	}
 }
 
+// A carry whose derivations cannot be run to an end is not judged: exit 2 at the merge and at the close, and the
+// verdict stands once they can be run.
+func TestAdjudCarryVerdictUnrun(t *testing.T) {
+	a := newAdjudTree(t)
+	a.put("notes/n.txt", "1\n")
+	a.put("notes/plan-4/a.md", "```derived\n$ cat notes/n.txt\n1\n```\n")
+	a.judged()
+	a.want(a.run("subjects", "planning", adjudNow), 0, "recorded")
+	a.want(a.run("carry-plan", "planning", adjudNow), 0, "CARRY 5 "+adjudPrior)
+	part := a.part(adjudNow, 1, 1, adjudPartLine("3", "PASS"), adjudPartLine("7", "PASS"))
+	a.sealed(part, adjudAgent, "u3", "gate-adjudicator", "2030-01-02T03:01:00Z")
+	vp := record.AdjudVerdictPath(a.w, adjudNow)
+	now := a.w.Now
+	// Each look at the clock is past the deadline the look before it set.
+	const says = "CARRY-DERIVATIONS-UNRUN: the derivations recorded in the gate's files could not be run to an end; run this command again; if it says so again, take a fresh nonce and adjudicate the pass again"
+	late := func() {
+		at := now()
+		a.w.Now = func() time.Time {
+			at = at.Add(adjudDeriveWait + time.Second)
+			return at
+		}
+	}
+
+	late()
+	a.want(a.run("merge", a.mergeArgs(adjudNow, part)...), 2, says)
+	a.w.Now = now
+	a.want(a.run("merge", a.mergeArgs(adjudNow, part)...), 0, "MERGED")
+	a.want(a.run("verdict", "planning", vp), 0, "PASS")
+	late()
+	a.want(a.run("verdict", "planning", vp), 2, says)
+}
+
 // adjudOnlyPlan leaves the plan's directory as the one read root, and one path excluded.
 func adjudOnlyPlan(a adjudTree, exclude string) {
 	a.put("core/skills/ai-dlc/"+manifestRootsName, `{"planning": ["notes/plan-{sprint}/**"]}`)
@@ -590,6 +622,37 @@ func TestAdjudCarryMovedMeanwhile(t *testing.T) {
 		a.armed(adjudNow)
 		a.plans(adjudAllJudged("CARRY-SUBJECT-MOVED"))
 	}
+}
+
+// A derived command that reads the whole tree reads files no subject hashes; the merge and the close run it again.
+// The pattern does not match its own text, so only the files outside the read roots are in the output.
+func TestAdjudCarryDerivationsMoved(t *testing.T) {
+	a := newAdjudTree(t)
+	a.put("other/x.txt", "zqxv\n")
+	a.put("notes/plan-4/a.md", "```derived\n$ grep -rl 'zqx[v]' .\n./other/x.txt\n```\n")
+	a.judged()
+	a.want(a.run("subjects", "planning", adjudNow), 0, "recorded")
+	a.plans("ADJUDICATE 3 CARRY-REFUSED-CHECK\nCARRY 5 " + adjudPrior + "\nCARRY 6 " + adjudPrior + "\nADJUDICATE 7 NOT-DECLARED\nUNCARRIED-COUNT 2\n")
+	part := a.part(adjudNow, 1, 1, adjudPartLine("3", "PASS"), adjudPartLine("7", "PASS"))
+	a.sealed(part, adjudAgent, "u3", "gate-adjudicator", "2030-01-02T03:01:00Z")
+	vp := record.AdjudVerdictPath(a.w, adjudNow)
+	const says = "CARRY-DERIVATIONS-MOVED: the derivations recorded in the gate's files did not reproduce when run again (CARRY-DERIVATIONS-FAIL); take a fresh nonce and adjudicate the pass again"
+	second := a.w.Root + "/other/y.txt"
+
+	// The output changes after the plan: no verdict is merged.
+	a.put("other/y.txt", "zqxv\n")
+	a.want(a.run("merge", a.mergeArgs(adjudNow, part)...), 2, says)
+	a.drop(second)
+
+	// A change outside that leaves the output as it was passes the merge and the close.
+	a.put("other/x.txt", "zqxv\nmore\n")
+	a.put("other/z.txt", "none\n")
+	a.want(a.run("merge", a.mergeArgs(adjudNow, part)...), 0, "MERGED")
+	a.want(a.run("verdict", "planning", vp), 0, "PASS")
+
+	// The output changes after a clean merge: the close refuses.
+	a.put("other/y.txt", "zqxv\n")
+	a.want(a.run("verdict", "planning", vp), 1, says)
 }
 
 // The whole way of two passes, in both layouts, from the root and from a directory below it, with each path

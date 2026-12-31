@@ -1,7 +1,6 @@
 package release
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"regexp"
 	"slices"
@@ -277,12 +276,10 @@ func repoEnumeration(path string, p repoBodyPara, names []string) (out []base.Fi
 
 const repoCarrierMark = "**Carrier:**"
 
-// repoSkillRule is a rule of the skill: its number, the line of its heading, its lines without the carrier line, and
-// what its carrier lines say.
+// repoSkillRule is a rule of the skill: its number, the line of its heading, and what its carrier lines say.
 type repoSkillRule struct {
 	Number   string
 	Line     int
-	Body     []string
 	Carriers []string
 	Fenced   int  // carrier lines inside a code fence
 	Twice    bool // an earlier rule has the same number
@@ -324,7 +321,6 @@ func repoRulesBelow(skill string, cut int) (out []repoSkillRule, err error) {
 		if ok {
 			r.Fenced++
 		}
-		r.Body = append(r.Body, l)
 	}
 	if resident == 0 || len(out) == 0 {
 		return nil, fmt.Errorf("%s has %d rules above the re-attach cut of %d bytes and %d below it: there is nothing to judge", repoSkillFile, resident, cut, len(out))
@@ -332,16 +328,10 @@ func repoRulesBelow(skill string, cut int) (out []repoSkillRule, err error) {
 	return out, nil
 }
 
-// repoCarried is a rule whose carrier is a file of ours, by that file's path from the root.
-type repoCarried struct {
-	Rule repoSkillRule
-	Path string
-}
-
 // repoCarriers holds each rule to one carrier line that names a check of the map, a file of ours by its installed
 // path, or `none -- <why>`. In backticks one of our Go programs may stand before the words of a verb, which are not
-// judged here. installed is the files of ours, by installed path.
-func repoCarriers(rules []repoSkillRule, mapText string, installed map[string]string) (files []repoCarried, out []base.Finding) {
+// judged here. installed holds the installed paths of the files of ours.
+func repoCarriers(rules []repoSkillRule, mapText string, installed map[string]bool) (out []base.Finding) {
 	ids := repoLines(mapText)
 	for _, r := range rules {
 		bad := func(format string, a ...any) {
@@ -373,77 +363,9 @@ func repoCarriers(rules []repoSkillRule, mapText string, installed map[string]st
 		if strings.Count(says, "`") > 1 && says[0] == '`' && strings.HasPrefix(target, "scripts/ai-dlc/go/ai-dlc") {
 			file, _, _ = strings.Cut(target, " ")
 		}
-		if path, ok := installed[file]; ok {
-			files = append(files, repoCarried{r, path})
-		} else {
+		if !installed[file] {
 			bad("names the carrier %q, which is neither `Check <id>` nor the installed path of a file under core/", target)
 		}
-	}
-	return files, out
-}
-
-// repoStamp is a rule's text and the text of the rule file that carries it, each as its sha256, as they stood
-// when a reader last held one against the other.
-type repoStamp struct{ Body, Carrier string }
-
-// repoStamps is that record, by rule. The carrier says the rule again in fewer words, so when either moves the
-// two are read again and the finding's new values are written here.
-var repoStamps = map[string]repoStamp{
-	"23": {"1b511dc62a6376d4ab9b55168bcfca03351328b15396e9b07361766e2ed1cf20", "feb23031cbb755541f275a5c24662adacb4406ce485bcdc57b168736ecb42c5c"},
-}
-
-// repoRuleText is the bytes of a rule that its stamp is taken over: its lines in the skill without the heading and
-// the carrier line, then its rule body, each without the line ends after its last line, and one line end.
-func repoRuleText(r repoSkillRule, body string) string {
-	s := strings.TrimRight(strings.Join(r.Body, "\n"), "\n")
-	if body != "" {
-		s += "\n" + strings.TrimRight(body, "\n")
-	}
-	return s + "\n"
-}
-
-// repoStamped is a rule that a rule file carries, with the live stamp of the two.
-type repoStamped struct {
-	repoCarried
-	Live repoStamp
-}
-
-func repoStampOf(r repoSkillRule, body string, carrier []byte) repoStamp {
-	return repoStamp{fmt.Sprintf("%x", sha256.Sum256([]byte(repoRuleText(r, body)))), fmt.Sprintf("%x", sha256.Sum256(carrier))}
-}
-
-// repoStampFindings holds the rules that a rule file carries to the record, both ways.
-func repoStampFindings(rules []repoStamped, record map[string]repoStamp) (out []base.Finding) {
-	carried := map[string]bool{}
-	for _, r := range rules {
-		n := r.Rule.Number
-		carried[n] = true
-		was, ok := record[n]
-		moved := ""
-		switch {
-		case !ok:
-			moved = "no recorded stamp binds the two"
-		case was.Body != r.Live.Body && was.Carrier != r.Live.Carrier:
-			moved = "the rule's text and the carrier have both moved since they were recorded"
-		case was.Body != r.Live.Body:
-			moved = "the rule's text has moved since it was recorded, and the carrier has not"
-		case was.Carrier != r.Live.Carrier:
-			moved = "the carrier has moved since it was recorded, and the rule's text has not"
-		default:
-			continue
-		}
-		out = append(out, repoFind("I79", repoSkillFile, r.Rule.Line, "Rule %s is carried by %s, and %s: read one against the other, then record %q: {%q, %q}",
-			n, r.Path, moved, n, r.Live.Body, r.Live.Carrier))
-	}
-	var stale []string
-	for n := range record {
-		if !carried[n] {
-			stale = append(stale, n)
-		}
-	}
-	slices.Sort(stale)
-	for _, n := range stale {
-		out = append(out, repoFind("I79", repoSkillFile, 0, "a stamp is recorded for Rule %s, which is no rule below the cut that a core/rules/ file carries", n))
 	}
 	return out
 }
