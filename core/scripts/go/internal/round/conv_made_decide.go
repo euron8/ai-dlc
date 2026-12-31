@@ -7,7 +7,8 @@ import (
 	"ai-dlc/internal/base"
 )
 
-// Whether the change a release record claims was made. Only the newest release is asked, and only over the ceiling.
+// Whether the change a release record claims was made. It is asked of the newest release over the ceiling, and of a CUT_SCOPE record for
+// the last pass that would resolve a stop.
 
 // convRelease is one record as it is counted.
 type convRelease struct {

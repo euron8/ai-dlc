@@ -17,7 +17,7 @@ func (r *convRun) convMade(one convRelease) (why, fix string) {
 	c, f, pass := &r.core, convRecordFactsOf(file.Data), r.passes[one.At]
 	if one.At == r.convLast() {
 		switch {
-		case one.A.After && c.AfterTerminal != "" && !c.Resolved:
+		case one.A.After && c.AfterTerminal != "" && !c.Resolved && !c.Sound:
 			return "", ""
 		case one.A.Odd:
 			return convMadeRefused(one.Rec, one.A.Why)
@@ -84,9 +84,9 @@ func (r *convRun) convMadeDisk(f convRecordFacts, pass convPass) (why, fix strin
 }
 
 func (r *convRun) convMadeRead(pass convPass, f convRecordFacts, stem string) convMadeFile {
-	at, err := r.convMadePlace(pass, f, stem)
+	at, fix, err := r.convMadePlace(pass, f, stem)
 	if err != nil {
-		return convMadeFile{Bad: err.Error()}
+		return convMadeFile{Bad: err.Error(), Fix: fix}
 	}
 	if at == "" {
 		return r.convMadeListed(pass, f, stem)
@@ -116,11 +116,14 @@ func (r *convRun) convMadeListed(pass convPass, f convRecordFacts, stem string) 
 		Fix: "put its line `file: " + base.ShownName(stem) + " <path>` back into " + base.ShownName(at)}
 }
 
+const convMadeStoriesFix = "make the stories directory named by `sprint-status.json` resolvable and readable, restoring that schema if it is missing"
+
 // convMadePlace is where the file a stem names is, "" when it is nowhere: a listed story in its sprint's stories directory, whatever
-// `artifact:` says; else by the `artifact:` of the pass, and then of the record.
-func (r *convRun) convMadePlace(pass convPass, f convRecordFacts, stem string) (string, error) {
+// `artifact:` says; else by the `artifact:` of the pass, and then of the record. fix is set where the stories directory is what could not
+// be looked in.
+func (r *convRun) convMadePlace(pass convPass, f convRecordFacts, stem string) (at, fix string, err error) {
 	if strings.Contains(stem, "/") {
-		return "", nil
+		return "", "", nil
 	}
 	tokens := []string{convFirstWord(ConvBlockField(pass.Data, "artifact")), f.Artifact}
 	var bad error
@@ -129,10 +132,12 @@ func (r *convRun) convMadePlace(pass convPass, f convRecordFacts, stem string) (
 		if err == nil {
 			at, is := stories+"/"+strings.TrimSuffix(stem, ".md")+".md", false
 			if is, err = mergeAdvPlaceIsFile(r.w, at); is {
-				return at, nil
+				return at, "", nil
 			}
 		}
-		bad = err
+		if err != nil {
+			bad, fix = err, convMadeStoriesFix
+		}
 	}
 	for _, token := range tokens {
 		if token == "" {
@@ -140,13 +145,13 @@ func (r *convRun) convMadePlace(pass convPass, f convRecordFacts, stem string) (
 		}
 		at, err := r.convCutPlaceBy(pass, token, stem)
 		if err == nil && at != "" {
-			return at, nil
+			return at, "", nil
 		}
 		if bad == nil {
 			bad = err
 		}
 	}
-	return "", bad
+	return "", fix, bad
 }
 
 // convMadeBytes is how many bytes a pass reviewed: counted where this checkout still holds every file of it, else what the record says.

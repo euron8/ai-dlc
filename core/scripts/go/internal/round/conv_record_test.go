@@ -292,6 +292,8 @@ func TestConvRecordCutShown(t *testing.T) {
 	// Two files: a span moved into the one the after list leaves out has not gone.
 	s = convSceneNew(t)
 	s.approves(1)
+	schema, _ := base.InLayout(s.w.Layout, "core/schemas/sprint-status.json")
+	s.put(s.w.Root+"/"+schema, convSceneSchema(t, "sprint-status.json"))
 	one, two := "one\n"+span+"\n", "two\n"
 	s.put(s.w.Root+"/st/one.md", "one, now a good deal longer than before\n")
 	s.put(s.w.Root+"/st/two.md", two+span+"\n")

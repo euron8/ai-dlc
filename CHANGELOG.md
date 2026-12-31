@@ -19,6 +19,19 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1582.0] - 2026-12-31
+
+### A cut that was never made no longer resolves the stop of a review series, at the first release too (BL-1622, partial)
+
+For every project that runs a review series: a series whose last pass is an F, C, E or M stop (a hard block, a rise in CRITICALs, a stall or the cap), and whose sound `CUT_SCOPE` record for that pass records a cut that is not on disk, now answers `UNFILLED` (exit 1) where it answered `RESOLVED`, or `CONVERGED` where the last pass met its exit condition with a rise still standing, and every dispatch is denied. The way out is the fix the answer prints: make the cut; or write `PENDING` alone in both after fields and dispatch the cut; or, where the artifact moved after the record was filled in, write the sha256 and byte count of the files on disk in both after fields. No operator decision is owed and no second record is written.
+
+- **What counts as made** is what 0.1579.0 asks over the ceiling: every file `artifact_sha_after` names has that sha256 on disk, no reviewed file is left out while it is still there, at least one differs from what the pass reviewed, and a cut shown by its byte counts has fewer bytes. An artifact that cannot be found or read counts as not made. A sha256 beside `PENDING` in `artifact_bytes_after` is held against the disk too.
+- A cut that was made answers as before: `RESOLVED`, or `CONVERGED` where the last pass met its exit condition with a rise still standing.
+- Of two records for the last pass, one that was made resolves the stop. One that was not, read before it, is named in a `NOTE (RESOLUTION)` line.
+- Over the ceiling, where the last pass is not `EXIT_CONDITION_MET`, the answer stays `CEILING`. The full gate now names a stall of the last pass on its E line beside the I line, where the cut recorded for it was not made.
+- **A corrected fix, over the ceiling and below it:** where a reviewed file is gone and the stories directory that `sprint-status.json` names cannot be looked in, the fix says to make that directory resolvable and readable, and to restore the schema if it is missing. It said to correct `artifact:`, which lifted nothing.
+- Not covered: a `REVERT_REPAIR` for the last pass, and a `CHANGE_APPROACH`, `RESTART_CYCLE` or `REOPEN_AFTER_MET` below the ceiling, are not held against the disk; a record for an earlier pass is not compared where the next pass names no `artifact_sha`.
+
 ## [0.1581.0] - 2026-12-31
 
 ### The entry on the push gate's program starts closes on the operator's decision, and a limit of the decision-history readers is accepted (BL-1585; BL-1397, partial)

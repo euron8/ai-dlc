@@ -18,7 +18,8 @@ type convCore struct {
 	DivergedLive bool     // one of them is not resolved on the record
 
 	EarlierStop int  // the first hard block or rise a pass ran past without a valid record; -1 when there is none
-	Resolved    bool // a valid record resolves the last pass
+	Resolved    bool // a valid record for the last pass whose change was made resolves it
+	Sound       bool // a sound record for the last pass was found, made or not
 
 	EarlierReopen int // the first closing pass a pass on other bytes ran past without a valid record; -1 when there is none
 
@@ -34,7 +35,7 @@ type convCore struct {
 	EarlierCap int     // the first such pass a pass ran past without a valid record; -1 when there is none
 
 	AfterWalked   string // the first after-state failure of a record a pass followed; "" for none
-	AfterTerminal string // the first after-state failure of a record that resolves the last pass; "" for none
+	AfterTerminal string // the first after-state failure of a record that resolves the last pass, a cut that was not made among them; "" for none
 
 	Unbounded    int      // times a record's citation was verified with no time of its own to bound it
 	Unverifiable []string // lines `<record>\t<why>`: citations and timers nothing could check, each once
