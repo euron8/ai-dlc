@@ -65214,3 +65214,16 @@ Done when: the ten rows are covered by BL-1615's HUP take-over (five rows measur
 **LANDED (v0.1566.0).** Batch 286, cluster ORPHANLOOP.
 
 verify: sh f=core/scripts/go/internal/base/out_times_test.go; grep -qF 'TestOutHoldsTheProcessorTime' "$f" || exit 9; grep -qF 'signal.Notify(make(chan os.Signal, 1), s)' core/scripts/go/internal/base/exits_test.go || exit 1; grep -qF '"while kill -0 $PPID 2>/dev/null; do :; done"' "$f" || exit 1; if grep -qF '"while :; do :; done"' "$f"; then exit 1; fi
+## BL-1619 — a stopped apply leaves out a result row it cannot print
+
+**DEFECT.** Filed 2026-12-31 (batch 286, cluster ROWDROP). Owner: `core/scripts/go/internal/update/pull_apply.go`, `pull_finish.go` and `pull_finish_decide.go`.
+
+Settles the row named in BL-1459 item 5(a): "`update/pull_apply.go` drops a row `ApplyRowLine` refuses without saying so". By reading, the skip could not fire in a run: `pullApply` hands the same rows to `pullRowsKeep` first, which refused them, and a refusal there ends the apply before `pullApplyStopped`.
+
+Built: `pullApplyStopped` builds its lines with `pullRowsText` and refuses with exit 2 when a row is refused; `pullRowsText` names that row; `pullRowsKeep` says a row is refused, apart from a write that failed. Tests: `TestPullApplyStoppedRefusesARow` and `TestPullRowsKeepSaysWhy`, on the two functions; `PullApply` was not driven to a refused row.
+
+Not established: the producers of a row's Detail were not all traced (examples `apply_gotree_decide.go:189`, `apply_region_decide.go:53`, `apply_merge.go:25`). No producer of a refused row was found.
+
+**LANDED (v0.1570.0).** Batch 286, cluster ROWDROP.
+
+verify: sh f=core/scripts/go/internal/update/pull_apply.go; g=core/scripts/go/internal/update/pull_finish.go; grep -qF 'func pullApplyStopped' "$f" || exit 9; grep -qF 'func pullRowsKeep' "$g" || exit 9; grep -qF 'text, err := pullRowsText(rep.Rows)' "$f" || exit 1; grep -qF 'was not written, for a row of it is refused' "$g" || exit 1

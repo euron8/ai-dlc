@@ -173,6 +173,10 @@ The message that launches it also carries the Step 1 adversary.
   applied in Step 3 by dev teammates, not by a seat and not inline by the lead (Rule 28); the
   lead owns disposition, not the edit.**
 
+**One story is not a sharded subject.** When the sprint's `stories/` holds one story file the
+round is `_gate-procedures.md`, "Validation cycle" item 1's unsharded round, not its seats x
+parts round, and `round merge map` is not run.
+
 **Minimum mechanism (Rule 26(c)).** Failure caught: a defect only the whole sprint shows, such
 as a capital path left without its halt after a burn or a funds destination reachable through a
 path no single story owned, and per-story defects the one-shot pass in Step 1 does not raise.

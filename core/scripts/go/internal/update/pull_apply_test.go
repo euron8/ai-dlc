@@ -398,6 +398,51 @@ func TestPullApplyStoppedAfterAWrite(t *testing.T) {
 	}
 }
 
+// A row that cannot be a line refuses the stopped apply, and the row is named. Rows that can are printed as they are.
+func TestPullApplyStoppedRefusesARow(t *testing.T) {
+	basetest.Beside(t)
+	w, c := basetest.World(t, basetest.Installed())
+	r := &pullRun{W: w}
+	good := ApplyRow{Kind: ApplyNote, Code: "good", Subject: "core/a", Detail: "d"}
+	stopped := func(rows ...ApplyRow) (base.Result, string, string) {
+		rep := ApplyReport{Outcome: ApplyGoTreeConflict, Rows: rows}
+		return pullRan(c, func() base.Result { return pullApplyStopped(r, rep, nil) })
+	}
+	line := ApplyNote + "\tgood\tcore/a\td\n"
+	if got, out, errOut := stopped(good, good); got.Exit != 1 || out != line+line+"REFUSED apply-go-tree-conflict rc=1\n" {
+		t.Errorf("rows that can be printed: %+v %q %q", got, out, errOut)
+	}
+	for _, bad := range []ApplyRow{{Kind: "no-such-kind", Code: "bad", Subject: "core/b"}, {Kind: ApplyNote, Code: "bad", Subject: "core\tb"}} {
+		got, out, errOut := stopped(good, bad)
+		if got.Exit != 2 || out != "REFUSED apply rc=2\n" || !strings.Contains(errOut, `the row "bad" cannot be printed: `) {
+			t.Errorf("%+v: %+v %q %q", bad, got, out, errOut)
+		}
+	}
+}
+
+// Rows of a run that are not kept are told apart: one of them is refused, or the file could not be written.
+func TestPullRowsKeepSaysWhy(t *testing.T) {
+	basetest.Beside(t)
+	w, _ := basetest.World(t, basetest.Installed())
+	good := ApplyRow{Kind: ApplyNote, Code: "good", Subject: "core/a"}
+	keep := func(dir string, rows ...ApplyRow) (string, error) {
+		return pullRowsKeep(&pullRun{W: w, Dir: dir}, "rows.out", rows)
+	}
+	at, err := keep(w.Root, good)
+	must(t, err)
+	if text, err := w.FS.ReadFile(at); err != nil || string(text) != ApplyNote+"\tgood\tcore/a\n" {
+		t.Errorf("rows that can be kept: %q %v", text, err)
+	}
+	at, err = keep(w.Root, good, ApplyRow{Kind: ApplyNote, Code: "bad", Subject: "core\tb"})
+	if err == nil || !strings.HasPrefix(err.Error(), at+` was not written, for a row of it is refused: the row "bad" cannot be printed: `) || strings.Contains(err.Error(), "could not be written") {
+		t.Errorf("a refused row: %v", err)
+	}
+	at, err = keep(w.Root+"/none", good)
+	if err == nil || !strings.HasPrefix(err.Error(), at+" could not be written: ") || strings.Contains(err.Error(), "refused") {
+		t.Errorf("a write that fails: %v", err)
+	}
+}
+
 // A judgment that cannot be a line of the decisions is found before any question of the report is kept.
 func TestPullClassifyRefusesAJudgment(t *testing.T) {
 	basetest.Beside(t)
