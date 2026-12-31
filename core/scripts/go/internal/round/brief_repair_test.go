@@ -106,9 +106,9 @@ func TestBriefRepairWritesAPartBriefAndRoutesTheCrossFinding(t *testing.T) {
 			t.Fatalf("exit %d values %v: %s", r.Exit, r.Values, c.Stderr())
 		}
 		role := tBriefRoleFile("remediator")
-		mark := WaitCommand(WaitMarkVerb, rd+"/1.md", "stories", "remediator", "1", "findings=<n>")
+		mark := tBriefEngine(w) + "/go/ai-dlc round mark " + rd + "/1.md stories remediator 1 findings=<n>"
 		want := "You are one shard of the AI/DLC stories repair (sprint 7, files axis, pass 1). FIRST action: Read " + role + " (whole file, " + tBriefChunks + "; when a chunk is refused for size, halve its limit) and follow it exactly." +
-			"\n\nDeliverable: " + rd + "/1.md\nshard: 1/2 a.md\nrole: remediator\n\nSubject: ONE story file, stories/a.md. " + tBriefFindHead + "\n" +
+			"\n\nDeliverable: " + rd + "/1.md\nshard: 1/2 a.md\nrole: remediator\n<lead engine>: " + tBriefEngine(w) + "\n\nSubject: ONE story file, stories/a.md. " + tBriefFindHead + "\n" +
 			tBriefShards("stories-p1") + "/1.md#F-1 the gap" +
 			"\n\nEdit the subject with Write or Edit, never Bash. Write your repair record to the deliverable path.\n" +
 			"Write your part record EARLY and grow it as you work: its header first, then each entry as soon as that finding is applied; the lead's `--complete` beat reads a part that never grows as not delivered.\n" +
@@ -230,7 +230,7 @@ func TestBriefRepairOfSectionsJoinsTheMapToTheSplit(t *testing.T) {
 	}
 	brief := tWaitRead(t, filepath.Join(w.Root, out, "2.brief"))
 	for _, want := range []string{
-		"\nDeliverable: " + rd + "/2.md\nshard: 2/2 Two\nrole: remediator\n\nYour part: lines 6-9 of in/prd.md, split into your section file " + rd + "/sections/2.md. Edit ONLY that section file, never in/prd.md. A finding's document line L is line L-6+1 of your section file.",
+		"\nDeliverable: " + rd + "/2.md\nshard: 2/2 Two\nrole: remediator\n<lead engine>: " + tBriefEngine(w) + "\n\nYour part: lines 6-9 of in/prd.md, split into your section file " + rd + "/sections/2.md. Edit ONLY that section file, never in/prd.md. A finding's document line L is line L-6+1 of your section file.",
 		"\nx/2.md#F-1\n\nEdit with Write or Edit, never Bash.",
 		" " + rd + "/2.md " + WaitStepWord(rd) + " remediator 2 findings=<n>`",
 	} {

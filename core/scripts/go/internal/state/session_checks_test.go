@@ -487,7 +487,7 @@ func TestSessionShownNames(t *testing.T) {
 	}
 	sessionTestWant(t, "clear-pause", SessionClearPause(at, nil), 0, "")
 	SessionAdmit(w, []string{odd, "--", "true"})
-	all := c.Stdout() + c.Stderr() + sessionEscalation("7", "t", odd, "true", w.Now())
+	all := c.Stdout() + c.Stderr() + sessionEscalation(SessionAdmitVerb, "7", "t", odd, "true", w.Now())
 	if n := strings.Count(all, `a\n`+forged); n < 11 {
 		t.Errorf("the name is said %d times:\n%s", n, all)
 	}

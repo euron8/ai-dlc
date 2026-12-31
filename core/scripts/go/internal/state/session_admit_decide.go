@@ -18,6 +18,8 @@ const (
 	sessionProbeLimit = 480 * time.Second
 	sessionTailLines  = 40
 	sessionAdmitTag   = "SUITE-ADMISSION: "
+	// sessionAdmittedEnv is set on the suite of an admitted run, and on nothing else by this package.
+	sessionAdmittedEnv = "AI_DLC_SUITE_ADMITTED"
 )
 
 // sessionAdmitArgs is the verb's arguments.
@@ -145,11 +147,11 @@ func sessionSpent(last sessionLook, n int) int {
 
 // sessionEscalation is the entry the lead appends to the pending escalations, byte for byte in the form its
 // readers parse. command is quoted for the shell.
-func sessionEscalation(sprint, ticket, probe, command string, now time.Time) string {
+func sessionEscalation(verb, sprint, ticket, probe, command string, now time.Time) string {
 	n := strconv.Itoa(SessionMaxRefusals)
 	return "## [SUITE-ADMISSION] [S" + sprint + "] [" + ticket + "] - " + now.UTC().Format("2006-01-02T15:04Z") + "\n" +
 		"**Status:** HARD_BLOCK\n**Blocker type:** missing requirement\n" +
-		"**Context:** Running the suite through " + sessionProgram + SessionAdmitVerb + "; the consumer-declared admission probe refused " + n + " consecutive slices.\n" +
+		"**Context:** Running the suite through " + sessionProgram + verb + "; the consumer-declared admission probe refused " + n + " consecutive slices.\n" +
 		"**Evidence observed:** probe `" + base.ShownName(probe) + "` refused " + n + " slices for ticket " + ticket + "; command: " + command + "\n" +
 		"**Assertion (beyond evidence):** none -- assertion equals evidence.\n" +
 		"**Decision/Question:** Wait longer, free capacity, or run the suite without admission? (premise: the probe refusals above; cite this entry by " + sessionPending + ":<line> when asking)\n" +

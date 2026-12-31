@@ -39,14 +39,14 @@ const (
 // storyIntegrateArgs is what the caller asked for.
 type storyIntegrateArgs struct {
 	Onto, Base, Registry    string
-	Suite, Summary          string
+	Suite, Summary, Sprint  string
 	Logs, Stories, Branches []string
 }
 
 // storyIntegrateParse reads the arguments. why is the refusal, "" when they can be taken. Of an option given
 // twice that takes one value the last counts.
 func storyIntegrateParse(args []string) (a storyIntegrateArgs, why string) {
-	single := map[string]*string{"--onto": &a.Onto, "--base": &a.Base, "--registry": &a.Registry, "--suite": &a.Suite, "--suite-summary": &a.Summary}
+	single := map[string]*string{"--onto": &a.Onto, "--base": &a.Base, "--registry": &a.Registry, "--suite": &a.Suite, "--suite-summary": &a.Summary, "--sprint": &a.Sprint}
 	many := map[string]*[]string{"--append-only": &a.Logs, "--story-file": &a.Stories}
 	branch := func(v string) string {
 		if v == "" || strings.Contains(v, "\n") {
@@ -91,6 +91,8 @@ func storyIntegrateParse(args []string) (a storyIntegrateArgs, why string) {
 		}
 	}
 	switch {
+	case a.Sprint != "" && !sessionDigits(a.Sprint):
+		return a, "--sprint takes a number"
 	case a.Base == "" && (len(a.Logs) > 0 || a.Registry != ""):
 		return a, "--append-only and --registry need --base"
 	case len(a.Branches) == 0 && len(a.Stories) == 0 && len(a.Logs) == 0 && a.Registry == "":

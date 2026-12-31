@@ -42,7 +42,7 @@ func BriefRepair(w base.World, args []string) base.Result {
 	}
 	in := briefRepIn{Axis: r.axis, Sprint: r.sprint, Artifact: r.artifact, Pass: r.pass, ShardDir: r.shardDir,
 		Step: WaitStepWord(r.shardDir), K: len(r.rows), SubjectDir: r.subjDir, Doc: r.doc, RoleFile: r.roleFile,
-		RoleName: r.roleName, Sent: r.sent}
+		RoleName: r.roleName, Sent: r.sent, Engine: record.EngineDir(w)}
 	switch r.axis {
 	case briefAxisSubject:
 		no = r.subjectParts(a, finds, &in)

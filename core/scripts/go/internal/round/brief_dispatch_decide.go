@@ -15,7 +15,14 @@ import (
 // briefDispatchAsk is what one dispatch brief is rendered from. Fields are `k=v`, in the order given.
 type briefDispatchAsk struct {
 	Role, Step, Shard, Deliverable, MarkStep, Plan string
+	Engine                                         string // record.EngineDir
 	Fields                                         []string
+}
+
+// briefMarkCommand is WaitCommand for a mark that a brief's reader runs from any tree: the program is the
+// engine's, by its whole path.
+func briefMarkCommand(engine, verb string, words ...string) string {
+	return base.ShellWord(engine) + "/go/ai-dlc" + strings.TrimPrefix(WaitCommand(verb, words...), base.ProgramPath)
 }
 
 // briefDispatched is the brief: its file's name in the out directory, and its text.
@@ -126,6 +133,9 @@ func briefFieldLine(field string) (line string, no *briefNo) {
 		return "", briefRefuse(BriefRefusedField, "--field key '%s' carries a colon; a key holds none, so the line it writes names only that key", base.ShownName(key))
 	}
 	bare := briefFieldKeyBare(key)
+	if briefSameWord(bare, strings.TrimSuffix(record.BriefEngineKey, ":")) {
+		return "", briefRefuse(BriefRefusedField, "--field '%s' writes the engine line, which the program writes itself", base.ShownName(key))
+	}
 	if briefSameWord(bare, "shard") || briefSameWord(bare, "deliverable") || briefSameWord(bare, "gate-plan") {
 		return "", briefRefuse(BriefRefusedField, "--field '%s' writes a line only --shard, --deliverable or --plan writes; pass the value there", base.ShownName(key))
 	}
@@ -316,13 +326,14 @@ func briefDispatchDecide(a briefDispatchAsk) (briefDispatched, *briefNo) {
 	if a.Plan != "" {
 		b.WriteString(record.BriefGatePlanKey + " " + a.Plan + "\n")
 	}
+	b.WriteString(record.BriefEngineKey + " " + base.ShownName(a.Engine) + "\n")
 	b.WriteString(fields)
 	switch {
 	case json:
 	case pass != "":
-		b.WriteString("\nWhen the deliverable is written, run `" + WaitCommand(WaitMarkRepairVerb, a.Deliverable, pass) + "` as your last act.\n")
+		b.WriteString("\nWhen the deliverable is written, run `" + briefMarkCommand(a.Engine, WaitMarkRepairVerb, a.Deliverable, pass) + "` as your last act.\n")
 	default:
-		b.WriteString("\nWhen the deliverable is written, run `" + WaitCommand(WaitMarkVerb, a.Deliverable, a.MarkStep, a.Role, word, WaitFindingsField+"<n>") + "` with <n> the number of findings in it (0 when none).\n")
+		b.WriteString("\nWhen the deliverable is written, run `" + briefMarkCommand(a.Engine, WaitMarkVerb, a.Deliverable, a.MarkStep, a.Role, word, WaitFindingsField+"<n>") + "` with <n> the number of findings in it (0 when none).\n")
 	}
 	text := b.String()
 	if len(text) > record.BriefLimit {

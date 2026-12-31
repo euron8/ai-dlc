@@ -156,7 +156,7 @@ That file is the only thing you write in the round; you edit nothing else, the s
    above it. Never write that line by hand, never with the header, never followed by more
    findings. Once it is marked, do not edit the file again; if you must, run the same `round mark`
    call again afterwards, or the lead's join reads the file as unfinished.
-   `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree, where a relative `scripts/ai-dlc` would resolve to an older engine; run the call from it, never from your worktree. Without such a path in the brief you run in the primary tree, and `scripts/ai-dlc` is the lead's engine. A worktree brief also carries `<deliverable>`, your file's absolute path inside your OWN worktree and never under its `_bmad-output/planning-artifacts/`: write the file there and pass that path as `<file>`.
+   `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree, where a relative `scripts/ai-dlc` would resolve to an older engine; run the call from it, never from your worktree. In a worktree `scripts/ai-dlc` is that worktree's engine, not the lead's: if you run in a worktree and your brief gives no `<lead engine>` path, stop and tell the lead to add the `<lead engine>:` line and nothing else. In the primary tree `scripts/ai-dlc` is the lead's engine. A worktree brief also carries `<deliverable>`, your file's absolute path inside your OWN worktree and never under its `_bmad-output/planning-artifacts/`: write the file there and pass that path as `<file>`.
 
 **Resolve a code path before you read or grep it.** Your brief's `cited-paths:` block resolves
 every path the subject cites: a cited path with no line there resolves as cited; for a
@@ -191,7 +191,7 @@ file. The record carries every item your return carries; the lead reads the reco
    `<lead engine>/go/ai-dlc round mark <record> architecture architect none findings=0`. It appends
    the `seat-complete:` line, which stays the record's last non-blank line; nothing follows it. A section
    appended after it makes the lead's join read the record as UNFINISHED until you run the same call again.
-   `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree; otherwise `scripts/ai-dlc` is the lead's engine.
+   `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree. If you run in a worktree and your brief gives no `<lead engine>` path, stop and tell the lead to add the `<lead engine>:` line and nothing else. In the primary tree `scripts/ai-dlc` is the lead's engine.
 4. Append; never `Write` over the record.
 
 Your completion message may carry the same items as well.

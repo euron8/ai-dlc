@@ -110,6 +110,26 @@ func agentSeatText(role, seat string, l agentLines, m agentMark) string {
 	return agentRefused(role) + "because its prompt names the party seat file " + base.ShownName(seat) + " and its spawn-ledger row would carry neither a `mark_file` naming a seat of this role and sprint (recorded: " + or(m.File, "none; no one well-formed `"+round.WaitMarkVerb+"` line") + ") nor a `shard: <i>/<K>` or `shard: cross/<K>` value (recorded: " + or(l.Shard, "null") + "). The party join (`" + round.JoinVerb + "`) refuses a seat file whose row carries neither, so this seat would be refused by the party join after the repair runs. Nothing was launched. Re-dispatch the seat with `role: " + role + "` plus a `" + record.BriefPromptKey + " <path>` line naming a brief under " + record.OutputName + "/planning-artifacts/ that carries its `" + agentMarkGrammar("<seat file>", role) + "` line and a `shard: <i>/<K> <part-key>` line (the one cross seat: `shard: cross/<K> g1/1 <ordinals>`), as `" + round.WaitCommand(round.BriefPartyVerb) + "` writes them."
 }
 
+// agentWorktreeKey opens the line by which a brief puts its teammate in a worktree.
+const agentWorktreeKey = "Worktree:"
+
+// agentEngineText refuses a worktree dispatch that gives no engine (named false) or another one. The line to add
+// stands on a line of its own, as it is to be pasted.
+func agentEngineText(role, given string, named bool, own string) string {
+	key := record.BriefEngineKey
+	why := "because its brief has a `" + agentWorktreeKey + "` line and no `" + key + "` line"
+	where := "at the start of a line"
+	if named {
+		says := "names " + base.ShownName(given) + ", which is not the engine of this dispatch by its whole path"
+		if given == "" {
+			says = "names no path"
+		}
+		why = "because the first `" + key + "` line of its brief " + says
+		where = "above any other `" + key + "` line"
+	}
+	return agentRefused(role) + why + ". In a worktree a relative `scripts/ai-dlc` is that worktree's own engine, not the lead's. Nothing was launched. Add this one line to the prompt, " + where + ", and nothing else, then send the same dispatch again:\n" + key + " " + base.ShownName(own)
+}
+
 func agentDeliverableText(role string) string {
 	key := record.BriefDeliverableKey
 	return agentRefused(role) + "because its brief carries no `" + key + " <path>` line, so no In-Flight row could be written for it and you would write that row by hand. Nothing was launched. Re-send the same dispatch with one line at the start of a line in the prompt: `" + key + " <the one path this teammate writes>` (the path the brief already names, never an invented one; a sharded dispatch names its own shard path; several files: the primary one). A `" + round.WaitMarkVerb + "` line whose file argument still carries a `<...>` placeholder (such as `<your file>`) names no file for the row: fill in the real path, or add the `" + key + "` line. The row is then written with its dispatched-at stamp. A dispatch with no file to wait on (a commit, an edit set, a reply) is run in the foreground with `run_in_background: false`, which this check does not judge. Grammar: the FIRST line beginning `" + key + "`, its first token carrying a `/` or a dotted extension (_gate-procedures.md, Sub-step snapshot update, item 3)."

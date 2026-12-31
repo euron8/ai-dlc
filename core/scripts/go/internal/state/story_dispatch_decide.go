@@ -134,7 +134,7 @@ func storyDispatchUnchecked(at storyDispatchPlace, recordPath string, st storyDi
 
 // storyDispatchOwed is every step still owed once the worktree stands, in the order to take them. The brief is
 // always the last: a call that did not end printed none. A step storyDispatchUnchecked names is not among them.
-func storyDispatchOwed(call storyDispatchCall, at storyDispatchPlace, recordPath, sha string, st storyDispatchState) []string {
+func storyDispatchOwed(call storyDispatchCall, at storyDispatchPlace, recordPath, sha, engine string, st storyDispatchState) []string {
 	var out []string
 	if !st.Worktree && st.WorktreeErr == nil {
 		clear := ""
@@ -157,7 +157,8 @@ func storyDispatchOwed(call storyDispatchCall, at storyDispatchPlace, recordPath
 	if !st.Row && st.RowErr == nil {
 		out = append(out, fmt.Sprintf("the snapshot row: %s", base.Command(StoryTransitionVerb, base.ShellWord(call.Name), storyDispatchFrom, storyDispatchTo, base.ShellWord(call.Teammate), "--no-seam")))
 	}
-	return append(out, "the brief to the teammate, its first line `"+base.ShownName(StoryDispatchDeliverable+at.Deliverable)+"`")
+	return append(out, "the brief to the teammate, its first line `"+base.ShownName(StoryDispatchDeliverable+at.Deliverable)+
+		"`, with the line `"+base.ShownName(record.BriefEngineKey+" "+engine)+"`")
 }
 
 // storyDispatchStands names what a dispatch left behind.
@@ -188,10 +189,11 @@ func storyDispatchRowIn(text []byte, name string) bool {
 }
 
 // storyDispatchText is the brief.
-func storyDispatchText(call storyDispatchCall, at storyDispatchPlace, sha string) string {
+func storyDispatchText(call storyDispatchCall, at storyDispatchPlace, sha, engine string) string {
 	return StoryDispatchBrief + "\n" +
 		StoryDispatchDeliverable + at.Deliverable + "\n" +
-		"Worktree: " + at.Worktree + " (branch " + at.Branch + ", cut from " + sha + "). Every absolute path in this brief is that worktree or inside it.\n" +
+		"Worktree: " + at.Worktree + " (branch " + at.Branch + ", cut from " + sha + "). Every absolute path in this brief is that worktree or inside it, except the `<lead engine>` line's.\n" +
+		record.BriefEngineKey + " " + base.ShownName(engine) + "\n" +
 		"Every git command is `git -C " + at.Worktree + " <cmd>`, or `cd` into the worktree on EVERY Bash call.\n" +
 		"Never run `git stash` or `git stash pop` inside this worktree; for a before/after base compare use `git worktree add --detach <base>`.\n" +
 		"Work only story " + call.Name + "; never claim another from a task list. Finished early: SendMessage to \"main\" and go idle.\n" +

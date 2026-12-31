@@ -292,7 +292,7 @@ func TestBriefRepairOfTheSubjectReadsEachPartFromTheSplit(t *testing.T) {
 	spec := tWaitRead(t, filepath.Join(w.Root, out, specOrd+".brief"))
 	for _, want := range []string{"\nshard: " + specOrd + "/" + k + " SPEC (whole file)\n", "\n\nRender before you mark: a finding whose fix lies in `specs/SPEC.md` is repaired by",
 		", both BEFORE your " + WaitMarkVerb + "; the lead dispatches no render agent;", " Every `edit:` line for a SPEC fix cites `specs/" + record.JoinMemlogName + "`.",
-		WaitCommand(WaitMarkVerb, rd+"/"+specOrd+".md", "requirements", "remediator", specOrd, "findings=<n>")} {
+		tBriefEngine(w) + "/go/ai-dlc round mark " + rd + "/" + specOrd + ".md requirements remediator " + specOrd + " findings=<n>"} {
 		if !strings.Contains(spec, want) {
 			t.Errorf("the spec part's brief does not hold %q:\n%s", want, spec)
 		}

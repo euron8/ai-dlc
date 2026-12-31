@@ -94,6 +94,7 @@ func (r *storyIntegrateRun) merges() error {
 			return err
 		}
 		taken.Store(nil)
+		r.moved = moved
 	}
 	if r.a.Base == "" {
 		return nil

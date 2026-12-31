@@ -1,6 +1,11 @@
 package record
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+
+	"ai-dlc/internal/base"
+)
 
 // A dispatch brief is a file the lead's programs write and a dispatch prompt names on one line. The dispatch
 // guard and the in-flight row read these lines of it; the briefs are written to be read by them.
@@ -20,7 +25,27 @@ const (
 	BriefShardKey       = "shard:"
 	BriefRoleKey        = "role:"
 	BriefGatePlanKey    = "gate-plan:"
+	// BriefEngineKey names the engine a teammate runs: the directory EngineDir answers.
+	BriefEngineKey = "<lead engine>:"
 )
+
+// BriefEngine is the path on the FIRST line that opens with BriefEngineKey: the rest of that line, without the
+// blanks and backticks around it. A path the writers could not print as it is, and wrote quoted, is read back.
+// ok is false with no such line; the path of a line that names none is "".
+func BriefEngine(text string) (path string, ok bool) {
+	for _, l := range strings.Split(text, "\n") {
+		l = briefLineCut(l)
+		if !strings.HasPrefix(l, BriefEngineKey) {
+			continue
+		}
+		p := strings.Trim(l[len(BriefEngineKey):], " \t\r`")
+		if name, err := strconv.Unquote(p); err == nil && base.ShownName(name) == p {
+			return name, true
+		}
+		return p, true
+	}
+	return "", false
+}
 
 // briefLineBlank: a space or a tab.
 func briefLineBlank(c byte) bool { return c == ' ' || c == '\t' }

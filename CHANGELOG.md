@@ -19,6 +19,26 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1574.0] - 2026-12-31
+
+### A teammate dispatched into a worktree is given the lead's engine by the program (BL-1621)
+
+For projects that use AI/DLC: the briefs the programs write now name the lead's engine on a `<lead engine>:` line, so the lead no longer types that path, and a dispatch into a worktree without it is refused.
+
+- The brief of `story dispatch`, of `round brief dispatch`, of `round brief single` and of each part of `round brief repair` carries the line `<lead engine>: <path>`, the absolute path of the lead checkout's `scripts/ai-dlc`.
+- The `round mark` command in a brief of `round brief dispatch`, `round brief single` or `round brief repair` runs that engine by its whole path. `round brief dispatch` refuses a `--field` that writes the engine line.
+- The dispatch guard refuses a dispatch with a role whose text has a line beginning `Worktree:` and no `<lead engine>:` line naming this engine by its whole path. The refusal prints the line to add. A brief written before this release, or by hand, is mended by adding that one line to the prompt.
+- The role files of dev, architect, remediator, tea and pm no longer say that a brief without the path means the primary tree. A teammate in a worktree whose brief gives no such path stops and tells the lead to add the line. The dev role runs `check mutation-red` and `check handoff dar` from the lead's engine.
+
+### The suite that `story integrate` runs waits for its turn on the box (BL-1426)
+
+For a project that declares `AI_DLC_SUITE_ADMISSION_PROBE`:
+
+- `story integrate --suite` now starts the suite only when the probe admits it and no other suite holds the box's lock, in the same queue as `session admit`. A branch, a commit or a tracked file that changed while it waited is refused, and the suite is not run. It waits in its own process and prints one `SUITE-ADMISSION: WAITING` line per slice. After a sixth refused slice it gives up: the finding `SUITE-NOT-ADMITTED` with the escalation entry, which names the verb that queued, or exit 2 without `--sprint <N>`, which the verb now takes.
+- The suite of an admitted run has `AI_DLC_SUITE_ADMITTED` set. A `session admit` or `story integrate` inside it runs its command at once. A value set by anything else skips admission.
+
+A project with no probe sees no change.
+
 ## [0.1573.0] - 2026-12-31
 
 ### Tests of `checks` and `round` keep no failed git answer, and tests of `update` share equal releases (BL-1585)

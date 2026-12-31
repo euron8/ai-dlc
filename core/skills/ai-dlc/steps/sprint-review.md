@@ -23,7 +23,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 
 | sub_step | Section | Next action |
 |---|---|---|
-| `0` | 0. Local-tree freshness precondition | re-run the freshness count; when it is not 0 and a member of this review was already dispatched, read section 1's "A Step 0 restart on a changed tree is a new round" before the tree moves; then re-run `story integrate` unless its refreshed summary is already committed for this tree |
+| `0` | 0. Local-tree freshness precondition | re-run the freshness count; when it is not 0 and a member of this review was already dispatched, read section 1's "A Step 0 restart on a changed tree is a new round" before the tree moves; then re-run `story integrate` unless its refreshed summary is already committed for this tree; a summary that opens with `SUITE-NOT-FINISHED` or `SUITE-NOT-ADMITTED` is re-run also when committed |
 | `1` | 1. Sprint-Level Adversarial Review | decide the adversary and every seat from the section's "After a compaction or a resume" list before any dispatch, and read section 2 of this file too, because the party round and the disposition that list leads to are there |
 | `2` | 2. Sprint-Level Party Mode | read section 1 of this file too and decide the adversary and every seat from its "After a compaction or a resume" list before any dispatch; when this pass's `sprint-review-resolution-p<P>.md` exists, do not disposition again, and run the `Seam D` evaluation if it has not returned CONTINUE for this pass |
 | `3` | 3. Fix and Re-Validate | read this pass's `sprint-review-resolution-p<P>.md` and send out only the findings it routes to a repair or a fix that have no repair record, no fix commit and no live dispatch; then the code reviewer's re-review, and QA on the tip it approved; then re-run `story integrate`, and run a further adversary pass, alone, only when a fix batch added story code to the sprint tree (section 1, last paragraph) |
@@ -64,7 +64,7 @@ retire only if read-time freshness becomes structurally guaranteed
 
 Then re-run `scripts/ai-dlc/go/ai-dlc story integrate` with the same arguments `implementation.md` §7 gives it, including `--onto <sprint branch>` and
 `--suite-summary _bmad-output/implementation-artifacts/s<N>/integration-suite-summary.txt` (commit the refreshed summary); its `--suite` is the
-registry's runner. A `RESULT FAIL` goes to dev teammates, and Step 1 starts only on a `RESULT PASS` tree; `SUITE-NOT-FINISHED` in the summary is a run that was cut off, never a PASS.
+registry's runner. A `RESULT FAIL` goes to dev teammates, and Step 1 starts only on a `RESULT PASS` tree; `SUITE-NOT-FINISHED` in the summary is a run that was cut off and `SUITE-NOT-ADMITTED` one whose suite was not run; neither is ever a PASS. The re-run takes `--sprint <N>`, is called with the Bash tool's `run_in_background: true` and waited on for its completion notification, and a `SUITE-ADMISSION: ESCALATE` from it is handled as `implementation.md` section 7 says.
 
 ### 1. Sprint-Level Adversarial Review
 

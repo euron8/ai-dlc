@@ -26,6 +26,7 @@ func TestStoryOutputWords(t *testing.T) {
 		{StoryIntegrateSuiteNotReg, "SUITE-NOT-REGISTRY"},
 		{StoryIntegrateSuiteVacuous, "SUITE-VACUOUS"},
 		{StoryIntegrateSuiteOpen, "SUITE-NOT-FINISHED"},
+		{StoryIntegrateSuiteNotAdmitted, "SUITE-NOT-ADMITTED"},
 		{StoryIntegrateResultPass, "RESULT PASS"},
 		{StoryIntegrateResultFail, "RESULT FAIL"},
 		{StoryIntegrateExaminedNone, "EXAMINED NOTHING"},

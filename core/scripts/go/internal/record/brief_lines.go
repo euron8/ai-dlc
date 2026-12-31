@@ -7,6 +7,24 @@ import (
 	"ai-dlc/internal/base"
 )
 
+// EngineDir is the directory that holds this program's go directory, in the tree it was started from, or under
+// the project's root when that tree is not known: scripts/ai-dlc in an installed project.
+func EngineDir(w base.World) string {
+	root := base.InstallRoot(w)
+	if root == "" {
+		root = w.Root
+	}
+	layout := base.LayoutOf(root, func(p string) (exists, isDir bool) {
+		st, err := w.FS.Stat(p)
+		if err != nil {
+			return false, false
+		}
+		return true, st.IsDir
+	})
+	p, _ := base.InLayout(layout, "core/scripts/go")
+	return root + "/" + strings.TrimSuffix(p, "/go")
+}
+
 // BriefExpand reads the brief a dispatch prompt names. The path is taken from the project root when it is
 // relative, and without the slashes at its end; its directory is resolved with no link in it and must then lie
 // in the brief area; the file itself must be a plain file, no link, and at most BriefLimit bytes. ok is false

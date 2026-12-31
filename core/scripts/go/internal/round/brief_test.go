@@ -475,3 +475,11 @@ func TestBriefCoverSpellingsAreCrossSeatsToTheJoin(t *testing.T) {
 		}
 	}
 }
+
+// tBriefEngine is the engine's directory in a test's project, by its layout.
+func tBriefEngine(w base.World) string {
+	if st, err := w.FS.Stat(w.Root + "/core/skills/ai-dlc"); err == nil && st.IsDir {
+		return w.Root + "/core/scripts"
+	}
+	return w.Root + "/scripts/ai-dlc"
+}

@@ -17,7 +17,7 @@ const StoryIntegrateVerb = "story integrate"
 func init() {
 	base.Register(base.Verb{
 		Name:  StoryIntegrateVerb,
-		Usage: "[--onto <ref>] [--base <ref>] [--append-only <p>]... [--story-file <p>]... [--registry <p>] [--suite <cmd> --suite-summary <p>] [<story-branch>...]",
+		Usage: "[--onto <ref>] [--base <ref>] [--append-only <p>]... [--story-file <p>]... [--registry <p>] [--suite <cmd> --suite-summary <p>] [--sprint <n>] [<story-branch>...]",
 		Run:   StoryIntegrate,
 	})
 }
@@ -33,6 +33,8 @@ type storyIntegrateRun struct {
 	findings int
 	tests    int
 	silence  int         // seconds the suite may write nothing
+	sprint   string      // the sprint's number, for the entry of an admission that is given up; "" for none
+	moved    []string    // the submodules the merges moved, whose checkouts git leaves where they were
 	opened   atomic.Bool // the summary holds this run's own text; read by an exit function
 }
 
@@ -48,7 +50,7 @@ func StoryIntegrate(w base.World, args []string) base.Result {
 	if err != nil {
 		return storyRefuse(w, "%s: %v; nothing was merged", StoryIntegrateVerb, err)
 	}
-	r := &storyIntegrateRun{w: w, a: a}
+	r := &storyIntegrateRun{w: w, a: a, sprint: a.Sprint}
 	if a.Suite != "" {
 		if r.silence, why = storyIntegrateSilence(w.Env(StoryIntegrateSilenceEnv)); why != "" {
 			return storyRefuse(w, "%s: %s; nothing was merged", StoryIntegrateVerb, why)
