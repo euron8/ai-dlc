@@ -2,6 +2,7 @@ package round
 
 import (
 	"fmt"
+	"strconv"
 
 	"ai-dlc/internal/base"
 )
@@ -10,13 +11,14 @@ import (
 // line is whole. The report is built whether or not anything is refused.
 type joinContractReport struct {
 	Refusals   []string
-	Escalated  []string // ESCALATED: lines, one per open escalation that is counted
-	Closed     []string // ESCALATED-CLOSED: lines
-	Superseded []string // ESCALATED-SUPERSEDED: lines
-	Settled    []string // Closed and Superseded together, in the order of their entries: the order printed
-	Chains     []string // CHAIN: and CHAIN-OPEN: lines
-	Gaps       []string // GAPFILL: lines
-	EscN, EscX int      // the open escalations counted; the closed ones
+	Escalated  []string        // ESCALATED: lines, one per open escalation that is counted
+	Open       []joinEntryName // the entries of Escalated, in its order
+	Closed     []string        // ESCALATED-CLOSED: lines
+	Superseded []string        // ESCALATED-SUPERSEDED: lines
+	Settled    []string        // Closed and Superseded together, in the order of their entries: the order printed
+	Chains     []string        // CHAIN: and CHAIN-OPEN: lines
+	Gaps       []string        // GAPFILL: lines
+	EscN, EscX int             // the open escalations counted; the closed ones
 	Entries    int
 	Rulings    []joinRulingCite // still to be resolved
 }
@@ -27,7 +29,8 @@ func joinContractTell(c joinContractRows, recordMode bool, where func(cite strin
 	r := joinContractReport{Entries: c.Entries}
 	refuse := func(format string, a ...any) { r.Refusals = append(r.Refusals, fmt.Sprintf(format, a...)) }
 	for _, w := range c.Rows {
-		name := w.Part + " " + w.Entry
+		entry := joinEntryName{w.Part, w.Entry}
+		name := entry.shown()
 		switch w.Kind {
 		case joinContractOpen:
 			if w.Sup {
@@ -36,6 +39,7 @@ func joinContractTell(c joinContractRows, recordMode bool, where func(cite strin
 				continue
 			}
 			r.EscN++
+			r.Open = append(r.Open, entry)
 			r.Escalated = append(r.Escalated, "ESCALATED: "+name)
 		case joinContractClosed:
 			r.EscX++
@@ -60,4 +64,47 @@ func joinContractTell(c joinContractRows, recordMode bool, where func(cite strin
 		}
 	}
 	return r
+}
+
+// joinEntryName is one entry of a record: the part it stands in and its heading, both as read.
+type joinEntryName struct{ Part, Heading string }
+
+func (n joinEntryName) raw() string { return n.Part + " " + n.Heading }
+
+// shown is the name as the join prints it, and as a closes: or supersedes: line copies it.
+func (n joinEntryName) shown() string {
+	return JoinEntryShown(n.Part) + " " + JoinEntryShown(n.Heading)
+}
+
+// JoinEntryShown is an entry's part or heading as the join prints it: as it is, or quoted whole when it would not print on
+// one line. A text that is itself such a quoted form is quoted again, so no two texts are printed alike.
+func JoinEntryShown(text string) string {
+	if joinEntryQuoted(text) {
+		return strconv.Quote(text)
+	}
+	return text
+}
+
+func joinEntryQuoted(text string) bool {
+	if base.ShownLine(text) != text {
+		return true
+	}
+	held, err := strconv.Unquote(text)
+	return err == nil && strconv.Quote(held) == text && joinEntryQuoted(held)
+}
+
+// joinEntryMatch is the places of the names a closes: or supersedes: line links: those printed as the link stands, and only
+// when there is none, those that read as it does.
+func joinEntryMatch(names []joinEntryName, link string) (at []int) {
+	for _, form := range []func(joinEntryName) string{joinEntryName.shown, joinEntryName.raw} {
+		for i, n := range names {
+			if form(n) == link {
+				at = append(at, i)
+			}
+		}
+		if at != nil {
+			break
+		}
+	}
+	return at
 }

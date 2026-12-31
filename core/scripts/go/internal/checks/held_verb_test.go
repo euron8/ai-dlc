@@ -621,8 +621,8 @@ func TestHeldPopulation(t *testing.T) {
 	basetest.Beside(t)
 	x, pending := newHeldPopulation(t)
 	hold := func(id string) string { return "- held: " + id + " until x since 1" }
-	x.snapshot(heldText("retro"+".md", []string{hold("s7-1-3"), "* held: x", hold("login"), "held: 1.30 until y since 2", hold("2.1"), hold("gone"), hold("3.1"), hold("gone"), "- held: 1.3 until a since b since 3", "- held: z\t"}))
-	bad := []string{"MALFORMED-HOLD * held: x", "MALFORMED-HOLD - held: 1.3 until a since b since 3", "MALFORMED-HOLD - held: z"}
+	x.snapshot(heldText("retro"+".md", []string{hold("s7-1-3"), "* held: x", hold("login"), "held: 1.30 until y since 2", hold("2.1"), hold("gone"), hold("3.1"), hold("gone"), "- held: 1.3 until a since b since 3", "- held: z\t", "- held: y\u2028", "- held: x\ty"}))
+	bad := []string{"MALFORMED-HOLD * held: x", "MALFORMED-HOLD - held: 1.3 until a since b since 3", "MALFORMED-HOLD - held: z", `MALFORMED-HOLD "- held: y\u2028"`, "MALFORMED-HOLD - held: x\ty"}
 	all := func(login, two, third string) []string {
 		return append([]string{login + " login (1.3)", two + " login-two (1.30)", third + " third (2.1)", "HELD-UNRULED gone (-)", "HELD-UNRULED loose (3.1)"}, bad...)
 	}
@@ -659,17 +659,17 @@ func TestHeldPopulation(t *testing.T) {
 				keys = append(keys, []string{"login", "login-two", "third"}[i])
 			}
 		}
-		lines := append(all(c.login, c.two, c.third), fmt.Sprintf("RESULT held=%d unruled=%d malformed=3", held, 5-held))
+		lines := append(all(c.login, c.two, c.third), fmt.Sprintf("RESULT held=%d unruled=%d malformed=5", held, 5-held))
 		t.Log(c.label)
 		r := x.population(lines...)
-		if r.Values["held"] != strings.Join(keys, "\n") || r.Values["unruled"] != fmt.Sprint(5-held) || r.Values["malformed"] != "3" {
+		if r.Values["held"] != strings.Join(keys, "\n") || r.Values["unruled"] != fmt.Sprint(5-held) || r.Values["malformed"] != "5" {
 			t.Errorf("%s: values %q", c.label, r.Values)
 		}
 	}
 	x.put(pending[0], "## S7 hold\n"+auth+"1.3 \x00\n")
 	x.refused(HeldPopulationVerb, "holds the control byte 0x00")
 	x.put(pending[0], "## S7 hold\n"+auth+"1.3 and 1.30\n")
-	if r := x.population(append(all(yes, yes, no), "RESULT held=2 unruled=3 malformed=3")...); r.Values["held"] != "login\nlogin-two" {
+	if r := x.population(append(all(yes, yes, no), "RESULT held=2 unruled=3 malformed=5")...); r.Values["held"] != "login\nlogin-two" {
 		t.Errorf("values %q", r.Values)
 	}
 }

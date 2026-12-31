@@ -47,3 +47,28 @@ func TestFindingLineIsOneLine(t *testing.T) {
 		}
 	}
 }
+
+// A line of a document is shown as a name is, but a tab alone changes nothing.
+func TestShownLine(t *testing.T) {
+	for text, want := range map[string]string{
+		"a line":      "a line",
+		"":            "",
+		"a\tb":        "a\tb",
+		"\t":          "\t",
+		"a\nb":        `"a\nb"`,
+		"a\tb\rc":     `"a\tb\rc"`,
+		"a\x1b[2Kb":   `"a\x1b[2Kb"`,
+		"a\u2028b":    `"a\u2028b"`,
+		"a\tb\u2029c": `"a\tb\u2029c"`,
+		"a\u0085b":    `"a\u0085b"`,
+		"a\xffb":      `"a\xffb"`,
+	} {
+		got := ShownLine(text)
+		if got != want {
+			t.Errorf("%q is shown as %s, want %s", text, got, want)
+		}
+		if again := ShownLine(got); again != got {
+			t.Errorf("%q shown twice: %s, once: %s", text, again, got)
+		}
+	}
+}

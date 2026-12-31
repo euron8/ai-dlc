@@ -19,6 +19,22 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1583.0] - 2026-12-31
+
+### Text of a document that would end a line, or act on a terminal, is printed quoted (BL-1459 item 6, partial)
+
+For every project: a heading, an anchor, a command or another text of a document that holds a character ending a line, another control character, U+2028 or U+2029, or bytes that are not UTF-8 is printed quoted, on one line, where these programs printed it raw. In text of a document a tab alone quotes nothing; a file name, a base sha, a dispatch's id and the detail of a refused `pull merge` are quoted for a tab too. All other text prints as before.
+
+- **Where:** the re-adoption answers and dossier of an override, the ledger's digest, drain, re-verification and rotation, the routing answers and `SERIAL` reason of a re-review, the `GAPFILL:`, `REPLACED` and `text:` lines of a repair round, the `escalated` and disposition rows of a look (heading, `source=`, `closes=`), `check layer-debt`, the request-coverage, scope-confirmation, spec-shape and AC-falsifiability checks, both held-stories checks, the trunk audit, the derivation check and its owed rows, and the refusal of a commit while teammates are live.
+- The escalation rule's `First:` line, which names the entry that authorized, shows its heading quoted where it needs it.
+- **A `pull merge` whose anchor holds a carriage return or a tab ends otherwise.** It stopped at exit 2 with `REFUSED merge-relay rc=2`. It now ends as any other anchor does: exit 1 with `REFUSED readopt-override rc=1` where core has no such heading, or exit 1 with `PENDING merge pointer-stub` where the section only points to the rule. Nothing is written in either case, as before.
+- **The part-map record:** the `SERIAL` reason that says a subject maps to one part holds the heading quoted, where the heading needs it.
+- **A `--narrow-from` refusal** over a prior review whose reviewed-sha value holds a line feed shows the whole value, quoted, where it broke off inside it.
+- **An escalation's name prints on one line** in the `ESCALATED:`, `ESCALATED-CLOSED:`, `ESCALATED-SUPERSEDED:`, `CHAIN:` and `CHAIN-OPEN:` lines and in the lane and fan-in items: its part and its heading are each quoted where they need it, and so is a heading that is itself written as such a quoted text.
+- **New: a `closes:` or `supersedes:` line may copy that printed name.** The name as the record has it still works. A line is held against the printed names first, and against the names as written only when none is equal.
+- The limit: a `closes:` or `supersedes:` line written before this release that holds, as written, a heading which looks like the quoted form of another entry's heading now names that other entry, where the record holds both. Way out: copy the tail of the `ESCALATED:` line.
+- Left as written: the id of a debt in `check layer-debt`, for a later row names it in `closes_owed`.
+
 ## [0.1582.0] - 2026-12-31
 
 ### A cut that was never made no longer resolves the stop of a review series, at the first release too (BL-1622, partial)

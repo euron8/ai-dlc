@@ -111,7 +111,7 @@ func applyReadoptLoad(d *Dist, p Proj, theirs, given string) (applyReadopt, erro
 		for _, a := range r.Shadow.Anchors {
 			section, ok := SectText(text, a)
 			if !ok && a != "" {
-				r.Unresolved = append(r.Unresolved, fmt.Sprintf("#%s is no heading in %s at %s", a, base.ShownName(r.Core), base.ShownName(at.shown)))
+				r.Unresolved = append(r.Unresolved, fmt.Sprintf("#%s is no heading in %s at %s", base.ShownLine(a), base.ShownName(r.Core), base.ShownName(at.shown)))
 			}
 			*at.into = append(*at.into, section)
 		}
@@ -131,7 +131,7 @@ func applyStubs(d *Dist, theirs, short string, o applyOverride) ([]string, error
 	own := checks.RepoRuleBodyPointers([]byte(applyFlat(applyShown(o.Body))))
 	for _, part := range checks.LayerShadowParts(o.Shadows) {
 		if name, ok := strings.CutPrefix(part.File, "rule-bodies/"); ok && slices.Contains(own, name) {
-			out = append(out, fmt.Sprintf("#%s (%s): the body sends its reader to its own shadowed file", part.Anchor, part.File))
+			out = append(out, fmt.Sprintf("#%s (%s): the body sends its reader to its own shadowed file", base.ShownLine(part.Anchor), base.ShownName(part.File)))
 		}
 		if part.File == "" || part.Anchor == "" {
 			continue
@@ -142,7 +142,7 @@ func applyStubs(d *Dist, theirs, short string, o applyOverride) ([]string, error
 		}
 		section, _ := SectText(text, part.Anchor)
 		if names := checks.RepoRuleBodyPointers(section); len(names) > 0 {
-			out = append(out, fmt.Sprintf("#%s (%s) at %s only points to rule-bodies/%s", part.Anchor, part.File, short, strings.Join(names, " rule-bodies/")))
+			out = append(out, fmt.Sprintf("#%s (%s) at %s only points to rule-bodies/%s", base.ShownLine(part.Anchor), base.ShownName(part.File), short, strings.Join(names, " rule-bodies/")))
 		}
 	}
 	return out, nil

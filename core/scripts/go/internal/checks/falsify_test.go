@@ -454,6 +454,12 @@ func TestFalsifyListDefers(t *testing.T) {
 	if res.Exit != 0 || out != want || errOut != "" || res.Values["defer_ids"] != "AC1\nAC3\nAC5" {
 		t.Errorf("exit %d values %q\n%s\n%s", res.Exit, res.Values, out, errOut)
 	}
+	// A value that would end the line is quoted, and a tab in one stays: the ids are asked for in Values.
+	mutatePut(t, story, falsifyStory("- **AC1 (x).** ok", "  defers_to: la\x1bter", "- **AC2 (x).** ok", "  defers_to: la\tter"), 0o644)
+	res, out, _ = falsifyRunOnce(w, "--list-defers", story)
+	if want := story + "\tAC1\t\"la\\x1bter\"\n" + story + "\tAC2\tla\tter\n"; res.Exit != 0 || out != want || res.Values["defer_ids"] != "AC1\nAC2" {
+		t.Errorf("an odd value: exit %d %q %q", res.Exit, out, res.Values)
+	}
 	// No criterion carries the key: an empty value that is there.
 	mutatePut(t, story, falsifyStory("- **AC1 (x).** ok"), 0o644)
 	res, out, _ = falsifyRunOnce(w, story, "--list-defers")

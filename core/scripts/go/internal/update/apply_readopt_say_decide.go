@@ -3,6 +3,8 @@ package update
 import (
 	"fmt"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 const (
@@ -21,6 +23,15 @@ func applyBars(rows []string) []string {
 		out = append(out, "    | "+r)
 	}
 	return out
+}
+
+// applyTextBars is lines of a file as printed.
+func applyTextBars(lines []string) []string {
+	shown := make([]string, len(lines))
+	for i, l := range lines {
+		shown[i] = base.ShownLine(l)
+	}
+	return applyBars(shown)
 }
 
 // applyStubLines is the refusal of an override that shadows a pointer. lead is its first word.
@@ -55,7 +66,7 @@ func applyUnadoptedLines(r applyReadopt) []string {
 		return nil
 	}
 	out := []string{fmt.Sprintf("UNADOPTED-CORE-TEXT (report)  %s: %d line(s) that core@%s adds to the shadowed text are not in the body.", r.Name, len(r.Unadopted), r.Short)}
-	out = append(out, applyBars(r.Unadopted)...)
+	out = append(out, applyTextBars(r.Unadopted)...)
 	return append(out, "  The override stands in place of that text, so no session sees it, and once stamped no pull offers it again.",
 		"  A report, not a refusal: a body that says it in other words is listed too.")
 }
@@ -68,7 +79,7 @@ func applyReadoptVerdict(r applyReadopt) (outcome string, lines []string) {
 	case len(r.Unresolved) > 0:
 		return applyReadoptUndecidable, append([]string{"UNDECIDABLE  " + r.Name + ": it cannot be compared with core."}, applyUnresolvedLines(r)...)
 	case len(r.Stale) > 0:
-		lines = append([]string{fmt.Sprintf("STALE-CORE-TEXT  %s: %d line(s) copied from core@%s that core@%s no longer has.", r.Name, len(r.Stale), r.Override.BaseSHA, r.Short)}, applyBars(r.Stale)...)
+		lines = append([]string{fmt.Sprintf("STALE-CORE-TEXT  %s: %d line(s) copied from core@%s that core@%s no longer has.", r.Name, len(r.Stale), base.ShownName(r.Override.BaseSHA), r.Short)}, applyTextBars(r.Stale)...)
 		return applyReadoptStale, append(lines, "  A session obeys this override, not core. Take core's new text into the body, or keep the old with a reason:",
 			"  "+applyStampStep(r, "reaffirm", "--note", applyReadoptWhy))
 	}
@@ -96,7 +107,7 @@ func applyStampRefusal(r applyReadopt, how, note string) []string {
 		return append([]string{"REFUSED  " + r.Name + ": it cannot be compared with core, so nothing shows that the old text is gone."}, applyUnresolvedLines(r)...)
 	}
 	if len(r.Stale) > 0 {
-		out := append([]string{fmt.Sprintf("REFUSED  %s: %d line(s) that core has dropped are still in the body.", r.Name, len(r.Stale))}, applyBars(r.Stale)...)
+		out := append([]string{fmt.Sprintf("REFUSED  %s: %d line(s) that core has dropped are still in the body.", r.Name, len(r.Stale))}, applyTextBars(r.Stale)...)
 		return append(out, "  Take core@"+r.Short+"'s text into the body and stamp again, or keep the old with a reason:",
 			"  "+applyStampStep(r, "reaffirm", "--note", applyReadoptWhy))
 	}

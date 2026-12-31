@@ -136,7 +136,7 @@ func Coverage(w base.World, args []string) base.Result {
 	case CoverageHarnessCite:
 		return refuse("SHA256 %s resolves to an entry the harness raised, not an operator's request: the routing record cites a background event as the sprint's ask.", base.ShownName(cite))
 	case CoverageQuoteCite:
-		return refuse("SHA256 %s resolves to an entry that only quotes an earlier one (%s). It holds no words of the operator's own, so it is not a request. Cite the entry it quotes.", base.ShownName(cite), entry.Heading)
+		return refuse("SHA256 %s resolves to an entry that only quotes an earlier one (%s). It holds no words of the operator's own, so it is not a request. Cite the entry it quotes.", base.ShownName(cite), base.ShownLine(entry.Heading))
 	case CoverageNoOperator:
 		return refuse("%s carries %d entr(ies), and every one was raised by the harness or only quotes an earlier one. There is no ask to compare the plan against.", base.ShownName(requests), len(entries))
 	case CoverageMalformed:
@@ -144,16 +144,16 @@ func Coverage(w base.World, args []string) base.Result {
 		if cite != "" {
 			remedy = "Have the operator send the request again and cite that entry."
 		}
-		return refuse("%s holds a malformed entry (%s), so the operator's words cannot be read whole. %s", base.ShownName(requests), at.Heading, remedy)
+		return refuse("%s holds a malformed entry (%s), so the operator's words cannot be read whole. %s", base.ShownName(requests), base.ShownLine(at.Heading), remedy)
 	}
 
 	ask := strings.Join(entry.Body, "\n")
 	if !utf8.ValidString(ask) {
-		return refuse("the request (%s) is not text in UTF-8.", entry.Heading)
+		return refuse("the request (%s) is not text in UTF-8.", base.ShownLine(entry.Heading))
 	}
 	wanted, doubt := CoverageIdentifiers(ask)
 	if doubt != nil {
-		return refuse("line(s) %s of the request (%s) cannot be judged: a character outside ASCII stands where an identifier would begin, go on or end.", anchorNumbers(doubt), entry.Heading)
+		return refuse("line(s) %s of the request (%s) cannot be judged: a character outside ASCII stands where an identifier would begin, go on or end.", anchorNumbers(doubt), base.ShownLine(entry.Heading))
 	}
 
 	own, unsure := CoverageScope(blocks, sprint)
@@ -169,7 +169,7 @@ func Coverage(w base.World, args []string) base.Result {
 	fmt.Fprintf(out, "identifiers_scanned: %d\n", len(wanted))
 	fmt.Fprintf(out, "identifiers_covered: %d\n", len(covered))
 	fmt.Fprintf(out, "locked_blocks: %d  committed_bullets_for_sprint_%s: %d\n", len(blocks), sprint, len(own))
-	fmt.Fprintf(out, "request: %s (%s)\n", entry.Time, entry.Command)
+	fmt.Fprintf(out, "request: %s (%s)\n", base.ShownLine(entry.Time), base.ShownLine(entry.Command))
 	if len(wanted) == 0 {
 		fmt.Fprintln(out, "NOT-APPLICABLE: EXAMINED NOTHING — the operator's request named no CO-/LR-/CAP-/Epic- identifier.")
 		fmt.Fprintln(out, "  This check has no subject here and is NOT evidence that scope is faithful.")

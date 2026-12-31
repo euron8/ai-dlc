@@ -381,6 +381,10 @@ func TestHeldDecide(t *testing.T) {
 	if len(a.Content) != 0 || !reflect.DeepEqual(a.NoRow, []int{1}) {
 		t.Errorf("%+v", a)
 	}
+	// A line that would end the finding's own is quoted, outside the grammar and naming no story alike; a tab in one stays.
+	want("malformed holds, shown", in(nil, "held: a\u2028b", "held: a\tb", "held: a b", "- held: no\u2028body until x since 99999", "- held: nobody until x\ty since 99999", "- held: nobody until x since 99999"),
+		`MALFORMED-HOLD "held: a\u2028b"`, "MALFORMED-HOLD held: a\tb", "MALFORMED-HOLD held: a b",
+		`MALFORMED-HOLD "- held: no\u2028body until x since 99999"`, "MALFORMED-HOLD - held: nobody until x\ty since 99999", "MALFORMED-HOLD - held: nobody until x since 99999", "UNACCOUNTED fourth (-)")
 
 	e1, e2 := record.SprintEdge{Key: "Login", Pred: "login-2", Branch: b1}, record.SprintEdge{Key: "Login", Pred: "third", Branch: b2}
 	a = in([]record.SprintEdge{e1, e2}, "- held: 1.3 until "+b2+" since 99999", "- held: 1.30 until x since 99999", "- held: fourth until "+b2+" , "+b1+" since 99999")

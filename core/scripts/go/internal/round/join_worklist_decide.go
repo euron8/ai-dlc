@@ -468,7 +468,7 @@ func joinWlPrint(res JoinWorklistResult) []string {
 	for _, r := range res.Replaced {
 		var names []string
 		for _, e := range r.Entries {
-			names = append(names, e.String())
+			names = append(names, shown(e.Shard)+"#"+base.ShownLine(e.Heading))
 		}
 		who := ""
 		if len(names) > 0 {
@@ -476,7 +476,7 @@ func joinWlPrint(res JoinWorklistResult) []string {
 		}
 		add("REPLACED %s:%d-%d -> %d-%d%s", shown(r.File), r.OldFirst, r.OldLast, r.NewFirst, r.NewLast, who)
 		for _, t := range r.Texts {
-			add("  text: %s", joinWlShown(t.Text))
+			add("  text: %s", base.ShownLine(joinWlShown(t.Text)))
 			for _, h := range t.Hits {
 				add("    HIT %s:%d", shown(h.File), h.Line)
 			}

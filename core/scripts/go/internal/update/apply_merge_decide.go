@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // applyMergePart is one stretch of an override's body, and the core section it was made from, before and now.
@@ -36,7 +38,11 @@ func applyMergePlan(r applyReadopt) (parts []applyMergePart, missed []string, re
 		}
 	}
 	if found == 0 {
-		return nil, nil, fmt.Sprintf("it shadows %d headings and its body holds none of them, so no text can be placed: #%s", len(r.Shadow.Anchors), strings.Join(r.Shadow.Anchors, ", #"))
+		shown := make([]string, len(r.Shadow.Anchors))
+		for i, a := range r.Shadow.Anchors {
+			shown[i] = base.ShownLine(a)
+		}
+		return nil, nil, fmt.Sprintf("it shadows %d headings and its body holds none of them, so no text can be placed: #%s", len(r.Shadow.Anchors), strings.Join(shown, ", #"))
 	}
 	// A section inside another one is merged with it, when core's outer section holds the inner one too.
 	slices.SortStableFunc(parts, func(a, b applyMergePart) int {
@@ -49,7 +55,7 @@ func applyMergePlan(r applyReadopt) (parts []applyMergePart, missed []string, re
 	for _, p := range parts {
 		if n := len(out); n > 0 && p.First <= out[n-1].Last {
 			if !bytes.Contains(out[n-1].Theirs, p.Theirs) {
-				return nil, nil, fmt.Sprintf("#%s and #%s share lines of its body, and not in core", out[n-1].Anchor, p.Anchor)
+				return nil, nil, fmt.Sprintf("#%s and #%s share lines of its body, and not in core", base.ShownLine(out[n-1].Anchor), base.ShownLine(p.Anchor))
 			}
 			continue
 		}
@@ -70,7 +76,7 @@ func applyMergeBody(body []byte, parts []applyMergePart, merge func(ours, base, 
 		_, now, _ := applyCore(p.Theirs)
 		text, conflict, err := merge(applyEnded(ours), applyEnded(was), applyEnded(now))
 		if err != nil {
-			return nil, nil, fmt.Errorf("#%s: %w", p.Anchor, err)
+			return nil, nil, fmt.Errorf("#%s: %w", base.ShownLine(p.Anchor), err)
 		}
 		if conflict {
 			conflicts = append(conflicts, p.Anchor)

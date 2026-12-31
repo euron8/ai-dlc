@@ -236,7 +236,7 @@ func (r ledgerRotator) verb(w base.World, args []string, apply bool) base.Result
 func ledgerMovePrint(out io.Writer, name, ledger, archive string, m LedgerMove) {
 	list := func(entries []string) {
 		for _, e := range entries {
-			fmt.Fprintf(out, "  %s\n", e)
+			fmt.Fprintf(out, "  %s\n", base.ShownLine(e))
 		}
 	}
 	if len(m.Stuck) > 0 {

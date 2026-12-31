@@ -68,6 +68,13 @@ func TestLookRoundEntries(t *testing.T) {
 		"part 2.md entries=0 marker=none", "part 3.md entries=1 repaired=1 marker=no-part-file", "UNRESOLVED r.md:13 a code fence opened here never closes; what stands below it was not read")
 	rowsAre(t, "escalated", d.Escalated, "r.md:2 escalated closed-by=r.md:10 part=1.md A source=S-1")
 	rowsAre(t, "found", d.Found, "r.md:5 declined part=1.md B", "r.md:7 (none) part=1.md C")
+
+	// A heading, a source and a link that would end the line are quoted; a tab in the last two stays.
+	odd := "<!-- shard: 1.md -->\n### A\u2028b\n- disposition: escalated\n- source: S\u2028T\n- closes: 1.md\tx\n### C\n- disposition: declined\n- source: S\tT\n- closes: 1.md A\u2028b\n"
+	var o lookRoundRows
+	o.lookRoundEntries("", []round.LookFile{{Name: "1.md", Data: []byte(odd)}}, false, nil, nil, &o.Found)
+	rowsAre(t, "escalated, quoted", o.Escalated, "1.md:2 escalated part=1.md \"A\\u2028b\" source=\"S\\u2028T\" closes=1.md\tx")
+	rowsAre(t, "found, quoted", o.Found, "1.md:6 declined part=1.md C source=S\tT closes=\"1.md A\\u2028b\"")
 }
 
 // Must-not 10: the counts are of findings, never of text that looks like one, and a record with no header says so.

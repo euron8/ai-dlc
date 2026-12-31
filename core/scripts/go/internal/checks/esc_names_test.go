@@ -260,6 +260,15 @@ func TestEscOddNamesArePrintedQuoted(t *testing.T) {
 	rec := []escRecord{{Header: "## S50 a", Timed: "DP-50-1"}}
 	ans, _, _, _, _ := escAuthorized(rec, "x", false, "CORE-EDIT", []string{odd}, ask)
 	escTestOneLine(t, "an edit released", strings.Join(ans.Lines, "\n"), "AUTHORIZED: ", "  \"TIMED", "First: ")
+	// The heading that accepted is one line, by a timed decision and by a citation; the value handed on is as written.
+	for header, want := range map[string]string{"## S50 a\u2028b": `First: "S50 a\u2028b"`, "## S50 a \"b\"": `First: S50 a "b"`} {
+		for how, rec := range map[string]escRecord{"timed": {Header: header, Timed: "DP-50-1"}, "cited": {Header: header, Auth: strings.TrimPrefix(escTestCite, "**Operator authorization:** ")}} {
+			ans, _, _, _, _ := escAuthorized([]escRecord{rec}, "x", how == "cited", map[string]string{"timed": "CORE-EDIT"}[how], []string{"e.md"}, ask)
+			if n := len(ans.Lines); !ans.Accepted || n == 0 || ans.Lines[n-1] != want || ans.First != escFirstOf(header) {
+				t.Errorf("%s, %q: %+v, want the last line %q", how, header, ans, want)
+			}
+		}
+	}
 	told := func(string, string, ...string) escTimed {
 		return escTimed{Outcome: record.DecRefused, Exit: 1, Line: "TIMED-OTHER " + odd}
 	}

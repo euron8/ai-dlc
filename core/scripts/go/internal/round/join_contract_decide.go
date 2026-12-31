@@ -40,7 +40,7 @@ type joinContractRow struct {
 	Entry      string // the entry's heading
 	Line       int    // SETASIDE: the heading's line in File
 	// Value is GAPFILL's edit cite ("" for none), BADDISP's value, RULING's cite, DANGLING's link, and for
-	// CHAIN and CHOPEN the second list (the other members; the open members).
+	// CHAIN and CHOPEN the second list (the other members; the open members). Those two rows hold names as printed.
 	Value string
 	ID    string // RULING: the entry's finding id
 	Other string // RULING: another entry of the same part with the same finding id
@@ -79,13 +79,6 @@ var joinContractWords = map[string]bool{
 	"repaired": true, "escalated": true, "skipped": true, "not-reproduced": true, "operator-ruling": true,
 }
 
-type joinContractEsc struct {
-	part, entry string
-	closed      bool
-}
-
-func (e joinContractEsc) name() string { return e.part + " " + e.entry }
-
 type joinContractIDKey struct{ file, part, id string }
 
 // joinContractScan is the state of one scan over the files.
@@ -113,8 +106,9 @@ type joinContractScan struct {
 	closes      []string
 	supersedes  []string
 
-	escs  []joinContractEsc
-	links [][2]int // the earlier escalation, the one that supersedes it
+	escs  []joinEntryName // the escalations read
+	shut  map[int]bool    // those of them that a closes: line closed
+	links [][2]int        // the earlier escalation, the one that supersedes it
 	timed []joinContractRow
 	ids   map[joinContractIDKey][]string // the first two entries with this finding id
 }
@@ -123,7 +117,7 @@ type joinContractScan struct {
 // file already read, and supersedes: lines are read; otherwise neither does anything. key says whether a line
 // is a disposition line.
 func joinContractCheck(files []joinFile, recordMode bool, key func(line string) bool) joinContractRows {
-	s := &joinContractScan{record: recordMode, key: key, ids: map[joinContractIDKey][]string{}}
+	s := &joinContractScan{record: recordMode, key: key, shut: map[int]bool{}, ids: map[joinContractIDKey][]string{}}
 	for _, f := range files {
 		s.flush()
 		s.file, s.part = f.Name, f.Name
@@ -252,10 +246,8 @@ func (s *joinContractScan) flush() {
 func (s *joinContractScan) link(add func(joinContractKind, string)) {
 	if s.disp == "repaired" && s.record {
 		for _, c := range s.closes {
-			for i := range s.escs {
-				if s.escs[i].name() == c {
-					s.escs[i].closed = true
-				}
+			for _, i := range joinEntryMatch(s.escs, c) {
+				s.shut[i] = true
 			}
 		}
 	}
@@ -263,18 +255,15 @@ func (s *joinContractScan) link(add func(joinContractKind, string)) {
 		return
 	}
 	for _, l := range s.supersedes {
-		found := false
-		for i, e := range s.escs {
-			if e.name() == l {
-				s.links = append(s.links, [2]int{i, len(s.escs)})
-				found = true
-			}
+		at := joinEntryMatch(s.escs, l)
+		for _, i := range at {
+			s.links = append(s.links, [2]int{i, len(s.escs)})
 		}
-		if !found {
+		if at == nil {
 			add(joinContractDangling, l)
 		}
 	}
-	s.escs = append(s.escs, joinContractEsc{part: s.part, entry: s.entry})
+	s.escs = append(s.escs, joinEntryName{s.part, s.entry})
 }
 
 // finish adds the rows that need every file read: the chains, the timed rulings, the escalations.
@@ -291,10 +280,10 @@ func (s *joinContractScan) finish() {
 	}
 	for i, e := range s.escs {
 		k := joinContractOpen
-		if e.closed {
+		if s.shut[i] {
 			k = joinContractClosed
 		}
-		s.out.Rows = append(s.out.Rows, joinContractRow{Kind: k, Part: e.part, Entry: e.entry, Sup: sup[i]})
+		s.out.Rows = append(s.out.Rows, joinContractRow{Kind: k, Part: e.Part, Entry: e.Heading, Sup: sup[i]})
 	}
 }
 
@@ -325,17 +314,17 @@ func (s *joinContractScan) chains() (sup map[int]bool) {
 	}
 	members := map[int][]int{}
 	latest := map[int]int{} // a chain's latest open member
-	for i, e := range s.escs {
+	for i := range s.escs {
 		r := find(i)
 		members[r] = append(members[r], i)
-		if !e.closed {
+		if !s.shut[i] {
 			latest[r] = i
 		}
 	}
 	for i, e := range s.escs {
-		if r := find(i); !e.closed && i != latest[r] {
+		if r := find(i); !s.shut[i] && i != latest[r] {
 			sup[i] = true
-			s.out.Rows = append(s.out.Rows, joinContractRow{Kind: joinContractSup, Part: e.part, Entry: e.entry})
+			s.out.Rows = append(s.out.Rows, joinContractRow{Kind: joinContractSup, Part: e.Part, Entry: e.Heading})
 		}
 	}
 	for r, e := range s.escs {
@@ -344,17 +333,17 @@ func (s *joinContractScan) chains() (sup map[int]bool) {
 		}
 		var others, closed, open []string
 		for _, i := range members[r] {
-			n := s.escs[i].name()
+			n := s.escs[i].shown()
 			if i != r {
 				others = append(others, n)
 			}
-			if s.escs[i].closed {
+			if s.shut[i] {
 				closed = append(closed, n)
 			} else {
 				open = append(open, n)
 			}
 		}
-		s.out.Rows = append(s.out.Rows, joinContractRow{Kind: joinContractChain, Entry: e.name(), Value: strings.Join(others, joinContractSep)})
+		s.out.Rows = append(s.out.Rows, joinContractRow{Kind: joinContractChain, Entry: e.shown(), Value: strings.Join(others, joinContractSep)})
 		if len(closed) > 0 && len(open) > 0 {
 			s.out.Rows = append(s.out.Rows, joinContractRow{Kind: joinContractChOpen, Entry: strings.Join(closed, joinContractSep), Value: strings.Join(open, joinContractSep)})
 		}

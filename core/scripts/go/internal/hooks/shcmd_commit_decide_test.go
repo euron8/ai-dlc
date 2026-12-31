@@ -243,6 +243,15 @@ func TestShcmdCommitReason(t *testing.T) {
 			[]string{"while 3 dispatched", "may be counted twice", "--row-status ann "}, []string{"--row-replace"}},
 		"two rows, one name": {shcmdCommitLive{Table: shcmdCommitTable("ann | dev | a.md | t | in-flight", "ann | dev | b.md | t | in-flight"), Open: []string{"toolu_1"}, Spawns: []record.SpawnRow{spawn("toolu_1", "ann")}},
 			[]string{"while 3 dispatched", "may be counted twice"}, []string{"--row-replace"}},
+		// text of a row, a ledger or a meta file that would end a line is quoted
+		"a row that ends a line": {shcmdCommitLive{Table: shcmdCommitTable("d\u2028x | dev | a.md | t | in-flight", "e\ty | dev | a.md | t | in-flight")},
+			[]string{"\n  - \"d\\u2028x | dev | a.md | t\" (In-Flight row", "\n  - e\ty | dev | a.md | t (In-Flight row", "\n  - `\"d\\u2028x\"`: `", "\n  - `e`: `"}, []string{"\u2028"}},
+		"a dispatch that ends a line": {shcmdCommitLive{Table: shcmdCommitTable(), Open: []string{"t\u2028"}, Spawns: []record.SpawnRow{{ToolUseID: "t\u2028", Name: "a\u2028n", Role: "d\u2028v"}}},
+			[]string{"\n  - `\"t\\u2028\"` -- \"a\\u2028n\" | \"d\\u2028v\" (dispatched", "\n  - `\"t\\u2028\"`: `"}, []string{"\u2028"}},
+		"a joined row that ends a line": {shcmdCommitLive{Table: shcmdCommitTable("a\u2028n | dev | a.md | t | in-flight"), Open: []string{"toolu_1"}, Spawns: []record.SpawnRow{spawn("toolu_1", "a\u2028n")}},
+			[]string{"its In-Flight row `\"a\\u2028n\"` reads in-flight"}, []string{"\u2028"}},
+		"a delivered row that ends a line": {shcmdCommitLive{Table: shcmdCommitTable("a\u2028n | dev | a.md | t | stopped"), Open: []string{"toolu_1"}, Spawns: []record.SpawnRow{spawn("toolu_1", "a\u2028n")}},
+			[]string{"its In-Flight row `\"a\\u2028n\"` does not carry"}, []string{"\u2028"}},
 		// the caller is not one of the others
 		"the caller's row by agent id":    {live: shcmdCommitLive{Table: shcmdCommitTable("`a1` x | dev | a.md | t | in-flight"), Caller: "a1"}},
 		"the caller's row by dispatch id": {live: shcmdCommitLive{Table: shcmdCommitTable("ann toolu_1 | dev | a.md | t | in-flight"), Caller: "a1", CallerID: "toolu_1"}},

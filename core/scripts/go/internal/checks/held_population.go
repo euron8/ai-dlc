@@ -65,7 +65,7 @@ func heldPopulate(w base.World, path string) (res base.Result, printed string, e
 		}
 	}
 	for _, l := range malformed {
-		fmt.Fprintf(&out, "MALFORMED-HOLD %s\n", l)
+		fmt.Fprintf(&out, "MALFORMED-HOLD %s\n", base.ShownLine(l))
 	}
 	fmt.Fprintf(&out, "RESULT held=%d unruled=%d malformed=%d\n", len(ruled), unruled, len(malformed))
 	return base.Result{Values: map[string]string{

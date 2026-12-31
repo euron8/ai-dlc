@@ -86,10 +86,7 @@ func joinTold(line string) string {
 			break
 		}
 	}
-	if plain := strings.ReplaceAll(rest, "\t", " "); base.ShownName(plain) == plain {
-		return line
-	}
-	return word + base.ShownName(rest)
+	return word + base.ShownLine(rest)
 }
 
 // joinOddPart is the refusal of a part whose name no line can hold.

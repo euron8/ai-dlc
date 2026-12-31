@@ -111,7 +111,7 @@ func heldDecide(in heldInput) heldAccount {
 
 	for _, it := range in.Snap.Items {
 		if !it.OK || !it.Bulleted {
-			add("MALFORMED-HOLD %s", it.Text)
+			add("MALFORMED-HOLD %s", base.ShownLine(it.Text))
 		}
 	}
 
@@ -129,7 +129,7 @@ func heldDecide(in heldInput) heldAccount {
 		}
 		k := heldResolve(in.Stories, it.Hold.ID)
 		if k < 0 {
-			add("MALFORMED-HOLD %s", it.Text)
+			add("MALFORMED-HOLD %s", base.ShownLine(it.Text))
 			continue
 		}
 		s := in.Stories[k]

@@ -500,17 +500,18 @@ func closeDebtText(rep closeDebtReport, path string) string {
 		say("OPEN (%d) — declared by a row, closed by none:", len(rep.Open))
 	}
 	for _, d := range rep.Open {
+		// The id is raw: a later row names it in closes_owed as it stands here.
 		say("  %s  [%s]", d.ID, closeDebtName(d.Entry))
-		say("      what: %s", d.What)
+		say("      what: %s", base.ShownLine(d.What))
 		if d.ClosesWhen != "" {
 			by := "a prose condition nothing evaluates; re-read it by hand"
 			if closeDebtNamesOwn(d.ID, d.ClosesWhen) {
 				by = "the register join, when a later row names this id in closes_owed"
 			}
-			say("      closes when: %s", d.ClosesWhen)
+			say("      closes when: %s", base.ShownLine(d.ClosesWhen))
 			say("      closes by: %s", by)
 		}
-		say("      opened: %s", d.Opened)
+		say("      opened: %s", base.ShownLine(d.Opened))
 	}
 	say("")
 	if len(rep.Undeclared) == 0 {
@@ -518,7 +519,7 @@ func closeDebtText(rep closeDebtReport, path string) string {
 	} else {
 		say("UNDECLARED (%d) — reason prose reads like an obligation, entry declares no `owed`:", len(rep.Undeclared))
 		for _, u := range rep.Undeclared {
-			say("  %-44s %-16s cues: %s", closeDebtCut(closeDebtName(u.Entry), 44), u.Verdict, strings.Join(u.Cues, ","))
+			say("  %-44s %-16s cues: %s", closeDebtCut(closeDebtName(u.Entry), 44), base.ShownLine(u.Verdict), strings.Join(u.Cues, ","))
 		}
 		say("\n  These are the migration backlog: re-record each with an `owed` object so it can be")
 		say("  enumerated and closed. A prose obligation is invisible to every reader but a grep.")
@@ -527,7 +528,7 @@ func closeDebtText(rep closeDebtReport, path string) string {
 	if len(rep.Withdrawals) > 0 {
 		say("WITHDRAWALS THAT RESOLVE TO NOTHING (%d) — honoured by no arm; the named row is still read:", len(rep.Withdrawals))
 		for _, x := range rep.Withdrawals {
-			say("  %-44s %s  withdraws %s — %s", closeDebtCut(closeDebtName(x.Entry), 44), x.UTC, x.Names, x.Why)
+			say("  %-44s %s  withdraws %s — %s", closeDebtCut(closeDebtName(x.Entry), 44), base.ShownLine(x.UTC), base.ShownLine(x.Names), x.Why)
 		}
 		say("\n  `withdraws` names the `recorded_utc` of an EARLIER record on the SAME entry. Append a")
 		say("  corrected row; the register is append-only, so the bad value cannot be edited away.\n")
@@ -538,7 +539,7 @@ func closeDebtText(rep closeDebtReport, path string) string {
 	}
 	say("CONTRADICTS-CORE WITHOUT AN `owed` (%d) — a ruling nothing will surface again:", len(rep.Unowed))
 	for _, r := range rep.Unowed {
-		say("  %-16s %s", r.Clause, base.ShownName(r.Entry))
+		say("  %-16s %s", base.ShownLine(r.Clause), base.ShownName(r.Entry))
 	}
 	say("%s", closeDebtRulingNote)
 	return b.String()

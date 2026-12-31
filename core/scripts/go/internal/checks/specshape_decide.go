@@ -312,9 +312,9 @@ func SpecShapeLint(path, text string) SpecShapeReport {
 			}
 			switch SpecShapeBulletHolds(specShapeStrip(t)) {
 			case anchorNo:
-				find(s.line, "S2", b.id, "success bullet is not '(THE|WHILE|WHEN|WHERE|IF) ... SHALL': "+s.text)
+				find(s.line, "S2", b.id, "success bullet is not '(THE|WHILE|WHEN|WHERE|IF) ... SHALL': "+base.ShownLine(s.text))
 			case anchorDoubt:
-				find(s.line, "S2", b.id, "success bullet has a character outside ASCII directly beside its opening word or SHALL, which leaves open whether the word stands alone; put a space there: "+s.text)
+				find(s.line, "S2", b.id, "success bullet has a character outside ASCII directly beside its opening word or SHALL, which leaves open whether the word stands alone; put a space there: "+base.ShownLine(s.text))
 			}
 		}
 	}
@@ -389,7 +389,7 @@ func SpecShapeLint(path, text string) SpecShapeReport {
 			case known && first != u.line:
 				if p := [2]int{u.line, first}; !pairs[p] {
 					pairs[p] = true
-					rep.Warns = append(rep.Warns, fmt.Sprintf("%s:%d S5 %s WARN sentence also at line %d: %s", path, u.line, capAt(u.line), first, key))
+					rep.Warns = append(rep.Warns, fmt.Sprintf("%s:%d S5 %s WARN sentence also at line %d: %s", path, u.line, capAt(u.line), first, base.ShownLine(key)))
 				}
 			case !known:
 				sentAt[key] = u.line

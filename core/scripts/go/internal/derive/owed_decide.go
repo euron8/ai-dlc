@@ -96,7 +96,7 @@ func unmeasuredEmpty(rel string) string {
 }
 
 func infoLine(scope string, r record.OwedRow) string {
-	tail := fmt.Sprintf(" ($ %s; %s; %s)", r.Command, r.Range, r.Log)
+	tail := fmt.Sprintf(" ($ %s; %s; %s)", base.ShownLine(r.Command), base.ShownLine(r.Range), base.ShownLine(r.Log))
 	if scope == ScopeHistory {
 		return "INFO\thistory\t" + base.ShownName(r.Key) + " is in a history file (an archive, or an ai-dlc rotation output): unrepaired debt that is no longer enforced, NOT closed" + tail
 	}
@@ -104,7 +104,7 @@ func infoLine(scope string, r record.OwedRow) string {
 }
 
 func openLine(key, reason, command, rng, log string) string {
-	return strings.Join([]string{"OPEN", base.ShownName(key), reason, "$ " + command, rng, log}, "\t")
+	return strings.Join([]string{"OPEN", base.ShownName(key), reason, "$ " + base.ShownLine(command), base.ShownLine(rng), base.ShownLine(log)}, "\t")
 }
 
 // summaryLine is the one count line of a summary.

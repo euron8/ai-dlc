@@ -97,7 +97,7 @@ func TestJoinLaneFilesRound(t *testing.T) {
 	} {
 		in := joinLaneTestRound([]string{"a"}, []string{"b"})
 		in.Escalations = []joinLaneEscalation{{"1.md F-1", k.tokens}}
-		in.Escalated = []string{"1.md F-1"}
+		in.Escalated = []joinEntryName{{"1.md", "F-1"}}
 		in.OnDisk = map[string]bool{}
 		for _, d := range k.disk {
 			in.OnDisk[d] = true
@@ -107,7 +107,7 @@ func TestJoinLaneFilesRound(t *testing.T) {
 
 	// An open escalation whose entry was not read goes to the fan-in; one read and not open is no item.
 	in = joinLaneTestRound([]string{"a"})
-	in.Escalated = []string{"9.md lost"}
+	in.Escalated = []joinEntryName{{"9.md", "lost"}}
 	in.Escalations = []joinLaneEscalation{{"1.md closed", []string{a}}}
 	joinLaneTestWant(t, "an unread entry", joinLaneReport(in), slices.Concat(head, []string{one, "FANIN: ESCALATED: 9.md lost (lanes out)"}, tail("1", "1"))...)
 

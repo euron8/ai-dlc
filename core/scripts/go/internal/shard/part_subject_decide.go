@@ -113,7 +113,7 @@ func partSubjRowsOf(f record.PartSubjectFile, data []byte, m PartDocMap) (rows [
 func partSubjNumber(rows []record.PartSubjectRow) (serial string) {
 	if len(rows) == 1 {
 		r := rows[0]
-		return fmt.Sprintf("the subject maps to one part (%s %s, lines %d-%d)", r.Stem, r.Heading, r.First, r.Last)
+		return fmt.Sprintf("the subject maps to one part (%s %s, lines %d-%d)", r.Stem, base.ShownLine(r.Heading), r.First, r.Last)
 	}
 	for i := range rows {
 		rows[i].Ordinal = partDocOrdinal(i+1, len(rows))

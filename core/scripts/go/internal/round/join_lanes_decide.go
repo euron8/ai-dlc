@@ -32,7 +32,7 @@ type joinLanePart struct {
 
 // joinLaneEscalation is one escalated entry and the files its edit lines name. No token: it names none.
 type joinLaneEscalation struct {
-	Entry  string // `<part> <heading>`, as after `ESCALATED: `
+	Entry  string // `<part> <heading>`, as read
 	Tokens []string
 }
 
@@ -97,8 +97,8 @@ type joinLaneIn struct {
 	Nodes       []joinLaneNode
 	Parts       []joinLanePart
 	Escalations []joinLaneEscalation
-	// Escalated is every open escalation, in order: the text after `ESCALATED: ` of each line.
-	Escalated []string
+	// Escalated is every open escalation, in order.
+	Escalated []joinEntryName
 	// OnDisk holds the tokens of joinLaneDiskAsk that are files (files).
 	OnDisk map[string]bool
 	// Routed: the round has a route file, and Route is its rows.
@@ -431,11 +431,11 @@ func joinLaneReport(in joinLaneIn) (out joinLaneOut) {
 		}
 	}
 	for _, e := range in.Escalated {
-		files := named[e]
+		files := named[e.raw()]
 		if len(files) == 0 {
 			files = []string{""}
 		}
-		give("ESCALATED: "+e, files)
+		give("ESCALATED: "+e.shown(), files)
 	}
 	for _, r := range in.Route {
 		files := r.FileList()
@@ -490,7 +490,7 @@ func joinLaneUnedited(g *joinLaneGraph, in joinLaneIn, named map[string][]string
 		return false
 	}
 	for _, e := range in.Escalated {
-		files := named[e]
+		files := named[e.raw()]
 		ok := len(files) > 0
 		var add, roots []string
 		ofParts := map[string]bool{}
