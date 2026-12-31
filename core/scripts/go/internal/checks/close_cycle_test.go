@@ -651,7 +651,10 @@ func TestCloseCycleCommitsNames(t *testing.T) {
 	x.want(1, "no-commits", "'nosuch' names no commit", "nosuch")
 	open := x.w
 	x.w = errorsGit(errorsGit(open, "log --format"), "rev-list")
-	x.want(2, "", "could not count the commits")
+	// Both counts fail, and the two reasons stand on one line.
+	if r := x.want(2, "", "could not count the commits"); strings.Count(string(r.PrintedErr), "\n") != 1 {
+		t.Errorf("two failed counts: %q", r.PrintedErr)
+	}
 	x.w = errorsGit(x.w, "rev-parse --verify")
 	x.want(2, "", "could not count the commits", "nosuch")
 	if n, err := closeCycleCount(x.w, "nosuch"); err == nil {

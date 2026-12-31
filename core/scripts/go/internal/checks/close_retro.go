@@ -29,7 +29,7 @@ func CloseRetroEvidence(w base.World, args []string) base.Result {
 	}
 	branch, sprint := args[0], args[1]
 	if !closeRetroSprintOK(sprint) {
-		fmt.Fprintf(w.Stderr, "%s: the sprint must be a positive whole number (got: %s)\n", CloseRetroEvidenceVerb, sprint)
+		fmt.Fprintf(w.Stderr, "%s: the sprint must be a positive whole number (got: %s)\n", CloseRetroEvidenceVerb, base.ShownName(sprint))
 		return base.Usage(w, CloseRetroEvidenceVerb)
 	}
 	if _, err := base.OwnGitDir(w, w.Root); err != nil {
@@ -70,7 +70,7 @@ func CloseRetroEvidence(w base.World, args []string) base.Result {
 	f.MergeBase = strings.TrimSuffix(mb, "\n")
 	listing, ok, why := g.run("ls-tree", ref, "--", f.Path)
 	if !ok {
-		return base.Refuse(w, "%s: git cannot list %s: %s", CloseRetroEvidenceVerb, ref, why)
+		return base.Refuse(w, "%s: git cannot list %s: %s", CloseRetroEvidenceVerb, base.ShownName(ref), why)
 	}
 	f.BranchBlob = closeRetroEntry(listing, f.Path)
 	if f.CiteSha != "" {

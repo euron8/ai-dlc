@@ -75,7 +75,7 @@ cross agent (`_gate-procedures.md`, "Adversarial review dispatch"); files mode p
   (below), reporting interactions only. Every finding or edit names the parts
   it cites; a per-part agent reports only findings citing its own part
   alone, a cross-part agent only findings citing two or more. A review
-  the program answers `SERIAL` is `shard: 1/1 <story-index>`, never
+  the program answers `SERIAL` is `shard: 1/1 <story file name>`, never
   `shard: none (…)`. Stories elicitation dispatches the same ONE
   cross-story agent briefed with every ordinal, writing `cross.md`
   (`_gate-procedures.md`, validation-cycle item 2).
@@ -405,7 +405,9 @@ review over `scripts/ai-dlc/go/ai-dlc part diff map` included)
 or `shard: none (<exception 1-4>)`. A
 sections-axis part key is the part's heading from the map, as in
 `shard: 2/5 ## Functional Requirements`; a document the map reports
-SERIAL is `shard: none (serial-document)`. Only the first parenthesised
+SERIAL is `shard: none (serial-document)`. An unsharded party round's seat closes under
+`1/1 <story file name>` on the files axis and `none (serial-document)` on the document and subject
+axes. Only the first parenthesised
 group is read, so commentary goes after the closing parenthesis, never inside
 it. A `none` naming anything other than (1)-(4) on a shardable role is refused
 at dispatch; on any other role it is recorded as an invalid exception, which

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"unicode/utf8"
+
+	"ai-dlc/internal/base"
 )
 
 // GateRunRow is one row of a gate as its first half left it.
@@ -112,12 +114,12 @@ func GateRunParse(data []byte) (GateRun, error) {
 	// The two keys a record may lack.
 	if raw, ok := known.Fields["story"]; ok {
 		if err := json.Unmarshal(raw, &r.Story); err != nil || r.Story == "" {
-			return GateRun{}, fmt.Errorf("story holds %s, which is no story index", raw)
+			return GateRun{}, fmt.Errorf("story holds %s, which is no story index", base.ShownName(string(raw)))
 		}
 	}
 	if raw, ok := known.Fields["repaired"]; ok {
 		if err := json.Unmarshal(raw, &r.Repaired); err != nil || string(raw) == "null" || slices.Contains(r.Repaired, "") {
-			return GateRun{}, fmt.Errorf("repaired holds %s, which is no list of checks", raw)
+			return GateRun{}, fmt.Errorf("repaired holds %s, which is no list of checks", base.ShownName(string(raw)))
 		}
 	}
 	for _, e := range ext {

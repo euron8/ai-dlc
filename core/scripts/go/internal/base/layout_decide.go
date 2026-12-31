@@ -17,6 +17,9 @@ var installedTop = map[string]string{
 	"ci-templates":   ".github/workflows/",
 }
 
+// ArchiveDir is the directory under a project's root that install.sh and an update copy replaced files into.
+const ArchiveDir = "docs/pre-ai-dlc"
+
 // MapToInstalled turns a path from the distribution's root into the path the same file has in a project
 // with AI/DLC installed. A path not under core/ is unchanged. ok is false for a bare core, core/ and a top
 // under core/ that install does not place: no path is ever guessed.

@@ -230,7 +230,7 @@ func (r *heldRun) judge(path string) error {
 			return err
 		}
 		if !there {
-			r.finding("MISSING-HOLD %s %s", m.Edge.Key, m.Edge.Pred)
+			r.finding("MISSING-HOLD %s %s", base.ShownName(m.Edge.Key), base.ShownName(m.Edge.Pred))
 			r.print("  run: %s", strings.Replace(record.HeldEdgeCommand(m.Edge, now), record.SnapshotUpdateVerb, record.SnapshotUpdateVerb+on, 1))
 		}
 	}

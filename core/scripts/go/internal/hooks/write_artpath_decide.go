@@ -174,8 +174,14 @@ func writeArtpathKey(p string) string {
 	return strconv.FormatUint(uint64(crc), 10) + "-" + strconv.Itoa(size)
 }
 
-// writeArtpathQuote is one word for a shell, in single quotes.
-func writeArtpathQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+// writeArtpathQuote is one word for a shell, in single quotes; a word that would not print on one line is written
+// in the dollar-quoted form.
+func writeArtpathQuote(s string) string {
+	if base.ShownName(s) != s {
+		return base.ShellControlWord(s)
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
 
 // writeArtpathLine reports one misnamed file: where it is, where it belongs, and the command that moves it when it can be
 // moved there. The command looks at the disk when it is run: it moves nothing and fails where anything is at the place,

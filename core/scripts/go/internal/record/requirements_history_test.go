@@ -2,6 +2,7 @@ package record
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -103,7 +104,6 @@ func TestRequirementsHistoryBlockText(t *testing.T) {
 		{"a CR and bytes that are no text", entry("a\r\n\xff\n## y\nz"), 9, 9, 1, 11},
 		{"behind a whole entry", entry("one") + short, 14, 14, 9, 18},
 		{"taken in, above a typed heading", cutOff + short, 12, 12, 7, 12},
-		{"taken in, below a typed heading", cutOff + short, 14, 14, 13, 16},
 		{"the text of the one cut off", cutOff + short, 6, 6, 1, 6},
 		{"a heading with no date among the fields", strings.Replace(short, "- Bytes: ", "## x\n- Bytes: ", 1), 9, 9, 2, 11},
 	} {
@@ -112,5 +112,49 @@ func TestRequirementsHistoryBlockText(t *testing.T) {
 		if want := h.Lines()[c.first-1 : c.last]; !ok || strings.Join(got, "\n") != strings.Join(want, "\n") {
 			t.Errorf("%s: Block(%d, %d) = %q %v, want lines %d to %d", c.name, c.from, c.to, got, ok, c.first, c.last)
 		}
+	}
+}
+
+// Behind a fence in the text of a damaged entry, a `## ` line with no date heads no record; the sound entry behind
+// the damaged one is read.
+func TestRequirementsHistoryBlockStray(t *testing.T) {
+	entry := func(body string) string {
+		return DecHistFormat(DecHistEntry{Heading: "2030-01-01 -- AskUserQuestion", Body: body})
+	}
+	damaged := decHistCut(t, entry("x\n```\n## pasted\n- SHA256: z\nafter"), "after")
+	h := RequirementsHistoryOf(damaged + entry("keep it") + "## later\nalso fine\n")
+	line := func(l string) int { return slices.Index(h.Lines(), l) + 1 }
+	for _, l := range []string{"## pasted", "- SHA256: z"} {
+		n := line(l)
+		if got, ok := h.Block(n, n); ok || !h.UnderStray(n, n) {
+			t.Errorf("%q: Block = %q %v, UnderStray %v", l, got, ok, h.UnderStray(n, n))
+		}
+		if h.UnderStray(n, n-1) {
+			t.Errorf("%q: a range that ends above its start is under a stray heading", l)
+		}
+	}
+	n := line("keep it")
+	got, ok := h.Block(n, n)
+	if !ok || h.UnderStray(n, n) || !slices.Contains(got, "keep it") || !strings.HasPrefix(got[0], "## 2030-01-01") {
+		t.Errorf("the sound entry: Block = %q %v", got, ok)
+	}
+	// Behind the sound entry no damaged entry's text runs: an undated heading there heads its block.
+	n = line("also fine")
+	got, ok = h.Block(n, n)
+	if !ok || h.UnderStray(n, n) || !slices.Equal(got, []string{"## later", "also fine"}) {
+		t.Errorf("behind the sound entry: Block = %q %v", got, ok)
+	}
+}
+
+// The entry is the old pause hook's shape, changed by hand: the "## x" line above the count is one that hook, which
+// kept the first word of a line, could not write. It heads no block.
+func TestRequirementsHistoryBlockOldPauseHookFenceAboveTheCount(t *testing.T) {
+	old := DecHistFormat(DecHistEntry{Heading: "2030-01-02T03:04:05Z -- /a-command\n```text\n## x\nfoo\n```", Before: []string{"- Session: s"},
+		Body: "see this\n```text\nfoo bar\n```"})
+	h := RequirementsHistoryOf(old)
+	n := slices.Index(h.Lines(), "foo bar") + 1
+	got, ok := h.Block(n, n)
+	if !ok || strings.Join(got, "\n") != strings.Join(h.Lines(), "\n") {
+		t.Errorf("Block(%d, %d) = %q %v, want the whole entry", n, n, got, ok)
 	}
 }

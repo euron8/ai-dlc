@@ -279,7 +279,7 @@ escalated as a Rule 12 HARD_BLOCK before the gate, not carried as a note.
 Run the validation cycle (`_gate-procedures.md`, "Validation cycle") on the
 product brief — its passes use the **Adversarial review dispatch** and
 **Adversarial repair dispatch** sub-routines. Parameters:
-- **party-mode seats / subject:** PM, Architect, UX, CIS — walk every element of
+- **party-mode seats / subject:** PM, Architect, UX, CIS (seat word `discovery`) — walk every element of
   the brief.
 - **source-fidelity check:** where features originate from carry-over items or
   user instructions with specific details, verify those details are preserved and

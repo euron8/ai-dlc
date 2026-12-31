@@ -40,21 +40,21 @@ func CloseCycleCommits(w base.World, args []string) base.Result {
 	trunk := closeTrunk(w)
 	o := closeGit(w, w.Root, "log", "--format=%H %s", "--end-of-options", trunk+".."+branch, "--")
 	if o.Err != nil {
-		return closeCycleGitBroken(w, "list the commits of "+trunk+".."+branch, o)
+		return closeCycleGitBroken(w, "list the commits of "+base.ShownName(trunk)+".."+base.ShownName(branch), o)
 	}
 	rng, text := closeCycleReadRange(o.Stdout)
 	if !text {
-		return base.Refuse(w, "%s: the commit subjects of %s..%s are not UTF-8 text", CloseCycleCommitsVerb, trunk, branch)
+		return base.Refuse(w, "%s: the commit subjects of %s..%s are not UTF-8 text", CloseCycleCommitsVerb, base.ShownName(trunk), base.ShownName(branch))
 	}
 	if o.Exit != 0 || len(rng.Commits) == 0 || closeCycleNoName(trunk) {
 		total, err := closeCycleCount(w, branch)
 		ofTrunk, errTrunk := closeCycleCount(w, trunk)
 		if err != nil || errTrunk != nil {
-			return base.Refuse(w, "%s: git could not count the commits of %s and %s: %v", CloseCycleCommitsVerb, branch, trunk, errors.Join(err, errTrunk))
+			return base.Refuse(w, "%s: git could not count the commits of %s and %s: %s", CloseCycleCommitsVerb, base.ShownName(branch), base.ShownName(trunk), base.ShownName(errors.Join(err, errTrunk).Error()))
 		}
 		noTrunk := closeCycleNoName(trunk) || ofTrunk == ""
 		if o.Exit != 0 && total != "" && !noTrunk {
-			return closeCycleGitBroken(w, "list the commits of "+trunk+".."+branch, o)
+			return closeCycleGitBroken(w, "list the commits of "+base.ShownName(trunk)+".."+base.ShownName(branch), o)
 		}
 		return closeCycleEnd(w, closeCycleEmptyRange(branch, trunk, total, noTrunk))
 	}

@@ -130,7 +130,7 @@ func Spawn(w base.World, args []string) base.Result {
 	for _, v := range r.Violations {
 		res.Findings = append(res.Findings, base.Finding{Rule: "spawn-" + v.Class, Path: opts.Ledger, Line: in.Rows[v.Row].Line, Text: v.Text})
 		if in.Entries != nil {
-			fmt.Fprintf(w.Stdout, "VIOLATION\t%s\t%s\t%s\n", v.Key, v.Class, v.Header)
+			fmt.Fprintf(w.Stdout, "VIOLATION\t%s\t%s\t%s\n", base.ShownName(v.Key), v.Class, v.Header)
 		}
 	}
 	switch outcome {
@@ -280,7 +280,7 @@ func (r *spawnReport) values(seats []string, p spawnPasses) map[string]string {
 	}
 	var rows []string
 	for _, x := range r.Violations {
-		rows = append(rows, x.Key+"\t"+x.Class+"\t"+x.Header)
+		rows = append(rows, base.ShownName(x.Key)+"\t"+x.Class+"\t"+x.Header)
 	}
 	v["violation-rows"] = strings.Join(rows, "\n")
 	return v

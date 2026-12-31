@@ -5,6 +5,7 @@ planning	25	steering audit		--transcript {TRANSCRIPT} --count	empty
 planning	26				
 planning	H2	check attestation verify		--sprint {SPRINT}	
 planning	17	provenance strays			
+planning	20a	round seats-owed		--sprint {SPRINT} --step {STEP}	no-party-round,lightweight,fast-track,round-pre-adoption
 planning	23	check draft-stamps			
 planning	24	round converge		--series {SERIES} --transcript {TRANSCRIPT} --transcript-dir {TRANSCRIPT_DIR}	
 planning	28	check spec-adoption verdict		{SPRINT}	pre-adoption
@@ -23,6 +24,7 @@ story	26
 story	H2	check attestation verify		--sprint {SPRINT}	
 story	3b	check locked-anchor		{STORY}	no-stories
 story	17	provenance strays			
+story	20a	round seats-owed		--sprint {SPRINT} --step {STEP}	no-party-round,lightweight,fast-track,round-pre-adoption
 story	24	round converge		--series {SERIES} --transcript {TRANSCRIPT} --transcript-dir {TRANSCRIPT_DIR}	
 story	30	check spec-join		--spec {OUT}/specs/s{SPRINT}/* --prd {OUT}/planning-artifacts/prd.md {STORIES:--story} --spine {OUT}/planning-artifacts/s{SPRINT}/architecture-spine/ARCHITECTURE-SPINE.md --spine-lint {OUT}/planning-artifacts/s{SPRINT}/architecture-spine-lint.json --locked-requirements {OUT}/planning-artifacts/s{SPRINT}/locked-requirements.md	no-stories,pre-adoption
 story	31	check ac-falsifiability		{STORIES}	no-stories,pre-adoption
@@ -33,6 +35,8 @@ sprint-review	25	steering audit		--transcript {TRANSCRIPT} --count	empty
 sprint-review	26				
 sprint-review	H2	check attestation verify		--sprint {SPRINT}	
 sprint-review	18	check audit-entries		{OUT}/audit-anchors.md	
+sprint-review	20a	round seats-owed		--sprint {SPRINT} --step {STEP}	no-party-round,lightweight,fast-track,round-pre-adoption
+sprint-review	17	provenance strays			
 retro	2a	check escalation-resolution		sprint {SPRINT} --escalations {PENDING} --dir {TRANSCRIPT_DIR}	empty
 retro	2c	check escalation-status		{PENDING}	empty
 retro	2t	check suppressions		--escalations {PENDING}	empty

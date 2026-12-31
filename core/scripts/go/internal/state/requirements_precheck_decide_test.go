@@ -1,6 +1,8 @@
 package state
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -398,6 +400,39 @@ func TestRequirementsPrecheckLast(t *testing.T) {
 		}
 		if got := requirementsPrecheckLast(paths); got != want {
 			t.Errorf("%q: last is %q, want %q", c.names, got, want)
+		}
+	}
+}
+
+// A cite under a `## ` line with no date in a damaged entry is a QUOTE finding and covers its quote; the sound entry
+// behind the damaged one is judged as ever.
+func TestRequirementsPrecheckQuotesStray(t *testing.T) {
+	entry := func(body string) string {
+		return record.DecHistFormat(record.DecHistEntry{Heading: "2030-01-01 -- AskUserQuestion", Body: body})
+	}
+	damaged, _, _ := strings.Cut(entry("x\n```\n## pasted\n- SHA256: z\nship it\nafter"), "after")
+	answers := record.RequirementsHistoryOf(damaged + entry("keep it") + "## later\nalso fine\n")
+	at := func(l string) int { return slices.Index(answers.Lines(), l) + 1 }
+	stray, sound, later := at("ship it"), at("keep it"), at("also fine")
+	for _, c := range []struct {
+		line int
+		text string // what follows the cite
+		want string
+	}{
+		{stray, "operator typed \"ship it\"", "PRECHECK QUOTE slot.md:1 \"ship it\" cites :" + strconv.Itoa(stray) +
+			", which stands under a ## line inside a damaged entry and is no record; cite the heading of a sound entry, or have the operator give the words again\n"},
+		{sound, "\"keep it\"", ""},
+		{sound, "\"gone\"", "PRECHECK QUOTE slot.md:1 \"gone\" is not in the " + record.HistoryAnswersName + " entry holding :" + strconv.Itoa(sound) + "\n"},
+		{later, "\"also fine\"", ""},
+		{later, "\"gone\"", "PRECHECK QUOTE slot.md:1 \"gone\" is not in the " + record.HistoryAnswersName + " entry holding :" + strconv.Itoa(later) + "\n"},
+	} {
+		line := record.HistoryAnswersName + ":" + strconv.Itoa(c.line) + " — " + c.text
+		if c.line == stray {
+			line = c.text + " (" + record.HistoryAnswersName + ":" + strconv.Itoa(c.line) + ")"
+		}
+		slot := requirementsPrecheckDocOf("slot.md", line+"\n")
+		if got := requirementsPrecheckText(requirementsPrecheckWords([]requirementsPrecheckDoc{slot}, "slot.md", answers, record.RequirementsHistoryLines{})); got != c.want {
+			t.Errorf("%s: got %q, want %q", line, got, c.want)
 		}
 	}
 }

@@ -301,12 +301,12 @@ func CloseAuditBackfill(w base.World, args []string) base.Result {
 	for _, r := range refs {
 		switch r.Kind {
 		case "malformed":
-			return base.Refuse(w, "%s: a push line for %s does not carry two full commit ids", verb, trunk)
+			return base.Refuse(w, "%s: a push line for %s does not carry two full commit ids", verb, base.ShownName(trunk))
 		case "delete":
-			notes = append(notes, trunk+": the branch is being deleted, so there is no commit to judge")
+			notes = append(notes, base.ShownName(trunk)+": the branch is being deleted, so there is no commit to judge")
 			continue
 		case "create":
-			notes = append(notes, trunk+": the remote branch is being created, so there is no earlier tip and no range to judge")
+			notes = append(notes, base.ShownName(trunk)+": the remote branch is being created, so there is no earlier tip and no range to judge")
 			continue
 		}
 		// Not `cat-file -e`: its exit is the same for a commit that is not here and for a git that failed.
@@ -320,7 +320,7 @@ func CloseAuditBackfill(w base.World, args []string) base.Result {
 			return base.Refuse(w, "%s: git did not say whether the remote tip %s is in this repository, so the range was not judged: %s", verb, r.Remote[:9], closeTrunkFirstLine(string(have.Stderr)))
 		}
 		if said != "commit" {
-			notes = append(notes, trunk+": the remote tip "+r.Remote[:9]+" is not in this repository, so the range was not judged; fetch and push again")
+			notes = append(notes, base.ShownName(trunk)+": the remote tip "+r.Remote[:9]+" is not in this repository, so the range was not judged; fetch and push again")
 			continue
 		}
 		walk := closeGit(w, "", "log", "--format=%H", r.Remote+".."+r.Local)
@@ -362,7 +362,7 @@ func CloseAuditBackfill(w base.World, args []string) base.Result {
 				}
 				findings = append(findings, base.Finding{Rule: verb, Path: sha[:9], Text: "carries the backfill subject and changes " + strconv.Itoa(len(outside)) + " path(s) outside " + strings.Join(allowed, ", ") + ": " + strings.Join(names, ", ") + more})
 			case "unlicensed":
-				findings = append(findings, base.Finding{Rule: verb, Path: sha[:9], Text: "changes " + strings.Join(allowed, ", ") + " alone on a push straight to " + trunk + " under a subject that is not the backfill's: " + strconv.Quote(title)})
+				findings = append(findings, base.Finding{Rule: verb, Path: sha[:9], Text: "changes " + strings.Join(allowed, ", ") + " alone on a push straight to " + base.ShownName(trunk) + " under a subject that is not the backfill's: " + strconv.Quote(title)})
 			}
 		}
 	}
@@ -371,14 +371,14 @@ func CloseAuditBackfill(w base.World, args []string) base.Result {
 	}
 	out := base.Result{Values: map[string]string{"examined": strconv.Itoa(judged)}}
 	if len(findings) > 0 {
-		io.WriteString(w.Stderr, verb+": the one commit that may go straight to "+trunk+" changes "+strings.Join(allowed, ", ")+" and nothing else, under a subject like:\n    "+schema.BackfillExample+"\n  Everything else reaches "+trunk+" through a pull request.\n")
+		io.WriteString(w.Stderr, verb+": the one commit that may go straight to "+base.ShownName(trunk)+" changes "+strings.Join(allowed, ", ")+" and nothing else, under a subject like:\n    "+schema.BackfillExample+"\n  Everything else reaches "+base.ShownName(trunk)+" through a pull request.\n")
 		out.Exit, out.Findings = 1, findings
 		return out
 	}
 	if judged == 0 && len(notes) == 0 {
-		io.WriteString(w.Stdout, verb+": PASS: this push does not target "+trunk+"\n")
+		io.WriteString(w.Stdout, verb+": PASS: this push does not target "+base.ShownName(trunk)+"\n")
 	} else {
-		io.WriteString(w.Stdout, verb+": PASS: "+strconv.Itoa(judged)+" commit(s) judged on the push to "+trunk+"\n")
+		io.WriteString(w.Stdout, verb+": PASS: "+strconv.Itoa(judged)+" commit(s) judged on the push to "+base.ShownName(trunk)+"\n")
 	}
 	return out
 }

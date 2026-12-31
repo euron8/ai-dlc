@@ -44,4 +44,5 @@ var ruleFuncs = map[string]ruleFunc{
 	ruleBudget:              checks.ArtifactBudget,
 	ruleLogEvidence:         func(w base.World, args []string) base.Result { return checks.ArtifactBudgetEvidence(w, args[0]) },
 	ruleRetroGate:           state.RetroGate,
+	ruleSeatsOwed:           round.SeatsOwed,
 }

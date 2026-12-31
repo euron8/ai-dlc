@@ -308,7 +308,7 @@ func (a *closeCycleAnswer) nothing(cause string) closeCycleAnswer {
 // closeCycleNoLog is the answer when the log is not there.
 func closeCycleNoLog(logPath string) closeCycleAnswer {
 	return closeCycleAnswer{
-		Err:      []string{"ERROR: validation log file missing: " + logPath},
+		Err:      []string{"ERROR: validation log file missing: " + base.ShownName(logPath)},
 		Findings: []base.Finding{{Rule: closeCycleRule, Path: logPath, Line: 1, Text: "the validation cycle log is missing"}},
 		Exit:     1,
 	}
@@ -320,20 +320,20 @@ func closeCycleEmptyRange(branch, trunk, total string, noTrunk bool) closeCycleA
 	var a closeCycleAnswer
 	switch {
 	case total == "":
-		a.say("NOTHING MEASURED: '%s' names no commit in this repository, so no cycle commit could be counted for any artifact.", branch)
+		a.say("NOTHING MEASURED: '%s' names no commit in this repository, so no cycle commit could be counted for any artifact.", base.ShownName(branch))
 	case noTrunk:
-		a.say("NOTHING MEASURED: the trunk '%s' names no commit in this repository, so no cycle commit could be counted for any artifact (control: %s itself holds %s commit(s)).", trunk, branch, total)
+		a.say("NOTHING MEASURED: the trunk '%s' names no commit in this repository, so no cycle commit could be counted for any artifact (control: %s itself holds %s commit(s)).", base.ShownName(trunk), base.ShownName(branch), total)
 	default:
-		a.say("NOTHING MEASURED: the range %s..%s holds no commits, so no cycle commit could be counted for any artifact (control: %s itself holds %s commit(s), so the branch resolves and the enumeration ran).", trunk, branch, branch, total)
+		a.say("NOTHING MEASURED: the range %s..%s holds no commits, so no cycle commit could be counted for any artifact (control: %s itself holds %s commit(s), so the branch resolves and the enumeration ran).", base.ShownName(trunk), base.ShownName(branch), base.ShownName(branch), total)
 	}
-	a.say("        Either this branch has not been worked on yet, or '%s' is not this project's trunk -- set AI_DLC_TRUNK.", trunk)
+	a.say("        Either this branch has not been worked on yet, or '%s' is not this project's trunk -- set AI_DLC_TRUNK.", base.ShownName(trunk))
 	return a.nothing(closeCycleNoCommits)
 }
 
 // closeCycleNoSections is the answer when the log has no sprint section at all.
 func closeCycleNoSections(logPath string, lines int) closeCycleAnswer {
 	var a closeCycleAnswer
-	a.say("NOTHING MEASURED: %s exists and carries no '## Sprint N -- <artifact>' section at all, so there is no artifact for this run to count cycles for (control: the file is %d line(s) long, so it was read).", logPath, lines)
+	a.say("NOTHING MEASURED: %s exists and carries no '## Sprint N -- <artifact>' section at all, so there is no artifact for this run to count cycles for (control: the file is %d line(s) long, so it was read).", base.ShownName(logPath), lines)
 	a.say("        A file with no sections and a file with no findings are different facts. Write the sections, or retire the log -- Check 2 SKIPs on its absence.")
 	return a.nothing(closeCycleNoSection)
 }
@@ -449,8 +449,8 @@ func closeCycleJudge(f closeCycleFacts, exists map[string]bool) closeCycleAnswer
 		if span[0] != span[1] {
 			seen = span[0] + "-" + span[1]
 		}
-		a.say("NOTHING MEASURED: no section of %s concerning Sprint %s reached a verdict, so this run counted zero cycles for the sprint under validation and asserted nothing about it.", f.LogPath, f.Sprint.N)
-		a.say("      Control: the log parsed %d section(s) across sprint(s) %s, and the range %s..%s holds %d commit(s), so the parse and the enumeration both ran. Sprint %s is under validation, derived from %s.", len(sections), seen, f.Trunk, f.Branch, len(f.Range.Commits), f.Sprint.N, f.Sprint.From)
+		a.say("NOTHING MEASURED: no section of %s concerning Sprint %s reached a verdict, so this run counted zero cycles for the sprint under validation and asserted nothing about it.", base.ShownName(f.LogPath), f.Sprint.N)
+		a.say("      Control: the log parsed %d section(s) across sprint(s) %s, and the range %s..%s holds %d commit(s), so the parse and the enumeration both ran. Sprint %s is under validation, derived from %s.", len(sections), seen, base.ShownName(f.Trunk), base.ShownName(f.Branch), len(f.Range.Commits), f.Sprint.N, f.Sprint.From)
 		if ofCurrent == 0 {
 			a.say("      That sprint has NO section in the log at all. The newest section is sprint %s; either the writer that appends here has stopped, or this project has moved to the per-artifact-changelog model.", span[1])
 		} else {

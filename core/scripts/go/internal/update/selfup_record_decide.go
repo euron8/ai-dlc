@@ -63,10 +63,10 @@ func selfupVerdict(rows []SelfupRow) string {
 }
 
 // selfupRowLine is a row as it is printed and recorded. A tab or a line end inside a field becomes a blank, so
-// that a row is always three fields on one line.
+// that a row is always three fields on one line; a field that would still not print on one is quoted.
 func selfupRowLine(r SelfupRow) string {
 	flat := strings.NewReplacer("\t", " ", "\n", " ", "\r", " ")
-	return flat.Replace(r.Word) + "\t" + flat.Replace(r.Subject) + "\t" + flat.Replace(r.Text)
+	return base.ShownName(flat.Replace(r.Word)) + "\t" + base.ShownName(flat.Replace(r.Subject)) + "\t" + base.ShownName(flat.Replace(r.Text))
 }
 
 // selfupRecordText renders a record. A path no line can hold is an error: the record would name another file.

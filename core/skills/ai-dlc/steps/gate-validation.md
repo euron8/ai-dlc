@@ -60,10 +60,10 @@ planning gate that edits `scripts/*.sh`.
 | Gate type      | Required checks                                                 |
 |----------------|-----------------------------------------------------------------|
 | universal      | 1, 2, 2a, 2c, 2t, 3, 4, 7, 12, 13, 14, 15, 16, 25, 26, H1, H2, failure |
-| planning       | 1c, 17, 20, 23, 24, 27, 28, 29, 29a, 32, 33, 34, 35, 36, 37        |
-| story          | 3a, 3b, 5, 17, 24, 30, 31                                       |
+| planning       | 1c, 17, 20, 20a, 23, 24, 27, 28, 29, 29a, 32, 33, 34, 35, 36, 37        |
+| story          | 3a, 3b, 5, 17, 20a, 24, 30, 31                                       |
 | implementation | 5, 5j, 6, 8, 9, 10, 11, 11a, 17, 19, 19m, 22, 22r               |
-| sprint-review  | 18, 20, 21                                                      |
+| sprint-review  | 17, 18, 20, 20a, 21                                                      |
 | retro          | 8, 9, 17, core-layer-immutability                               |
 <!-- GATE_MANIFEST_END -->
 ```
@@ -1554,7 +1554,9 @@ phase. Also runs at EVERY implementation gate 3 for each declared folded
 bug-fix story (the implementation gate arm below): that obligation is keyed
 on the declaration on disk, not on what the gate produces, so an
 implementation gate owes it whether or not the gate itself produced a
-provenance-bearing artifact. A gate matching none of these three runs no arm
+provenance-bearing artifact. The sprint-review gate runs
+`scripts/ai-dlc/go/ai-dlc provenance strays` as its row of this check at every
+intensity. A gate that is none of these four runs no arm
 of this check. A sharded party round's seats are not a block-bearing evaluation:
 the record of a seat is the dispatch guard's spawn-ledger row for its spawn,
 written by the hook, and the seat's `scripts/ai-dlc/go/ai-dlc round mark` line (Rule 20 (v)). This check runs
@@ -1585,7 +1587,8 @@ the values, and a genuine zero is a valid reading.
 gate's primary artifact. An artifact carrying NO block at all is a FINDING by
 default, flag or no flag; `--allow-missing` is the only opt-out and it belongs
 to a caller that has decided this artifact class carries none. A party seat file
-under `_bmad-output/party-mode/s<N>/` is never this check's artifact.
+under `_bmad-output/party-mode/s<N>/` is never this check's artifact; an unsharded round's record
+`<step>-round.md` in that directory is judged by Check 20a.
 
 - **Retro gate:** run `scripts/ai-dlc/go/ai-dlc provenance check
   docs/retro/s<N>/retro.md` AND
@@ -1900,6 +1903,21 @@ unskippable per intensity.
 **Graph→distribution number mapping.** This is graph's Check 21
 (validation-intensity) absorbed as distribution **Check 20**; recorded
 so a future graph reconciliation does not re-flag it as new.
+
+### 20a. Party-round seat files (planning, story and sprint-review gates).
+<!-- CHECK_LOADED: 20a -->
+
+**Check.** The gate runs `scripts/ai-dlc/go/ai-dlc round seats-owed --sprint <N> --step <step file>.md`;
+exit 0 required. It derives every seat file the step's party rounds owe from the step's seats and fails when one
+is absent, unfinished, closed for another step or seat, or, for an unsharded round, closed under another shard word
+or without the round record `<step>-round.md`. A round the declared intensity or the architecture fast track does
+not owe is skipped by name, and so is a round whose seat files were all last changed and committed before this row was
+installed, a partial one too.
+
+On the files axis a sharded round owes every seat at every part that the spawn rows and closing lines of the seat
+files that are there state, the largest number stated, and the sprint's count of story files only where none states one. An unsharded round owes
+each seat's file, all closed under one `1/1 <story file name>`. Story files the records do not name, and named ones
+the sprint does not hold, are printed in a NOTE that moves no answer.
 
 ### 21. Test-strategy deliverable presence (sprint-review gate).
 <!-- CHECK_LOADED: 21 -->

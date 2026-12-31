@@ -123,7 +123,7 @@ func closeTrunkFirstLine(texts ...string) string {
 	for _, t := range texts {
 		for _, l := range record.CloseTextLines(t) {
 			if base.TrimSpaceC(l) != "" {
-				return l
+				return base.ShownName(l)
 			}
 		}
 	}
@@ -255,8 +255,14 @@ func (t closeTrunkTally) summary(classes int, genesis string) string {
 		t.Clean+t.Findings, t.Of, t.Clean, t.Findings, t.unjudged(), classes, at)
 }
 
-// closeTrunkCommitLine is what is printed about one commit.
+// closeTrunkCommitLine is what is printed about one commit. A class, a reason or a file name that would not print
+// on one line is quoted, so the line still opens with its verdict.
 func closeTrunkCommitLine(sha, class, verdict string, whys []string, tree, shellFile string) string {
+	class, shellFile = base.ShownName(class), base.ShownName(shellFile)
+	shown := make([]string, len(whys))
+	for i, why := range whys {
+		shown[i] = base.ShownName(why)
+	}
 	switch verdict {
 	case closeTrunkClean:
 		return fmt.Sprintf("  CLEAN   %s (%s)", sha, class)
@@ -270,7 +276,7 @@ func closeTrunkCommitLine(sha, class, verdict string, whys []string, tree, shell
 		}
 		return fmt.Sprintf("  NOT-JUDGED %s (%s): this program's own lines were not re-run: %s", sha, class, why)
 	}
-	return fmt.Sprintf("  FAIL    %s (%s): %s;", sha, class, strings.Join(whys, "; "))
+	return fmt.Sprintf("  FAIL    %s (%s): %s;", sha, class, strings.Join(shown, "; "))
 }
 
 // closeTrunkIsSha says whether s is one whole commit id.

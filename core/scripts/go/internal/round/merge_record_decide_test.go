@@ -80,6 +80,7 @@ func TestMergeRecordRunQuote(t *testing.T) {
 		"pytest -m 'a and b' tests/x.py::t": {"pytest", "-m", "a and b", "tests/x.py::t"},
 		`a '' 'it'\''s' '$HOME'`:            {"a", "", "it's", "$HOME"},
 		"'x y'":                             {"x\ny"},
+		"'t u'":                             {"t\tu"},
 		"A_z.9/=:,+@-":                      {"A_z.9/=:,+@-"},
 	} {
 		got := mergeRecordRunInvocation(argv)

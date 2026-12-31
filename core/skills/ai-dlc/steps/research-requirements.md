@@ -124,7 +124,7 @@ but does not create new locked WHAT requirements.
 Run the validation cycle (`_gate-procedures.md`, "Validation cycle") on the PRD —
 its passes use the **Adversarial review dispatch** and **Adversarial repair
 dispatch** sub-routines. Parameters:
-- **party-mode seats / subject:** PM, Architect, UX, Dev, TEA — every section of
+- **party-mode seats / subject:** PM, Architect, UX, Dev, TEA (seat word `research-requirements`) — every section of
   the PRD (personas, stories, NFRs, metrics, risks, constraints). The PRD is one document
   (Rule 28, "Split dispatch": seats x sections axis, or serial exception 4 when
   `part map` reports it SERIAL).

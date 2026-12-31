@@ -100,6 +100,9 @@ func (r *joinRound) setup() *base.Result {
 		for i, p := range r.split.Parts {
 			r.split.Parts[i].Section = joinLaneStateSpelling(p.Section, r.rootRel(r.statePhysical), r.stateRel)
 		}
+		if odd := joinSplitOddPath(r.split.Parts); odd != "" {
+			return r.stop("the subject split names %s, a path no line can hold", base.ShownName(odd))
+		}
 		mf := w.Root + "/" + r.split.Manifest
 		if is, res := r.isFile(mf); res != nil {
 			return res
@@ -263,6 +266,19 @@ func (r *joinRound) assembled(err error, what string) *base.Result {
 		return r.stop("%s; no repair record was written", what)
 	}
 	return r.fault("%s; no repair record was written", what)
+}
+
+// joinSplitOddPath is the first path of a subject split that no line can hold, its section copy before its file; ""
+// when every one can.
+func joinSplitOddPath(parts []record.PartSubjectPart) string {
+	for _, p := range parts {
+		for _, path := range []string{p.Section, p.File} {
+			if joinOdd(path) {
+				return path
+			}
+		}
+	}
+	return ""
 }
 
 // finish assembles what the round's mode assembles, writes the record, seals it, and prints and files the plan.

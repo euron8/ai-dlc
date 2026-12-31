@@ -42,14 +42,18 @@ func mergeRecordRunParse(args []string) (a mergeRecordRunArgs, ok bool) {
 	return a, true
 }
 
-// mergeRecordRunBreak is the first argument that would put a line break into the record. A line feed inside the
-// command is none: the invocation is recorded with a blank in its place.
+// mergeRecordRunFlat is an argument of the command as the record takes it: each line feed and tab is a blank.
+var mergeRecordRunFlat = strings.NewReplacer("\n", " ", "\t", " ")
+
+// mergeRecordRunBreak is the first argument that the record cannot take on one line. A line feed or a tab inside the
+// command is none, for the invocation is recorded with a blank in its place; any other character that does not print,
+// a carriage return among them, is one.
 func mergeRecordRunBreak(a mergeRecordRunArgs) (text string, found bool) {
 	if s, broken := mergeRecordBreak(a.target, a.dir, a.frozen); broken {
 		return s, true
 	}
 	for _, s := range a.argv {
-		if strings.Contains(s, "\r") {
+		if flat := mergeRecordRunFlat.Replace(s); base.ShownName(flat) != flat {
 			return s, true
 		}
 	}
@@ -143,7 +147,13 @@ func mergeRecordRunQuote(argv []string) string {
 	return strings.Join(out, " ")
 }
 
-// mergeRecordRunInvocation is the command as the record holds it, on one line.
+// mergeRecordRunInvocation is the command as the record holds it, on one line: a line feed or a tab inside an argument
+// is a blank, put there before the argument is quoted, so a script is one single-quoted word that the run filter
+// reads. argv is not changed, for it is also the command that is run.
 func mergeRecordRunInvocation(argv []string) string {
-	return strings.ReplaceAll(mergeRecordRunQuote(argv), "\n", " ")
+	flat := make([]string, len(argv))
+	for i, a := range argv {
+		flat[i] = mergeRecordRunFlat.Replace(a)
+	}
+	return mergeRecordRunQuote(flat)
 }

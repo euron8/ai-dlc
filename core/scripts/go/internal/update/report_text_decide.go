@@ -91,7 +91,9 @@ func ReportPairOf(region string) (baseRef, theirs string, ok bool) {
 	return "", "", false
 }
 
-func reportRef(s string) bool { return s != "" && !strings.ContainsAny(s, "` ") }
+func reportRef(s string) bool {
+	return s != "" && !strings.ContainsAny(s, "` ") && base.ShownName(s) == s
+}
 
 // ReportHardRows returns the region's HARD rows in their order, one for all that differ in blanks alone.
 func ReportHardRows(region string) []ReportRow {

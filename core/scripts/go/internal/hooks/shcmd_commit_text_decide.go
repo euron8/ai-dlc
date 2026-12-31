@@ -149,7 +149,12 @@ func shcmdCommitArg(s string) string {
 	return shcmdCommitOr(s, "''")
 }
 
-func shcmdCommitQuoted(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+func shcmdCommitQuoted(s string) string {
+	if base.ShownName(s) != s {
+		return base.ShellControlWord(s)
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
 
 // shcmdCommitNewRow is the row that names an open dispatch by its id, under the header's columns, as one word
 // of a command.

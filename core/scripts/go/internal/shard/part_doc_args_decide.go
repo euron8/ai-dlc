@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // The names the refusal lines carry. A line's text is part of what callers record, so it stays as it was.
@@ -26,13 +28,14 @@ type PartDocRefusal struct {
 // Error is the refusal's lines, with no newline at the end.
 func (r *PartDocRefusal) Error() string { return strings.Join(r.lines(), "\n") }
 
-// lines is each refusal of the chain as a text of its own, the lowest first.
+// lines is each refusal of the chain as a text of its own, the lowest first. A reason that would not print on one
+// line is quoted.
 func (r *PartDocRefusal) lines() []string {
 	var out []string
 	if r.Cause != nil {
 		out = r.Cause.lines()
 	}
-	return append(out, r.Program+": "+r.Word+" — "+r.Reason)
+	return append(out, r.Program+": "+r.Word+" — "+base.ShownName(r.Reason))
 }
 
 // partDocState refuses for the project's state, partDocCannot for what could not be used, partDocUsage for

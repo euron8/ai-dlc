@@ -43,10 +43,10 @@ func CloseTrunkCommits(w base.World, args []string) base.Result {
 		return base.Usage(w, CloseTrunkCommitsVerb)
 	}
 	die := func(f string, a ...any) base.Result {
-		return base.Refuse(w, "audit-trunk: %s", fmt.Sprintf(f, a...))
+		return checksRefuse(w, "audit-trunk: "+f, a...)
 	}
 	worklist := func(f string, a ...any) base.Result {
-		fmt.Fprintf(w.Stdout, "AUDIT-TRUNK: WORKLIST -- EXAMINED NOTHING -- %s\n", fmt.Sprintf(f, a...))
+		checksSay(w.Stdout, "AUDIT-TRUNK: WORKLIST -- EXAMINED NOTHING -- "+f, a...)
 		return base.Result{Status: "SKIP", Reason: "empty", Values: map[string]string{"outcome": closeTrunkWorklist}}
 	}
 
@@ -149,7 +149,7 @@ func CloseTrunkCommits(w base.World, args []string) base.Result {
 			return die("the commits of %s cannot be counted: %s", trunk, closeTrunkFirstLine(string(count.Stderr)))
 		}
 		n := closeTrunkLine(count)
-		fmt.Fprintf(w.Stdout, "AUDIT-TRUNK: audited=0 clean=0 findings=0 not-judged=0 range=%s..%s (empty; control: the trunk holds %s commit(s), so the enumeration ran)\n", genesis, trunk, n)
+		checksSay(w.Stdout, "AUDIT-TRUNK: audited=0 clean=0 findings=0 not-judged=0 range=%s..%s (empty; control: the trunk holds %s commit(s), so the enumeration ran)\n", genesis, trunk, n)
 		return base.Result{Values: tally.values()}
 	}
 

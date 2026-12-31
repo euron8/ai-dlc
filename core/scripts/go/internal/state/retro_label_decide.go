@@ -198,7 +198,8 @@ func retroLabelRows(f retroLabelFiles) []retroLabelRow {
 // histText is the text a line locator points at: the line, or the whole entry when the line is its heading. A `## `
 // line in the body of a sound entry is no heading (record.DecHistPlaces.Heads): it is one line of the operator's
 // words, and the entry it stands in goes on past it. Each line ends at its first NUL, as in the shell, and the runs
-// of space are collapsed. It is "" for no such line and for text that is not UTF-8.
+// of space are collapsed. It is "" for no such line, for a stray heading (record.DecHistPlaces.Stray) and for text
+// that is not UTF-8.
 func (c retroLocale) histText(h record.DecHistPlaces, line string) string {
 	lines := h.Lines()
 	line = strings.TrimLeft(line, "0")
@@ -206,6 +207,9 @@ func (c retroLocale) histText(h record.DecHistPlaces, line string) string {
 		return ""
 	}
 	n := retroAtoi(line)
+	if h.Stray(n) {
+		return ""
+	}
 	cut := func(l string) string {
 		l, _, _ = strings.Cut(l, "\x00")
 		return l

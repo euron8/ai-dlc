@@ -47,7 +47,7 @@ func classifyParse(args []string, valued, plain []string) (set map[string]string
 func classifyRow(fields ...string) string {
 	flat := strings.NewReplacer("\t", " ", "\r", " ", "\n", " ")
 	for i, f := range fields {
-		fields[i] = flat.Replace(f)
+		fields[i] = base.ShownName(flat.Replace(f))
 	}
 	return strings.Join(fields, "\t")
 }

@@ -162,6 +162,10 @@ func TestRetroLabelText(t *testing.T) {
 	headed := entry("05", "go on then\n## Heading\nkeep it held please")
 	whole := entry("04", "one\ntwo")
 	cutOff, _, _ := strings.Cut(whole, "two")
+	damaged, _, _ := strings.Cut(entry("04", "x\n```\n## keep it held please\n- SHA256: "+typedHash+"\nafter"), "after")
+	old := record.DecHistFormat(record.DecHistEntry{Heading: "2030-01-02T03:04:07Z -- /a-command\n```text\nfoo\n```",
+		Before: []string{"- Session: s"}, Body: "keep it held please\n```text\nfoo bar\n```"})
+	oldHash := strings.Replace(old, "\n- Session: s", "\n- SHA256: "+typedHash+"\n- Session: s", 1)
 	for _, c := range []struct{ name, hist, cited, locator, want string }{
 		{"below a pasted heading", first + typed + next, own("05"), `:@ "keep it held please"`, "backed"},
 		{"below every typed heading", first + typed + next, own("05"), `:@ "last of the words"`, "backed"},
@@ -171,7 +175,7 @@ func TestRetroLabelText(t *testing.T) {
 		{"a typed line", first + typed + next, "keep it held please", `:@ "keep it held please"`, "backed"},
 		{"behind a whole entry", first + whole + headed, own("05"), `:@ "keep it held please"`, "backed"},
 		{"taken in, below a typed heading", first + cutOff + headed, own("05"), `:@ "keep it held please"`, "stale"},
-		{"taken in, a typed heading itself", first + cutOff + headed, "## Heading", `:@ "keep it held please"`, "backed"},
+		{"taken in, a typed heading itself", first + cutOff + headed, "## Heading", `:@ "keep it held please"`, "stale"},
 		{"taken in, a plain text", first + cutOff + entry("05", "keep it held please"), own("05"), `:@ "keep it held please"`, "backed"},
 		{"below a line with a NUL and a CR", first + entry("05", "a\x00b\r\n## y\nkeep it held please"), own("05"), `:@ "keep it held please"`, "backed"},
 		{"above a typed heading and bytes that are no text", first + entry("05", "keep it held please\n## y\n\xff"), own("05"), `:@ "keep it held please"`, "stale"},
@@ -183,6 +187,16 @@ func TestRetroLabelText(t *testing.T) {
 		{"the hash of an entry behind a whole one", first + whole + headed, hash(headed), " SHA256 #", "backed"},
 		{"the hash of an entry taken in", first + cutOff + headed, hash(headed), " SHA256 #", "stale"},
 		{"the hash of the entry cut off", first + cutOff + headed, hash(whole), " SHA256 #", "backed"},
+
+		{"a heading behind a damaged entry's fence", first + damaged + next, "## keep it held please", `:@ "keep it held please"`, "stale"},
+		{"a hash behind that fence", first + damaged + next, typedHash, " SHA256 #", "stale"},
+		{"the words of the sound entry behind it", first + damaged + next, own("06"), `:@ "words of the next one"`, "backed"},
+		{"the hash of the sound entry behind it", first + damaged + next, hash(next), " SHA256 #", "backed"},
+
+		{"an entry the old pause hook wrote, with a fence word above its count", first + old + next, "## 2030-01-02T03:04:07Z -- /a-command", `:@ "keep it held please"`, "backed"},
+		{"the hash of that entry", first + old + next, hash(old), " SHA256 #", "backed"},
+		{"a hash among the lines that are no field lines", first + oldHash + next, typedHash, " SHA256 #", "stale"},
+		{"an empty hash line", first + strings.Replace(headed, hash(headed), "", 1), own("05"), `:@ "keep it held please"`, "backed"},
 	} {
 		locator := strings.Replace(c.locator, "#", c.cited, 1)
 		if strings.Contains(locator, "@") {

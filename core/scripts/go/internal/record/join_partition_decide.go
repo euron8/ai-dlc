@@ -135,20 +135,23 @@ func joinPartitionRowFault(word, key, files string) (kind, text string) {
 		dir, name = file[:at], file[at+1:]
 	}
 	if !joinPartitionOnly(dir, "._/-") || strings.Contains(dir, "..") {
-		kind, text = JoinPartitionBadDir, "the key '"+key+"' has a directory part outside [A-Za-z0-9._/-] or holding '..'"
+		kind, text = JoinPartitionBadDir, "the key '"+base.ShownName(key)+"' has a directory part outside [A-Za-z0-9._/-] or holding '..'"
 	}
 	stem, md := strings.CutSuffix(name, ".md")
 	if !md || !hash || !joinPartitionWord(stem, "_-") || !joinPartitionWord(id, "._-") {
-		kind, text = JoinPartitionBadKey, "the key '"+key+"' is not <shard file>.md#<id>"
+		kind, text = JoinPartitionBadKey, "the key '"+base.ShownName(key)+"' is not <shard file>.md#<id>"
 	}
 	switch {
 	case files == "":
 		kind, text = JoinPartitionBadFiles, "the files field is empty (write - when the files are unknown)"
 	case files == JoinPartitionNoFiles:
 	case strings.HasPrefix(files, "/") || strings.Contains(files, " /") || strings.Contains(files, ".."):
-		kind, text = JoinPartitionBadFiles, "the files field '"+files+"' holds an absolute path or a '..'"
+		kind, text = JoinPartitionBadFiles, "the files field '"+base.ShownName(files)+"' holds an absolute path or a '..'"
 	case strings.Contains(" "+files+" ", "  ") || strings.Contains(" "+files+" ", " - "):
-		kind, text = JoinPartitionBadFiles, "the files field '"+files+"' has an empty or '-' member"
+		kind, text = JoinPartitionBadFiles, "the files field '"+base.ShownName(files)+"' has an empty or '-' member"
+	}
+	if kind == "" && base.ShownName(files) != files {
+		kind, text = JoinPartitionBadFiles, "the files field "+base.ShownName(files)+" holds a character that does not print on one line"
 	}
 	return kind, text
 }

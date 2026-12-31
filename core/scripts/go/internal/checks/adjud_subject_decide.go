@@ -3,6 +3,8 @@ package checks
 import (
 	"slices"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // adjudTemplate is a read root or an exclusion with its sprint in, cut into the names of its path. tree: it
@@ -18,7 +20,7 @@ type adjudTemplate struct {
 // last "/**".
 func adjudFill(text, sprint string) (adjudTemplate, error) {
 	rest := strings.ReplaceAll(text, "{sprint}", "")
-	if text == "" || strings.HasPrefix(text, "/") || slices.Contains(strings.Split(text, "/"), "..") || strings.ContainsAny(rest, "{}") {
+	if text == "" || base.ShownName(text) != text || strings.HasPrefix(text, "/") || slices.Contains(strings.Split(text, "/"), "..") || strings.ContainsAny(rest, "{}") {
 		return adjudTemplate{}, checksErrorf("CARRY-BAD-TEMPLATE: %q must be a path from the project root, with no .. and no token but {sprint}", text)
 	}
 	head, tree := strings.CutSuffix(text, "/**")
@@ -26,6 +28,9 @@ func adjudFill(text, sprint string) (adjudTemplate, error) {
 		return adjudTemplate{}, checksErrorf("CARRY-BAD-TEMPLATE: %q uses ** other than as a last /**", text)
 	}
 	head = strings.ReplaceAll(head, "{sprint}", sprint)
+	if base.ShownName(head) != head {
+		return adjudTemplate{}, checksErrorf("CARRY-BAD-TEMPLATE: %q with the sprint in it is %q, which does not print on one line", text, head)
+	}
 	return adjudTemplate{adjudParts(head), tree, !tree && strings.HasSuffix(head, "/"), !tree && strings.HasSuffix(head, "/.")}, nil
 }
 

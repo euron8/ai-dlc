@@ -310,7 +310,7 @@ that routing; it is never put to the operator (Rules 9/10).
 Run the validation cycle (`_gate-procedures.md`, "Validation cycle") on the
 architecture doc — its passes use the **Adversarial review dispatch** and
 **Adversarial repair dispatch** sub-routines. Parameters:
-- **party-mode seats / subject:** Architect, Dev, TEA, PM — every design
+- **party-mode seats / subject:** Architect, Dev, TEA, PM (seat word `architecture`) — every design
   decision, every component boundary, every data flow. The architecture doc is one document
   (Rule 28, "Split dispatch": seats x sections axis, or serial exception 4 when
   `part map` reports it SERIAL).
