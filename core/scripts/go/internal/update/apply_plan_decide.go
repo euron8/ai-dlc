@@ -153,20 +153,22 @@ func applyPlanOf(f applyFacts) (applyPlan, error) {
 			case ClassifyUpstreamDeletedMine, ClassifyOrphanedMine, ClassifyOrphanedUnknown:
 				code = applyKeptCode
 			}
-			// A file whose release side is empty, as one the release deleted is, is not recorded, so the finish
-			// holds nothing and the way of clearing a held file is not told of it. A copy at an old place whose
-			// core file the release still ships IS recorded, and keeps the default text the finish agrees with.
+			// A kept copy whose release side is empty, as one the release deleted is, is not recorded: the finish holds
+			// nothing, and its row says that nothing is to be done. A copy at an old place whose core file the release
+			// still ships is recorded, so the finish asks after it: its row says so, and one that uses something
+			// retired has the row of any file to merge.
 			detail := ""
 			switch {
-			case len(file.Retired) == 0:
-				if code == applyKeptCode {
-					detail = "the release has it here no more and the project changed it: it stays, and nothing is to be done"
-				}
 			case code == applyKeptCode && !applyMergeRecorded(file):
-				detail = "the release has it here no more and the project changed it: it stays, and nothing is to be done, though it still uses " +
-					strings.Join(file.Retired, "; ")
-			default:
+				detail = "the release has it here no more and the project changed it: it stays, and nothing is to be done"
+				if len(file.Retired) > 0 {
+					detail += ", though it still uses " + strings.Join(file.Retired, "; ")
+				}
+			case len(file.Retired) > 0:
 				detail = "the merged file must also stop using what a release retired: " + strings.Join(file.Retired, "; ") + ". " + applyRetiredWay
+			case code == applyKeptCode:
+				detail = "the release has it here no more and the project changed it: it stays, and the finish asks after it: merge the release's " +
+					"change into it, its mode too. " + applyKeepAsItIs(applyMarkerClassify, f.Refs)
 			}
 			row(ApplyWorklist, code, file.Core, "%s", detail)
 			if applyMergeRecorded(file) {

@@ -471,6 +471,98 @@ func TestPassesOfManyPackages(t *testing.T) {
 	}
 }
 
+// The reason a package runs is taken from the newest pass of the inputs it has now, not from the newest pass of all: that one may be of
+// another tree.
+func TestPassReasonIsOfThisTree(t *testing.T) {
+	t.Parallel()
+	two := func(t *testing.T) *passLab { // a pass of one tree, and a newer one of another
+		l := newPassLab(t)
+		l.tests()
+		l.put(passModule+"a/a.go", "package a // b\n")
+		if ran, said := l.tests(); len(ran) != 1 || len(l.records("a")) != 2 {
+			t.Fatalf("ran %v, %d record(s): %s", ran, len(l.records("a")), said)
+		}
+		return l
+	}
+	t.Run("a pass of these inputs", func(t *testing.T) {
+		t.Parallel()
+		l := two(t)
+		l.put(passModule+"a/a.go", "package a\n")
+		l.put("docs/read.md", "other\n")
+		if ran, said := l.tests(); len(ran) != 1 || !strings.Contains(said, "runs ai-dlc/internal/a: open docs/read.md changed\n") {
+			t.Errorf("ran %v: %s", ran, said)
+		}
+	})
+	t.Run("no pass of these inputs", func(t *testing.T) {
+		t.Parallel()
+		l := two(t)
+		l.put(passModule+"dep/dep.go", "package deP\n") // against the older pass, a/a.go is the first that differs
+		if ran, said := l.tests(); len(ran) != 1 || !strings.Contains(said, "runs ai-dlc/internal/a: source "+passModule+"dep/dep.go changed\n") {
+			t.Errorf("ran %v: %s", ran, said)
+		}
+	})
+}
+
+// A new pass takes the place of the older ones of the same inputs and the same reads.
+func TestPassKeptOnce(t *testing.T) {
+	t.Parallel()
+	forced := func(t *testing.T, l *passLab) { // the same package again, though its pass holds
+		t.Helper()
+		l.c.SetEnv(goTestAllEnv, "1")
+		if ran, said := l.tests(); len(ran) != 1 {
+			t.Fatalf("ran %v: %s", ran, said)
+		}
+		l.c.SetEnv(goTestAllEnv, "")
+	}
+	names := func(l *passLab) (all []string) {
+		for _, e := range l.records("a") {
+			all = append(all, e.Name())
+		}
+		return all
+	}
+	t.Run("the same reads", func(t *testing.T) {
+		t.Parallel()
+		l := newPassLab(t)
+		l.tests()
+		first := names(l)
+		forced(t, l)
+		if now := names(l); len(now) != 1 || slices.Equal(now, first) {
+			t.Errorf("first %v, now %v", first, now)
+		}
+		if ran, said := l.tests(); len(ran) != 0 {
+			t.Errorf("ran %v: %s", ran, said)
+		}
+	})
+	t.Run("one read differs", func(t *testing.T) {
+		t.Parallel()
+		l := newPassLab(t)
+		l.tests()
+		l.put("docs/read.md", "other\n")
+		l.tests()
+		if now := names(l); len(now) != 2 {
+			t.Fatalf("%v", now)
+		}
+		forced(t, l) // only the pass with these reads goes
+		if now := names(l); len(now) != 2 {
+			t.Errorf("after one more: %v", now)
+		}
+	})
+	t.Run("a newer one by its name", func(t *testing.T) { // of a session that writes at the same time
+		t.Parallel()
+		l := newPassLab(t)
+		l.tests()
+		first := names(l)[0]
+		digest, _, _ := strings.Cut(first, "-")
+		later := digest + "-9999999999999999999.1"
+		dir := l.w.Root + "/.git/ai-dlc-go-passes/ai-dlc-internal-a/"
+		l.do(os.Rename(dir+first, dir+later))
+		forced(t, l)
+		if now := names(l); len(now) != 2 || !slices.Contains(now, later) {
+			t.Errorf("%v", now)
+		}
+	})
+}
+
 // A package keeps its newest passes; one that is used again is as good as new.
 func TestPassesThatGo(t *testing.T) {
 	t.Parallel()

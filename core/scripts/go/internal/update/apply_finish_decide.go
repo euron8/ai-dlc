@@ -31,6 +31,11 @@ func applyOwed(f applyMarkerFile, now applyNow) (untouched, unknown bool) {
 	return now.Side.Blob == f.Blob && (f.Mode == "" || f.Mode == now.Side.Mode), false
 }
 
+// applyKeepAsItIs is the way to keep a recorded file without the merge. word is the marker's word for the record.
+func applyKeepAsItIs(word string, refs applyForms) string {
+	return fmt.Sprintf("To keep the file as it is, take its `%s:` line out of %s and lower the number on the `%s-hashes:` line by one. Then run %s", word, applyMarkerRel, word, refs.next(applyNextFinish))
+}
+
 // applyMergesLeft is a row for each merge the pull handed back and nobody made. word is the marker's word for the
 // record. A record an older engine never made is a note; one whose scan was refused is work.
 func applyMergesLeft(word string, set applyMarkerSet, now map[string]applyNow, refs applyForms) (rows []ApplyRow) {
@@ -45,7 +50,7 @@ func applyMergesLeft(word string, set applyMarkerSet, now map[string]applyNow, r
 	for _, f := range set.Files {
 		at := now[f.Path]
 		untouched, unknown := applyOwed(f, at)
-		keep := fmt.Sprintf("To keep the file as it is, take its `%s:` line out of %s and lower the number on the `%s-hashes:` line by one. Then run %s", word, applyMarkerRel, word, refs.next(applyNextFinish))
+		keep := applyKeepAsItIs(word, refs)
 		switch {
 		case unknown:
 			why := at.Fault

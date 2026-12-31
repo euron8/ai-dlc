@@ -49,7 +49,9 @@ Read on demand from `SKILL.md` step 7, for the rows the apply hands back: read i
      at the old consumer path still matches what was written there) → the apply removes
      the stale copy only when the working-tree file equals that blob, and records it; any other
      state leaves it, recorded as `kept`. `ORPHANED-UNKNOWN` and `ORPHANED-RELOCATED+consumer-modified` are **never deleted** by
-     the pull: both stay, recorded as `kept`.
+     the pull: both stay, recorded as `kept`. An `ORPHANED-RELOCATED+consumer-modified` copy whose core file the release
+     still ships is held by `pull finish` until the release's change is merged into it or its `classify:`
+     line is taken out of `.claude/.ai-dlc-applying`, with the `classify-hashes:` number lowered.
    - `NOT-PLACED->CLASSIFY` files → the update program that ran knows no place for that file in a project, and the
      row's project path is empty: write nothing, remove nothing, dispatch no classify agent for it, and report it by
      name. The same holds when the release deleted the file.

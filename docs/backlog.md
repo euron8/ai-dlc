@@ -3444,33 +3444,6 @@ Provenance: batch 286, Go unit L3, built on the design the operator signed 2026-
 
 verify: manual
 
-## BL-1452 — the standards for Go units are in the repository
-
-**PARTIAL (batch 286, GOSTD, GOSTD2, GOSTD3 and GOSTD4).** Items 1 to 8 are built; the close line waits for a release with a version, `verify: manual`.
-
-**NOTE.** Filed 2026-12-25 (batch 286). Owner: `docs/go-unit-standards.md` and `.claude/rules/go-units.md`.
-
-Goal, one done condition: a session, hand or reviewer that starts on `core/scripts/go/` is given every standing rule for that work from the repository, and each name of a function or a test those two files give exists.
-
-Work list:
-
-1. BUILT. `docs/go-unit-standards.md`: the standing rules for answers and exits, letters and separators, paths and files, structure, tests, the text a unit ships, review, hands and the READY message.
-2. BUILT. `.claude/rules/go-units.md`: a rule file scoped to `core/scripts/go/**` that points to the standards and gives the rules a test holds, each beside the test's name.
-3. BUILT. The three hand definitions that work on or review Go units (`ai-dlc-hand-writer`, `ai-dlc-hand-reader`, `ai-dlc-tip-adversary`) tell the hand to read the standards first.
-4. BUILT. Section 2 of the standards names package base's letter and separator helpers, each with where it goes, and the rule file names the module test that came with them (BL-1447), `TestNoUnitMatchesWide`, with the calls it fails on and what it does not see.
-5. BUILT. Section 3 of the standards names the base functions that came with BL-1450: `PhysicalPathAsked` gives a path as it was asked for beside the path as its directory holds it, `PhysicalPathHeld` says whether every name passed that is no link was asked for by its stored name, `NothingThere` tells "nothing there" from an answer that could not be read, and `EraOpenRead` returns the error that `EraOpen` passes over.
-6. BUILT. Section 8 of the standards: every mutant, generated-input or comparison program runs under a watch on the memory and the time of its whole process group and of the groups of the commands it starts; tests run as `go test -p 2`; a session and its hands together run one `go test` command, mutant or comparison program at a time.
-7. BUILT. The standing rules of the batch's own convention file (`GO-CONVENTIONS.md`, lines 1 to 121) and of its updates file (lines 340 to 388), both kept outside the repository, were compared with the two files, and the seven that were missing are added to sections 5 to 9 of the standards. Section 9 also says which units run no `scripts/pregate-self-check.sh`.
-8. BUILT. The four hand definitions in `.claude/agents/` say `model: inherit` in place of a fixed model, so a hand started from one with no model set runs on the session's model, as section 7 rule 3 of the standards says. Where `CLAUDE_CODE_SUBAGENT_MODEL` is set, a definition with no model line would not do it: such a hand takes the default it names. Builder step 5 of `CLAUDE.md` points to section 9 of the standards for the Go units whose builder leaves the pre-check to the lead; a sentence on `scripts/census-hermetic-coverage.sh` that the script's own header states was cut from the same file.
-
-Limits: neither file ships to a project; both are for work in this repository. The first half of the done condition, every standing rule, is met for the two sources item 7 names and for no other: the batch's cards, its rulings and the older lines of the updates file were not compared.
-
-Step: n/a
-
-Provenance: batch 286, asked for by the operator; id allocated by lead ai-dlc-manager.
-
-verify: manual
-
 ## BL-1426 — the session verbs: handoff commit, finish and blocked, clear-pause, resume preflight, resume ranges, suite admission, in Go
 
 **PARTIAL (v0.1445.0).** Batch 286, Go unit T2. Items 1 to 8 are built. The entry stays open until the steps, roles and hooks call these verbs, items 9 to 13 are done and the four shell scripts have no caller left, `verify: manual`.
@@ -3598,7 +3571,9 @@ verify: manual
 
 **PARTIAL (v0.1568.0).** Batch 286, cluster STALEWARN. The first of the five softer differences is built: `retired-names` reports the two names again, derived from the pull's two releases. The other four are open.
 
-OPEN (batch 286, RECORDSCLOSE). The callers are done: the fourteen shell programs of item 9 are not tracked and have no caller, and `classify`, `differential derivation` and the update's apply, pull, report, relabel and gates verbs call the functions. Operator, 2026-12-30: "Take your recommendations (as I already ruled is the default for this batch)." The first of the five (a renamed status word that a layer entry still names, and a write to a retired channel that goes unnamed) is built by session ai-dlc-02, unit STALEWARN, and its bullet is removed from the list below. The second to fifth keep their numbers and are kept as they are; the fifth, a line of the project's beside setup values that an update can overwrite, is kept with that loss accepted. The entry stays open for those four.
+**PARTIAL (v0.1572.0).** Batch 286, cluster KEPTCOPY. Item 13 is built. The entry stays open for the four differences and item 14.
+
+OPEN (batch 286, RECORDSCLOSE). The callers are done: the fourteen shell programs of item 9 are not tracked and have no caller, and `classify`, `differential derivation` and the update's apply, pull, report, relabel and gates verbs call the functions. Operator, 2026-12-30: "Take your recommendations (as I already ruled is the default for this batch)." The first of the five (a renamed status word that a layer entry still names, and a write to a retired channel that goes unnamed) is built by session ai-dlc-02, unit STALEWARN, and its bullet is removed from the list below. The second to fifth keep their numbers and are kept as they are; the fifth, a line of the project's beside setup values that an update can overwrite, is kept with that loss accepted. The entry stays open for those four and for item 14.
 
 Filed 2026-12-26 (batch 286). Owner: `core/scripts/go/internal/update/` (the files `classify*` and `replaced_u3.go`) and `core/scripts/go/internal/checks/layer_export_decide.go`.
 
@@ -3618,7 +3593,8 @@ Work list:
 10. The callers: BUILT by BL-1478 (0.1475.0). The write of what `drift register` proposed is `pull register-drift`.
 11. BUILT. The seventeen tests that compared the Go with an old script read the script's recorded answers (`internal/update/testdata/answers/`, 223 of them), so they hold after the scripts are deleted. The program that recorded them lies beside them. The answers for shared numbers are those of `relabel-extension-checks.sh`, whose replacement is named by the unit that writes the new headings (U5, BL-1475).
 12. BUILT. A backslash in an entry's `shadows:` or `extends:`. The shell reads `\n` and the other escapes there, and an escaped line end opens another part of the list. The Go kept it inside the anchor and looked for the words before it only, so an override of a changed section could be reported as fine: with `shadows: steps/core.md#1. First gate\nsteps/core.md\t2. Second gate` the shell blocks the pull and the Go of v0.1466.0 did not. The Go now takes the parts the shell takes. The text ends at a NUL, as in the shell. The Kelvin sign and the dotted capital I are separators, as in the shell, when a section is looked for (`sect_decide.go`), when two overrides or a supersession name one place, and when a heading's title is compared with core's: the shell blocked on such an entry and the Go did not. Thirty-two values, each as an override and as an extension, give the shell's rows in both locales.
-13. OPEN. A project copy at an old place that the project changed, whose core file the release still ships at the new place, is told nothing is to be done and is then held. The apply's worklist row says "the release has it here no more and the project changed it: it stays, and nothing is to be done" (`core/scripts/go/internal/update/apply_plan_decide.go:161-164`, the first arm of the detail switch, whose text is at `:163`). That arm asks whether a retired word is listed and whether the code is `kept-copy`, and not whether the file is recorded; the file is recorded all the same (`:172`, `applyMergeRecorded` at `:254`), and the finish then holds the copy and tells the session to merge the release's change into it. The state is reachable by a pull, not only by construction: it was run through the real `pull apply` and `pull finish` in the test kit, with two releases and a project made for the run. `core/git-hooks/pre-push` holds `echo one\nend\n` at the older release and `echo two\nend\n` at the newer. The project holds that older text, unedited, at `.githooks/pre-push`, and `echo one\nend\necho mine\n` at `.claude/git-hooks/pre-push`; the added `echo mine` is what makes the old copy consumer-modified, and it matches neither release. The real classifier buckets the new place `UPSTREAM-ONLY` and the old place `ORPHANED-RELOCATED+consumer-modified->CLASSIFY` (`classify_buckets_decide.go:92-99`). `pull apply` exits 0, writes the row `WORKLIST kept-copy core/git-hooks/pre-push` with that sentence to `apply.out`, and records the old copy (`classify-hashes: 1`). `pull finish` exits 1 and writes the row `WORKLIST finish-classify-unmerged .claude/git-hooks/pre-push` to `finish.out`, with "the pull handed it back for a merge, and it is still as the pull found it ... merge the release's change into it". Adding one unrelated line to the old copy makes the same finish exit 0, as Limits says. No retired word is listed for this input, because neither copy uses one. An old copy that alone uses one gets the same sentence: `apply_facts.go:222` takes the words from `ClassifyRetiredNamesIn`, which reads the copy at the new place (`classify_retired.go:274`). When the copy at the new place uses one, the list is not empty, the default arm (`:168-169`) names the words and asks for the release's change to be merged, and the finish agrees. Older than 0.1568.0: the same run on `fe150f019` gives the same two rows. Done when the apply's row and the finish say the same of a recorded copy with no retired word listed.
+13. BUILT. A project copy at an old place that the project changed, whose core file the release still ships, is recorded, and `pull finish` asks after it. The apply's `kept-copy` row for it now says so, with the finish's two ways on: merge the release's change into it, its mode too, or take its `classify:` line out of `.claude/.ai-dlc-applying` and lower the number on `classify-hashes:` by one, then run the finish. A kept copy that is not recorded is still told that nothing is to be done.
+14. OPEN. The finish asks for the release's change to be merged into a recorded file also where the release did not change that file. Taking its line out of the marker clears it.
 
 What the Go decides otherwise than the shell. Softer, each provisional until the cutover:
 
@@ -3638,7 +3614,7 @@ Stricter:
 - `drift register` refuses a layer file that exists with other bytes, a heading that stands before the one containing its words, and a heading with a backslash that would be read as an escape and lead elsewhere.
 - Every verb refuses a project with no git directory, and a `GIT_DIR` that names nothing or another repository.
 
-Limits: the pipeline runs on these since 0.1475.0 (BL-1478). The verbs `drift register` and `blockers` were deleted, for nothing started them (BL-1523, item 8). What is said here of which edits `drift register` takes or refuses holds for `pull register-drift`, which also writes them. The report lists the blockers; nothing replaces `blockers --check`. A project's line beside filled-in setup values is overwritten by an update that writes the file. If it was committed it stays in the project's history and shows in the pull's PR; if it was only in the working tree, usually nothing but a loose git object holds it. A retired program is looked for only once its old file is gone from the release, and `ai-dlc-update` does not know the replacements of this repository's own release programs, which no project was given (BL-1478, Limits). Every layer file `drift register` proposes is reported by the layer check until a person fills in `conforms_to` and `push_candidate`; the shell's lack them too. A damaged contract or register, and a pull from a release to itself, were tested in Go only and not compared with the shell. Of a file the marker records, any edit clears the hold, one that still names the retired path included: a file that differs from what the pull found is not asked again (`core/scripts/go/internal/update/apply_finish.go:450-457`; `apply_finish_decide.go:31` and `:49-63`, which has no case for a changed file). With a marker an older engine wrote, every merge of a file with filled values is asked again whatever was edited (`apply_finish.go:433-446`). A check's `Why` text has no production reader — the dry run reads only `Clean` and `Core` (`core/scripts/go/internal/update/pull_dryrun.go:33`, `:41-58`) — so the text a retired row puts there is found and left as it is. The apply asks for the place the release ships (`core/scripts/go/internal/update/classify_retired.go:272`), so a project copy at an older place is listed by what the copy at the new place uses; the deleted `retired-tokens.sh` read every pair of places.
+Limits: the pipeline runs on these since 0.1475.0 (BL-1478). The verbs `drift register` and `blockers` were deleted, for nothing started them (BL-1523, item 8). What is said here of which edits `drift register` takes or refuses holds for `pull register-drift`, which also writes them. The report lists the blockers; nothing replaces `blockers --check`. A project's line beside filled-in setup values is overwritten by an update that writes the file. If it was committed it stays in the project's history and shows in the pull's PR; if it was only in the working tree, usually nothing but a loose git object holds it. A retired program is looked for only once its old file is gone from the release, and `ai-dlc-update` does not know the replacements of this repository's own release programs, which no project was given (BL-1478, Limits). Every layer file `drift register` proposes is reported by the layer check until a person fills in `conforms_to` and `push_candidate`; the shell's lack them too. A damaged contract or register, and a pull from a release to itself, were tested in Go only and not compared with the shell. Of a file the marker records, any edit clears the hold, one that still names the retired path included: a file that differs from what the pull found is not asked again (`core/scripts/go/internal/update/apply_finish.go:450-457`; `apply_finish_decide.go:31` and `:54-68`, which has no case for a changed file). With a marker an older engine wrote, every merge of a file with filled values is asked again whatever was edited (`apply_finish.go:433-446`). A check's `Why` text has no production reader — the dry run reads only `Clean` and `Core` (`core/scripts/go/internal/update/pull_dryrun.go:33`, `:41-58`) — so the text a retired row puts there is found and left as it is. The apply asks for the place the release ships (`core/scripts/go/internal/update/classify_retired.go:272`), so a project copy at an older place is listed by what the copy at the new place uses; the deleted `retired-tokens.sh` read every pair of places.
 
 Step: n/a
 
@@ -3670,37 +3646,6 @@ Limits: an override is always asked, and is settled with `apply readopt`. The ta
 Step: n/a
 
 Provenance: batch 286, ai-dlc-70; id allocated by lead ai-dlc-manager.
-
-verify: manual
-
-## BL-1517 — installing, updating or uninstalling removes text that a project wrote itself
-
-**PARTIAL (v0.1476.0).** Batch 286. Items 1 to 3 are built. Item 4 waits for the operator's ruling.
-
-Goal, one done condition: in a scratch project that holds one of each case below, install, update and uninstall leave the project's text in place or in a kept copy, and name it.
-
-Work list:
-
-1. BUILT. `ai-dlc sync agents`, which install runs and an update tells the operator to run, wrote a role's definition over a project's own `.claude/agents/<role>.md` and kept no copy. It now copies each such file into `.claude/agents-replaced/` first and prints both names. All copies are made before the first definition is written; with one that cannot be made the run is exit 2 and no definition is written. A second copy is `<role>.2.md`, and no copy is written over, by a second run of the same program at the same moment either (the Go takes a lock, the shell file creates the name exclusively; the two do not see each other). The directory gets an ignore file of `*`, so neither an update's commit nor `git add -A` takes it; an ignore file that the project already has there is left as it is. Uninstall leaves it, does not put anything back from it, and names each file. `render-agent-definitions.sh`, which the shell update engine's row tells the operator to run, does the same, but copies each file just before it writes over it.
-2. BUILT. Uninstall took everything after the begin line of our `.gitignore` block when the end line was missing. It now cuts closed blocks only. With one that is not closed, a second begin line before the end line, or a NUL byte in the file, the file stays as it is, and uninstall prints the two marker lines to look for. A `.gitignore` that is a link stays one, and its mode stays.
-3. BUILT. A settings merge, and uninstall, took a whole hook block when one command in it was ours. Now our commands go and the rest of the block stays with its other keys; a block that held nothing else goes. `settings-merge.sh`, which the shell update engine runs, does the same.
-4. OPEN, for the operator. A project's line beside values that the setup filled in can be taken for the setup's and written over. The report names it and nothing stops.
-
-Baseline, in a project made by `install.sh` on 0.1475.0: no file held the project's `dev.md` text after the install or after `sync agents` alone; the line after a block with no end line was gone after uninstall; the project's command in one `Stop` block with ours was gone after a merge, in the Go and in the shell.
-
-Result: the same run keeps each of them. The 53 versions of the settings template hold 846 hook blocks and no command that the ownership test does not know, so a merge leaves no old command of ours behind.
-
-Limits:
-
-- A definition that carries our marker line and was edited by hand is written over, and removed by uninstall, with no copy. The check names it before a write.
-- One command text that runs a hook of ours and something of the project's is ours whole.
-- The copies are ignored files: `git clean -x` removes them.
-
-Tests: `TestSyncAgentsKeepsOwn` (`internal/state`), `TestSettingsMerge`, `TestSettingsUnmerge` and a row of `TestPullDeliver` (`internal/update`), `TestInstallSteps` (`internal/jointest`).
-
-Step: n/a
-
-Provenance: batch 286, from the cutover review; id allocated by lead ai-dlc-manager.
 
 verify: manual
 
@@ -4464,7 +4409,10 @@ Limits:
 
 Decision rule: "A step with no measured value goes" (`.claude/rules/operator-rulings.md`) applies to item 2: the record goes when neither item 4 nor the choice of the number in item 5 reads it.
 
-Done when items 1 to 7 are each built, or dropped by the operator, and a delivering push's own lines show idle processor time while it ran.
+8. BUILT. The reason a run prints for a package is taken from the newest record whose inputs match the tree; it was taken from the newest record of any tree. Found at the gates of 0.1569.0 and 0.1570.0, which printed `source core/scripts/go/internal/base/command_decide.go changed` although neither release changes that file. By reading the code, the reruns of those two gates were needed and only the printed reason was wrong. In 0.1570.0, `base` reads the `.go` files under `internal/` and `cmd/` that its rules cover (`base/module_test.go`, `goFiles`) and `record` walks core's `.md` files and the `.go` files (`record/closing_status_test.go:354`); the release changed `update/*.go` and `steps/sprint-review.md`. `basetest` and `basetest/share` read changed `update` files too (`basetest/repo_check_test.go:285`, `basetest/share/share_test.go:99`); that gate ran `base`, `jointest` and `record` alone, so it passed both over, on passes that by the same code came from a tree that held those edits. In 0.1569.0 the tree of one member added `basetest/gitreads.go` and lacked another member's edits of `code-reviewer.md`, `qa.md` and `implementation.md`, and the other member's tree lacked `gitreads.go`. Each of the six packages reads an edited file: `gate/transition_bed_test.go:66`; `hooks/printed_commands_test.go:609`; `state/review_verdicts_decide_test.go:45`; `record/closing_status_test.go:291`; `update` through `TestGatesAreFollowed` (`update/pull_ways_test.go:644`); `update/apply`, whose share holds `TestApplyUnfilled` and `TestApplyFinishSitedFiles` (`update/apply_finish_test.go:415`). This shows those trees' passes could not hold, not which record was compared.
+9. OPEN. A package keeps its 20 newest records, of any tree. Records with the same inputs and the same reads are now one record. Twenty distinct states of unlanded trees can still push main's record out. That this has happened is not shown, and its frequency is not measured. The limit stays 20.
+
+Done when items 1 to 9 are each built, or dropped by the operator, and a delivering push's own lines show idle processor time while it ran.
 
 Step: n/a
 
@@ -4484,6 +4432,8 @@ Provenance: batch 286, cluster GATESELECT; id allocated by lead ai-dlc-manager.
 **PARTIAL (v0.1558.0).** Batch 286, cluster MEMVOL, release 2. The outcome of the first gate and the operator's decision are in item 7, which is done; item 5 stays open.
 
 **PARTIAL (v0.1559.0).** Batch 286, cluster MEMVOL, release 3, text only. The readings of 0.1555.0 to 0.1558.0, and what the records say of the cost of a started program, are in item 5, which stays open; the use of the volume at twelve packages at once and the 9% are in item 7.
+
+**PARTIAL (v0.1572.0).** Batch 286, cluster PASSREASON. Item 8 is built; item 9 stays open, with records of the same inputs and reads now kept once.
 
 verify: manual
 

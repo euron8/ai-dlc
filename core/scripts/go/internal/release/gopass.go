@@ -198,6 +198,7 @@ func (p *goPasses) kept(dir string) (names []string) {
 }
 
 // valid is the pass of a package that still holds; nil: there is none, for this reason. last is its newest pass, or nil.
+// The reason is what the newest pass of the inputs it has now read differently; with none of those inputs, what differs from the inputs of last.
 func (r *goPassRepo) valid(pkg string) (pass, last *goPass, why string) {
 	dir := r.dir(pkg)
 	names := r.kept(dir)
@@ -223,7 +224,6 @@ func (r *goPassRepo) valid(pkg string) (pass, last *goPass, why string) {
 	if last == nil {
 		return nil, nil, "no pass"
 	}
-	why = goPassDiffers(last.Key, key)
 	digest := goPassDigest(key)
 	for _, n := range names {
 		if !strings.HasPrefix(n, digest+"-") {
@@ -248,6 +248,9 @@ func (r *goPassRepo) valid(pkg string) (pass, last *goPass, why string) {
 		}
 	}
 	if why == "" {
+		why = goPassDiffers(last.Key, key)
+	}
+	if why == "" {
 		why = "its pass cannot be read"
 	}
 	return nil, last, why
@@ -268,6 +271,8 @@ func (r *goPassRepo) differs(was []goPassInput) (string, error) {
 }
 
 // keep writes down the pass of a package that ended with exit 0. Its error is why there is no record of it.
+// It takes away the older records of the same inputs and reads, which can serve nothing that it cannot. Older is by the name: of two sessions
+// that write at once, neither takes the record of the other away.
 func (p *goPasses) keep(e goTestEnd, starts *base.Starts, logs func(kind string) ([]byte, error)) error {
 	if goPassAlways[e.pkg] != "" {
 		return nil
@@ -312,8 +317,22 @@ func (p *goPasses) keep(e goTestEnd, starts *base.Starts, logs func(kind string)
 	if err := p.w.FS.Mkdir(dir, 0o755); err != nil {
 		return err
 	}
-	if err := p.w.FS.WriteFile(fmt.Sprintf("%s/%s-%d.%d", dir, goPassDigest(key), p.w.Now().UnixNano(), p.w.Pid), text, 0o644); err != nil {
+	digest := goPassDigest(key)
+	name := fmt.Sprintf("%s-%d.%d", digest, p.w.Now().UnixNano(), p.w.Pid)
+	if err := p.w.FS.WriteFile(dir+"/"+name, text, 0o644); err != nil {
 		return err
+	}
+	for _, n := range p.kept(dir) {
+		if !strings.HasPrefix(n, digest+"-") || n >= name {
+			continue
+		}
+		was, err := p.w.FS.ReadFile(dir + "/" + n)
+		if err != nil {
+			continue // it stays until the newer ones push it out
+		}
+		if old := goPassRecord(was, e.pkg); old != nil && slices.Equal(old.Key, key) && slices.Equal(old.Reads, reads) {
+			p.w.FS.Remove(dir + "/" + n)
+		}
 	}
 	for i, n := range p.kept(dir) {
 		if i >= goPassKept {

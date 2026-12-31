@@ -19,6 +19,23 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1572.0] - 2026-12-31
+
+### A push's "runs ..." line compares with a pass of your own inputs when there is one, and a package keeps one record for one state (BL-1591)
+
+For someone reading the "runs ..." lines of a push of this repository, or of `release go-test`: the reason a package runs is now about the tree being tested.
+
+- When a recorded pass has the same sources and tools as the tree, the reason names what its tests read that has changed since; the newest such pass is used. Before, it was taken from the newest pass of any tree, so it could name a file that another session's unlanded tree had changed. With no such pass, the reason is worked out as before. Which packages run is decided as before. This landing voids every recorded pass once, because the text of `gopass.go` is an input of each.
+- A new pass takes away the older records of the same package with the same inputs and the same reads. The limit of 20 records for a package stays.
+
+### A pull no longer says nothing is to be done about a kept copy that `pull finish` then holds (BL-1477)
+
+For projects that use AI/DLC: a copy you changed at an old place, of a file the release still ships, now has the apply telling you what `pull finish` will ask for it.
+
+- When it has nothing retired to name, the apply's `kept-copy` row for it says that the finish asks after it. Merge the release's change into it, its mode too, or keep it as it is by taking its `classify:` line out of `.claude/.ai-dlc-applying` and lowering the number on the `classify-hashes:` line by one; then run the finish.
+- A kept copy of a file the release has no more is told that nothing is to be done, as before.
+- Two entries are closed with no change to the program: the standards for Go units are in the repository (BL-1452), and the last item on text a project wrote, a line beside values the setup filled in, is closed with that loss accepted (BL-1517).
+
 ## [0.1571.0] - 2026-12-31
 
 ### The gate runner keeps a name with a line end or a byte that is not UTF-8 on one line, and a `$'...'` word with a quote and a `!` works at a bash prompt (BL-1459)
