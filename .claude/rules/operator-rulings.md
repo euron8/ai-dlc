@@ -10,8 +10,8 @@ No plan and no task stops to ask for merge authorization. Cut the branch, run th
 
 ## The build process is CLAUDE.md's "Build process", and nothing more
 
-- No build or release step outside it is run; the triggers CLAUDE.md names still bind. Every run other than a
-  merge goes in parallel; merges are ordered.
+- No build or release step outside it is run; the triggers CLAUDE.md names still bind. Outside a HOLD, every run
+  other than a merge goes in parallel; merges are ordered.
 - Call the advisor once immediately before every push: a hook outside the repo denies the push otherwise. The roll-call advisor
   call is `docs/roll-call.md`'s; no pre-merge advisor call.
 
@@ -87,7 +87,7 @@ Past sprint records are historical: no update step or check spends time re-judgi
 A test whose verdict or count moves with load is a defect, fixed in the test, never tolerated with a ± row, a
 widened bound, a retry or fewer jobs.
 
-## A release never waits for another release's landing
+## A release never waits for another release's landing to build or rebase
 
 It never waits to build or rebase; a HOLD around another release's push delays its runs, and only its merge is ordered behind earlier merges. Bundle READY releases into one gate only when that cuts overall wall clock.
 

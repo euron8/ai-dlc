@@ -687,10 +687,10 @@ candidate's surviving half is upstream's to file and build, never a question for
      don't need to be timed." and "bake it into the plan, no timing runs unless it's absolutely
      needed." No timing run (wall clock, durations, per-arm profiles, stall distributions, load
      series) unless it is absolutely needed, meaning a named fix cannot be chosen without the
-     figure, and the lead approves each one. Box load gates nothing. Correctness runs (fixtures,
-     mutants, receipts, fork COUNTS) run whenever they are ready. The only serialisation is one
-     push at a time. A timing-flavoured entry starts with a read-only diagnosis from the code and
-     the data already recorded.
+     figure, and the lead approves each one. Correctness runs (fixtures,
+     mutants, receipts, fork COUNTS) run whenever they are ready, outside a HOLD. Pushes go one
+     at a time, each inside the lead's HOLD. A timing-flavoured entry starts with a read-only
+     diagnosis from the code and the data already recorded.
    - RELEASE TEXT IS PREPARED IN ADVANCE. Each owner has its release commit text (a VERSION
      placeholder, CHANGELOG, LANDED lines) written by a hand before its gate opens, so a gate starts
      the moment its turn comes.

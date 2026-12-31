@@ -197,8 +197,9 @@ func lifeSeriesPause(s lifeSeries) string {
 	return lifeStopField(s.State) + ": " + lifeStopField(lifeBase(s.Pass))
 }
 
-// unjudged records that the series state could not be had, once for each reason, and tells the operator when
-// that is new or could not be recorded. The line is the one the check on dispatches writes, so each is there once.
+// unjudged records that the series state could not be had. It writes nothing when the newest row of that kind
+// already holds the same line. It tells the operator when the row is new or could not be written, but not of a
+// new row for a declared sprint that has no adversarial pass yet.
 func (c *lifeStop) unjudged() {
 	s := c.said.Facts.Series
 	first, _, _ := strings.Cut(s.Said, "\n")
