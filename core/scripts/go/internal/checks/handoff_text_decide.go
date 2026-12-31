@@ -245,9 +245,66 @@ var (
 	handoffPlaceholderRE = regexp.MustCompile(`<[A-Za-z_-]+>`)
 )
 
+// handoffDecoded is a line with each \047 inside a closed dollar-quoted word read as the quote it writes; nothing else
+// changes. Escapes there are read in pairs, so a doubled backslash before 047 stays. A dollar and a quote inside a
+// single- or double-quoted word, or behind a backslash, opens no word, and a word that never closes is left as it is.
+func handoffDecoded(line string) string {
+	out := []byte(nil)
+	done := 0 // line[:done] is in out
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case c == '\\':
+			i++
+		case c == '\'':
+			n := strings.IndexByte(line[i+1:], '\'')
+			if n < 0 {
+				return string(append(out, line[done:]...))
+			}
+			i += n + 1
+		case c == '"':
+			for i++; i < len(line) && line[i] != '"'; i++ {
+				if line[i] == '\\' {
+					i++
+				}
+			}
+		case c == '$' && i+1 < len(line) && line[i+1] == '\'':
+			word, from, j := []byte(nil), i, i+2
+			for ; j < len(line) && line[j] != '\''; j++ {
+				if line[j] != '\\' {
+					continue
+				}
+				if strings.HasPrefix(line[j+1:], "047") {
+					word = append(append(word, line[from:j]...), '\'')
+					j += 3
+					from = j + 1
+				} else {
+					j++
+				}
+			}
+			if j >= len(line) {
+				return string(append(out, line[done:]...))
+			}
+			out = append(append(out, line[done:i]...), word...)
+			done, i = from, j
+		}
+	}
+	return string(append(out, line[done:]...))
+}
+
+// handoffReplayLine is how the command line of a mutation replay opens in its capture.
+const handoffReplayLine = "$ " + mutateProgram + " " + MutateVerb + " "
+
 // handoffUnquoted is the first line that passes -k an expression of several words with no quotes; 0 for none.
+//
+// Each line that opens with handoffReplayLine is matched as handoffDecoded reads it, wherever it stands: the replay
+// writes a single quote in a dollar-quoted word as \047, and the pattern stops at a quote. That reading can only take a
+// match away: all it does is put a quote where \047 stood, and from the blank before -k on the pattern matches no quote.
+// Every other line is matched as it stands.
 func handoffUnquoted(lines []string) int {
 	for i, l := range lines {
+		if strings.HasPrefix(l, handoffReplayLine) {
+			l = handoffDecoded(l)
+		}
 		if handoffUnquotedRE.MatchString(l) {
 			return i + 1
 		}

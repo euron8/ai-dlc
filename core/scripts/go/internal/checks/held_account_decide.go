@@ -73,7 +73,7 @@ func heldQuoted(s string) string {
 	if base.ShownName(s) == s {
 		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 	}
-	return ShellControlWord(s)
+	return base.ShellControlWord(s)
 }
 
 // heldWord is a branch name as one word of a shell command, quoted only when it has to be.

@@ -355,3 +355,70 @@ func TestHandoffNodeLost(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+// A replay writes a single quote in a dollar-quoted word as \047, and the pattern stops at a quote: on a line that opens
+// as the replay's command line does it is read as the quote, so that line has the verdict the backslash-quote spelling has.
+func TestHandoffReplayQuotes(t *testing.T) {
+	const run = "$ " + mutateProgram + " " + MutateVerb + " "
+	replay := func(args ...string) string { return "$ " + MutateCommand(args) }
+	quoted := replay("\tpytest -k 'a or b' tests")
+	bare := replay("\tpytest -k a or b tests")
+	for _, c := range []struct {
+		line string
+		want int
+	}{
+		// A quoted expression inside one word, in both spellings, and behind a word that is not dollar-quoted.
+		{quoted, 0},
+		{run + `$'\tpytest -k \'a or b\' tests'`, 0},
+		{replay("bash", "-c", "pytest -k 'a or b' caf\u00e9"), 0},
+		{replay("it's", "\tpytest -k 'a or b' tests"), 0},
+		{replay(`say"hi`, "\tpytest -k 'a or b' tests"), 0},
+		{run + `$'a' $'x -k \047a or b\047'`, 0},
+		{run + `-k $'x\011y' foo or bar`, 0},
+		// An unquoted one is still refused, inside a word and outside.
+		{bare, 1},
+		{run + `bash -c $'pytest -k a or b'`, 1},
+		{run + `-k a or b`, 1},
+		{run + `$'a\011b' -k a or b`, 1},
+		// A backslash and 047 are not a quote.
+		{run + `$'\011pytest -k a\\047 or b'`, 1},
+		// No word opens inside quotes, behind a backslash, or without an end.
+		{run + `'a$' -k x\047 or b 'c'`, 1},
+		{run + `"a$'" -k x\047 or b 'c'`, 1},
+		{run + `\$' -k x\047 or b 'c'`, 1},
+		{run + `$'a -k x\047 or b`, 1},
+		{run + `'a$' -k foo or bar 'b'`, 1},
+		{run + `$'a\047' -k x\047 or b`, 1},
+		// A line that does not open so is matched as it stands.
+		{`$ p $'\011pytest -k \047a or b\047'`, 1},
+	} {
+		lines := []string{c.line}
+		if got := handoffUnquoted(lines); got != c.want {
+			t.Errorf("%q: line %d, want %d", c.line, got, c.want)
+		}
+		if lines[0] != c.line {
+			t.Errorf("%q: the line was changed to %q", c.line, lines[0])
+		}
+	}
+	// The line is read so wherever it stands: a second replay in one file, a capture with carriage returns, and a command
+	// on the last head line, whose replay header is cut off. Each passes, and its unquoted twin is refused.
+	first := quoted + "\nmutation-red replay\n  head:       0123456\n"
+	filler := strings.Repeat("x\n", record.CaptureHeadLines-1)
+	for _, c := range []struct {
+		text string
+		want int
+	}{
+		{first + quoted + "\nmutation-red replay\n", 0},
+		{first + bare + "\nmutation-red replay\n", 4},
+		{quoted + "\r\nmutation-red replay\r\n", 0},
+		{bare + "\r\nmutation-red replay\r\n", 1},
+		{filler + quoted + "\nmutation-red replay\n", 0},
+		{filler + bare + "\nmutation-red replay\n", record.CaptureHeadLines},
+		{quoted + "\n$ p\nmutation-red replay\n", 0},
+	} {
+		head, ok := record.CaptureParseRaw([]byte(c.text))
+		if got := handoffUnquoted(head.Lines); !ok || got != c.want {
+			t.Errorf("%q: line %d (read %v), want %d", c.text, got, ok, c.want)
+		}
+	}
+}

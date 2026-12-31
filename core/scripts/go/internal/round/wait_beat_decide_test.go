@@ -322,7 +322,7 @@ func waitBeatTestRepair(body string) string {
 
 func TestWaitBeatWordOddBytes(t *testing.T) {
 	for in, want := range map[string]string{
-		"a \x1b[2Jb'c\\d\n.md": `$'a \033[2Jb\'c\\d\012.md'`, "\xff7": `$'\3777'`, "a\u20286": `$'a\342\200\2506'`,
+		"a \x1b[2Jb'c\\d\n.md": `$'a \033[2Jb\047c\\d\012.md'`, "\xff7": `$'\3777'`, "a\u20286": `$'a\342\200\2506'`,
 		"a\u00e9.md": "'a\u00e9.md'", "a b": "'a b'", "a.md": "a.md", "": "''",
 	} {
 		if got := waitBeatWord(in); got != want {

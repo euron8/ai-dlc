@@ -31,22 +31,32 @@ func commandLine(program, verb string, words []string) string {
 	return out
 }
 
+// ShellControlWord is a text written as bash's $'...': on one line, with no control character in it, and read back by bash 3.2 as the
+// same bytes. A byte that is a control, DEL, above ASCII or a single quote is three octal digits, a backslash is doubled, and every
+// other byte stands as it is. It holds no \u and no \x, which bash 3.2 lacks or ends late. A single quote is never written \': the
+// history scanner of an interactive bash 3.2 takes that as the end of the quotes, so a word that also holds a ! is history-expanded.
+func ShellControlWord(w string) string {
+	var b strings.Builder
+	b.WriteString("$'")
+	for i := 0; i < len(w); i++ {
+		switch c := w[i]; {
+		case c == '\\':
+			b.WriteString(`\\`)
+		case c < 0x20 || c >= 0x7F || c == '\'':
+			fmt.Fprintf(&b, `\%03o`, c)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	b.WriteByte('\'')
+	return b.String()
+}
+
 // ShellWord is a word of a command line as a shell reads it back. A word with a byte a terminal could act on is
 // written in the form a shell opens with a dollar and a quote, each such byte by its number.
 func ShellWord(s string) string {
 	if ShownName(s) != s {
-		out := "$'"
-		for i := 0; i < len(s); i++ {
-			switch c := s[i]; {
-			case c < 0x20 || c >= 0x7f:
-				out += fmt.Sprintf("\\%03o", c)
-			case c == '\'' || c == '\\':
-				out += "\\" + string(rune(c))
-			default:
-				out += string(rune(c))
-			}
-		}
-		return out + "'"
+		return ShellControlWord(s)
 	}
 	safe := s != ""
 	out := "'"

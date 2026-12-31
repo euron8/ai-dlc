@@ -111,18 +111,7 @@ func lookTruncated(s lookShown, more string) string {
 // with the shell's own escapes.
 func lookQuoted(word string) string {
 	if base.ShownName(word) != word {
-		out := "$'"
-		for i := 0; i < len(word); i++ {
-			switch c := word[i]; {
-			case c < ' ' || c > '~':
-				out += fmt.Sprintf("\\%03o", c)
-			case c == '\'' || c == '\\':
-				out += "\\" + string(rune(c))
-			default:
-				out += string(rune(c))
-			}
-		}
-		return out + "'"
+		return base.ShellControlWord(word)
 	}
 	safe := word != ""
 	for i := 0; i < len(word) && safe; i++ {

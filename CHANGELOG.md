@@ -19,6 +19,17 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1571.0] - 2026-12-31
+
+### The gate runner keeps a name with a line end or a byte that is not UTF-8 on one line, and a `$'...'` word with a quote and a `!` works at a bash prompt (BL-1459)
+
+For projects that use AI/DLC: a command the gate runner prints for you to run keeps these names on one line, and a word printed in the `$'...'` form no longer fails at an interactive bash prompt when it holds both a `'` and a `!`.
+
+- A story name or an id that holds a character from U+0080 to U+009F (U+0085, a line end, among them), U+2028 or U+2029, or a byte that is not UTF-8, is now written by the gate runner in the shell's `$'...'` form. Before, it was printed as it is, inside single quotes.
+- In that form a single quote is now written `\047`, never `\'`. GNU bash 3.2 at an interactive prompt takes `\'` as the end of the quotes, so a `!` later in the word was history-expanded and the command failed with `event not found`. In a script the old spelling read back correctly.
+- In that form every byte outside printable ASCII is now written as three octal digits, so the line a mutation replay prints no longer writes `\t`, `\n` or `\E`. Bash reads the same bytes back.
+- A capture committed under an older release stays valid. The handoff check reads `\047` as the quote it writes on every line that opens with `$ scripts/ai-dlc/go/ai-dlc check mutation-red `, so the new spelling has the verdict the old one had. Any other line is judged as before.
+
 ## [0.1570.0] - 2026-12-31
 
 ### A one-story sprint's party round is named as the unsharded round (BL-1599, BL-1620)

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"ai-dlc/internal/base"
-	"ai-dlc/internal/checks"
 	"ai-dlc/internal/record"
 )
 
@@ -117,7 +116,7 @@ func leadPulls(out []byte, stamp string) (p leadPull, others []string, err error
 // leadQuote is a word a shell reads back as it is, on one line.
 func leadQuote(s string) string {
 	if base.ShownName(s) != s {
-		return checks.ShellControlWord(s)
+		return base.ShellControlWord(s)
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

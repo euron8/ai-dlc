@@ -1,4 +1,4 @@
-package checks
+package base_test
 
 import (
 	"testing"
@@ -14,7 +14,7 @@ func TestShellControlWord(t *testing.T) {
 	for _, name := range []string{
 		"a\nZZ", "a\rb", "a\x7fb", "a\x01b", "a\tb", "a\u0085b", "a\u2028b\u2029c", "a\xffb", "\xc3", "a'\\\nb", "a\n1", "\n\u00e9\ufffd $x `y`",
 	} {
-		word := ShellControlWord(name)
+		word := base.ShellControlWord(name)
 		if base.ShownName(word) != word {
 			t.Errorf("%q: the word %q does not stand as it is", name, word)
 		}
@@ -23,7 +23,7 @@ func TestShellControlWord(t *testing.T) {
 			t.Errorf("%q: bash is given %q by %s (exit %d, %v, %s)", name, got, word, out.Exit, out.Err, out.Stderr)
 		}
 	}
-	if got := ShellControlWord("a\nb'\\c"); got != `$'a\012b\047\\c'` {
+	if got := base.ShellControlWord("a\nb'\\c"); got != `$'a\012b\047\\c'` {
 		t.Errorf("the word is %s", got)
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
-	"ai-dlc/internal/checks"
 )
 
 // NextProgram is this program's entry file in a project, from the project's root.
@@ -23,7 +22,7 @@ func NextStep(verb string, words ...string) string {
 
 func nextQuote(w string) string {
 	if base.ShownName(w) != w {
-		return checks.ShellControlWord(w) // quoted as below it would break the printed line
+		return base.ShellControlWord(w) // quoted as below it would break the printed line
 	}
 	plain := w != ""
 	for i := 0; i < len(w); i++ {

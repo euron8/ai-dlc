@@ -1,7 +1,6 @@
 package gate
 
 import (
-	"fmt"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -26,8 +25,8 @@ func Command(verb string, words ...string) string {
 	return base.Command(verb, words...)
 }
 
-// ShellWord is s as one word of a shell command: itself when it holds plain characters only, else in single
-// quotes.
+// ShellWord is s as one word of a shell command: itself when it holds plain characters only, else as
+// quoteShell writes it, in single quotes or in the shell's $'...'.
 func ShellWord(s string) string {
 	plain := s != ""
 	for i := 0; i < len(s); i++ {
@@ -42,24 +41,13 @@ func ShellWord(s string) string {
 	return quoteShell(s)
 }
 
-// quoteShell is s in single quotes, or in the shell's $'...' when it holds a control character: a command is one
-// line.
+// quoteShell is s in single quotes, or in the shell's $'...' when a print would quote s as a name: a command
+// is one line.
 func quoteShell(s string) string {
-	if oneLine(s) == s {
-		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	if base.ShownName(s) != s {
+		return base.ShellControlWord(s)
 	}
-	out := "$'"
-	for _, c := range []byte(s) {
-		switch {
-		case c < ' ' || c == 0x7f:
-			out += fmt.Sprintf(`\%03o`, c)
-		case c == '\'' || c == '\\':
-			out += `\` + string(rune(c))
-		default:
-			out += string([]byte{c})
-		}
-	}
-	return out + "'"
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // verbTable is what the package registers.

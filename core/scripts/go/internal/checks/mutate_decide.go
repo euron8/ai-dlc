@@ -290,7 +290,7 @@ func MutateEvidence(label string, stdout, stderr []byte) string {
 const mutateSpecial = " '\"\\|&;()<>!{}*[?]^$`,"
 
 // MutateQuote writes one word so that a shell reading it gets the word back. The empty word is two single quotes. A word
-// holding a byte outside printable ASCII is written in the `$'...'` form, such bytes as escapes. Any other
+// holding a byte outside printable ASCII is written by base.ShellControlWord. Any other
 // word gets a backslash before each character a shell would read as more than itself, before a `#` that
 // opens it, and before every `~`.
 func MutateQuote(word string) string {
@@ -304,45 +304,10 @@ func MutateQuote(word string) string {
 			break
 		}
 	}
-	var b strings.Builder
 	if !plain {
-		b.WriteString("$'")
-		for i := 0; i < len(word); i++ {
-			c := word[i]
-			switch c {
-			case 0x1b:
-				b.WriteString(`\E`)
-			case '\a':
-				b.WriteString(`\a`)
-			case '\v':
-				b.WriteString(`\v`)
-			case '\b':
-				b.WriteString(`\b`)
-			case '\f':
-				b.WriteString(`\f`)
-			case '\n':
-				b.WriteString(`\n`)
-			case '\r':
-				b.WriteString(`\r`)
-			case '\t':
-				b.WriteString(`\t`)
-			case '\\', '\'':
-				b.WriteByte('\\')
-				b.WriteByte(c)
-			default:
-				if c < 0x20 || c > 0x7e {
-					b.WriteByte('\\')
-					b.WriteByte('0' + (c>>6)&7)
-					b.WriteByte('0' + (c>>3)&7)
-					b.WriteByte('0' + c&7)
-				} else {
-					b.WriteByte(c)
-				}
-			}
-		}
-		b.WriteByte('\'')
-		return b.String()
+		return base.ShellControlWord(word)
 	}
+	var b strings.Builder
 	for i := 0; i < len(word); i++ {
 		c := word[i]
 		if strings.IndexByte(mutateSpecial, c) >= 0 || c == '~' || c == '#' && i == 0 {
