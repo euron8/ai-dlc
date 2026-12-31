@@ -251,12 +251,16 @@ func convCapped(p convPass) bool {
 func convReopens(passes []convPass) []int {
 	var out []int
 	for i := 0; i+1 < len(passes); i++ {
-		a, b := passes[i], passes[i+1]
-		if a.Verdict == convVerdictMet && a.Sha != "" && b.Sha != "" && a.Sha != b.Sha {
+		if convReopenPair(passes[i], passes[i+1]) {
 			out = append(out, i)
 		}
 	}
 	return out
+}
+
+// convReopenPair says whether a closed the series and b, the pass after it, reviewed other bytes.
+func convReopenPair(a, b convPass) bool {
+	return a.Verdict == convVerdictMet && a.Sha != "" && b.Sha != "" && a.Sha != b.Sha
 }
 
 // convCeilingHit says whether a series was released too often: more records than the ceiling, the last pass not

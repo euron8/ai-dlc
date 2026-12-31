@@ -94,8 +94,12 @@ func convRecordBefore(a, b string) bool {
 	return a < b
 }
 
-// convTimedRefused is the reason for a timer's no, ending in its fix.
-func convTimedRefused(id, answer, div, kind, corpus string) string {
+// convFixAnswer is the fix where a pass has already run after the one the record resolves: no new decision can have proceeded
+// before that pass.
+const convFixAnswer = "Fix: only the operator's answer releases this stop now, since a later pass has already run past it and no new decision can come before that pass. Quote the operator's message that answers it in `operator_authorization:`, or ask for a typed answer."
+
+// convTimedRefused is the reason for a timer's no, ending in its fix. past says that a pass has run after the one the record resolves.
+func convTimedRefused(id, answer, div, kind, corpus string, past bool) string {
 	token, val, _ := strings.Cut(answer, " ")
 	why := "the timer was not shown. Fix: end a turn on a new DECISION PENDING block and wait its window."
 	switch token {
@@ -115,6 +119,13 @@ func convTimedRefused(id, answer, div, kind, corpus string) string {
 		why = "the escalation files do not hold exactly one entry for it that is DECIDED_AUTONOMOUSLY on the recommendation, states the block's minute in `**Proceeds at:**` and carries no `**Reversed:**`. Fix: correct the entry, or quote the operator in `operator_authorization:`."
 	case steer.TimedPruned:
 		why = "the session that would show the block has no transcript on disk any more. Fix: quote the operator in `operator_authorization:`, or put up a new block."
+	}
+	// A decision that proceeded in time and is wrong only in its entry or in the kind the record declares is still mended there.
+	if cause, _, ok := strings.Cut(why, " Fix: "); ok && past && token != steer.TimedEntry {
+		if token == steer.TimedUnbound {
+			cause += " If the decision proceeded before that pass, declare the kind it recommended."
+		}
+		why = cause + " " + convFixAnswer
 	}
 	return fmt.Sprintf("it cites %s, which does not release it (%s, searched in %s): %s", id, convOr(answer, "no answer"), corpus, why)
 }

@@ -131,8 +131,13 @@ func mergeAdvOutAsWritten(pass, disk []byte) []byte {
 
 // mergeAdvOutSame: the file on disk is this merge's output, or that output as it reads without the
 // repair-introduced lines, without the part lines, or without both. A series that was merged before those lines
-// were written merges again unchanged.
+// were written merges again unchanged. A declaration added to the file on disk since is passed over, as mergeAdvOutDeclared does.
 func mergeAdvOutSame(p mergeAdvOutPass, pass, disk []byte) bool {
+	less, declared := mergeAdvDeclaredLess(disk)
+	return mergeAdvOutSameBytes(p, pass, disk) || declared && mergeAdvOutSameBytes(p, pass, less)
+}
+
+func mergeAdvOutSameBytes(p mergeAdvOutPass, pass, disk []byte) bool {
 	repair := mergeAdvOutLess(pass, "findings_major_repair_introduced", "findings_major_unjoined", "repair_introduced_keys")
 	if bytes.Equal(pass, disk) || bytes.Equal(repair, disk) {
 		return true

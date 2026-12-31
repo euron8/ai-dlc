@@ -1,0 +1,339 @@
+package hooks
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/record"
+	"ai-dlc/internal/round"
+	"ai-dlc/internal/steer"
+)
+
+// A stop that a later pass ran past is told by both checks under its own pass and with an exit of its own. The exit is walked as
+// the text has it, each command typed as printed, up to a dispatch that is let go.
+func TestPrintedPastStopCommands(t *testing.T) {
+	const words = "for that pass change the approach"
+	block := "ADVERSARIAL_" + "RESOLUTION"
+	for _, c := range []struct {
+		name, state string
+		kind        string // of the stop's record
+		says        string // what the stop is
+		at          int    // the stop; the pass after it is the last
+		passes      [][3]string
+		rig         func(*testing.T) *operAckRig
+	}{
+		{"a hard block", round.ConvStateDivergent, "CHANGE_APPROACH", "`x-adversarial-p2.md` stopped the series: it stamps `verdict: DIVERGENT_HARD_BLOCK`, or it reports more CRITICALs than the pass before it", 2, [][3]string{{operOpenPass, "1", "0"}, {"DIVERGENT_HARD_BLOCK", "2", "0"}, {"DIVERGENT_HARD_BLOCK", "3", "0"}}, operConvergeRig},
+		{"a rise", round.ConvStateDivergent, "CHANGE_APPROACH", "`x-adversarial-p2.md` stopped the series: it stamps `verdict: DIVERGENT_HARD_BLOCK`, or it reports more CRITICALs than the pass before it", 2, [][3]string{{operOpenPass, "1", "0"}, {operOpenPass, "2", "0"}, {"DIVERGENT_HARD_BLOCK", "3", "0"}}, operConvergeRig},
+		{"a re-open", round.ConvStateReopened, "REOPEN_AFTER_MET", "`x-adversarial-p2.md` CLOSED this series with `EXIT_CONDITION_MET`, and `x-adversarial-p3.md` reviewed OTHER bytes", 2, [][3]string{{operOpenPass, "1", "0"}, {"EXIT_CONDITION_MET", "0", "0"}, {"DIVERGENT_HARD_BLOCK", "1", "0"}}, operConvergeRig},
+		{"a cap", round.ConvStateCapped, "CHANGE_APPROACH", "`x-adversarial-p3.md` CAPPED the series: it is pass 3 or later and does not stamp `EXIT_CONDITION_MET`", 3, [][3]string{{operOpenPass, "0", "9"}, {operOpenPass, "0", "8"}, {operOpenPass, "0", "7"}, {operOpenPass, "0", "6"}}, operConvergeCapped},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := c.rig(t)
+			for n, p := range c.passes {
+				r.pass(n+1, p[0], p[1], p[2])
+			}
+			stop, last := "x-adversarial-p"+strconv.Itoa(c.at)+".md", r.planning("s7", "x-adversarial-p"+strconv.Itoa(c.at+1)+".md")
+			at := func(n int) string { return r.planning("s7", "x-resolution-p"+strconv.Itoa(n)+".md") }
+			resolve := func(n int, kind, after string) {
+				t.Helper()
+				if a := r.call("Write", "", operAckFile(at(n))); a.Deny != "" {
+					t.Fatalf("the record of p%d is held: %s", n, a.Deny)
+				}
+				operAckPut(t, at(n), "<!-- "+block+" v1\nresolves: x-adversarial-p"+strconv.Itoa(n)+".md\nresolution: "+kind+
+					"\nartifact_sha_before: "+strings.Repeat(strconv.Itoa(n), 64)+"\nartifact_sha_after: "+strings.Repeat(after, 64)+
+					"\nartifact_bytes_before: 900\nartifact_bytes_after: 800\nscope_delta: the export path is gone\noperator_authorization: 2026-05-01T09:30:00Z | \""+words+
+					"\"\noptions_presented: 3\nrecommended_option: B\n"+block+"_END -->\n")
+			}
+			r.say(operAckTyped, operAckRouted, `{"type":"user","timestamp":"2026-05-01T09:30:10Z","message":{"role":"user","content":"`+words+`"}}`)
+			resolve(c.at+1, "CHANGE_APPROACH", "9")
+
+			deny := r.call("Agent", "", nil).Deny
+			said := lifeSeriesLive(r.w, lifeSeriesAsk(r.w, Payload{TranscriptPath: r.transcript}, operConvergePlanning(r.w), true))
+			held := lifeSeriesReason(lifeStopSaid{Facts: lifeStopFacts{Series: said}})
+			if said.State != c.state || lifeBase(said.Past) != lifeBase(last) || lifeBase(said.Pass) != stop {
+				t.Errorf("the Stop check has %+v", said)
+			}
+			for who, text := range map[string]string{"the dispatch check": deny, "the Stop check": held} {
+				if !strings.Contains(text, "HAS STOPPED ("+c.state) || !strings.Contains(text, c.says) || strings.ContainsAny(text, "~{") ||
+					!strings.Contains(text, "NO NEW TIMED DECISION CAN") || !strings.Contains(text, c.kind) ||
+					!strings.Contains(text, "No standing resolution record for `"+stop+"` is declared in `"+lifeBase(last)+"`, the pass right after it") || !strings.Contains(text, "It says `resolves: "+stop+"`") ||
+					!strings.Contains(text, "Then edit `"+lifeBase(last)+"`, the pass that ran\n   right after `"+stop+"` and is ALREADY written: put `resolves_divergence:") {
+					t.Errorf("%s: %s", who, text)
+				}
+				for _, not := range []string{record.DecProceedVerb, "DECISION PENDING", "NEXT PASS NUMBER"} {
+					if strings.Contains(text, not) {
+						t.Errorf("%s sends the lead to %q: %s", who, not, text)
+					}
+				}
+			}
+			if !strings.Contains(r.log(), "- "+c.state+" at "+stop+"; a later pass ran past it without a standing record\n") {
+				t.Errorf("log %q", r.log())
+			}
+			confirm, clear := printedTicked(t, deny, shcmdProgram+" "+round.ConvergeStateVerb), printedTicked(t, held, shcmdProgram+" "+steer.VerbSessionClearPause)
+			printedAnswers(t, r.w, confirm, 1, c.state)
+
+			// The record is written while paused. The pass is edited only once the pause is cleared.
+			r.pause(basetest.Start)
+			resolve(c.at, c.kind, strconv.Itoa(c.at+1))
+			if a := r.call("Edit", "", operAckFile(last)); a.Deny == "" {
+				t.Error("an edit of a pass is let go while paused")
+			}
+			printedTaken(t, r.w, clear)
+			if a := r.call("Edit", "", operAckFile(last)); a.Deny != "" {
+				t.Fatalf("an edit of the pass is held: %s", a.Deny)
+			}
+			data, err := os.ReadFile(last)
+			if err != nil {
+				t.Fatal(err)
+			}
+			operAckPut(t, last, strings.Replace(string(data), "\nverdict: ", "\nresolves_divergence: "+lifeBase(at(c.at))+"\nverdict: ", 1))
+
+			// Two releases, the newest by a kind no bytes can check: that stop is about the last pass, and is lifted as its text says.
+			if a := r.call("Agent", "", nil); !strings.Contains(a.Deny, "("+round.ConvStateCeiling+")") || !strings.Contains(a.Deny, lifeBase(last)) {
+				t.Errorf("released twice: %s", a.Deny)
+			}
+			resolve(c.at+1, "CUT_SCOPE", "9")
+			printedAnswers(t, r.w, confirm, 0, round.ConvStateResolved)
+			if a := r.call("Agent", "", nil); a.Deny != "" {
+				t.Errorf("resolved, and the dispatch is held: %s", a.Deny)
+			}
+		})
+	}
+}
+
+// With two later passes the one that declares the record is the pass right after the stop, not the last one: it is the file the full
+// gate names (a rise is named itself), both texts send the lead to it, and once it carries the line neither the gate nor the state speaks of that stop.
+func TestPrintedPastNextPass(t *testing.T) {
+	const words = "for that pass change the approach"
+	block := "ADVERSARIAL_" + "RESOLUTION"
+	for _, c := range []struct {
+		name, state, arm, kind string
+		at, on, exit           int    // the stop, the pass that arm names, and what the state answers once it is lifted
+		then                   string // the state then
+		passes                 [][3]string
+		rig                    func(*testing.T) *operAckRig
+	}{
+		{"a hard block", round.ConvStateDivergent, "f", "CHANGE_APPROACH", 2, 3, 0, "", [][3]string{{operOpenPass, "1", "0"}, {"DIVERGENT_HARD_BLOCK", "2", "0"}, {operOpenPass, "1", "0"}, {operOpenPass, "1", "0"}}, operConvergeRig},
+		{"a rise", round.ConvStateDivergent, "c", "CHANGE_APPROACH", 2, 2, 0, "", [][3]string{{operOpenPass, "1", "0"}, {operOpenPass, "2", "0"}, {operOpenPass, "1", "0"}, {operOpenPass, "1", "0"}}, operConvergeRig},
+		{"a re-open", round.ConvStateReopened, "j", "REOPEN_AFTER_MET", 1, 2, 0, "", [][3]string{{"EXIT_CONDITION_MET", "0", "0"}, {operOpenPass, "0", "1"}, {operOpenPass, "0", "1"}}, operConvergeRig},
+		{"a cap, and the next one after it", round.ConvStateCapped, "m", "CHANGE_APPROACH", 3, 4, 1, round.ConvStateCapped, [][3]string{{operOpenPass, "0", "9"}, {operOpenPass, "0", "8"}, {operOpenPass, "0", "7"}, {operOpenPass, "0", "6"}, {operOpenPass, "0", "5"}}, operConvergeCapped},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := c.rig(t)
+			for n, p := range c.passes {
+				r.pass(n+1, p[0], p[1], p[2])
+			}
+			name := func(n int) string { return "x-adversarial-p" + strconv.Itoa(n) + ".md" }
+			r.say(operAckTyped, operAckRouted, `{"type":"user","timestamp":"2026-05-01T09:30:10Z","message":{"role":"user","content":"`+words+`"}}`)
+			deny := r.call("Agent", "", nil).Deny
+			said := lifeSeriesLive(r.w, lifeSeriesAsk(r.w, Payload{TranscriptPath: r.transcript}, operConvergePlanning(r.w), true))
+			held := lifeSeriesReason(lifeStopSaid{Facts: lifeStopFacts{Series: said}})
+			for who, text := range map[string]string{"the dispatch check": deny, "the Stop check": held} {
+				if !strings.Contains(text, "HAS STOPPED ("+c.state) || !strings.Contains(text, "Then edit `"+name(c.at+1)+"`, the pass that ran\n   right after `"+name(c.at)+"`") ||
+					strings.Contains(text, name(len(c.passes))) {
+					t.Errorf("%s: %s", who, text)
+				}
+			}
+			confirm := printedTicked(t, deny, shcmdProgram+" "+round.ConvergeStateVerb)
+			gate := func() (named string) {
+				for _, f := range printedVerb(t, r.w, strings.Replace(confirm, "converge-state --series", "converge --transcript-dir "+filepath.Dir(r.transcript)+" --series", 1)).Findings {
+					if f.Rule == "converge-"+c.arm && filepath.Base(f.Path) == name(c.on) {
+						named = f.Text
+					}
+				}
+				return named
+			}
+			if gate() == "" {
+				t.Errorf("arm %s of the full gate does not name %s", c.arm, name(c.on))
+			}
+			record := "x-resolution-p" + strconv.Itoa(c.at) + ".md"
+			operAckPut(t, r.planning("s7", record), "<!-- "+block+" v1\nresolves: "+name(c.at)+"\nresolution: "+c.kind+
+				"\nartifact_sha_before: "+strings.Repeat(strconv.Itoa(c.at), 64)+"\nartifact_sha_after: "+strings.Repeat(strconv.Itoa(c.at+1), 64)+
+				"\nartifact_bytes_before: 900\nartifact_bytes_after: 800\nscope_delta: the export path is gone\noperator_authorization: 2026-05-01T09:30:00Z | \""+words+
+				"\"\noptions_presented: 3\nrecommended_option: B\n"+block+"_END -->\n")
+			next := r.planning("s7", name(c.at+1))
+			data, err := os.ReadFile(next)
+			if err != nil {
+				t.Fatal(err)
+			}
+			operAckPut(t, next, strings.Replace(string(data), "\nverdict: ", "\nresolves_divergence: "+record+"\nverdict: ", 1))
+			if still := gate(); still != "" {
+				t.Errorf("declared, and arm %s still says of %s: %s", c.arm, name(c.on), still)
+			}
+			printedAnswers(t, r.w, confirm, c.exit, c.then)
+			if a := r.call("Agent", "", nil); (a.Deny != "") != (c.exit != 0) || c.exit != 0 && !strings.Contains(a.Deny, "Then edit `"+name(c.at+2)+"`") {
+				t.Errorf("declared, and the dispatch says %q", a.Deny)
+			}
+		})
+	}
+}
+
+const operPastWords = "for that pass change the approach"
+
+// operPastRecord is a sound record on the operator's words, for pass n of the series x- and up to the bytes of pass n+1; what more
+// says of a field replaces it.
+func operPastRecord(n int, kind string, more ...string) string {
+	block := "ADVERSARIAL_" + "RESOLUTION"
+	text := "<!-- " + block + " v1\nresolves: x-adversarial-p" + strconv.Itoa(n) + ".md\nresolution: " + kind +
+		"\nartifact_sha_before: " + strings.Repeat(strconv.Itoa(n), 64) + "\nartifact_sha_after: " + strings.Repeat(strconv.Itoa(n+1), 64) +
+		"\nartifact_bytes_before: 900\nartifact_bytes_after: 800\nscope_delta: the export path is gone\noperator_authorization: 2026-05-01T09:30:00Z | \"" + operPastWords +
+		"\"\noptions_presented: 3\nrecommended_option: B\n" + block + "_END -->\n"
+	return strings.NewReplacer(more...).Replace(text)
+}
+
+// operPastTexts is what the dispatch check and the Stop check say of a series.
+func operPastTexts(r *operAckRig) map[string]string {
+	said := lifeSeriesLive(r.w, lifeSeriesAsk(r.w, Payload{TranscriptPath: r.transcript}, operConvergePlanning(r.w), true))
+	return map[string]string{"the dispatch check": r.call("Agent", "", nil).Deny, "the Stop check": lifeSeriesReason(lifeStopSaid{Facts: lifeStopFacts{Series: said}})}
+}
+
+// operPastLine puts a line into the provenance block of a pass.
+func operPastLine(t *testing.T, pass, line string) {
+	t.Helper()
+	operPastSwap(t, pass, "\nverdict: ", "\n"+line+"\nverdict: ")
+}
+
+func operPastSwap(t *testing.T, pass, was, now string) {
+	t.Helper()
+	data, err := os.ReadFile(pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operAckPut(t, pass, strings.Replace(string(data), was, now, 1))
+}
+
+// What stands already of the record decides which exit both texts print. Each exit, done as printed, lets a dispatch go, or, where the
+// later pass is set aside, leaves the stop of the last pass.
+func TestPrintedPastWays(t *testing.T) {
+	const p2, p3, rec = "x-adversarial-p2.md", "x-adversarial-p3.md", "x-resolution-p2.md"
+	for _, c := range []struct {
+		name    string
+		make    func(t *testing.T, r *operAckRig)
+		want    []string // in both texts
+		without string   // in neither
+		do      func(t *testing.T, r *operAckRig)
+		then    string // the state then; "" for a dispatch that is let go
+	}{
+		{"the same bytes", func(t *testing.T, r *operAckRig) {
+			data, err := os.ReadFile(r.planning("s7", p3))
+			if err != nil {
+				t.Fatal(err)
+			}
+			operAckPut(t, r.planning("s7", p3), strings.Replace(string(data), strings.Repeat("3", 64), strings.Repeat("2", 64), 1))
+		}, []string{"`" + p3 + "` ran after `" + p2 + "` on the SAME bytes", "Then move `" + p3 + "`, and nothing else, into a subdirectory"}, "ASK THE OPERATOR", func(t *testing.T, r *operAckRig) {
+			data, err := os.ReadFile(r.planning("s7", p3))
+			if err != nil {
+				t.Fatal(err)
+			}
+			operAckPut(t, r.planning("s7", "aside", p3), string(data))
+			if err := os.Remove(r.planning("s7", p3)); err != nil {
+				t.Fatal(err)
+			}
+		}, round.ConvStateDivergent},
+		{"a record that stands", func(t *testing.T, r *operAckRig) {
+			operAckPut(t, r.planning("s7", rec), operPastRecord(2, "CHANGE_APPROACH"))
+		}, []string{"`" + rec + "`, the resolution record for `" + p2 + "`, is there, and nothing in it is refused so far", "put `resolves_divergence: " + rec + "`"}, "ASK THE OPERATOR", func(t *testing.T, r *operAckRig) {
+			operPastLine(t, r.planning("s7", p3), "resolves_divergence: "+rec)
+		}, ""},
+		{"a record that does not stand", func(t *testing.T, r *operAckRig) {
+			operAckPut(t, r.planning("s7", rec), operPastRecord(2, "CHANGE_APPROACH", "options_presented: 3", "options_presented: 1"))
+		}, []string{"3. RECORD. Mend `" + rec + "`, the record for `" + p2 + "` that is there", "skip step 2", "put `resolves_divergence: " + rec + "`"}, "ending `-resolution-p", func(t *testing.T, r *operAckRig) {
+			operAckPut(t, r.planning("s7", rec), operPastRecord(2, "CHANGE_APPROACH"))
+			operPastLine(t, r.planning("s7", p3), "resolves_divergence: "+rec)
+		}, ""},
+		{"a pass that names a record that is not there", func(t *testing.T, r *operAckRig) {
+			operPastLine(t, r.planning("s7", p3), "resolves_divergence: x-resolution-p2-one.md")
+		}, []string{"3. RECORD. Write the resolution record as `x-resolution-p2-one.md`", "LEAVE `" + p3 + "` AS IT IS"}, "Then edit", func(t *testing.T, r *operAckRig) {
+			operAckPut(t, r.planning("s7", "x-resolution-p2-one.md"), operPastRecord(2, "CHANGE_APPROACH"))
+		}, ""},
+		{"a pass that declares none", func(t *testing.T, r *operAckRig) {
+			operPastLine(t, r.planning("s7", p3), "resolves_divergence: none")
+		}, []string{"3. RECORD. Write the resolution record beside the passes", "as the only line of that key, in place of one that is there"}, "`none`", func(t *testing.T, r *operAckRig) {
+			operAckPut(t, r.planning("s7", rec), operPastRecord(2, "CHANGE_APPROACH"))
+			operPastSwap(t, r.planning("s7", p3), "resolves_divergence: none", "resolves_divergence: "+rec)
+		}, ""},
+		{"a pass that names a file that is not there, beside a record that stands", func(t *testing.T, r *operAckRig) {
+			operAckPut(t, r.planning("s7", rec), operPastRecord(2, "CHANGE_APPROACH"))
+			operPastLine(t, r.planning("s7", p3), "resolves_divergence: x-resolution-p2b.md")
+		}, []string{"`" + rec + "`, the resolution record for `" + p2 + "`, is there", "put `resolves_divergence: " + rec + "`", "in place of one that is there"}, "ASK THE OPERATOR", func(t *testing.T, r *operAckRig) {
+			operPastSwap(t, r.planning("s7", p3), "x-resolution-p2b.md", rec)
+		}, ""},
+		{"a pass that names the record of another pass", func(t *testing.T, r *operAckRig) {
+			operAckPut(t, r.planning("s7", "x-resolution-p1.md"), operPastRecord(1, "CHANGE_APPROACH", "options_presented: 3", "options_presented: 1"))
+			operPastLine(t, r.planning("s7", p3), "resolves_divergence: x-resolution-p1.md")
+		}, []string{"Leave `x-resolution-p1.md` alone", "its `resolves_divergence:` names `x-resolution-p1.md`. Put the\n   new record's file name there"}, "LEAVE `", func(t *testing.T, r *operAckRig) {
+			operAckPut(t, r.planning("s7", rec), operPastRecord(2, "CHANGE_APPROACH"))
+			operPastSwap(t, r.planning("s7", p3), "x-resolution-p1.md", rec)
+		}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := operConvergeRig(t)
+			r.pass(1, operOpenPass, "1", "0")
+			r.pass(2, "DIVERGENT_HARD_BLOCK", "2", "0")
+			r.pass(3, operOpenPass, "1", "0")
+			r.say(operAckTyped, operAckRouted, `{"type":"user","timestamp":"2026-05-01T09:30:10Z","message":{"role":"user","content":"`+operPastWords+`"}}`)
+			c.make(t, r)
+			texts := operPastTexts(r)
+			for who, text := range texts {
+				for _, want := range append(c.want, "HAS STOPPED (DIVERGENT") {
+					if !strings.Contains(text, want) {
+						t.Errorf("%s does not say %q: %s", who, want, text)
+					}
+				}
+				if strings.Contains(text, c.without) || strings.ContainsAny(text, "~{") {
+					t.Errorf("%s: %s", who, text)
+				}
+			}
+			printedTaken(t, r.w, printedTicked(t, texts["the dispatch check"], shcmdProgram+" "+steer.VerbSessionClearPause))
+			c.do(t, r)
+			deny := r.call("Agent", "", nil).Deny
+			if (deny != "") != (c.then != "") || !strings.Contains(deny, c.then) || c.then != "" && !strings.Contains(deny, "NEXT PASS NUMBER") {
+				t.Errorf("done as printed, and the dispatch says %q", deny)
+			}
+		})
+	}
+}
+
+// Past the ceiling the newest release may be for a pass that a later one ran past. Both texts name that record, that pass and the last
+// one, and either way out lets a dispatch go.
+func TestPrintedPastCeiling(t *testing.T) {
+	r := operConvergeRig(t)
+	r.c.SetEnv(round.ConvReleaseCeilingEnv, "0")
+	r.pass(1, "DIVERGENT_HARD_BLOCK", "1", "0")
+	r.pass(2, operOpenPass, "1", "0")
+	r.pass(3, operOpenPass, "1", "0")
+	r.say(operAckTyped, operAckRouted, `{"type":"user","timestamp":"2026-05-01T09:30:10Z","message":{"role":"user","content":"`+operPastWords+`"}}`)
+	one := r.planning("s7", "x-resolution-p1.md")
+	operAckPut(t, one, operPastRecord(1, "CHANGE_APPROACH"))
+	operPastLine(t, r.planning("s7", "x-adversarial-p2.md"), "resolves_divergence: x-resolution-p1.md")
+	texts := operPastTexts(r)
+	for who, text := range texts {
+		for _, want := range []string{"HAS STOPPED (CEILING", "Its newest release is `x-resolution-p1.md`, for `x-adversarial-p1.md`", "`x-adversarial-p2.md` ran after `x-adversarial-p1.md`",
+			"`x-adversarial-p3.md` is the last pass", "write in `x-resolution-p1.md` the kind", "It says `resolves: x-adversarial-p3.md`"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q: %s", who, want, text)
+			}
+		}
+		if strings.ContainsAny(text, "~{") {
+			t.Errorf("%s: %s", who, text)
+		}
+		printedProceed(t, text)
+	}
+	if !strings.Contains(r.log(), "- CEILING at x-adversarial-p1.md; released more often than the ceiling allows") {
+		t.Errorf("log %q", r.log())
+	}
+	confirm := printedTicked(t, texts["the Stop check"], shcmdProgram+" "+round.ConvergeStateVerb)
+	printedAnswers(t, r.w, confirm, 1, round.ConvStateCeiling)
+	operAckPut(t, one, operPastRecord(1, "CUT_SCOPE"))
+	printedAnswers(t, r.w, confirm, 0, round.ConvStateContinue)
+	operAckPut(t, one, operPastRecord(1, "CHANGE_APPROACH"))
+	operAckPut(t, r.planning("s7", "x-resolution-p3.md"), operPastRecord(3, "CUT_SCOPE"))
+	printedAnswers(t, r.w, confirm, 0, round.ConvStateContinue)
+	if a := r.call("Agent", "", nil); a.Deny != "" {
+		t.Errorf("cut after the last pass, and the dispatch is held: %s", a.Deny)
+	}
+}

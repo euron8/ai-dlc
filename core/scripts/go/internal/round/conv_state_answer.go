@@ -13,16 +13,27 @@ func (r *convRun) convStateAnswer() base.Result {
 	c, last := &r.core, r.passes[r.convLast()]
 	state, exit := convStateDecide(convStateFlags{
 		AfterWalked:   c.AfterWalked != "",
-		Reopened:      c.ReopenLive,
+		Reopened:      c.EarlierReopen >= 0,
 		Ceiling:       c.CeilingLive,
 		AfterTerminal: c.AfterTerminal != "",
 		Resolved:      c.Resolved,
-		CapUnresolved: c.CapUnresolved,
-		Divergent:     last.Verdict == convVerdictDivergent || c.DivergedLive || c.HardUnresolved,
+		EarlierStop:   c.EarlierStop >= 0,
+		CapUnresolved: c.EarlierCap >= 0,
+		Divergent:     last.Verdict == convVerdictDivergent || c.DivergedLive,
 		Stalled:       c.StallLive,
 		Capped:        c.CapLive,
 		Met:           last.Verdict == convVerdictMet,
 	})
+	if at := convStatePast(state, c.EarlierStop, c.EarlierReopen, c.EarlierCap, c.ReleaseTop, r.convLast()); at >= 0 {
+		r.set(ConvValueEarlier, r.passes[at].File)
+		r.set(ConvValueAfter, r.passes[at+1].File)
+		way, rec := ConvWayWrite, c.ReleaseRec
+		if state != ConvStateCeiling {
+			way, rec = r.convPastWay(at)
+		}
+		r.set(ConvValueWay, way)
+		r.set(ConvValueRecord, rec)
+	}
 	return r.convStateSay(state, convOr(c.AfterWalked, c.AfterTerminal), exit)
 }
 

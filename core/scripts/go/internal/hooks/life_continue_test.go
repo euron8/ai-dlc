@@ -690,6 +690,7 @@ func TestLifeSeriesLive(t *testing.T) {
 		{"unfilled, another arm unjudged", answer(1, st, round.ConvStateUnfilled, ps, "/x/a-p4.md", round.ConvValueUnjudged, "H\tgit"), lifeSeries{Exit: 1, State: round.ConvStateUnfilled, Pass: "/x/a-p4.md", Series: "/x/a"}, "named no fix"},
 		{"unfilled, no fix", answer(1, st, round.ConvStateUnfilled, ps, "/x/a-p4.md"), lifeSeries{Exit: 1, State: round.ConvStateUnfilled, Pass: "/x/a-p4.md", Series: "/x/a"}, "named no fix"},
 		{"stalled, something unread", answer(1, st, round.ConvStateStalled, ps, "/x/a-p4.md", round.ConvValueUnjudged, "READ\tunreadable\nH\tgit"), lifeSeries{Exit: 1, State: round.ConvStateStalled, Pass: "/x/a-p4.md", Series: "/x/a", Again: operAckConfirm("/x/a")}, "it is STALLED"},
+		{"a stop a later pass ran past", answer(1, st, round.ConvStateCapped, ps, "/x/a-p4.md", round.ConvValueEarlier, "/x/a-p3.md", round.ConvValueAfter, "/x/a-p4.md"), lifeSeries{Exit: 1, State: round.ConvStateCapped, Pass: "/x/a-p3.md", Past: "/x/a-p4.md", Series: "/x/a"}, "`a-p3.md` CAPPED the series"},
 		{"a word nobody knows", answer(1, st, "ZSTOP", ps, "/x/a-p4.md"), lifeSeries{Exit: 1, State: "ZSTOP", Pass: "/x/a-p4.md", Series: "/x/a"}, ""},
 		{"no pass", answer(0, round.ConvValueOutcome, round.ConvOutcomeNoSeries), lifeSeries{Outcome: round.ConvOutcomeNoSeries, Series: "/x/a"}, ""},
 	} {

@@ -80,10 +80,19 @@ func (r *convRun) convHBinds(stamp func(string) (string, string), release string
 
 // convArmH holds every pass that was provably repaired to its repair record: a structured record of the exact
 // name settles it; a structured record of another name does not, once the exact name is owed; no record, or none
-// that is structured, is a finding.
+// that is structured, is a finding. A declaration added to a merged pass excuses the record only where it lifts a stop.
 func (r *convRun) convArmH() *base.Result {
 	for i := 0; i+1 < len(r.passes); i++ {
 		p, next := r.passes[i], r.passes[i+1]
+		if next.Declared && !convHOwes(p, next) {
+			stands, err := r.convLifted(i)
+			if err != nil {
+				return r.convHFault("%v", err)
+			}
+			if !stands {
+				next.Resolves = ""
+			}
+		}
 		if !convHOwes(p, next) {
 			continue
 		}

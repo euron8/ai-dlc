@@ -9,6 +9,7 @@ type convStateFlags struct {
 	Ceiling       bool // released too often, the latest by a kind no bytes can check
 	AfterTerminal bool // a record for the last pass has a wrong after-state and nothing else wrong
 	Resolved      bool // a valid record resolves the last pass
+	EarlierStop   bool // a pass ran after a hard block or a rise in prior scope, unresolved
 	CapUnresolved bool // a pass ran after a capped one, unresolved
 	Divergent     bool // a hard block or a rise in prior scope
 	Stalled       bool
@@ -26,9 +27,9 @@ func convStateDecide(f convStateFlags) (state string, exit int) {
 		return ConvStateReopened, 1
 	case f.Ceiling:
 		return ConvStateCeiling, 1
-	case f.AfterTerminal && !f.Resolved && !f.CapUnresolved:
+	case f.AfterTerminal && !f.Resolved && !f.CapUnresolved && !f.EarlierStop:
 		return ConvStateUnfilled, 1
-	case f.Divergent && !f.Resolved:
+	case f.EarlierStop || (f.Divergent && !f.Resolved):
 		return ConvStateDivergent, 1
 	case f.Stalled && !f.Resolved:
 		return ConvStateStalled, 1
@@ -40,6 +41,32 @@ func convStateDecide(f convStateFlags) (state string, exit int) {
 		return ConvStateResolved, 0
 	}
 	return ConvStateContinue, 0
+}
+
+// convFirst is the earlier of two passes; before is -1 when there is none yet.
+func convFirst(before, i int) int {
+	if before >= 0 && before < i {
+		return before
+	}
+	return i
+}
+
+// convStatePast is the pass a state is about when a later pass ran past it, -1 when the state is about the last pass. released is
+// the pass of the newest release.
+func convStatePast(state string, stop, reopened, capped, released, last int) int {
+	switch state {
+	case ConvStateDivergent:
+		return stop
+	case ConvStateReopened:
+		return reopened
+	case ConvStateCapped:
+		return capped
+	case ConvStateCeiling:
+		if released < last {
+			return released
+		}
+	}
+	return -1
 }
 
 // convReading is how a directory named through `..` after a link is read when the path as text and the directory

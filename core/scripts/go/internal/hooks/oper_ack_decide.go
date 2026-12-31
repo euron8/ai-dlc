@@ -49,6 +49,8 @@ type operAckPath struct {
 // operConvergeSeen is the convergence rule's answer.
 type operConvergeSeen struct {
 	Series, State, Pass, Fix, Outcome, Why string
+	Past                                   string // the pass right after Pass, the pass the stop is about, when it ran past that stop; else ""
+	Last, Way, Record                      string // with Past: the last pass, how the stop is lifted, and the record that is about
 	Unverifiable                           bool
 	Unread                                 bool // a stop found with something taken as not there; Why says what
 	Exit                                   int
@@ -470,8 +472,17 @@ func operConvergeOf(series string, res base.Result) operConvergeSeen {
 		State: res.Values[round.ConvValueState], Fix: base.ShownName(res.Values[round.ConvValueFix]),
 		Outcome: res.Values[round.ConvValueOutcome], Unverifiable: res.Values[round.ConvValueUnverifiable] != "",
 		Unread: operConvergeUnread(res)}
-	if p := res.Values[round.ConvValuePass]; p != "" {
-		s.Pass = base.ShownName(filepath.Base(p))
+	pass, past := operConvergeAt(res)
+	if pass != "" {
+		s.Pass = base.ShownName(filepath.Base(pass))
+	}
+	if past != "" {
+		s.Past, s.Last = base.ShownName(filepath.Base(past)), base.ShownName(filepath.Base(res.Values[round.ConvValuePass]))
+		s.Way, s.Record = res.Values[round.ConvValueWay], res.Values[round.ConvValueRecord]
+		if filepath.Dir(s.Record) == filepath.Dir(pass) {
+			s.Record = filepath.Base(s.Record)
+		}
+		s.Record = base.ShownName(s.Record)
 	}
 	if len(res.Findings) > 0 {
 		s.Why = record.OperOneLine(res.Findings[0].Text)
@@ -517,6 +528,9 @@ func operAckRule8(f operAckFacts, v *operAckVerdict) {
 				fix = "The rule named no fix. Run `" + operAckConfirm(c.Series) + "` and read the one it prints."
 			}
 			v.Deny = operAckFill(text, "{UNREAD}", unread, "{TOOL}", f.Tool, "{FIX}", fix, "{CLEAR}", shcmdProgram+" "+steer.VerbSessionClearPause, "{CONFIRM}", operAckConfirm(c.Series))
+		} else if c.Past != "" {
+			why = operConvergePast[c.State].log
+			v.Deny = operAckFill(operAckPastText, "{UNREAD}", unread, "{STATE}", word, "{TOOL}", f.Tool, "{EXIT}", operConvergePastSaid(c))
 		} else {
 			pass := c.Pass
 			if pass == "" {
@@ -685,15 +699,190 @@ If the pipeline is paused, the pause refuses that Edit or Write: first answer th
 // operConvergeUnknown is what is said of a state that is neither a stop below nor a go-on.
 const operConvergeUnknown = `The convergence rule answered the state ~{STATE}~ at ~{PASS}~, and this check has no description of that state. Do not guess its remedy from the list below: run ~{CONFIRM}~ and read what it names.`
 
+// operConvergeReopened is what a re-open is, after the words that name the pass that ran on. One always did, so the exit is one of
+// operConvergePastText's.
+const operConvergeReopened = `reviewed OTHER bytes: the artifact MOVED after it was signed off. That is a RE-OPEN, not a continuation: it costs a fresh sub-cycle nobody scheduled. The cycle is ORDERED -- Party Mode, then Advanced Elicitation, then Adversarial Review -- and elicitation editing an artifact its series already notarised is the measured cause.`
+
 // operConvergeStops says, per state that stops a series, what the state means.
 var operConvergeStops = map[string]string{
 	round.ConvStateUnfilled:  "",
 	round.ConvStateDivergent: `~{PASS}~ stamps ~verdict: DIVERGENT_HARD_BLOCK~ -- it found CRITICALs in scope a previous pass had ALREADY cleared. Those are defects the REPAIR injected. The next pass finds the next wave.`,
-	round.ConvStateReopened:  `This series had ALREADY stamped ~EXIT_CONDITION_MET~, and ~{PASS}~ ran after it and found CRITICAL/MAJOR work. The same bytes reviewed under the same contract yield the same residue, so a non-zero residue after MET is proof the artifact MOVED after it was signed off. That is a RE-OPEN, not a continuation: it costs a fresh sub-cycle nobody scheduled. The cycle is ORDERED -- Party Mode, then Advanced Elicitation, then Adversarial Review -- and elicitation editing an artifact its series already notarised is the measured cause.`,
+	round.ConvStateReopened:  `This series had CLOSED with ~EXIT_CONDITION_MET~, and a pass after that ` + operConvergeReopened,
 	round.ConvStateStalled:   `The cycle has held a blocking MAJOR count above ~MAJOR_EXIT_CEILING~, at no more than ~CRITICAL_EXIT_CEILING~ CRITICAL, without reducing it across more than ~STALL_THRESHOLD~ consecutive passes (through ~{PASS}~). It is neither converging nor diverging -- it is STALLED. Each repair rewrites the prose around a claim nobody verified; the next pass falsifies the rewrite with one more counterexample.`,
 	round.ConvStateCeiling:   `This series has taken the sanctioned resolution exit more times than ~RESOLUTION_CEILING~ allows without converging (through ~{PASS}~), and its newest record declares an UNANCHORED kind -- ~CHANGE_APPROACH~ or ~RESTART_CYCLE~, which no byte-level predicate can check. The cycle is not being stopped too late; it is being RELEASED too cheaply. Another record of either unanchored kind does NOT lift this: re-adjudicate to ~CUT_SCOPE~ (the artifact shrinks, or scope_delta quotes a removed span of reviewed bytes this checkout still holds) or ~REVERT_REPAIR~ (~artifact_sha_after~ must match bytes an earlier pass notarized).`,
-	round.ConvStateCapped:    `The series is CAPPED at p3: ~{PASS}~ is pass 3 or later and does not stamp ~EXIT_CONDITION_MET~ (or a later pass ran past such a pass without a valid record). A series is bounded at p3; another repair-and-review pass is not the remedy. Adjudicate on a timed DECISION PENDING block (step 2 below), write ~s<N>/<artifact>-resolution-p<M>.md~ resolving the capped pass (~CUT_SCOPE~, ~REVERT_REPAIR~, or ~CHANGE_APPROACH~ for a ruled repair-once-more, which ~RESOLUTION_CEILING~ counts), and have the next pass declare it in ~resolves_divergence:~.`,
+	round.ConvStateCapped:    `The series is CAPPED at p3: ~{PASS}~ is pass 3 or later and does not stamp ~EXIT_CONDITION_MET~. A series is bounded at p3; another repair-and-review pass is not the remedy. Adjudicate on a timed DECISION PENDING block (step 2 below), write ~s<N>/<artifact>-resolution-p<M>.md~ resolving the capped pass (~CUT_SCOPE~, ~REVERT_REPAIR~, or ~CHANGE_APPROACH~ for a ruled repair-once-more, which ~RESOLUTION_CEILING~ counts), and have the next pass declare it in ~resolves_divergence:~.`,
 }
+
+// operConvergePast says, per state, what a stop is that a later pass ran past without a standing record, what the operator is asked
+// about it, and what the flow log says. No new timed decision releases such a stop and the pass that declares its record is already
+// written, so its texts are not those of operConvergeStops.
+var operConvergePast = map[string]struct{ what, ask, log string }{
+	round.ConvStateDivergent: {`~{PASS}~ stopped the series: it stamps ~verdict: DIVERGENT_HARD_BLOCK~, or it reports more CRITICALs than the pass before it in scope that pass had ALREADY reviewed.`, operConvergeAskKinds, operConvergePastLog},
+	round.ConvStateReopened:  {`~{PASS}~ CLOSED this series with ~EXIT_CONDITION_MET~, and ~{LATER}~ ` + operConvergeReopened, operConvergeAskReopen, operConvergePastLog},
+	round.ConvStateCapped:    {`~{PASS}~ CAPPED the series: it is pass 3 or later and does not stamp ~EXIT_CONDITION_MET~.`, operConvergeAskKinds, operConvergePastLog},
+	round.ConvStateCeiling: {`This series was released more often than ~RESOLUTION_CEILING~ allows without closing. Its newest release is ~{RECORD}~, for ~{PASS}~, by ~CHANGE_APPROACH~ or ~RESTART_CYCLE~, which no bytes can check.`, "",
+		"released more often than the ceiling allows, the newest release for a pass a later one ran past"},
+}
+
+const operConvergePastLog = "a later pass ran past it without a standing record"
+
+const (
+	operConvergeAskKinds = `name ~{PASS}~, the finding, the repair that caused it, and whether that repair weakened something
+   LOAD-BEARING (an AC, a predicate, a guard, a LOCKED_REQUIREMENTS entry). Give one option line per
+   resolution KIND with its effect, exactly one badged ~(Recommended)~. The kind describes the change that
+   stands between ~{PASS}~ and ~{LATER}~: CUT_SCOPE where the artifact got smaller, REVERT_REPAIR
+   where ~{LATER}~ reviewed bytes an earlier pass had reviewed, else CHANGE_APPROACH.`
+	operConvergeAskReopen = `name ~{PASS}~, what moved in the artifact after that pass closed the series, who moved it, and what
+   ~{LATER}~ found. Give two option lines, exactly one badged ~(Recommended)~: REOPEN_AFTER_MET, by
+   which the review goes on over the moved artifact, and to hold, by which the series stays stopped. The kind
+   of the record is REOPEN_AFTER_MET, and its ~scope_delta:~ names what moved: for the spec, the CAP-<n> or
+   FR-S<N>-<n>.`
+)
+
+// operConvergePastText is the exit of a stop that a later pass ran past, but for the parts operConvergePastWays gives and {ASK}.
+const operConvergePastText = ` No standing resolution record for ~{PASS}~ is declared in ~{LATER}~, the pass right after it, so a record for the last pass alone does not lift this.
+
+ANOTHER PASS IS NOT THE REMEDY.
+
+THE EXIT:  READ -> ASK THE OPERATOR -> RECORD -> DECLARE -> CONFIRM
+
+1. READ. ~{CONFIRM}~ prints, on its F, C, J or M line, what the record for ~{PASS}~ lacks.{READ}
+2. ASK THE OPERATOR. Only the operator's answer releases this stop. NO NEW TIMED DECISION CAN: one put up
+   now proceeds after ~{LATER}~ ran, and the rule refuses it. File no timed decision for this stop and
+   record no proceed. End the turn on the question, in the text of the reply and with no AskUserQuestion:
+   {ASK}
+   Ask the operator to type the answer in 12 characters or more. Until it comes, wait: the series stays stopped.
+3. RECORD. {WRITE} It says ~resolves: {PASS}~, the kind, as ~artifact_sha_before~ and
+   ~artifact_sha_after~ the ~artifact_sha~ of ~{PASS}~ and of ~{LATER}~ (never PENDING), the two
+   byte counts, ~scope_delta:~, ~options_presented:~, ~recommended_option:~ and
+   ~operator_authorization: <time of the message> | "<the operator's words>"~, and no ~timed_decision:~.
+   That write is ALLOWED, paused or not.
+4. DECLARE, in the same turn. Clear the pause flag FIRST, as its own Bash call that must exit 0:
+   ~{CLEAR}~
+   {DECLARE} Dispatch no new pass for this.
+5. CONFIRM. ` + operConvergePastConfirm
+
+const operConvergePastConfirm = `Run ~{CONFIRM}~ again. When it answers no stop, go on. When it answers another one, that stop
+   has an exit of its own, which the next denied call prints.`
+
+const operConvergePastEdit = `While the pipeline is paused an edit of a pass is denied. Then edit ~{LATER}~, the pass that ran
+   right after ~{PASS}~ and is ALREADY written: put ~resolves_divergence: {NAME}~ in its
+   provenance block, as the only line of that key, in place of one that is there, and change nothing else
+   in the file: a pass a merge wrote keeps its counts only then, and may lose them where the merge itself
+   wrote the line that is replaced.`
+
+const operConvergePastMend = `
+   Where that is a slip in a record that quotes the operator's answer, or that cites a timed decision which had
+   proceeded before ~{LATER}~ ran, mend the slip, skip step 2 and go on with step 4.`
+
+// operConvergePastWays gives the parts of operConvergePastText for each ConvWay word that keeps its steps.
+var operConvergePastWays = map[string]struct{ read, write, declare string }{
+	round.ConvWayWrite: {"", `Write the resolution record beside the passes, its name ending ~-resolution-p<M>.md~ with the
+   number of ~{PASS}~.`, strings.Replace(operConvergePastEdit, "{NAME}", "<the record's file name>", 1)},
+	round.ConvWayMend: {operConvergePastMend, `Mend ~{RECORD}~, the record for ~{PASS}~ that is there. Write no second one.`,
+		strings.Replace(operConvergePastEdit, "{NAME}", "{RECORD}", 1)},
+	round.ConvWayNamed: {operConvergePastMend, `Write the resolution record as ~{RECORD}~, the file ~{LATER}~ names already, or mend it where it is there.`,
+		`LEAVE ~{LATER}~ AS IT IS: its ~resolves_divergence:~ names this record already, and no edit of it is owed.`},
+	round.ConvWayOther: {"", `Write the resolution record beside the passes, its name ending ~-resolution-p<M>.md~ with the
+   number of ~{PASS}~. Leave ~{RECORD}~ alone: it is the record of another pass.`,
+		`While the pipeline is paused an edit of a pass is denied. Then edit ~{LATER}~, the pass that ran
+   right after ~{PASS}~ and is ALREADY written: its ~resolves_divergence:~ names ~{RECORD}~. Put the
+   new record's file name there, and change nothing else in the file. Where the merge itself wrote that
+   line, the pass may then be read without the counts the merge took off; the full gate says so.`},
+}
+
+// operConvergePastDeclare is the exit where the record stands and only its declaration is owed.
+const operConvergePastDeclare = ` ~{RECORD}~, the resolution record for ~{PASS}~, is there, and nothing in it is refused so far. ~{LATER}~, the pass right after it, does not declare it. Once it does, the record's ~artifact_sha_after~ is held against the bytes ~{LATER}~ read.
+
+ANOTHER PASS IS NOT THE REMEDY. Nothing is to be asked and no record is to be written.
+
+THE EXIT:  DECLARE -> CONFIRM
+
+1. DECLARE. Clear the pause flag FIRST, as its own Bash call that must exit 0:
+   ~{CLEAR}~
+   {DECLARE} Dispatch no new pass for this.
+2. CONFIRM. ` + operConvergePastConfirm
+
+// operConvergePastAside is the exit where the later pass checked no repair.
+const operConvergePastAside = ` ~{LATER}~ ran after ~{PASS}~ on the SAME bytes. It checked no repair, so no resolution record can stand while it is there.
+
+ANOTHER PASS IS NOT THE REMEDY.
+
+THE EXIT:  SET ASIDE -> CONFIRM
+
+1. SET ASIDE. Clear the pause flag FIRST, as its own Bash call that must exit 0:
+   ~{CLEAR}~
+   Then move ~{LATER}~, and nothing else, into a subdirectory of the directory it is in, such as ~aside~.
+   Delete nothing.
+2. CONFIRM. Run ~{CONFIRM}~ again. It judges ~{PASS}~ without that pass, and the next denied call
+   prints the exit that is left.`
+
+// operConvergePastCeiling is the exit of the ceiling where a later pass ran past the newest release.
+const operConvergePastCeiling = ` ~{LATER}~ ran after ~{PASS}~, so no new timed decision can stand in that record. ~{LAST}~ is the last pass.
+
+ANOTHER PASS IS NOT THE REMEDY YET, and another record of either of those kinds is none.
+
+TAKE A WHERE, BETWEEN ~{PASS}~ AND ~{LATER}~, the artifact got smaller, or lost 20 or more bytes in one piece, or
+came back to bytes a pass before ~{PASS}~ had reviewed. ELSE TAKE B.
+
+A. RESOLVE THAT RELEASE AGAIN. Ask the operator, in the text of the reply, with one option line per kind that fits
+   and one badged ~(Recommended)~, end the turn, and wait for an answer typed in 12 characters or more. Then
+   write in ~{RECORD}~ the kind, ~CUT_SCOPE~ (its ~scope_delta:~ quotes the lost bytes) or
+   ~REVERT_REPAIR~, and the answer as ~operator_authorization:~, with no ~timed_decision:~. Leave ~{LATER}~ as
+   it is, and go to CONFIRM.
+
+B. CUT OR REVERT NOW, after ~{LAST}~:
+   1. DECIDE. Put it as a TIMED decision (rule-bodies/rule-11.md, the timed route) whose DECISION PENDING block names
+      ~{LAST}~: no pass ran past that one. One option line per kind: ~CUT_SCOPE~, and what is removed;
+      ~REVERT_REPAIR~, and which earlier pass's bytes come back. With no answer by the stated time, proceed with
+      {PROCEED}.
+   2. CHANGE. Clear the pause flag, as its own Bash call that must exit 0:
+      ~{CLEAR}~
+      Then make that change in the artifact yourself: a dispatch is denied until step 3 is done.
+   3. RECORD. Write a record beside the passes, its name ending ~-resolution-p<M>.md~ with the number of
+      ~{LAST}~. It says ~resolves: {LAST}~, the kind, as ~artifact_sha_before~ the ~artifact_sha~ of
+      ~{LAST}~, as ~artifact_sha_after~ that of the artifact as it is now, in the same form (shasum -a 256), the two byte
+      counts (wc -c), ~scope_delta:~, ~options_presented:~, ~recommended_option:~, and ~timed_decision:~ or, for an
+      answer, ~operator_authorization:~.
+   4. Go to CONFIRM. Then dispatch ONE verification pass on the changed artifact, under the next pass number of this
+      series, declaring that record in ~resolves_divergence:~. The gate passes only once such a pass has closed the
+      series.
+
+CONFIRM. ` + operConvergePastConfirm
+
+// operConvergePastSaid is what both checks say of a stop that a later pass ran past, and its exit.
+func operConvergePastSaid(c operConvergeSeen) string {
+	said, way := operConvergePast[c.State], operConvergePastWays[c.Way]
+	text := operConvergePastText
+	switch {
+	case c.State == round.ConvStateCeiling:
+		text = operConvergePastCeiling
+	case c.Way == round.ConvWayAside:
+		text = operConvergePastAside
+	case c.Way == round.ConvWayDeclare:
+		text, way = operConvergePastDeclare, operConvergePastWays[round.ConvWayMend]
+	case way.write == "":
+		way = operConvergePastWays[round.ConvWayWrite]
+	}
+	text = strings.NewReplacer("{ASK}", said.ask, "{READ}", way.read, "{WRITE}", way.write, "{DECLARE}", way.declare).Replace(text)
+	return operAckFill(said.what+text, "{PASS}", c.Pass, "{LATER}", c.Past, "{LAST}", c.Last, "{RECORD}", c.Record, "{CONFIRM}", operAckConfirm(c.Series),
+		"{PROCEED}", operAckProceed(c.Series, c.Last), "{CLEAR}", shcmdProgram+" "+steer.VerbSessionClearPause)
+}
+
+// operConvergeAt is the pass a stop is about, with its directory: the last one, or the first that a later pass ran past, and then past
+// is the pass right after it.
+func operConvergeAt(res base.Result) (pass, past string) {
+	if at := res.Values[round.ConvValueEarlier]; at != "" && operConvergePast[res.Values[round.ConvValueState]].what != "" {
+		return at, res.Values[round.ConvValueAfter]
+	}
+	return res.Values[round.ConvValuePass], ""
+}
+
+const operAckPastText = `AI/DLC Rule 8: THE ADVERSARIAL CYCLE HAS STOPPED ({STATE}). ~{TOOL}~ would dispatch another pass, so it is DENIED.
+
+{UNREAD}{EXIT}
+
+Clearing the pause flag alone does NOT lift this. It is not a stall and Rule 3 does not override it.`
 
 // operAckUnreadText stands ahead of the remedy when the stop was found with something unread.
 const operAckUnreadText = `FIRST: THIS STOP WAS FOUND WITH SOMETHING UNREAD: {WHY}. The rule took it as not there, so the stop, or what is said here of its resolution record, may not hold. Do not adjudicate and do not write a record yet: mend what is named, if it is a file or a setting, and run ~{CONFIRM}~, which has no time limit. When that lets the series go on, retry the call. Do what follows only when it still names a stop with that mended, or when it cannot be mended.

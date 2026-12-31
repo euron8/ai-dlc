@@ -101,6 +101,9 @@ func lifeSeriesReason(s lifeStopSaid) string {
 	if s.RaisedNote != "" {
 		paused = s.RaisedNote
 	}
+	if f.Past != "" {
+		return "RULE 8 -- THE ADVERSARIAL CYCLE HAS STOPPED (" + f.State + " at `" + pass + "`), and " + paused + ". " + again + what
+	}
 	return "RULE 8 -- THE ADVERSARIAL CYCLE HAS STOPPED (" + f.State + " at `" + pass + "`). " + again + what + `
 
 ANOTHER PASS IS NOT THE REMEDY, and ` + paused + `.
