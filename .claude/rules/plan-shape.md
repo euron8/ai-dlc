@@ -107,8 +107,8 @@ it was handed off:
   The measured train logs are `docs/analysis/b235-release-train.md` and
   `docs/analysis/b236-release-train.md`. The action also carries the six train rules by label:
   RELEASES BEFORE MEASUREMENTS, SHORTEST GATE FIRST, NO IDLE SESSIONS, NO TIMING RUNS ("box load
-  should not matter. Stop timing things that don't need to be timed."; one push at a time, no
-  slots), RELEASE TEXT IS PREPARED IN ADVANCE and BUNDLE ONLY TO CUT WALL CLOCK (ready releases are collected
+  should not matter. Stop timing things that don't need to be timed."; one push at a time, inside the
+  lead's HOLD, no slots), RELEASE TEXT IS PREPARED IN ADVANCE and BUNDLE ONLY TO CUT WALL CLOCK (ready releases are collected
   onto one integration branch and gated once, only when that cuts overall wall clock). Carried by
   **P14**, scoped to live plans.
 - **A dispatch action that FANS OUT by deliverable, with the adversary's contract pass BEFORE the

@@ -65384,3 +65384,39 @@ Provenance: batch 286, owner ai-dlc-99; reported by the owners of four other rel
 
 verify: manual
 
+## BL-1618 — the rules say no run is held for a push, while the batch holds runs around every push
+
+**DEFECT.** Filed 2026-12-31 (batch 286). Owner: `.claude/rules/operator-rulings.md`.
+
+Goal, one done condition: no rules file or live plan says that a session's runs go ahead while the lead holds the box for a push.
+
+The defect: the rules file said "No session run is held or stopped for a push", while the batch holds runs around every push.
+
+The operator's words (Dec 30), verbatim: "fuck it, then lets go back to pushing on a quiet system" and later "must have a quiet box for the push."
+
+Built:
+
+- A hold bullet replaces the no-hold bullet: the lead sends HOLD and pushes when the sessions' runs have ended.
+
+- Two other lines of the same file changed: the start-of-runs sentence gained "outside a HOLD", and the never-waits sentence now says that a HOLD delays runs and no longer says that a release never waits to verify or push.
+
+Edited by the version on the LANDED line below:
+
+- `.claude/rules/operator-rulings.md`: the parallel-runs sentence holds outside a HOLD, and the never-waits heading names building and rebasing.
+- `.claude/rules/plan-shape.md`: the NO TIMING RUNS label says one push at a time, inside the lead's HOLD.
+- `docs/plans/graph-ledger-full-drain.md`: the NO TIMING RUNS rule drops the sentence that box load gates nothing, runs correctness runs outside a HOLD, and puts each push inside the lead's HOLD.
+- BL-1591 in this file: its title, the Dec 30 words beside the Dec 29 ones, and its expected-movement line.
+- `docs/go-unit-standards.md` section 8 item 4: `release go-test` neither stops nor waits for a push, and a session starts none during a HOLD.
+
+Left as it is:
+
+- `docs/plans/graph-ledger-full-drain.md` lines 684, 686 and 713 are compatible with the hold.
+- BL-1591's words of Dec 29 are kept, as quotes.
+- `docs/plans/consumer-context-footprint.md`, `docs/plans/hermetic-fixtures-poc.md` and `docs/plans/pre-push-wall-clock.md` are closed plans.
+
+**PARTIAL (v0.1569.0).** Batch 286, cluster HOLDRULE. The hold rule is written. The rest of the text was made consistent with it by the version below.
+
+**LANDED (v0.1577.0).** Batch 286, cluster HOLDTEXT.
+
+verify: manual
+

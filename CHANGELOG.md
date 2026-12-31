@@ -19,6 +19,21 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1577.0] - 2026-12-31
+
+### Rules, plan, backlog and one Go comment say that runs wait while the lead holds the box for a push (BL-1618)
+
+- The rules, the live ledger plan and the Go unit standards say that runs go ahead outside a HOLD, and that each push is inside the lead's HOLD.
+- BL-1591 carries the operator's words of Dec 30 beside those of Dec 29.
+- BL-1477 files two open items, 15 and 16, read in the code and not reproduced.
+- The doc comment of `unjudged` in the Stop check says what that function writes and when it tells the operator.
+
+### A one-story sprint walked to its story gate, and what a Skill-carried round needs (BL-1611, BL-1599)
+
+- A sprint with one story was walked from the story cycle to the story gate on an install of 0.1575.0: `round converge` exits 0, `provenance stamp --check` exits 0, and on a copy of the project arm J2 fires on a one-byte change of the story body and is quiet on the story as the steps left it, and the ordered `gate verdict round converge` passes for both series.
+- The gate stopped at row 20a: no BMAD Skill ran, so the party round's record carries no SKILL_INVOCATION_PROVENANCE block and the sprint-review gate was not reached. The exceptions are named in BL-1611.
+- A project needs BMAD Method v6.11.0 or later installed with bmad-party-mode among its skills, offered to the session's Skill tool, for the round to be carried by the Skill.
+
 ## [0.1576.0] - 2026-12-31
 
 ### A review series stays stopped when a later pass ran past an earlier stop
