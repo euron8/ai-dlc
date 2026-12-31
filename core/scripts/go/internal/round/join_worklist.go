@@ -132,10 +132,10 @@ func joinWlPairs(w base.World, dir string, name func(string) string) (pairs []jo
 		}
 		split, err := record.PartSubjectSplitParse(data)
 		if err != nil {
-			return nil, nil, false, fmt.Errorf("%s: %w", subject, err)
+			return nil, nil, false, fmt.Errorf("%s: %w", base.ShownName(subject), err)
 		}
 		if len(split.Parts) == 0 {
-			return nil, nil, false, fmt.Errorf("%s names no part", subject)
+			return nil, nil, false, fmt.Errorf("%s names no part", base.ShownName(subject))
 		}
 		at := map[string]int{}
 		for _, p := range split.Parts {
@@ -164,10 +164,10 @@ func joinWlPairs(w base.World, dir string, name func(string) string) (pairs []jo
 	}
 	m, err := record.PartSectionManifestParse(data)
 	if err != nil {
-		return nil, nil, false, fmt.Errorf("%s: %w", manifest, err)
+		return nil, nil, false, fmt.Errorf("%s: %w", base.ShownName(manifest), err)
 	}
 	if m.Document == "" {
-		return nil, nil, false, fmt.Errorf("%s names no document", manifest)
+		return nil, nil, false, fmt.Errorf("%s names no document", base.ShownName(manifest))
 	}
 	one := joinWlPair{now: joinWlRooted(w, m.Document), before: dir + "/sections/.before"}
 	for _, p := range m.Parts() {
@@ -185,9 +185,9 @@ func joinWlMake(w base.World, dir, rec string) (res JoinWorklistResult, spent jo
 		return res, spent, errors.New("the repair dir resolved to an empty path")
 	}
 	if is, err := joinIsDir(w, dir); err != nil {
-		return res, spent, errors.New(joinUnlooked(dir, err))
+		return res, spent, errors.New(joinUnlooked(base.ShownName(dir), err))
 	} else if !is {
-		return res, spent, fmt.Errorf("no repair dir at %s", dir)
+		return res, spent, fmt.Errorf("no repair dir at %s", base.ShownName(dir))
 	}
 	if spent.dir, err = base.PhysicalPath(w.FS, w.Root, dir); err != nil {
 		return res, spent, err
@@ -200,9 +200,9 @@ func joinWlMake(w base.World, dir, rec string) (res JoinWorklistResult, spent jo
 	if rec != "" {
 		rec = joinWlRooted(w, rec)
 		if is, err := joinIsFile(w, rec); err != nil {
-			return res, spent, errors.New(joinUnlooked(rec, err))
+			return res, spent, errors.New(joinUnlooked(base.ShownName(rec), err))
 		} else if !is {
-			return res, spent, fmt.Errorf("no record at %s", rec)
+			return res, spent, fmt.Errorf("no record at %s", base.ShownName(rec))
 		}
 		data, err := w.FS.ReadFile(rec)
 		if err != nil {
@@ -240,7 +240,7 @@ func joinWlMake(w base.World, dir, rec string) (res JoinWorklistResult, spent jo
 		if !is {
 			round.Others = append(round.Others, text)
 			round.Unassessable = append(round.Unassessable, JoinWorklistUnassessable{text.Name,
-				fmt.Sprintf("no pre-repair copy at %s (split before the copy was kept, or removed)", p.before)})
+				fmt.Sprintf("no pre-repair copy at %s (split before the copy was kept, or removed)", base.ShownName(p.before))})
 			continue
 		}
 		if data, err = w.FS.ReadFile(p.before); err != nil {
@@ -267,14 +267,14 @@ func joinWlConsume(w base.World, s joinWlSpent) error {
 			st, _, err = record.JoinLstat(w, at)
 		}
 		if err != nil {
-			failed = append(failed, fmt.Errorf("the pre-repair copy %s cannot be looked at: %w", at, err))
+			failed = append(failed, fmt.Errorf("the pre-repair copy %s cannot be looked at: %w", base.ShownName(at), err))
 			continue
 		}
 		if !st.IsRegular {
 			continue
 		}
 		if err := w.FS.Remove(at); err != nil {
-			failed = append(failed, fmt.Errorf("cannot remove the pre-repair copy %s: %w", at, err))
+			failed = append(failed, fmt.Errorf("cannot remove the pre-repair copy %s: %w", base.ShownName(at), err))
 		}
 	}
 	held := s.dir + "/.before"
@@ -289,7 +289,7 @@ func joinWlConsume(w base.World, s joinWlSpent) error {
 		}
 	}
 	if err != nil {
-		failed = append(failed, fmt.Errorf("cannot remove %s: %w", held, err))
+		failed = append(failed, fmt.Errorf("cannot remove %s: %w", base.ShownName(held), err))
 	}
 	return errors.Join(failed...)
 }

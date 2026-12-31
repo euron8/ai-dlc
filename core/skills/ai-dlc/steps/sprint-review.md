@@ -112,9 +112,10 @@ order, before the resume list above is applied: (1) record
 `fan-out round sprint-review p<P> since <epoch>` in Open Items in place of the earlier round's line, `<P>`
 being the new round's, even when the adversary runs alone; (2) `TaskStop` every member dispatched before
 that epoch that is still live, a round-dispatcher included, and delete its In-Flight Teammates row, never
-re-arming it; (3) commit the earlier round's seat files and its `sprint-review-round.md`, then delete every one of them and that round's
+re-arming it; (3) commit the earlier round's seat files, its `sprint-review-round.md` and its `sprint-review-cover.md`, then delete every one of them and that round's
 `.return` file in a second commit; (1) to (3) come before the tree moves and are never repeated after it;
-(4) dispatch the adversary under that `<P>` and every seat again. An adversary or disposition file of a
+(4) dispatch the adversary under that `<P>` and every seat again, a sharded round's briefs generated
+again with `round brief party` before any seat is dispatched. An adversary or disposition file of a
 lower `<P>` is never this pass's. No review or disposition file written before that epoch counts as joined
 or as this pass's. A member whose only file is older than that epoch has no file.
 
@@ -179,6 +180,8 @@ parts round, and `round merge map` is not run. It runs through `/bmad-party-mode
 the per-seat `Agent` shape and the map count do not apply. The expected seat files are
 `sprint-review-pm.md`, `sprint-review-architect.md`, `sprint-review-dev.md`, `sprint-review-tea.md`
 and `sprint-review-qa.md`, and the round record is `sprint-review-round.md`.
+
+The record of the stories the round starts over is `sprint-review-cover.md`, written by the first seat's `round mark`.
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: a defect only the whole sprint shows, such
 as a capital path left without its halt after a burn or a funds destination reachable through a

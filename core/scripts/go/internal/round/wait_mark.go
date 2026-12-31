@@ -23,6 +23,10 @@ import (
 // verb's exit function also takes: a program told to stop either finds the section not yet entered, and then
 // nothing is written, or waits for it to finish, and then file and row are both there. Nothing in the
 // section starts a command, takes a lock or sleeps.
+//
+// One mark reads more: an unsharded party seat of a files-axis step reads the stories directory its schema declares,
+// in the tree the file is in, and leaves the round's cover record beside the seat files. Its listing is made before
+// the write and the record is written after the seat file.
 
 // waitMarkRefusal ends a mark that wrote nothing.
 type waitMarkRefusal struct {
@@ -85,6 +89,15 @@ func waitMarkRun(w base.World, args []string) base.Result {
 	if waitSealOf(out) != waitSealSealed {
 		return j.refused(waitMarkNo(2, waitMarkCauseEnv, "the written seal does not read back as sealed."))
 	}
+	// The round's cover record is decided before the seat file is written: after it, the file marked here would
+	// read as a finished seat of a round already running.
+	var cover coverPlan
+	if !words.Repair {
+		var err error
+		if cover, err = coverOfMark(w, j.path, words.Fields); err != nil {
+			return j.refused(waitMarkNo(2, waitMarkCauseEnv, "the cover record of the round cannot be prepared: %s. Repair what that names, then mark again.", waitDeliverOneLine(err.Error())))
+		}
+	}
 	if no := j.rehearse(out); no != nil {
 		return j.refused(no)
 	}
@@ -100,6 +113,10 @@ func waitMarkRun(w base.World, args []string) base.Result {
 	}
 	if err := w.FS.WriteFile(words.File, out, 0o644); err != nil {
 		return j.refused(waitMarkNo(2, waitMarkCauseFile, "cannot replace %s: %v.", base.ShownName(words.File), err))
+	}
+	coverErr := cover.put(w)
+	if coverErr != nil {
+		fmt.Fprintf(w.Stderr, "FAIL: %s: %s was replaced, but the cover record %s was not written (%s), so the round's coverage is not recorded. To go on: delete that cover record if one stands, then mark the seat again.\n", verb, base.ShownName(words.File), base.ShownName(cover.path), waitDeliverOneLine(coverErr.Error()))
 	}
 	if done, missed, why := j.recordAll(w, out); why != "" {
 		if done != "" {
@@ -134,6 +151,9 @@ func waitMarkRun(w base.World, args []string) base.Result {
 	j.warnSpelling()
 	if j.unasked != "" {
 		j.warn("'%s' is marked, and no other checkout's ledger was asked about it: %s. A wait from another project whose ledger holds a row of this file refuses it.", base.ShownName(words.File), j.unasked)
+	}
+	if coverErr != nil {
+		return base.Result{Exit: 2, Values: map[string]string{WaitValueRefused: waitMarkCauseFile}}
 	}
 	fmt.Fprintf(w.Stdout, "%s %s -- %s\n", WaitWordMarked, base.ShownName(words.File), line)
 	return base.Result{Values: map[string]string{WaitValueLine: line}}

@@ -95,6 +95,7 @@ var statelistDirs = map[string]int{
 	"record/provenance.go":               1,
 	"record/statefile_compaction.go":     1,
 	"record/statefile_sensor.go":         1,
+	"round/brief_party.go":               1,
 	"round/conv_l.go":                    1,
 	"round/join_seats.go":                1,
 	"round/join_spec.go":                 1,

@@ -32,12 +32,12 @@ func partRouteRead(w base.World, worktree, prior, sha, captures string) (p partR
 	if captures != "" {
 		data, ok := partDiffRead(w, captures)
 		if !ok {
-			return p, partRouteFull("--exclude-captures file %s is not a readable file", captures)
+			return p, partRouteFull("--exclude-captures file %s is not a readable file", base.ShownName(captures))
 		}
 		p.captures = partDiffCaptures(data)
 	}
 	if p.review, ok = partDiffRead(w, prior); !ok {
-		return p, partRouteFull("prior review %s is not a readable file", prior)
+		return p, partRouteFull("prior review %s is not a readable file", base.ShownName(prior))
 	}
 	var fault string
 	if p.wt, p.roots, fault = partRouteSetup(w, worktree); fault != "" {
@@ -47,11 +47,11 @@ func partRouteRead(w base.World, worktree, prior, sha, captures string) (p partR
 		return p, partRouteFull("frozen sha '%s' is not a full lowercase hex object name", sha)
 	}
 	if p.sha, ok = partDiffCommit(w, p.wt, sha); !ok {
-		return p, partRouteFull("frozen sha %s names no commit in %s", sha, p.wt)
+		return p, partRouteFull("frozen sha %s names no commit in %s", sha, base.ShownName(p.wt))
 	}
 	_, abs, ok := partDiffNamed(w, prior)
 	if !ok {
-		return p, partRouteFull("prior review %s is not a readable file", prior)
+		return p, partRouteFull("prior review %s is not a readable file", base.ShownName(prior))
 	}
 	got := base.Call(w, partRouteFindingsVerb, "--classes", abs)
 	if got.Exit != 0 {
@@ -59,30 +59,30 @@ func partRouteRead(w base.World, worktree, prior, sha, captures string) (p partR
 		if why == "" {
 			why = partDiffFirstLine(got.Printed)
 		}
-		return p, partRouteFull("%s --classes %s exited non-zero: %s", partRouteFindingsVerb, prior, why)
+		return p, partRouteFull("%s --classes %s exited non-zero: %s", partRouteFindingsVerb, base.ShownName(prior), base.ShownName(why))
 	}
 	p.classes = got.Values["classes"]
 	if p.findings = partRouteFindings(p.classes); len(p.findings) == 0 {
-		return p, partRouteFull("%s carries no Critical or Important finding; a re-review with nothing to route is a full review", prior)
+		return p, partRouteFull("%s carries no Critical or Important finding; a re-review with nothing to route is a full review", base.ShownName(prior))
 	}
 	return p, full
 }
 
 // partRouteDelta reads the rework since the prior: from its one reviewed sha to the frozen one.
 func (p *partRoutePrior) partRouteDelta(w base.World) (full PartRouteAnswer) {
-	short, fault := partRoutePriorText(p.name, p.review)
+	short, fault := partRoutePriorText(base.ShownName(p.name), p.review)
 	if fault != "" {
 		return partRouteFull("%s", fault)
 	}
 	var ok bool
 	if p.from, ok = partDiffCommit(w, p.wt, short); !ok {
-		return partRouteFull("the prior reviewed-sha %s names no commit in %s", short, p.wt)
+		return partRouteFull("the prior reviewed-sha %s names no commit in %s", short, base.ShownName(p.wt))
 	}
 	if partDiffAncestor(w, p.wt, p.from, p.sha) != 0 {
 		return partRouteFull("the prior reviewed-sha %s is not an ancestor of %s (a rebase or force-push); the delta is not this rework", p.from, p.sha)
 	}
 	if p.delta, ok = partRouteNames(w, p.wt, p.from, p.sha); !ok {
-		return partRouteFull("git diff %s..%s failed in %s", p.from, p.sha, p.wt)
+		return partRouteFull("git diff %s..%s failed in %s", p.from, p.sha, base.ShownName(p.wt))
 	}
 	if partDiffFilled(p.delta) == 0 {
 		return partRouteFull("the delta %s..%s is empty; nothing reworked is nothing to route", p.from, p.sha)
@@ -99,7 +99,7 @@ func partRouteSetup(w base.World, worktree string) (wt string, roots []string, f
 	}
 	roots, err := base.ArtifactScanRoots(w, wt, "")
 	if err != nil || partDiffFilled(roots) == 0 {
-		return "", nil, "the scan roots of " + wt + " could not be read, or there is none"
+		return "", nil, "the scan roots of " + base.ShownName(wt) + " could not be read, or there is none"
 	}
 	return wt, roots, ""
 }
@@ -127,7 +127,7 @@ func PartRoute(w base.World, worktree, prior, sha, captures string) PartRouteAns
 	}
 	if len(p.code) > 0 {
 		return partRouteFull("the delta %.12s..%.12s changes %d code path(s), first %s; a rework that edits code or tests is re-reviewed in full whatever the findings' classes",
-			p.from, p.sha, len(p.code), p.code[0].Path)
+			p.from, p.sha, len(p.code), base.ShownName(p.code[0].Path))
 	}
 	return PartRouteAnswer{PartRouteRoute, fmt.Sprintf("ROUTE: %d Critical/Important finding(s), every one %s; the delta %.12s..%.12s (%d path(s)) carries no code path",
 		len(p.findings), strings.ReplaceAll(PartRouteClasses, " ", "|"), p.from, p.sha, partDiffFilled(p.delta))}
@@ -178,7 +178,7 @@ func partRouteFrozen(w base.World, worktree, sha, captures string) (wt string, r
 	if captures != "" {
 		data, ok := partDiffRead(w, captures)
 		if !ok {
-			return "", nil, nil, partRouteRefuse("--exclude-captures file %s is not a readable file", captures)
+			return "", nil, nil, partRouteRefuse("--exclude-captures file %s is not a readable file", base.ShownName(captures))
 		}
 		cited = partDiffCaptures(data)
 	}
@@ -206,28 +206,28 @@ func PartGate1Rerun(w base.World, worktree, from, sha, captures string) PartRout
 	}
 	to, ok := partDiffCommit(w, wt, sha)
 	if !ok {
-		return partRouteRefuse("frozen sha %s names no commit in %s", sha, wt)
+		return partRouteRefuse("frozen sha %s names no commit in %s", sha, base.ShownName(wt))
 	}
 	at, ok := partDiffCommit(w, wt, from)
 	if !ok {
-		return partRouteRefuse("base '%s' names no commit in %s", from, wt)
+		return partRouteRefuse("base '%s' names no commit in %s", from, base.ShownName(wt))
 	}
 	if partDiffAncestor(w, wt, at, to) != 0 {
 		return partRouteRefuse("base %s is not an ancestor of %s", at, to)
 	}
 	delta, ok := partRouteNames(w, wt, at, to)
 	if !ok {
-		return partRouteRefuse("git diff %s..%s failed in %s", at, to, wt)
+		return partRouteRefuse("git diff %s..%s failed in %s", at, to, base.ShownName(wt))
 	}
 	code := partRouteCode(delta, roots, cited)
 	if added := partRouteAddedTest(code); added != "" {
-		return PartRouteAnswer{PartRouteRerun, fmt.Sprintf("GATE1-RERUN: the range %.12s..%.12s adds the test file %s", at, to, added)}
+		return PartRouteAnswer{PartRouteRerun, fmt.Sprintf("GATE1-RERUN: the range %.12s..%.12s adds the test file %s", at, to, base.ShownName(added))}
 	}
 	// Asked of git with the modes, and with no submodule left out by a setting: a change nobody can read here
 	// runs gate 1 again.
 	raw := partDiffGit(w, wt, "-c", "core.quotePath=false", "diff", "--raw", "--no-relative", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", at+".."+to)
 	if raw.Err != nil || raw.Exit != 0 {
-		return partRouteRefuse("git diff --raw %s..%s failed in %s", at, to, wt)
+		return partRouteRefuse("git diff --raw %s..%s failed in %s", at, to, base.ShownName(wt))
 	}
 	if doubt := partRouteDoubt(partDiffLines(raw.Stdout)); doubt != "" {
 		return PartRouteAnswer{PartRouteRerun, fmt.Sprintf("GATE1-RERUN: the range %.12s..%.12s changes %s", at, to, doubt)}
@@ -236,14 +236,14 @@ func PartGate1Rerun(w base.World, worktree, from, sha, captures string) PartRout
 	for _, c := range code {
 		n, ok := partRouteMoved(w, wt, at, to, c)
 		if !ok {
-			return partRouteRefuse("git diff -U0 of %s failed", c.Path)
+			return partRouteRefuse("git diff -U0 of %s failed", base.ShownName(c.Path))
 		}
 		if moved += n; n > 0 && first == "" {
 			first = c.Path
 		}
 	}
 	if moved > 0 {
-		return PartRouteAnswer{PartRouteRerun, fmt.Sprintf("GATE1-RERUN: the range %.12s..%.12s changes %d non-blank, non-comment, non-docstring line(s) in code or test paths, first %s", at, to, moved, first)}
+		return PartRouteAnswer{PartRouteRerun, fmt.Sprintf("GATE1-RERUN: the range %.12s..%.12s changes %d non-blank, non-comment, non-docstring line(s) in code or test paths, first %s", at, to, moved, base.ShownName(first))}
 	}
 	return PartRouteAnswer{PartRouteSkip, fmt.Sprintf("GATE1-SKIP: the range %.12s..%.12s adds no test file and changes no code or test line outside blanks, comments and docstrings (%d code path(s) read, %d path(s) in the range)",
 		at, to, len(code), partDiffFilled(delta))}
@@ -312,15 +312,15 @@ func PartRouteG3(w base.World, worktree, goSha, g3Sha, sha, story, captures stri
 	}
 	to, ok := partDiffCommit(w, wt, sha)
 	if !ok {
-		return partRouteFull("frozen sha %s names no commit in %s", sha, wt)
+		return partRouteFull("frozen sha %s names no commit in %s", sha, base.ShownName(wt))
 	}
 	passed, ok := partDiffCommit(w, wt, goSha)
 	if !ok {
-		return partRouteFull("the go-signal sha '%s' names no commit in %s", goSha, wt)
+		return partRouteFull("the go-signal sha '%s' names no commit in %s", goSha, base.ShownName(wt))
 	}
 	judged, ok := partDiffCommit(w, wt, g3Sha)
 	if !ok {
-		return partRouteFull("the gate-3 sha '%s' names no commit in %s", g3Sha, wt)
+		return partRouteFull("the gate-3 sha '%s' names no commit in %s", g3Sha, base.ShownName(wt))
 	}
 	if partDiffAncestor(w, wt, passed, judged) != 0 {
 		return partRouteFull("the go-signal sha %s is not an ancestor of the gate-3 sha %s; gate 3 did not judge a rework of what QA passed", passed, judged)
@@ -333,25 +333,25 @@ func PartRouteG3(w base.World, worktree, goSha, g3Sha, sha, story, captures stri
 	}
 	delta, ok := partRouteNames(w, wt, passed, to)
 	if !ok {
-		return partRouteFull("git diff %s..%s failed in %s", passed, to, wt)
+		return partRouteFull("git diff %s..%s failed in %s", passed, to, base.ShownName(wt))
 	}
 	if partDiffFilled(delta) == 0 {
 		return partRouteFull("the delta %s..%s is empty; nothing reworked is nothing to route", passed, to)
 	}
 	if code := partRouteCode(delta, roots, cited); len(code) > 0 {
 		return partRouteFull("the delta %.12s..%.12s changes %d code path(s), first %s; a rework that edits code or tests is re-validated in full",
-			passed, to, len(code), code[0].Path)
+			passed, to, len(code), base.ShownName(code[0].Path))
 	}
 	was, _, ok := partRouteBlob(w, wt, passed, story)
 	if !ok {
-		return partRouteFull("git cannot read the story file %s at %s in %s", story, passed, wt)
+		return partRouteFull("git cannot read the story file %s at %s in %s", base.ShownName(story), passed, base.ShownName(wt))
 	}
 	is, _, ok := partRouteBlob(w, wt, to, story)
 	if !ok {
-		return partRouteFull("git cannot read the story file %s at %s in %s", story, to, wt)
+		return partRouteFull("git cannot read the story file %s at %s in %s", base.ShownName(story), to, base.ShownName(wt))
 	}
 	if partRouteStoryMoved(was, is) {
-		return partRouteFull("the story file %s changes outside its Dev Agent Record between %.12s and %.12s; the rework moved the acceptance text", story, passed, to)
+		return partRouteFull("the story file %s changes outside its Dev Agent Record between %.12s and %.12s; the rework moved the acceptance text", base.ShownName(story), passed, to)
 	}
 	return PartRouteAnswer{PartRouteRoute, fmt.Sprintf("ROUTE: the gate-3 rework %.12s..%.12s (%d path(s)) carries no code path and no story change outside the Dev Agent Record",
 		passed, to, partDiffFilled(delta))}

@@ -16,9 +16,11 @@ func joinGapWhere(w base.World, stateParent, cite string) string {
 	if cite == "" {
 		return ""
 	}
+	// Each file name, and each piece cut from one, is quoted by itself when it would end the line.
+	shown := base.ShownName(cite)
 	file, nr, ok := joinGapCite(cite)
 	if !ok {
-		return " -- location unresolved (" + cite + ", no line)"
+		return " -- location unresolved (" + shown + ", no line)"
 	}
 	if stateParent == "" {
 		stateParent = w.Root
@@ -27,7 +29,9 @@ func joinGapWhere(w base.World, stateParent, cite string) string {
 	if !strings.HasPrefix(file, "/") {
 		places = []string{w.Root + "/" + file, stateParent + "/" + file}
 	}
-	unread := func(at string) string { return " -- location unresolved (" + cite + ", " + at + " cannot be read)" }
+	unread := func(at string) string {
+		return " -- location unresolved (" + shown + ", " + base.ShownName(at) + " cannot be read)"
+	}
 	path := ""
 	for _, p := range places {
 		is, err := joinIsFile(w, p)
@@ -40,7 +44,7 @@ func joinGapWhere(w base.World, stateParent, cite string) string {
 		}
 	}
 	line, numbered := joinGapNumber(nr)
-	lo, hi, where := 1, joinGapEnd, cite
+	lo, hi, where := 1, joinGapEnd, shown
 	if path == "" {
 		var row record.PartSectionRow
 		var span bool
@@ -50,11 +54,11 @@ func joinGapWhere(w base.World, stateParent, cite string) string {
 		} else if span {
 			line += row.First - 1
 			lo, hi, nr = row.First, row.Last, strconv.Itoa(line)
-			where = path + ":" + nr + " (span of " + cite + ", lines may have moved)"
+			where = base.ShownName(path) + ":" + nr + " (span of " + shown + ", lines may have moved)"
 		}
 	}
 	if path == "" {
-		return " -- location unresolved (" + cite + ")"
+		return " -- location unresolved (" + shown + ")"
 	}
 	data, err := w.FS.ReadFile(path)
 	if err != nil {
@@ -62,7 +66,7 @@ func joinGapWhere(w base.World, stateParent, cite string) string {
 	}
 	heading, token, found := joinGapSection(data, line, lo, hi)
 	if !numbered || !found {
-		return " -- location unresolved (" + cite + ", line " + nr + " is outside the file)"
+		return " -- location unresolved (" + shown + ", line " + base.ShownName(nr) + " is outside the file)"
 	}
 	return joinGapLands(where, heading, token)
 }

@@ -42,6 +42,12 @@ func BriefParty(w base.World, args []string) base.Result {
 	join := WaitCommand(WaitVerb, words...)
 	files = append([]briefFile{{briefMembersFile, list}}, files...)
 	files = append(files, briefFile{briefJoinFile, join + "\n"})
+	// The record of the round's start set is written before the briefs, so a run that cannot write it writes none.
+	if in.Axis == briefAxisFiles {
+		if no := briefPartyRecord(w, in, a.get("--subject-dir")); no != nil {
+			return briefEnd(w, BriefPartyVerb, no)
+		}
+	}
 	if no := briefWrite(w, outArg, files); no != nil {
 		return briefEnd(w, BriefPartyVerb, no)
 	}
@@ -50,6 +56,23 @@ func BriefParty(w base.World, args []string) base.Result {
 	fmt.Fprintf(w.Stdout, "dispatch prompts, one per member in %s order:\n", briefMembersFile)
 	fmt.Fprint(w.Stdout, prompts)
 	return briefDone(len(members), "")
+}
+
+// briefPartyRecord writes the cover record of a files-axis round from the subject directory itself.
+func briefPartyRecord(w base.World, in briefPartyIn, subjectDir string) *briefNo {
+	place, no := briefPlaceOf(w)
+	if no != nil {
+		return no
+	}
+	r := coverRound{state: place.root + "/" + record.OutputName, sprint: in.Sprint, word: in.Step, seats: coverSeats(in.Step, in.Seats)}
+	plan, err := coverPlanned(w, r, subjectDir)
+	if err == nil {
+		err = plan.put(w)
+	}
+	if err != nil {
+		return briefCannot("the cover record of the round was not written: %v. Repair what that names, then run this again; no brief was written", err)
+	}
+	return nil
 }
 
 // briefPartyOpen takes a party round's arguments, in the order their refusals are owed, and reads its

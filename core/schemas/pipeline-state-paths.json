@@ -522,7 +522,7 @@
       "name": "party-mode",
       "transient": false,
       "producer": "core/scripts/go/internal/round/join_tree.go",
-      "reason": "Party seat findings, party-mode/s<N>/<step>-<seat>.md or sharded <step>-<seat>-<ordinal|cross>.md, and an unsharded round's record <step>-round.md. Committed records the party join and the repair source: tokens resolve against."
+      "reason": "Party seat findings, party-mode/s<N>/<step>-<seat>.md or sharded <step>-<seat>-<ordinal|cross>.md, an unsharded round's record <step>-round.md, and a files-axis round's cover record <step>-cover.md. Committed records the party join and the repair source: tokens resolve against."
     },
     {
       "name": "party-mode-transcripts",

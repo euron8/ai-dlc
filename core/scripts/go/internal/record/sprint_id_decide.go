@@ -48,11 +48,15 @@ func sprintDisagreeText(sprints map[string]int) string {
 
 // sprintNoKeyText is the refusal for a view that is there with no sprint key. One home: the id and roll.
 func sprintNoKeyText(paths []string) string {
+	shown := make([]string, len(paths))
+	for i, p := range paths {
+		shown[i] = base.ShownName(p)
+	}
 	verb, where := "exist", "each"
 	if len(paths) == 1 {
 		verb, where = "exists", "that file"
 	}
-	return "the current-state record is gone: " + strings.Join(paths, ", ") + " " + verb +
+	return "the current-state record is gone: " + strings.Join(shown, ", ") + " " + verb +
 		" with no top-level `sprint:` key. The current sprint is read only from that record (`sprint: <N>` and `status:`), never worked out from the frozen sprints. Restore `sprint: <N>` and `status:` (`done` if sprint <N> closed) in " + where + " before anything resolves."
 }
 

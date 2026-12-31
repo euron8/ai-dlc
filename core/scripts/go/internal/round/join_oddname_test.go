@@ -258,3 +258,21 @@ func TestJoinOddProject(t *testing.T) {
 		}
 	}
 }
+
+// A gap fill that cites a split's section copy, gone, is placed in that split's document. The document's name ends a
+// line, and is quoted in the line as printed and as filed.
+func TestJoinOddGapDocument(t *testing.T) {
+	s := joinTestNew(t)
+	part, want := joinGapOddSplit(t, s)
+	joinPartTestPut(t, s.w, s.dir+"/1.md", part)
+	res, out, errs := s.join()
+	plan, err := s.w.FS.ReadFile(record.JoinPlanPath(s.dir))
+	if res.Exit != 0 || err != nil {
+		t.Fatalf("exit %d, %v\n%s\n%s", res.Exit, err, out, errs)
+	}
+	for label, text := range map[string]string{"printed": out, "filed": string(plan)} {
+		if !strings.Contains(text, "GAPFILL: ") || !strings.Contains(text, want) || strings.Contains(text, "\u2028") {
+			t.Errorf("%s:\n%q", label, text)
+		}
+	}
+}

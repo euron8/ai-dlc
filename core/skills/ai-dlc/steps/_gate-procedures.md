@@ -463,6 +463,9 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
    (as `stories-test-strategy.md`).
    **The expected seat files of a party round are derived by gate row 20a**, from the step's seat word and seats.
 
+   **The record of the stories an unsharded round starts over** is `_bmad-output/party-mode/s<N>/<step>-cover.md`.
+   On the files axis the first seat's `round mark` writes it, and gate row 20a judges the round's coverage over it.
+
    **Every seat brief of a sharded round is generated, never written by hand.** The lead, or
    the lead-written Members table of a round-dispatcher, takes every part and cross seat brief
    from `scripts/ai-dlc/go/ai-dlc round brief party --axis files|sections|subject`, which
@@ -476,6 +479,9 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
    `round mark` file, through `Brief:`, nor a `<i>/<K>` or `cross/<K>` shard line is refused at
    dispatch. A prompt that names only the brief path is not refused there; the party join
    refuses that seat after the repair has run.
+
+   **The record of the stories a sharded round starts over** is `_bmad-output/party-mode/s<N>/<step>-cover.md`.
+   On the files axis `round brief party` writes it from `--subject-dir`, and gate row 20a judges every seat over it.
 
    **When the subject is two or more files** (`stories/`), the round is sharded (Rule 28,
    "Split dispatch": seats x parts axis). The lead or the round-dispatcher spawns one

@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"ai-dlc/internal/record"
+
+	"ai-dlc/internal/base"
 )
 
 // PartDefaultMinFiles is the number of counted files a diff must have to be partitioned when neither the option
@@ -253,7 +255,7 @@ func partDiffThreshold(l partDiffLimits, reviewable, all, cited int, listed bool
 func partDiffFiles(numstat []byte, roots []string, l partDiffLimits, captures map[string]bool, listed bool) (files []partDiffFile, stop PartDiffAnswer, stopped bool) {
 	files, all, quoted := partDiffReviewable(numstat, roots)
 	if quoted != "" {
-		return nil, partDiffNo(1, "the diff names a path git had to quote (%s); a quoted path is never parsed", quoted), true
+		return nil, partDiffNo(1, "the diff names a path git had to quote (%s); a quoted path is never parsed", base.ShownName(quoted)), true
 	}
 	if why := partDiffThreshold(l, len(files), all, partDiffCited(files, captures), listed); why != "" {
 		return nil, PartDiffAnswer{Serial: why}, true
@@ -298,5 +300,5 @@ func partDiffNarrowTooWide(prior string, narrowed, whole int, wholeSerial bool) 
 	if narrowed <= whole {
 		return ""
 	}
-	return fmt.Sprintf("--narrow-from %s: the narrowed map would need more reviewers than the full delta map (%d parts against %d); run the un-narrowed partition", prior, narrowed, whole)
+	return fmt.Sprintf("--narrow-from %s: the narrowed map would need more reviewers than the full delta map (%d parts against %d); run the un-narrowed partition", base.ShownName(prior), narrowed, whole)
 }
