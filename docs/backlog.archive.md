@@ -65227,3 +65227,65 @@ Not established: the producers of a row's Detail were not all traced (examples `
 **LANDED (v0.1570.0).** Batch 286, cluster ROWDROP.
 
 verify: sh f=core/scripts/go/internal/update/pull_apply.go; g=core/scripts/go/internal/update/pull_finish.go; grep -qF 'func pullApplyStopped' "$f" || exit 9; grep -qF 'func pullRowsKeep' "$g" || exit 9; grep -qF 'text, err := pullRowsText(rep.Rows)' "$f" || exit 1; grep -qF 'was not written, for a row of it is refused' "$g" || exit 1
+## BL-1452 — the standards for Go units are in the repository
+
+**PARTIAL (batch 286, GOSTD, GOSTD2, GOSTD3 and GOSTD4).** Items 1 to 8 are built.
+
+**LANDED (v0.1572.0).** Batch 286, cluster KEPTCOPY. The close line of items 1 to 8; no code or standard changes here. The limit of what was compared is under Limits.
+
+**NOTE.** Filed 2026-12-25 (batch 286). Owner: `docs/go-unit-standards.md` and `.claude/rules/go-units.md`.
+
+Goal, one done condition: a session, hand or reviewer that starts on `core/scripts/go/` is given every standing rule for that work from the repository, and each name of a function or a test those two files give exists.
+
+Work list:
+
+1. BUILT. `docs/go-unit-standards.md`: the standing rules for answers and exits, letters and separators, paths and files, structure, tests, the text a unit ships, review, hands and the READY message.
+2. BUILT. `.claude/rules/go-units.md`: a rule file scoped to `core/scripts/go/**` that points to the standards and gives the rules a test holds, each beside the test's name.
+3. BUILT. The three hand definitions that work on or review Go units (`ai-dlc-hand-writer`, `ai-dlc-hand-reader`, `ai-dlc-tip-adversary`) tell the hand to read the standards first.
+4. BUILT. Section 2 of the standards names package base's letter and separator helpers, each with where it goes, and the rule file names the module test that came with them (BL-1447), `TestNoUnitMatchesWide`, with the calls it fails on and what it does not see.
+5. BUILT. Section 3 of the standards names the base functions that came with BL-1450: `PhysicalPathAsked` gives a path as it was asked for beside the path as its directory holds it, `PhysicalPathHeld` says whether every name passed that is no link was asked for by its stored name, `NothingThere` tells "nothing there" from an answer that could not be read, and `EraOpenRead` returns the error that `EraOpen` passes over.
+6. BUILT. Section 8 of the standards: every mutant, generated-input or comparison program runs under a watch on the memory and the time of its whole process group and of the groups of the commands it starts; tests run as `go test -p 2`; a session and its hands together run one `go test` command, mutant or comparison program at a time.
+7. BUILT. The standing rules of the batch's own convention file (`GO-CONVENTIONS.md`, lines 1 to 121) and of its updates file (lines 340 to 388), both kept outside the repository, were compared with the two files, and the seven that were missing are added to sections 5 to 9 of the standards. Section 9 also says which units run no `scripts/pregate-self-check.sh`.
+8. BUILT. The four hand definitions in `.claude/agents/` say `model: inherit` in place of a fixed model, so a hand started from one with no model set runs on the session's model, as section 7 rule 3 of the standards says. Where `CLAUDE_CODE_SUBAGENT_MODEL` is set, a definition with no model line would not do it: such a hand takes the default it names. Builder step 5 of `CLAUDE.md` points to section 9 of the standards for the Go units whose builder leaves the pre-check to the lead; a sentence on `scripts/census-hermetic-coverage.sh` that the script's own header states was cut from the same file.
+
+Limits: neither file ships to a project; both are for work in this repository. The first half of the done condition, every standing rule, is met for the two sources item 7 names and for no other: the batch's cards, its rulings and the older lines of the updates file were not compared.
+
+Step: n/a
+
+Provenance: batch 286, asked for by the operator; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1517 — installing, updating or uninstalling removes text that a project wrote itself
+
+**PARTIAL (v0.1476.0).** Batch 286. Items 1 to 3 are built.
+
+**LANDED (v0.1572.0).** Batch 286, cluster KEPTCOPY. Item 4 is closed: the operator accepted the loss on 2026-12-30, and BL-1477 records it; no code changes here.
+
+Goal, one done condition: in a scratch project that holds one of each case below, install, update and uninstall leave the project's text in place or in a kept copy, and name it.
+
+Work list:
+
+1. BUILT. `ai-dlc sync agents`, which install runs and an update tells the operator to run, wrote a role's definition over a project's own `.claude/agents/<role>.md` and kept no copy. It now copies each such file into `.claude/agents-replaced/` first and prints both names. All copies are made before the first definition is written; with one that cannot be made the run is exit 2 and no definition is written. A second copy is `<role>.2.md`, and no copy is written over, by a second run of the same program at the same moment either (the Go takes a lock, the shell file creates the name exclusively; the two do not see each other). The directory gets an ignore file of `*`, so neither an update's commit nor `git add -A` takes it; an ignore file that the project already has there is left as it is. Uninstall leaves it, does not put anything back from it, and names each file. `render-agent-definitions.sh`, which the shell update engine's row tells the operator to run, does the same, but copies each file just before it writes over it.
+2. BUILT. Uninstall took everything after the begin line of our `.gitignore` block when the end line was missing. It now cuts closed blocks only. With one that is not closed, a second begin line before the end line, or a NUL byte in the file, the file stays as it is, and uninstall prints the two marker lines to look for. A `.gitignore` that is a link stays one, and its mode stays.
+3. BUILT. A settings merge, and uninstall, took a whole hook block when one command in it was ours. Now our commands go and the rest of the block stays with its other keys; a block that held nothing else goes. `settings-merge.sh`, which the shell update engine runs, does the same.
+4. CLOSED, the loss accepted by the operator, 2026-12-30 (BL-1477). A project's line beside values that the setup filled in can be taken for the setup's and written over. The report names it and nothing stops.
+
+Baseline, in a project made by `install.sh` on 0.1475.0: no file held the project's `dev.md` text after the install or after `sync agents` alone; the line after a block with no end line was gone after uninstall; the project's command in one `Stop` block with ours was gone after a merge, in the Go and in the shell.
+
+Result: the same run keeps each of them. The 53 versions of the settings template hold 846 hook blocks and no command that the ownership test does not know, so a merge leaves no old command of ours behind.
+
+Limits:
+
+- A definition that carries our marker line and was edited by hand is written over, and removed by uninstall, with no copy. The check names it before a write.
+- One command text that runs a hook of ours and something of the project's is ours whole.
+- The copies are ignored files: `git clean -x` removes them.
+
+Tests: `TestSyncAgentsKeepsOwn` (`internal/state`), `TestSettingsMerge`, `TestSettingsUnmerge` and a row of `TestPullDeliver` (`internal/update`), `TestInstallSteps` (`internal/jointest`).
+
+Step: n/a
+
+Provenance: batch 286, from the cutover review; id allocated by lead ai-dlc-manager.
+
+verify: manual
+

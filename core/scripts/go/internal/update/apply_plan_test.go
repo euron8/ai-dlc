@@ -76,7 +76,10 @@ func TestApplyPlan(t *testing.T) {
 			func(f *applyFile) { f.Project, f.Retired = ".claude/git-hooks/pre-push", []string{"line 3, X"} })}}, "WORKLIST kept-copy core/git-hooks/pre-push"},
 		{"dropped, changed by the project, and it uses a retired name", applyFacts{Files: []applyFile{file("core/a", ClassifyUpstreamDeletedMine,
 			func(f *applyFile) { f.Theirs, f.Retired = applySide{}, []string{"line 3, X"} })}}, "WORKLIST kept-copy core/a"},
-		{"dropped, and the project changed it", applyFacts{Files: []applyFile{file("core/a", ClassifyUpstreamDeletedMine)}}, "WORKLIST kept-copy core/a"},
+		{"an old place of a file still shipped, and the project changed it", applyFacts{Files: []applyFile{file("core/git-hooks/pre-push", ClassifyOrphanedMine,
+			func(f *applyFile) { f.Project = ".claude/git-hooks/pre-push" })}}, "WORKLIST kept-copy core/git-hooks/pre-push"},
+		{"dropped, and the project changed it", applyFacts{Files: []applyFile{file("core/a", ClassifyUpstreamDeletedMine,
+			func(f *applyFile) { f.Theirs = applySide{} })}}, "WORKLIST kept-copy core/a"},
 		{"dropped, and the bytes are not the engine's", applyFacts{Files: []applyFile{file("core/a", ClassifyUpstreamDeleted, func(f *applyFile) { f.Ours = blob("3") })}}, "DECISION deletion core/a"},
 		{"dropped, and no plain file", applyFacts{Files: []applyFile{file("core/a", ClassifyUpstreamDeleted, func(f *applyFile) { f.Ours = applySide{Blob: "-"} })}}, "DECISION deletion core/a"},
 		{"moved, and the old copy is theirs", applyFacts{Files: []applyFile{file("core/a", ClassifyOrphanedRelocated, func(f *applyFile) { f.Ours = blob("2") })}}, "delete core/a +pristine-delete pristine-delete"},
@@ -136,6 +139,19 @@ func TestApplyPlan(t *testing.T) {
 				return r.Code == applyKeptCode && r.Detail == "the merged file must also stop using what a release retired: line 3, X. "+applyRetiredWay
 			}) || !strings.Contains(files(p.Marker.Classify), ".claude/git-hooks/pre-push")) {
 				t.Errorf("%s: %+v, recorded %s", c.name, p.Rows, files(p.Marker.Classify))
+			}
+			// A recorded copy is asked after by the finish: its row says how to clear it. One that is not recorded has nothing to do.
+			if c.name == "an old place of a file still shipped, and the project changed it" && (!slices.ContainsFunc(p.Rows, func(r ApplyRow) bool {
+				return r.Code == applyKeptCode && r.Detail == "the release has it here no more and the project changed it: it stays, and the finish asks after it: "+
+					"merge the release's change into it, its mode too. To keep the file as it is, take its `classify:` line out of "+applyMarkerRel+
+					" and lower the number on the `classify-hashes:` line by one. Then run "+refs.next(applyNextFinish)
+			}) || !strings.Contains(files(p.Marker.Classify), ".claude/git-hooks/pre-push")) {
+				t.Errorf("%s: %+v, recorded %s", c.name, p.Rows, files(p.Marker.Classify))
+			}
+			if c.name == "dropped, and the project changed it" && !slices.ContainsFunc(p.Rows, func(r ApplyRow) bool {
+				return r.Code == applyKeptCode && strings.HasSuffix(r.Detail, "nothing is to be done")
+			}) {
+				t.Errorf("%s: %+v", c.name, p.Rows)
 			}
 			if holds != (old || c.name == "but it uses a retired name") {
 				t.Errorf("%s: a row that holds: %v", c.name, holds)
