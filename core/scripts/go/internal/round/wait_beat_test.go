@@ -549,6 +549,150 @@ func TestWaitBeatGrowingTarget(t *testing.T) {
 	}
 }
 
+// A file that holds no closing mark keeps the wait for it going by being written, and no write stands for two beats: one
+// touch in each beat carries it to the end of its extensions, and a beat with none ends it at once when its beats are spent.
+func TestWaitBeatTouchedFile(t *testing.T) {
+	basetest.Beside(t)
+	for _, c := range []struct {
+		name    string
+		touched func(call int) bool
+		waits   int // the calls that wait, before the one that is spent
+	}{
+		{"touched once in every beat", func(int) bool { return true }, 12},
+		{"never touched", func(int) bool { return false }, 6},
+		{"touched in the sixth beat alone", func(call int) bool { return call == 6 }, 7},
+	} {
+		b := waitBeatNew(t)
+		b.put("a.md", "1\n", 0)
+		for call := 1; call <= c.waits+1; call++ {
+			name := c.name + ", call " + strconv.Itoa(call)
+			b.during = func(n int) {
+				if n == 30 && c.touched(call) {
+					b.put("a.md", "1\n", 0)
+				}
+			}
+			start := b.w.Now()
+			r := b.run("a.md", WaitCompleteFlag)
+			if call > c.waits {
+				b.want(name, r, 1, 0, "spent=a.md")
+				b.not(name, r, "PROGRESS")
+				break
+			}
+			b.want(name, r, 0, 59, "unfinished=a.md")
+			if call > 6 {
+				b.says(name, r, "PROGRESS  a.md -- work observed")
+				if got := b.at("a.md", waitBeatGrantsExt); got != strconv.Itoa(call-6) || !strings.Contains(string(r.Printed), "(grant "+got+"/6)") {
+					t.Errorf("%s: grant %s\n%s", name, got, r.Printed)
+				}
+			} else {
+				b.not(name, r, "PROGRESS")
+			}
+			// The mark is stamped by the disk, whose clock the test does not drive.
+			waitProgressTestAt(t, b.path("a.md", waitProgressMarkTail), start)
+		}
+	}
+}
+
+// What a path beside it comes to takes nothing from a path whose file is touched: one delivered in the middle of a beat does
+// not end that beat, and one that is spent leaves the beat just granted to be waited in full.
+func TestWaitBeatTouchedBesideAnother(t *testing.T) {
+	basetest.Beside(t)
+	beat := func(b *waitBeatTest, args ...string) base.Result {
+		start := b.w.Now()
+		r := b.run(append(args, WaitCompleteFlag)...)
+		waitProgressTestAt(t, b.path("a.md", waitProgressMarkTail), start) // the disk's clock is not driven
+		return r
+	}
+	b := waitBeatNew(t)
+	b.put("a.md", "1\n", 0)
+	for call := 1; call <= 13; call++ {
+		name := "a sibling delivered, call " + strconv.Itoa(call)
+		b.during = func(n int) {
+			if n == 3 && call == 6 {
+				b.put("z.md", waitDeliverTestSealed("1\n"), 0)
+			}
+			if n == 30 {
+				b.put("a.md", "1\n", 0)
+			}
+		}
+		switch {
+		case call < 6:
+			b.want(name, beat(b, "a.md", "z.md"), 0, 59, "unfinished=a.md", "waiting=z.md")
+		case call == 6:
+			b.want(name, beat(b, "a.md", "z.md"), 0, 59, "delivered=z.md", "unfinished=a.md")
+			if got := b.at("a.md", ""); got != "6" {
+				t.Errorf("%s: count %s", name, got)
+			}
+		case call < 13:
+			r := beat(b, "a.md")
+			b.want(name, r, 0, 59, "unfinished=a.md")
+			if grant := strconv.Itoa(call - 6); b.at("a.md", waitBeatGrantsExt) != grant || !strings.Contains(string(r.Printed), "(grant "+grant+"/6)") {
+				t.Errorf("%s: grant %s\n%s", name, b.at("a.md", waitBeatGrantsExt), r.Printed)
+			}
+		default:
+			b.want(name, beat(b, "a.md"), 1, 0, "spent=a.md")
+		}
+	}
+
+	b = waitBeatNew(t)
+	b.put("a.md", "1\n", 0)
+	b.during = func(n int) {
+		if n == 30 {
+			b.put("a.md", "1\n", 0)
+		}
+	}
+	for call := 1; call <= 6; call++ {
+		b.want("a sibling spent, call "+strconv.Itoa(call), beat(b, "a.md", "b.md"), 0, 59, "unfinished=a.md", "waiting=b.md")
+	}
+	b.want("a sibling spent, call 7", beat(b, "a.md", "b.md"), 1, 0, "unfinished=a.md", "spent=b.md")
+	if b.at("a.md", "") != "5" || b.at("a.md", waitBeatGrantsExt) != "1" {
+		t.Errorf("a sibling spent: count %s, grants %s", b.at("a.md", ""), b.at("a.md", waitBeatGrantsExt))
+	}
+	b.during = nil
+	r := beat(b, "a.md")
+	b.want("the granted beat alone", r, 0, 59, "unfinished=a.md")
+	b.not("the granted beat alone", r, "PROGRESS")
+	if got := b.at("a.md", ""); got != "6" {
+		t.Errorf("the granted beat alone: count %s", got)
+	}
+}
+
+// A seat that runs its whole validation alone touches its file while that is still empty. An empty file is never the delivery. A
+// plain join sees the touch only when the file is named as the place of the work too; a join for the closing line sees it alone.
+func TestWaitBeatTouchedEmptyFile(t *testing.T) {
+	basetest.Beside(t)
+	for _, c := range []struct {
+		name  string
+		flags []string
+		waits int
+	}{
+		{"a plain join that names it", []string{WaitProgressPathFlag, "a.md"}, 12},
+		{"a plain join that does not", nil, 6},
+		{"a join for the closing line", []string{WaitCompleteFlag}, 12},
+	} {
+		b := waitBeatNew(t)
+		b.put("a.md", "", 0)
+		b.during = func(n int) {
+			if n == 30 {
+				b.put("a.md", "", 0)
+			}
+		}
+		for call := 1; call <= c.waits+1; call++ {
+			name := c.name + ", call " + strconv.Itoa(call)
+			start := b.w.Now()
+			r := b.run(append([]string{"a.md"}, c.flags...)...)
+			if call > c.waits {
+				b.want(name, r, 1, 0, "spent=a.md")
+				break
+			}
+			b.want(name, r, 0, 59, "waiting=a.md")
+			if c.flags != nil {
+				waitProgressTestAt(t, b.path("a.md", waitProgressMarkTail), start) // the disk's clock is not driven
+			}
+		}
+	}
+}
+
 // The turns of the one agent of a serial repair extend the call, each counted, and stop at the bound.
 func TestWaitBeatLiveExtension(t *testing.T) {
 	basetest.Beside(t)

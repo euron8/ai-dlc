@@ -412,9 +412,11 @@ Each part reviewer replays the mutation-REDs whose anchor file lies in its part 
 The first cross reviewer's (`cross`, or `cross-1` of a per-group set) brief names
 the absolute path of every part shard file, the round's epoch and a beat state directory of its own, as the first
 cross QA's does below.
-Every shard brief carries the absolute path of the LEAD checkout's `scripts/ai-dlc` (`<lead engine>`); the seat runs every `<lead engine>/go/ai-dlc <verb>` command from it, never from its worktree, with `check mutation-red` run in the worktree it replays in as its working directory.
+Every shard brief carries the absolute path of the LEAD checkout's `scripts/ai-dlc` (`<lead engine>`); the seat runs every `<lead engine>/go/ai-dlc <verb>` command from it, never from its worktree, with `check mutation-red` run in the worktree it replays in as its working directory, and the first cross reviewer's `session admit` suite run in the frozen worktree as its working directory.
 Every shard checks itself with `<lead engine>/go/ai-dlc round merge check-shard <shard dir> --gate code-review <shard file>`
-until SHARD-OK. The join beat is `scripts/ai-dlc/go/ai-dlc round wait <path> [<path> ...] --complete`. Join with the LEAD checkout's
+until SHARD-OK. The join beat is `scripts/ai-dlc/go/ai-dlc round wait <path> [<path> ...] --complete`.
+After a beat that ends with exit 1, take each spent path out and call the beat over the others. `_gate-procedures.md`, "Bounded-join beat", says what each spent path and each printed line asks for, and it binds here. Before you re-dispatch a spent path, look whether its seat still works (its transcript, or the file moved since the last beat), for an `absent` path too: a serial QA seat at work holds an EMPTY file, which reads `absent`. An `UNFINISHED` file is read first. While the seat works, do not re-dispatch it: begin its wait again with `--reset`, ONCE for each seat and pass; a lead that cannot tell whether it has used that one, as after a compaction, takes it as NOT used. The `--reset` call keeps the join's other flags and carries the join's start as "Bounded-join beat" gives it, ordinarily `--dispatch <agentId>` of that seat's current dispatch. Where the seat no longer works, go on as "Bounded-join beat" and Rule 29 say, which let an `UNFINISHED` path be re-dispatched once its file is read. Where its one `--reset` is used and the seat still works, do not begin that wait again, whatever a printed line offers: stop the seat (`TaskStop`), then re-dispatch it ONCE, as Rule 29 says. An agent resumed after `DISPATCH FAILED`, or waited for again after the operator has cleared `TEAMMATE STALLED`, is not this case.
+Join with the LEAD checkout's
 `scripts/ai-dlc/go/ai-dlc round merge review <shard-dir> --gate code-review --out <frozen worktree>/docs/reviews/s<N>/<story-index>-code-review.md --transcript-dir <transcript dir>`,
 run against the shard directory in the frozen worktree,
 passing the pass-specific name on a later pass (`-p2`, ...). After a refused
@@ -580,7 +582,7 @@ QA pass M-1 file.
 On `ROUTE:` the pass is the handoff validator plus ONE serial QA: the plan records
 `route: record-only` and the output of `check handoff evidence --gate2`, and the lead dispatches one QA,
 `shard: 1/1 <story-index>`, briefed `route: record-only`, carrying every carried-findings line
-the plan lists and the validator's output. Any other answer (`FULL:` or a refusal) is the
+the plan lists and the validator's output, its validation file made first as **Gate-2 dispatch** below says. Any other answer (`FULL:` or a refusal) is the
 full fan-out below. Never route on the findings' `Class:` lines alone.
 
 **Gate-2 dispatch: the validation partitions by changed-file group too.**
@@ -604,7 +606,9 @@ back, and it is re-run on every re-partition. A later pass appends its pass
 marker, `<story-index>-qa-validation-<sha12>-p<M>`, matching the `-p<M>` of the
 validation file it merges into. The threshold is gate 1's: the built-in default
 in `part diff map`, overridden by `AI_DLC_REVIEW_SHARD_MIN_FILES`,
-and `0` turns sharding off for both gates. On `SERIAL`, dispatch one QA
+and `0` turns sharding off for both gates.
+Before EVERY `shard: 1/1` QA dispatch, and only where no file is there, create the seat's validation file empty: `mkdir -p <root>/docs/reviews/s<N> && touch <root>/docs/reviews/s<N>/<story-index>-qa-validation[-p<M>].md`. A file that is there is never touched and never emptied. Where that seat's ledger row makes its join the plain one (`_gate-procedures.md`), pass `--progress-path <that file>` with it; a `--complete` join takes no such flag. While the seat works that file reads `absent`, so when its wait is spent go on as the code review join above does after exit 1, and look whether the seat still works before any re-dispatch.
+On `SERIAL`, dispatch one QA
 with `shard: 1/1 <story-index>`, the whole validation. On a `refused` route, likewise
 dispatch one QA with `shard: 1/1 <story-index>` and record the refusal line
 verbatim in the story's gate log. Otherwise dispatch one QA per line the map
@@ -625,7 +629,7 @@ directory, and never the lead's. The first cross QA does the Handoff Evidence Pr
 part shard files. Every shard checks itself with
 `<lead engine>/go/ai-dlc round merge check-shard <shard dir> --gate qa <shard file>` until
 SHARD-OK. Every shard brief carries the absolute path of the LEAD checkout's `scripts/ai-dlc` as `<lead engine>`; the seat runs every `<lead engine>/go/ai-dlc <verb>` command from it, never from its worktree, with `check mutation-red` run in the worktree it replays in as its working directory. The join beat is
-`scripts/ai-dlc/go/ai-dlc round wait <path> [<path> ...] --complete`.
+`scripts/ai-dlc/go/ai-dlc round wait <path> [<path> ...] --complete`. After a beat that ends with exit 1, go on as the code review join above does.
 Each shard gets the go-signal
 `gate-2 go-signal: <story-id> @ <SHA>` with the full SHA the manifest records.
 Join with the LEAD checkout's

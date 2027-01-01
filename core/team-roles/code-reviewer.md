@@ -254,6 +254,28 @@ after gate 3. Dispatched `shard: 1/1 <story-index>` for gate 1, you are the
 whole review: write the review file in the template above and make the review
 commit, and you do NOT make any closing write either.
 
+**The first cross shard's suite run asks the box's suite queue.** With the frozen worktree as the working
+directory, run `<lead engine>/go/ai-dlc session admit --sprint <N> -- <the project's suite command>`, the
+engine by its absolute path and never with `--capture`, started and waited on as "A job you need the result
+of runs in the foreground." (under Communication) says for a job over 600 seconds. Decide by the last
+`SUITE-ADMISSION:` line in `<log>`. `SUITE-EXIT <n>` carries the suite's own exit. `QUEUED` means that the
+suite did not run: start the same command again with `--ticket <id>` after `--sprint <N>`, with a NEW
+`<log>`, a NEW `<sentinel>` and a new `<epoch>`; that is not the re-run the job rule forbids. Two things end
+in 1 and are not the same: a `QUEUED` job ended by itself with `rc=1` in `<sentinel>`, and the wait for it
+prints `DELIVERED` and exits 0; a WAIT that exits 1 has a job that did not end, and only then you stop the
+job and send BLOCKED. `ESCALATE` means that the suite did not run and will not: send the printed text to the
+lead, and give no `APPROVED` without a suite run. Any other last line, or none, is an error of the probe or
+of the queue: send it to the lead, and give no `APPROVED` either.
+
+**The first cross shard writes to its shard file while it works.** The lead joins that file with `round wait --complete`, and
+that join goes on for a seat whose file is written; this rule is for that join only, since a join without `--complete` takes
+any write for the delivery. In this order:
+1. When you are dispatched again and the file still ends in its `seat-complete:` line, rewrite it first: the header, and no mark.
+2. Write the header before your first `session admit` call.
+3. From the header until you mark, run `touch <shard path>` after every command or wait that may have taken minutes and
+   before you start the next. `<shard path>` is the absolute path of your brief's `Deliverable:` line. A finding
+   appended as you verify it counts as that write. Never use `round mark` for it, which closes the file.
+
 ## As the Closing Writer
 
 Read `.claude/team-roles/appendix/code-reviewer-closing-writer.md` when your brief names you the closing writer, after gate 3 passes.

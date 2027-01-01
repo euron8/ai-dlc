@@ -35,7 +35,8 @@ func mergeReviewCanonGate(w base.World, say *mergeReviewShardSay, a mergeReviewC
 	}
 	recorded := false
 	var read *mergeReviewBindReading
-	if span, ask := mergeReviewCanonUnshaped(a); ask {
+	span, ask := mergeReviewCanonUnshaped(a)
+	if ask {
 		var bad *mergeReviewRefusal
 		if read, bad = mergeReviewBindRead(w, a.Run); bad != nil {
 			return bad
@@ -44,7 +45,10 @@ func mergeReviewCanonGate(w base.World, say *mergeReviewShardSay, a mergeReviewC
 	}
 	run, claim, bad := mergeReviewCanonClaim(a, recorded)
 	if bad != nil {
-		return bad
+		return mergeReviewCanonQueued(w, a, func(a mergeReviewCanonAsk) *mergeReviewRefusal {
+			_, _, bad := mergeReviewCanonClaim(a, recorded)
+			return bad
+		})
 	}
 	if claim || a.Story != "" && a.Frozen != "" {
 		b, bad := mergeReviewBindStory(w, a)
@@ -61,6 +65,23 @@ func mergeReviewCanonGate(w base.World, say *mergeReviewShardSay, a mergeReviewC
 		return bad
 	}
 	return mergeReviewBindRecord(w, say, a, run, result, read)
+}
+
+// mergeReviewCanonQueued is refuse's refusal, made with what a recording command takes: this program's own place and the
+// sprint. They are looked for only when there is a refusal, since a review that passes prints no command. Where the place
+// cannot be read, a refusal that prints the command gives way to that, with exit 2: the command would name a guess.
+func mergeReviewCanonQueued(w base.World, a mergeReviewCanonAsk, refuse func(mergeReviewCanonAsk) *mergeReviewRefusal) *mergeReviewRefusal {
+	plain := refuse(a)
+	if plain == nil {
+		return nil
+	}
+	engine, err := mergeEngineDir(w)
+	a.Run.Engine, a.Run.Sprint = engine, a.Sprint
+	full := refuse(a)
+	if err != nil && full.Reason != plain.Reason {
+		return mergeReviewCannot("lead", a.File+" is refused for want of a recorded canonical run, and the command that records one cannot be printed: "+err.Error())
+	}
+	return full
 }
 
 // mergeReviewCanonExempt decides a claim that no canonical run was owed.

@@ -19,6 +19,26 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1588.0] - 2026-12-31
+
+### The code reviewer's suite run and QA's canonical run ask the box's suite queue (BL-1426)
+
+- The code reviewer's role orders the first cross shard's suite run through `session admit`, called from the frozen worktree, and gives no `APPROVED` when the queue escalates and the suite did not run.
+- The implementation step names that run as the one whose working directory is the frozen worktree and not the lead checkout.
+- QA's role orders the canonical run as `session admit --sprint <N> -- … round merge record-run …` with no `--capture`, and says that `SUITE-EXIT 0` there means recorded while the run's own exit stands on the `RECORDED-CAPTURE` line.
+- With `AI_DLC_SUITE_ADMISSION_PROBE` declared and no admitted suite around it, `round merge record-run` makes one try at the box's suite lock and one run of the probe before it starts the command.
+- When that try is not admitted the verb is exit 1, nothing is run or recorded, and the command that runs the same call through the queue is printed alone on the last line.
+- When the probe ends in an error or the lock cannot be made, the verb is exit 2, nothing is run or recorded, and no command is offered.
+- When the try is admitted, the verb asks again all that can refuse the run, and the command runs with `AI_DLC_SUITE_ADMITTED=1` set and the probe variable unset.
+- Inside an admitted suite, as under `session admit`, the verb runs the command at once with the probe variable unset.
+- The refusals of `round merge review` and `round merge check-serial` that name a missing canonical run print the queued form of the command with the engine's whole path, and where the review's path names no sprint they say that `<N>` is the sprint's number.
+- When the place of the program cannot be read, such a refusal, and the recorder's own, is exit 2, names the failed read and prints no command.
+- The roles order the first cross shard of a review and of a validation to write its header first and to touch its shard file while it works, so that the lead's `--complete` join on it goes on.
+- The implementation step says that after a beat with exit 1 the lead waits on for the paths still out without the spent one, looks whether the seat of a spent path still works before it re-dispatches it, an `absent` path too, and while it works begins that wait again with `--reset` and the join's start, once for each seat and pass.
+- The implementation step has the lead make a serial QA seat's validation file empty before each `shard: 1/1` dispatch and name it to a plain join with `--progress-path`, and QA's role has that seat touch the file while it is empty, so that the wait goes on.
+- The step that commits both gates' review records takes an empty file for no record: it answers `PERSIST-DEFERRED` and commits nothing, where before it committed the empty file.
+- That step leaves an empty review file that git does not track out of the commit, where before it committed it along with the records.
+
 ## [0.1587.0] - 2026-12-31
 
 ### A pull's finish asks for a merge only where the release changed the file, and a kept copy that the update does not commit is named (BL-1477)

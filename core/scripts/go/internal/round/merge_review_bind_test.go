@@ -498,6 +498,27 @@ func TestMergeReviewCanonRecorded(t *testing.T) {
 	if bad := mergeReviewCanonGate(f.w, nil, a); bad != nil {
 		t.Errorf("the record readable again: %+v", bad)
 	}
+	// What records the missing run is printed with the program's own place and the review's sprint.
+	mergeRecordPut(t, record, mergeReviewRanLines(key, f.base, ran))
+	for sprint, want := range map[string]string{"1": "--sprint 1 -- /", "": "--sprint <N> -- /"} {
+		a.Sprint = sprint
+		if bad := mergeReviewCanonGate(f.w, nil, a); bad == nil || !strings.Contains(bad.Reason, ", or run /") || !strings.Contains(bad.Reason, "/go/ai-dlc session admit "+want) ||
+			strings.Contains(bad.Reason, "where <N> is") != (sprint == "") {
+			t.Errorf("no run at the frozen sha, sprint %q: %+v", sprint, bad)
+		}
+	}
+	// Where the program's own place cannot be read, a refusal that prints the command says so, and prints no command.
+	unread := f.w
+	unread.FS = mergeReviewBindTestUnread{f.w.FS}
+	if bad := mergeReviewCanonGate(unread, nil, a); bad == nil || bad.Exit != 2 || !strings.Contains(bad.Reason, "the place of this program cannot be told: no look here") || strings.Contains(bad.Reason, "session admit") {
+		t.Errorf("a place that cannot be read: %+v", bad)
+	}
+	// One that prints none does not ask: the recorded run is at the frozen sha, and the review reports another result.
+	mergeRecordPut(t, record, mergeReviewRanLines(key, f.sha, ran))
+	a.Data = []byte(strings.Replace(string(a.Data), mergeReviewRanSum, "9 failed", 1))
+	if bad := mergeReviewCanonGate(unread, nil, a); bad == nil || bad.Exit != 1 || !strings.Contains(bad.Reason, "copy the RECORDED-RESULT line verbatim") {
+		t.Errorf("another result, with a place that cannot be read: %+v", bad)
+	}
 }
 
 // Over a change of record paths alone: a claim is still a claim beside a recorded run, and an earlier sha's recorded
@@ -575,12 +596,16 @@ func TestMergeReviewCanonUnshaped(t *testing.T) {
 	// The refusal of a line that records no run says that a recorded invocation is one, where the record can decide
 	// the line.
 	for _, c := range []struct {
-		value, era string
-		say        bool
-	}{{ran, mergeEraHeld, true}, {ran, mergeEraLegacy, false}, {ran + " --co", mergeEraHeld, false}} {
-		a := mergeReviewCanonAsk{File: "r.md", Data: []byte("Canonical run: `" + c.value + "`\n"), Run: mergeReviewBindRun{Era: c.era, Arg: "r.md"}}
+		value, era, sprint, which string
+		say                       bool
+	}{{ran, mergeEraHeld, "7", "", true}, {ran, mergeEraHeld, "", ", where <N> is the sprint's number", true}, {ran, mergeEraLegacy, "7", "", false}, {ran + " --co", mergeEraHeld, "7", "", false}} {
+		a := mergeReviewCanonAsk{File: "r.md", Data: []byte("Canonical run: `" + c.value + "`\n"), Run: mergeReviewBindRun{Era: c.era, Arg: "r.md", Engine: "/lead/scripts/ai-dlc", Sprint: c.sprint}}
+		if c.sprint == "" {
+			c.sprint = "<N>"
+		}
 		_, _, bad := mergeReviewCanonClaim(a, false)
-		said := "An invocation recorded for this story is a run too: record it with " + mergeCommand(MergeRecordRunVerb, "r.md", "[--dir <subdir>]", "--<the canonical invocation>")
+		said := "An invocation recorded for this story is a run too: record it with /lead/scripts/ai-dlc/go/ai-dlc session admit --sprint " + c.sprint + " -- /lead/scripts/ai-dlc/go/ai-dlc round merge record-run r.md [--dir <subdir>] -- <the canonical invocation>" +
+			c.which + ", run from the lead checkout, "
 		if bad == nil || !strings.Contains(bad.Reason, "records no run") || strings.Contains(bad.Reason, said) != c.say {
 			t.Errorf("%s, era %s: %+v", c.value, c.era, bad)
 		}
@@ -616,4 +641,14 @@ func TestMergeReviewUndecided(t *testing.T) {
 			}
 		}
 	}
+}
+
+// mergeReviewBindTestUnread is a disk on which nobody can tell where the program is installed.
+type mergeReviewBindTestUnread struct{ base.FS }
+
+func (f mergeReviewBindTestUnread) Stat(path string) (base.Info, error) {
+	if strings.Contains(path, "/skills/ai-dlc") {
+		return base.Info{}, errors.New("no look here")
+	}
+	return f.FS.Stat(path)
 }
