@@ -19,6 +19,25 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1589.0] - 2026-12-31
+
+### A close line that waits for its version number counts as closing, and a reading of the box that a disk cut short is counted apart (BL-1391, BL-1591)
+
+Nothing changes in a consumer's project. Both changes are in `ai-dlc-release`: `backlog receipts` refuses every tree that is not the distribution, and `release go-gate` is the test stage of the distribution's own push.
+
+| Command | Case | Before | Now |
+|---|---|---|---|
+| `backlog receipts`, rule R12 | an entry with a PARTIAL line and a receipt other than `verify: manual`, whose first close line opens with exactly the form that has the version placeholder, with no numbered close line in the entry or in a section after it | a finding, exit 1 | no finding of R12 |
+| the same | the line of counts that R12 prints | the entry is counted as not `verify: manual` | the entry is counted as closing |
+| the same, with the receipt `verify: manual` | the line of counts | the entry is not counted as closing | the entry is counted as closing |
+| `release go-gate` | iostat prints its two header lines again before its second row | the reading is told as `not understood` and counted as failed | it is counted as cut short by a disk that came or went |
+
+- R12 still refuses a placeholder close line with more words in the parentheses or after a `<br>`, one that follows a close line in another form, and one beside a close line with a number that is not closing.
+- A reading that was cut short is no longer lost among the failures. The closing line of the gate says how many there were, apart from the readings that failed: `; 2 more cut short by a disk that came or went`. Its shares are in no average, for it covers less than ten seconds. It does not count toward the three failures in a row after which no more readings are taken.
+- When every reading was cut short, that line says `no box reading: each of the 3 was cut short by a disk that came or went` and gives no idle share.
+- The gate's own line in `ai-dlc-gate-readings.jsonl` carries the count of readings that a disk cut short as `cut_readings`. It is left out when there are none.
+- No exit code of `release go-gate` changes.
+
 ## [0.1588.0] - 2026-12-31
 
 ### The code reviewer's suite run and QA's canonical run ask the box's suite queue (BL-1426)
