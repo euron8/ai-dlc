@@ -648,20 +648,9 @@ func (d *pullDelivery) probe() error {
 
 // firstWrites are the step's own files, before the selection that commits them.
 func (d *pullDelivery) firstWrites() error {
-	if a := d.approval; a.preapproved() && a.Form == pullApprovalPull {
-		// The entry is bound to this theirs at its first use, before the row that rests on it.
-		path := pullRunsFile(d.GitDir, "merge-approvals")
-		text, _, err := pullReadThere(d.W, path)
-		bound := ""
-		if err == nil {
-			bound, err = pullApprovalBound(text, a.Source)
-		}
-		if err == nil && bound != d.pair.theirs {
-			err = d.W.FS.WriteFile(path, append(text, a.Source+"\t"+d.pair.theirs+"\n"...), 0o644)
-		}
-		if err != nil {
-			return pullUnknown("decisions-write", fmt.Errorf("the operator's approval could not be bound to this pull: %w", err))
-		}
+	// The entry is bound to this theirs before the row that rests on it, where no step before this one did.
+	if err := pullApprovalBind(d.W, d.Proj, d.approval, d.pair.theirs); err != nil {
+		return pullUnknown("decisions-write", err)
 	}
 	if d.decided {
 		if err := d.put(KeyDecisionsRel, d.decisions); err != nil {

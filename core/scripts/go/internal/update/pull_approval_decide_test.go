@@ -31,6 +31,7 @@ func TestPullApprovalHistory(t *testing.T) {
 		notNew   = "MERGE-NOT-PREAPPROVED no standing approval, and this session's newest entry does not approve"
 		noEntry  = "MERGE-NOT-PREAPPROVED no standing approval, and this session typed no"
 		withdrew = "MERGE-NOT-PREAPPROVED the operator withdrew it"
+		ended    = "MERGE-NOT-PREAPPROVED the entry was not bound to a release before this session's next message"
 	)
 	for _, c := range []struct {
 		name, history, session string
@@ -76,11 +77,21 @@ func TestPullApprovalHistory(t *testing.T) {
 		{"withdrawal before the pull", off("01") + ask("02", "merges-approved"), "s1", 0, pull},
 		{"withdrawal, same second, later", ask("02", "merges-approved") + off("02"), "s1", 1, withdrew},
 		{"withdrawal, same second, earlier", off("02") + ask("02", "merges-approved"), "s1", 0, pull},
+		{"prose after the pull", ask("02", "merges-approved") + pullTestEntry("03", ty, "s1", "wait") + pullTestEntry("04", ty, "s2", "x"), "s1", 1, ended + " (2026-12-26T10:02:00Z -- /ai-dlc-update, then 2026-12-26T10:03:00Z -- (typed))"},
+		{"prose after the pull, same second", ask("02", "merges-approved") + pullTestEntry("02", ty, "s1", "wait"), "s1", 1, ended},
+		{"prose after the pull, the clock stepped back", ask("02", "merges-approved") + pullTestEntry("01", ty, "s1", "wait"), "s1", 1, ended},
+		{"another command after the pull", ask("02", "merges-approved") + pullTestEntry("03", "/ai-dlc", "s1", "resume"), "s1", 1, ended},
+		{"a heading of more words after the pull", ask("02", "merges-approved") + pullTestEntry("03", u+" x", "s1", "y"), "s1", 1, ended},
+		{"prose before the pull", pullTestEntry("01", ty, "s1", "wait") + ask("02", "merges-approved"), "s1", 0, pull},
+		{"prose of another session after the pull", ask("02", "merges-approved") + pullTestEntry("03", ty, "s2", "wait"), "s1", 0, pull},
+		{"an approval after an ended one", ask("00", "merges-approved") + pullTestEntry("01", ty, "s1", "wait") + ask("02", "merges-approved"), "s1", 0, pull},
+		{"the last entry in the file is the newest", ask("05", "main") + ask("02", "merges-approved"), "s1", 0, pull},
+		{"an orphan with a later time", ask("05", "merges-approved") + ask("02", "main"), "s1", 1, notNew},
 		{"a malformed entry after", on + strings.Replace(off("02"), "- Bytes: ", "- Bytes: 9", 1), "s1", 2, "MERGE-NOT-PREAPPROVED " + pullRequestsRel + " holds a malformed entry"},
 		{"no count", on + "## 2026-12-26T10:02:00Z -- (typed)\n\n```text\nx\n```\n", "s1", 2, "MERGE-NOT-PREAPPROVED " + pullRequestsRel + " holds a malformed entry"},
 	} {
 		list := record.DecHistParse([]byte(c.history), nil, false)
-		a := pullApprovalDecide(pullApprovalScan(list.Entries, c.session), c.session, "", func(string) (string, error) { return "", nil })
+		a := pullApprovalDecide(pullApprovalScan(list.Entries, c.session), c.session, "", func(string) (pullApprovalRows, error) { return pullApprovalRows{}, nil })
 		if a.Exit != c.exit || !strings.HasPrefix(a.line(), c.want) || a.preapproved() != (c.exit == 0) {
 			t.Errorf("%s: %d %q", c.name, a.Exit, a.line())
 		}
@@ -98,21 +109,33 @@ func TestPullApprovalHistory(t *testing.T) {
 func TestPullApprovalBound(t *testing.T) {
 	basetest.Beside(t)
 	other := strings.Repeat("f", 40)
-	mine := func(string) (string, error) { return pullTestSha, nil }
 	r := pullApprovalRead{Entry: "h", Word: "approved"}
+	later := pullApprovalRead{Entry: "h", Word: "approved", Later: "n"}
 	for _, c := range []struct {
-		theirs string
-		bound  func(string) (string, error)
-		exit   int
+		name    string
+		read    pullApprovalRead
+		theirs  string
+		rows    pullApprovalRows
+		err     error
+		exit    int
+		unbound bool
 	}{
-		{pullTestSha, mine, 0},
-		{other, mine, 1},
-		{"", mine, 1},
-		{"", func(string) (string, error) { return "", nil }, 0},
-		{pullTestSha, func(string) (string, error) { return "", errors.New("x") }, 2},
+		{"bound to it", r, pullTestSha, pullApprovalRows{Common: pullTestSha}, nil, 0, false},
+		{"bound to another", r, other, pullApprovalRows{Common: pullTestSha}, nil, 1, false},
+		{"bound, none asked", r, "", pullApprovalRows{Common: pullTestSha}, nil, 1, false},
+		{"bound, a later message", later, pullTestSha, pullApprovalRows{Common: pullTestSha, Bare: "t"}, nil, 0, false},
+		{"bound in the worktree's own file", later, pullTestSha, pullApprovalRows{Own: pullTestSha}, nil, 0, true},
+		{"bound to another in the worktree's own file", r, other, pullApprovalRows{Own: pullTestSha}, nil, 1, false},
+		{"the files differ, asked for the shared one's", r, pullTestSha, pullApprovalRows{Common: pullTestSha, Own: other}, nil, 1, false},
+		{"the files differ, asked for the own one's", r, other, pullApprovalRows{Common: pullTestSha, Own: other}, nil, 1, false},
+		{"unbound", r, "", pullApprovalRows{}, nil, 0, true},
+		{"unbound, a later message", later, pullTestSha, pullApprovalRows{}, nil, 1, false},
+		{"unbound, a later bare command", r, pullTestSha, pullApprovalRows{Bare: "t"}, nil, 1, false},
+		{"not told", r, pullTestSha, pullApprovalRows{}, errors.New("x"), 2, false},
 	} {
-		if a := pullApprovalDecide(r, "s1", c.theirs, c.bound); a.Exit != c.exit {
-			t.Errorf("theirs %q: %d %q", c.theirs, a.Exit, a.line())
+		a := pullApprovalDecide(c.read, "s1", c.theirs, func(string) (pullApprovalRows, error) { return c.rows, c.err })
+		if a.Exit != c.exit || a.Unbound != c.unbound {
+			t.Errorf("%s: %+v %q", c.name, a, a.line())
 		}
 	}
 	for _, c := range []struct {
@@ -120,7 +143,7 @@ func TestPullApprovalBound(t *testing.T) {
 		ok               bool
 	}{
 		{"empty", "", "", true},
-		{"the last row", "h\t" + other + "\ng\t" + other + "\nh\t" + pullTestSha + "\n", pullTestSha, true},
+		{"the first row", "g\t" + other + "\nh\t" + pullTestSha + "\nh\t" + other + "\n", pullTestSha, true},
 		{"another heading", "hh\t" + pullTestSha + "\n", "", true},
 		{"no theirs", "h\t\n", "", false},
 		{"no tab", "h\n", "", false},

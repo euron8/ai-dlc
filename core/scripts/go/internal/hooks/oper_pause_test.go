@@ -123,6 +123,43 @@ func TestOperPauseRecord(t *testing.T) {
 	}
 }
 
+// An update command with no body is recorded beside the updater's own records, and nothing else is.
+func TestOperPauseBare(t *testing.T) {
+	r := newOperPauseRig(t)
+	common, err := record.GitCommonDir(r.w, r.w.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := record.UpdateBarePath(common)
+	for _, prompt := range []string{"/ai-dlc-update main", "/ai-dlc-update \u00a0", "/ai-dlc", "/ai-dlc-updates", " /ai-dlc-update", r.prefix + "/ai-dlc-update"} {
+		r.say(prompt)
+		if _, err := os.Lstat(at); !os.IsNotExist(err) {
+			t.Fatalf("%q is recorded as bare: %v", prompt, err)
+		}
+	}
+	had := len(r.entries())
+	r.say("/ai-dlc-update")
+	r.say("/ai-dlc-update \t\n" + operPauseNote)
+	if got, line := operPauseGet(t, at), operAnswersAt+"\ts-1\n"; got != line+line || len(r.entries()) != had {
+		t.Errorf("recorded %q, %d entries, had %d", got, len(r.entries()), had)
+	}
+	// With no pipeline live nothing pauses, and the command is recorded all the same.
+	if err := os.Remove(record.SnapshotPath(r.w)); err != nil {
+		t.Fatal(err)
+	}
+	a := r.say("/ai-dlc-update")
+	if got, line := operPauseGet(t, at), operAnswersAt+"\ts-1\n"; got != line+line+line || a.Context != "" || a.Message != "" {
+		t.Errorf("no pipeline live: recorded %q, %+v", got, a)
+	}
+	if err := os.RemoveAll(filepath.Dir(at)); err != nil {
+		t.Fatal(err)
+	}
+	operPausePut(t, filepath.Dir(at), "")
+	if a := r.say("/ai-dlc-update"); !strings.Contains(a.Message, "this update command could not be recorded") {
+		t.Errorf("not told: %+v", a)
+	}
+}
+
 // A prompt the harness raised is not recorded and does not pause; one that only mentions a harness word is
 // the operator's.
 func TestOperPauseHarness(t *testing.T) {

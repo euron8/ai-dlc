@@ -11,7 +11,8 @@ import (
 // Whether the operator pre-approved the merge of this pull's update PR, read from the typed requests history.
 // An entry counts by its command and its whole trimmed body, never by a phrase inside it. Standing: the newest
 // entry of any session that is one of the two fixed texts. Pull: this session's newest `/ai-dlc-update` entry is
-// `[<ref>] [apply] merges-approved` with no newer withdrawal. Untangle is never covered.
+// `[<ref>] [apply] merges-approved` with no newer withdrawal. Untangle is never covered. The pull form is for one release:
+// the first that is looked up after it. What its session types before that ends it.
 
 const (
 	pullRequestsRel = "_bmad-output/" + record.HistoryRequestsName
@@ -31,6 +32,8 @@ type pullApprovalAnswer struct {
 	Form   string
 	Source string
 	Reason string
+	// Unbound is set on a yes of the pull form whose entry has no row in the file that the worktrees share.
+	Unbound bool
 }
 
 func (a pullApprovalAnswer) preapproved() bool { return a.Exit == 0 && a.Form != "" }
@@ -58,9 +61,12 @@ type pullApprovalRead struct {
 	Standing  string // "on", "off" or ""
 	Stood     string // the heading that says so
 	Entry     string // the heading of this session's newest update entry, or ""
+	Later     string // the heading of the first entry of this session that stands below it, or ""
 	Word      string // what that entry says: "approved", "untangle", "none", "withdrawn", or "" with no entry
 }
 
+// pullApprovalScan takes this session's newest update entry by its place in the file, as what was typed after it, and the
+// standing texts, of any session, by their times.
 func pullApprovalScan(entries []record.DecHistEntry, session string) pullApprovalRead {
 	var r pullApprovalRead
 	var st, pt string
@@ -70,6 +76,10 @@ func pullApprovalScan(entries []record.DecHistEntry, session string) pullApprova
 			return pullApprovalRead{Malformed: e.Heading}
 		}
 		h := base.FieldsAwk(e.Heading)
+		mine := session != "" && pullEntrySession(e) == session
+		if mine && r.Entry != "" && r.Later == "" {
+			r.Later = e.Heading
+		}
 		if len(h) != 3 || h[1] != "--" || (h[2] != "(typed)" && h[2] != "/ai-dlc-update") {
 			continue
 		}
@@ -90,8 +100,8 @@ func pullApprovalScan(entries []record.DecHistEntry, session string) pullApprova
 				r.Standing = "on"
 			}
 		}
-		if !typed && session != "" && pullEntrySession(e) == session && ts >= pt {
-			pt, pn, r.Entry, r.Word = ts, seq, e.Heading, pullApprovalWord(body)
+		if !typed && mine {
+			pt, pn, r.Entry, r.Later, r.Word = ts, seq, e.Heading, "", pullApprovalWord(body)
 		}
 	}
 	if r.Word == "approved" && r.Standing == "off" && (st > pt || (st == pt && sn > pn)) {
@@ -141,9 +151,27 @@ func pullApprovalWord(body string) string {
 	return "none"
 }
 
-// pullApprovalDecide is the answer from what was read. bound is the theirs the pull entry is already bound to,
-// "" for none; it is asked for only when the pull form would answer yes.
-func pullApprovalDecide(r pullApprovalRead, session, theirs string, bound func(heading string) (string, error)) pullApprovalAnswer {
+// pullApprovalRows is what the records hold of the pull entry: the theirs that its first row names in the file the
+// repository's worktrees share and in this worktree's own, and the session's first bare command since the entry. Bare is
+// looked up for an unbound entry alone.
+type pullApprovalRows struct{ Common, Own, Bare string }
+
+// pullApprovalEnded is what ended an unbound approval, "" for nothing: whatever its session typed after it. A bound one
+// is ended by nothing, since it covers its own theirs alone.
+func pullApprovalEnded(r pullApprovalRead, rows pullApprovalRows) string {
+	switch {
+	case rows.Common != "" || rows.Own != "":
+		return ""
+	case r.Later != "":
+		return r.Later
+	case rows.Bare != "":
+		return rows.Bare + " -- /ai-dlc-update, with no word after it"
+	}
+	return ""
+}
+
+// pullApprovalDecide is the answer from what was read. look is asked only when the pull form would answer yes.
+func pullApprovalDecide(r pullApprovalRead, session, theirs string, look func(heading string) (pullApprovalRows, error)) pullApprovalAnswer {
 	switch {
 	case r.Malformed != "":
 		return pullApprovalUnknown(pullRequestsRel + " holds a malformed entry (" + r.Malformed + ")")
@@ -152,14 +180,19 @@ func pullApprovalDecide(r pullApprovalRead, session, theirs string, bound func(h
 	case r.Standing == "on":
 		return pullApprovalAnswer{Form: pullApprovalStanding, Source: r.Stood}
 	case r.Word == "approved":
-		bt, err := bound(r.Entry)
+		rows, err := look(r.Entry)
 		if err != nil {
 			return pullApprovalUnknown(err.Error())
 		}
-		if bt != "" && bt != theirs {
-			return pullApprovalNo("the entry approved another pull (" + r.Entry + ", theirs " + bt + ")")
+		for _, bt := range []string{rows.Common, rows.Own} {
+			if bt != "" && bt != theirs {
+				return pullApprovalNo("the entry approved another pull (" + r.Entry + ", theirs " + bt + ")")
+			}
 		}
-		return pullApprovalAnswer{Form: pullApprovalPull, Source: r.Entry}
+		if by := pullApprovalEnded(r, rows); by != "" {
+			return pullApprovalNo("the entry was not bound to a release before this session's next message (" + r.Entry + ", then " + by + ")")
+		}
+		return pullApprovalAnswer{Form: pullApprovalPull, Source: r.Entry, Unbound: rows.Common == ""}
 	case r.Standing == "off":
 		return pullApprovalNo("the operator withdrew it (" + r.Stood + ")")
 	case session == "":
@@ -170,8 +203,8 @@ func pullApprovalDecide(r pullApprovalRead, session, theirs string, bound func(h
 	return pullApprovalNo("no standing approval, and this session typed no /ai-dlc-update entry")
 }
 
-// pullApprovalBound reads the `<entry heading><TAB><theirs>` rows of merge-approvals: the last row of the heading,
-// or "" with none. Every row must be whole.
+// pullApprovalBound reads the `<entry heading><TAB><theirs>` rows of merge-approvals: the first row of the heading,
+// or "" with none. A later one was written beside it and binds nothing. Every row must be whole.
 func pullApprovalBound(text []byte, heading string) (string, error) {
 	s := string(text)
 	if s == "" {
@@ -189,7 +222,7 @@ func pullApprovalBound(text []byte, heading string) (string, error) {
 		if len(f) != 2 || f[0] == "" || !pullIsID(f[1]) {
 			return "", fmt.Errorf("line %d is not an approval row", i+1)
 		}
-		if f[0] == heading {
+		if bound == "" && f[0] == heading {
 			bound = f[1]
 		}
 	}
