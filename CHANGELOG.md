@@ -19,6 +19,30 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1603.0] - 2027-01-01
+
+### One file that two review passes write in two forms is the same file, and more records of changes that were not made no longer lift a stop (BL-1622, partial)
+
+For every project that runs a review series. A pass may write one file as a bare sha256 or under its stem in a list. Where everything that a resolution record compares is known, it is now also judged by the file: a record that the text takes can be refused, and a revert refused only for its form can be taken. In every other case the text alone judges it, as before.
+
+Everything is known when the record is for the last pass, or the last pass has not met its exit; both after fields are filled in; and each value compared holds whole sha256s alone and names one file for each that is there, a bare sha by the `artifact:` of the same pass or record. A record for an earlier pass of a converged series keeps its answer.
+
+- **A change that changed nothing:** a record whose `artifact_sha_after` is the bytes that the resolved pass reviewed, in the other form, no longer lifts a stop; a `REVERT_REPAIR` or `CUT_SCOPE` for an earlier pass is refused for it in one form too. Where such a record made `round converge-state` answer `RESOLVED`, `CONVERGED` or `CONTINUE`, it now names the stop (`DIVERGENT` for a hard block, exit 1). It counts as a release where it did before. The fix is to move a later pass that read those bytes aside, to make the change and to write the new sha; for a `REOPEN_AFTER_MET`, to write the sha of the amended bytes or to drop the record.
+- **A cut that leaves out a story still on disk:** a `CUT_SCOPE` shown by a quoted span no longer stands where a reviewed story that `artifact_sha_after` leaves out is still there with that span, also where the text did not look for that story. The answer is then the stop itself, or `CEILING` past the ceiling. The fix is to remove the scope from that story, and for the last pass to name the story as well.
+- **A record for the last pass that names a part of what was reviewed:** a cut, a change, a restart or a re-open is refused where each file it names has the sha that was reviewed (a cut may also name a file that was not reviewed) and each reviewed file it leaves out still holds its reviewed bytes, whatever its byte counts say. The fix is to make the change and to write `artifact_sha_after` whole from disk.
+- **A record that names the wrong file,** of any kind, is now refused, also where the change was made and the record passed before: where the pass that declares it reviewed another file than its `artifact:` line and `artifact_sha_after` name, and where a cut gives a story the sha that another story had and leaves that other story out. The text names both files. The fix is to correct the `artifact:` line to the file that the later pass reviewed. Where that pass's own line is wrong too, or there is none: move that pass, if there is one, into a subdirectory and write `artifact_sha_after` whole from disk, every reviewed story that is still there as `<stem>@<sha256>`.
+- **A revert written in the other form than the earlier pass:** some such records are now answered otherwise, also past the release ceiling; the rows are in `TestConvStateFormsRevertBack`, `TestConvRevertUndeclared`, `TestConvRevertSharedSha` and `TestConvRevertDraftCeiling`.
+- **A revert to bytes of another file** is refused, also where it passed before: no earlier pass reviewed that sha of the file that the record names. The text names both files. The fix is to resolve it again in the same record as another kind that `round converge-kinds` prints as `RUNNABLE`, the after fields as they are.
+- **A pass that ran past a stop on the same bytes in the other form:** the denial says to move that pass aside, where it said to write or to declare a record that could not stand.
+- **`round converge-kinds`:** some series are now answered otherwise for `REVERT_REPAIR`; the rows are in `TestConvKindsForms`.
+- **A revert to the same bytes:** its fix no longer names a pass that holds those same bytes in capital letters or in the other form as one that reviewed other bytes.
+- **The brief of a story shard** says what to do when the previous pass gives one bare sha: it is the sha of the file that the record's `artifact:` names, and is compared when that is the shard's own story. Before, an unchanged story was sent to a review of the repair alone.
+- Not covered: what is not known is judged by the text alone.
+
+### The lead's release program is closed as an item of work (BL-1391)
+
+- Nothing a consumer runs changes. The entry is closed on the release of 0.1591.0, which went through the program's verbs.
+
 ## [0.1602.0] - 2027-01-01
 
 ### A damaged sprint line stops a dispatch also where another fault is read first (BL-1404)

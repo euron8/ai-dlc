@@ -31,7 +31,7 @@ func (r *convRun) convKindsAnswer() base.Result {
 			now = append(now, convSha(above.Data))
 		}
 	}
-	in.OtherBytes = convOtherBytes(r.passes, now)
+	in.OtherBytes = r.convOtherKnown(now)
 	for _, p := range r.passes {
 		in.AnyMet = in.AnyMet || p.Verdict == convVerdictMet
 	}

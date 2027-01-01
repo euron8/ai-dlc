@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/record"
 )
 
 func TestConvKindsDecide(t *testing.T) {
@@ -104,4 +106,74 @@ func TestConvKindsAnswer(t *testing.T) {
 	ask("the same list twice", "", "F", "", "", "J")
 	s.pass(1, "EXIT_CONDITION_NOT_MET", 1, 0, "")
 	ask("an earlier pass with no sha", "", "F", "", "", "J")
+}
+
+// Bytes that an earlier pass wrote in the other form are no other bytes, so there is nothing to revert to.
+func TestConvKindsForms(t *testing.T) {
+	basetest.Beside(t)
+	for _, c := range []struct {
+		name, first, last string
+		now               string // the story on disk
+		runnable          bool
+	}{
+		{"one form", convFormSha("", convFormWas), convFormSha("", convFormWas), convFormWas, false},
+		{"a bare sha, then a list", convFormSha("", convFormWas), convFormSha("7-1-a", convFormWas), convFormWas, false},
+		{"a list, then a bare sha", convFormSha("7-1-a", convFormWas), convFormSha("", convFormWas), convFormWas, false},
+		{"other bytes, a bare sha and a list", convFormSha("", convFormOne), convFormSha("7-1-a", convFormWas), convFormWas, true},
+		{"other bytes, a list and a bare sha", convFormSha("7-1-a", convFormOne), convFormSha("", convFormWas), convFormWas, true},
+		{"the last pass's story moved on disk", convFormSha("7-1-a", convFormWas), convFormSha("", convFormWas), convFormOne, true},
+		{"two stories, then one of them", convFormSha("7-1-a", convFormWas) + " " + convFormSha("7-2-b", convFormTwo), convFormSha("", convFormWas), convFormWas, true},
+		{"the same bytes of another file, then a bare sha", convFormSha("7-3-c", convFormWas), convFormSha("", convFormWas), convFormWas, true},
+		{"a bare sha, then the same bytes of another file", convFormSha("", convFormWas), convFormSha("7-3-c", convFormWas), convFormWas, true},
+	} {
+		s, rel, at := convFormScene(t)
+		s.approves(2)
+		s.put(at("7-1-a.md"), c.now)
+		s.put(at("7-2-b.md"), convFormTwo)
+		s.put(at("7-3-c.md"), convFormWas)
+		art := "artifact: " + rel + "/7-1-a.md"
+		s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+c.first)
+		s.pass(2, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+c.last)
+		want := "REVERT_REPAIR\tREFUSED\tF\t"
+		if c.runnable {
+			want = "REVERT_REPAIR\tRUNNABLE"
+		}
+		kinds := ConvergeKinds(s.w, s.args()).Values[ConvValueKinds]
+		if !strings.Contains(kinds, want) || !strings.Contains(kinds, "CUT_SCOPE\tRUNNABLE") {
+			t.Errorf("%s: %q, want %q", c.name, kinds, want)
+		}
+		if !c.runnable {
+			// A kind that is printed as RUNNABLE, taken once.
+			s.rec("CUT_SCOPE", 2, "a", "b", art, "artifact_sha_before: "+c.last, "artifact_sha_after: PENDING", "artifact_bytes_after: PENDING")
+			s.want(c.name+", a cut to come", ConvStateResolved)
+		}
+	}
+}
+
+// Where the artifact reads one way from where the caller stands and another way from the pass, no one file is meant, and the text decides.
+func TestConvKindsFormsTwoReadings(t *testing.T) {
+	basetest.Beside(t)
+	for _, c := range []struct {
+		here     string // what lies where the caller stands
+		above    string // what lies in the project
+		runnable bool
+	}{{"", convFormWas, false}, {convFormWas, convFormWas, false}, {convFormOne, convFormWas, true}, {convFormWas, convFormOne, true}} {
+		s := convSceneNew(t, basetest.In("deep/er"))
+		schema, _ := base.InLayout(s.w.Layout, "core/schemas/sprint-status.json")
+		s.put(s.w.Root+"/"+schema, convSceneSchema(t, "sprint-status.json"))
+		place, err := record.StoriesDeclared(s.w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		art := place.Dir("7") + "/7-1-a.md"
+		s.put(s.w.Root+"/"+art, c.above)
+		if c.here != "" {
+			s.put(s.w.Cwd+"/"+art, c.here)
+		}
+		s.pass(1, convVerdictNotMet, 2, 0, "", "artifact: "+art, "artifact_sha: "+convFormSha("7-1-a", convFormWas))
+		s.pass(2, convVerdictNotMet, 2, 0, "", "artifact: "+art, "artifact_sha: "+convFormSha("", convFormWas))
+		if kinds := ConvergeKinds(s.w, s.args()).Values[ConvValueKinds]; kinds == "" || strings.Contains(kinds, "REVERT_REPAIR\tRUNNABLE") != c.runnable {
+			t.Errorf("%d bytes here: %q, want runnable %v", len(c.here), kinds, c.runnable)
+		}
+	}
 }

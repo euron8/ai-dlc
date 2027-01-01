@@ -29,7 +29,7 @@ func (r *convRun) convMade(one convRelease) (why, fix string) {
 		case one.A.After:
 			return strings.TrimPrefix(strings.TrimSuffix(one.A.Short, "."), convBase(one.Rec)+": "), ""
 		case f.Kind == "REVERT_REPAIR" && f.ShaAfter != "" && f.ShaAfter == f.ShaBefore:
-			return convMadeSame(r.passes, one.At, f.ShaBefore, f.ShaAfter)
+			return convMadeSame(r.convSpelledAs(one.At, f), one.At, f.ShaBefore, f.ShaAfter)
 		}
 		return r.convMadeDisk(f, pass)
 	}
@@ -80,7 +80,7 @@ func (r *convRun) convMadeDisk(f convRecordFacts, pass convPass) (why, fix strin
 		in.After = append(in.After, convMadePair{p.Stem, p.Sha, file})
 	}
 	if revert && convMadeStill(in.Reviewed, in.After) {
-		return convMadeSame(r.passes, r.convLast(), f.ShaBefore, f.ShaAfter)
+		return convMadeSame(r.convSpelledAs(r.convLast(), f), r.convLast(), f.ShaBefore, f.ShaAfter)
 	}
 	if in.Cut {
 		var err error
@@ -303,13 +303,21 @@ func (r *convRun) convMadeOwn(p convPass) []convMadePair {
 }
 
 // convMadeReal is a place with no link in it and each name as its directory holds it; "" for none, and for one that cannot be resolved.
+// It is resolved once in a run.
 func (r *convRun) convMadeReal(at string) string {
 	if at == "" {
 		return ""
 	}
-	real, err := base.PhysicalPath(r.w.FS, r.w.Cwd, at)
-	if err != nil {
-		return ""
+	real, known := r.core.real[at]
+	if !known {
+		var err error
+		if real, err = base.PhysicalPath(r.w.FS, r.w.Cwd, at); err != nil {
+			real = ""
+		}
+		if r.core.real == nil {
+			r.core.real = map[string]string{}
+		}
+		r.core.real[at] = real
 	}
 	return real
 }

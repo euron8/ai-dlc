@@ -223,7 +223,7 @@ func briefAdvBriefs(in briefAdvIn) (names, texts []string, no *briefNo) {
 	wholeBlock := ""
 	if in.Axis == briefAxisFiles {
 		if pred := briefPredecessor(in.Prior, in.Pass); pred != "" {
-			wholeBlock = "Your story is reviewed WHOLE, not only the repair, when it is unchanged since the previous pass. Decide it this way: read the previous pass record `" + pred + "` (one of the prior records above) and its `artifact_sha:` line, a list of `<stem>@<sha>` or `<stem>=<sha>` pairs; take the pair whose `<stem>` is your story file's basename without `.md`; run `shasum -a 256 <your story file>` as one read-only Bash call. When the two shas match, the story is unchanged: review the WHOLE story, not only the repair. When they differ, or your stem has no pair, review the repair."
+			wholeBlock = "Your story is reviewed WHOLE, not only the repair, when it is unchanged since the previous pass. Decide it this way: read the previous pass record `" + pred + "` (one of the prior records above) and its `artifact_sha:` line, a list of `<stem>@<sha>` or `<stem>=<sha>` pairs or one bare sha; take the pair whose `<stem>` is your story file's basename without `.md`; run `shasum -a 256 <your story file>` as one read-only Bash call. A bare sha is the sha of the file that the record's `artifact:` line names: when that is your story file, compare with that sha; when it is another file, the record gives no sha for your story. When the two shas match, the story is unchanged: review the WHOLE story, not only the repair. When they differ, or the record gives no sha for your story, review the repair."
 		}
 	}
 	grammar := briefTrimEnd(MergeFindingGrammarText)

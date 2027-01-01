@@ -1,6 +1,7 @@
 package round
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"strings"
@@ -572,7 +573,7 @@ func TestConvStateFormsUnchanged(t *testing.T) {
 		}
 		s.rec("REOPEN_AFTER_MET", 1, "a", "b", art, "artifact_sha_before: "+c.before, "artifact_sha_after: "+c.next)
 		s.c.SetEnv(ConvReleaseCeilingEnv, "0")
-		if r := s.want(c.name+", past the ceiling", ConvStateCeiling); !strings.Contains(fmt.Sprint(r.Findings), "x-adversarial-p2.md reviewed the same bytes as x-adversarial-p1.md") {
+		if r := s.want(c.name+", past the ceiling", ConvStateCeiling); !strings.Contains(fmt.Sprint(r.Findings), "the record is refused as it is written, for it declares REOPEN_AFTER_MET and the artifact did not change: ") {
 			t.Errorf("%s: %+v", c.name, r.Findings)
 		}
 	}
@@ -612,7 +613,7 @@ func TestConvStateFormsAfterAlone(t *testing.T) {
 				s.c.SetEnv(ConvReleaseCeilingEnv, "0")
 				if now == convFormOne {
 					s.want(name+", changed, past the ceiling and not declared", ConvStateDivergent)
-				} else if r := s.want(name+", not changed, past the ceiling and not declared", ConvStateCeiling); !strings.Contains(fmt.Sprint(r.Findings), "x-adversarial-p3.md reviewed the same bytes as x-adversarial-p2.md") {
+				} else if r := s.want(name+", not changed, past the ceiling and not declared", ConvStateCeiling); !strings.Contains(fmt.Sprint(r.Findings), "its artifact_sha_after names the bytes x-adversarial-p2.md itself reviewed") {
 					t.Errorf("%s, not changed, past the ceiling: %+v", name, r.Findings)
 				}
 			}
@@ -794,7 +795,7 @@ func TestConvStateFormsStricter(t *testing.T) {
 	s.pass(1, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+was)
 	s.pass(2, convVerdictNotMet, 1, 0, "", art, "artifact_sha: 7-1-a@"+was, "resolves_divergence: x-resolution-p1.md")
 	s.rec("CUT_SCOPE", 1, "a", "b", art, "artifact_sha_before: "+was, "artifact_sha_after: 7-1-a@"+was)
-	if r := s.want("a cut for an earlier pass", ConvStateCeiling); !strings.Contains(fmt.Sprint(r.Findings), "x-adversarial-p2.md reviewed the same bytes as x-adversarial-p1.md") {
+	if r := s.want("a cut for an earlier pass", ConvStateCeiling); !strings.Contains(fmt.Sprint(r.Findings), "its artifact_sha_after names the bytes x-adversarial-p1.md itself reviewed") {
 		t.Errorf("a cut for an earlier pass: %+v", r.Findings)
 	}
 }
@@ -1138,4 +1139,802 @@ func TestConvStateReleaseStopMade(t *testing.T) {
 	s.want("the schema put back, over the ceiling", ConvStateResolved)
 	s.c.SetEnv(ConvReleaseCeilingEnv, "1")
 	s.want("the schema put back", ConvStateResolved)
+}
+
+// convFormSha is a story's sha256 as a pass or a record writes it: bare, or under a stem.
+func convFormSha(stem, text string) string {
+	if stem == "" {
+		return convSha([]byte(text))
+	}
+	return stem + "@" + convSha([]byte(text))
+}
+
+// A kind that claims a change shows none where the record writes the reviewed bytes in another form. The record lifts nothing and is still
+// counted as a release. Bytes that changed, and the same bytes in another file, are a change as before.
+func TestConvStateFormsNoChange(t *testing.T) {
+	basetest.Beside(t)
+	two := " " + convFormSha("7-2-b", convFormTwo)
+	for _, kind := range []string{"CHANGE_APPROACH", "RESTART_CYCLE", "REOPEN_AFTER_MET"} {
+		for _, c := range []struct {
+			name, before, after string
+			link                bool // the pass's artifact is asked for by a link
+			state               string
+		}{
+			{"changed, a bare sha and a list", convFormSha("", convFormWas), convFormSha("7-1-a", convFormOne), false, ConvStateResolved},
+			{"a bare sha, then a list", convFormSha("", convFormWas), convFormSha("7-1-a", convFormWas), false, ConvStateDivergent},
+			{"changed, a list and a bare sha", convFormSha("7-1-a", convFormWas), convFormSha("", convFormOne), false, ConvStateResolved},
+			{"a list, then a bare sha", convFormSha("7-1-a", convFormWas), convFormSha("", convFormWas), false, ConvStateDivergent},
+			{"by a link", convFormSha("", convFormWas), convFormSha("7-1-a", convFormWas), true, ConvStateDivergent},
+			{"changed, by a link", convFormSha("", convFormWas), convFormSha("7-1-a", convFormOne), true, ConvStateResolved},
+			{"the same bytes of another file", convFormSha("", convFormWas), convFormSha("7-3-c", convFormWas), false, ConvStateResolved},
+			{"two stories, with their endings", convFormSha("7-1-a", convFormWas) + two, convFormSha("7-1-a.md", convFormWas) + " " + convFormSha("7-2-b.md", convFormTwo), false, ConvStateDivergent},
+			{"two stories, the second changed", convFormSha("7-1-a", convFormWas) + two, convFormSha("7-1-a.md", convFormWas) + " " + convFormSha("7-2-b.md", convFormOne), false, ConvStateResolved},
+		} {
+			s, rel, at := convFormScene(t)
+			s.approves(1)
+			s.put(at("7-1-a.md"), convFormWas)
+			s.put(at("7-2-b.md"), convFormTwo)
+			s.put(at("7-3-c.md"), convFormWas)
+			s.put(s.dir+"/old/x", "")
+			art := "artifact: " + rel + "/7-1-a.md"
+			if c.link {
+				if err := os.Symlink(at("7-1-a.md"), s.w.Root+"/linked.md"); err != nil {
+					t.Fatal(err)
+				}
+				art = "artifact: linked.md"
+			}
+			s.pass(1, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+c.before)
+			s.rec(kind, 1, "a", "b", art, "archive: "+s.dir+"/old", "artifact_sha_before: "+c.before, "artifact_sha_after: "+c.after)
+			name := kind + ", " + c.name
+			s.want(name, c.state)
+			said := "it declares " + kind + " and the artifact did not change: its artifact_sha_after names the bytes x-adversarial-p1.md reviewed, in another form"
+			if strings.Contains(s.c.Stderr(), said) != (c.state == ConvStateDivergent) {
+				t.Errorf("%s: %s", name, s.c.Stderr())
+			}
+			if g := s.gate(); g.core.Releases != 1 {
+				t.Errorf("%s: %d releases", name, g.core.Releases)
+			}
+			if c.state == ConvStateDivergent {
+				// The printed fix, followed once.
+				s.put(at("7-1-a.md"), convFormOne)
+				s.rec(kind, 1, "a", "b", art, "archive: "+s.dir+"/old", "artifact_sha_before: "+c.before, "artifact_sha_after: "+convFormSha("7-1-a", convFormOne))
+				s.want(name+", the fix followed", ConvStateResolved)
+			}
+		}
+	}
+}
+
+// The same for an earlier pass: the next pass and the record write the unchanged bytes in one form, the resolved pass in the other.
+func TestConvStateFormsNoChangeEarlier(t *testing.T) {
+	basetest.Beside(t)
+	for _, stems := range [][2]string{{"", "7-1-a"}, {"7-1-a", ""}} {
+		for _, now := range []string{convFormOne, convFormWas} {
+			s, rel, at := convFormScene(t)
+			s.approves(1)
+			s.put(at("7-1-a.md"), now)
+			art, before, after := "artifact: "+rel+"/7-1-a.md", convFormSha(stems[0], convFormWas), convFormSha(stems[1], now)
+			s.pass(1, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+before)
+			s.pass(2, convVerdictNotMet, 1, 0, "", art, "artifact_sha: "+after, "resolves_divergence: x-resolution-p1.md")
+			s.rec("CHANGE_APPROACH", 1, "a", "b", art, "artifact_sha_before: "+before, "artifact_sha_after: "+after)
+			name := fmt.Sprintf("p1 under %q, %d bytes now", stems[0], len(now))
+			if now == convFormOne {
+				s.want(name, ConvStateContinue)
+				continue
+			}
+			r := s.want(name, ConvStateDivergent)
+			if said := fmt.Sprint(r.Findings); r.Values[ConvValueWay] != ConvWayAside || !strings.Contains(said, "Fix: move x-adversarial-p2.md, which reviewed those bytes too, out of "+s.dir+"/ into a subdirectory; then change what is under review") {
+				t.Errorf("%s: %q %s", name, r.Values[ConvValueWay], said)
+			}
+			if g := s.gate(); g.core.Releases != 1 {
+				t.Errorf("%s: %d releases", name, g.core.Releases)
+			}
+			// The printed fix, followed once.
+			if err := os.Remove(s.passAt(2)); err != nil {
+				t.Fatal(err)
+			}
+			s.put(at("7-1-a.md"), convFormOne)
+			s.rec("CHANGE_APPROACH", 1, "a", "b", art, "artifact_sha_before: "+before, "artifact_sha_after: "+convFormSha(stems[1], convFormOne))
+			s.want(name+", the fix followed", ConvStateResolved)
+		}
+	}
+}
+
+// A revert that changes nothing is not sent back to a pass that reviewed the same bytes in another spelling; a pass that reviewed other
+// bytes is still named. The same where the last pass names no sha and the record alone says which bytes it starts from. Where no pass is left
+// to name, the fix is another kind, and followed it lifts the stop.
+func TestConvStateFormsSameSpelling(t *testing.T) {
+	basetest.Beside(t)
+	was := convFormSha("", convFormWas)
+	for _, stem := range []string{"", "7-1-a"} { // the form of p2 and of the record's after sha; p4 is bare
+		for _, c := range []struct {
+			third string // p3
+			named string // the pass the fix goes back to
+			first string // p1
+		}{
+			{base.UpperASCII(was), "x-adversarial-p1.md", convFormOne},
+			{base.UpperASCII(was), "", convFormWas},
+			{convFormSha("7-1-a.md", convFormWas), "x-adversarial-p1.md", convFormOne},
+			{base.UpperASCII(convFormSha("", convFormTwo)), "x-adversarial-p3.md", convFormOne},
+		} {
+			for _, named := range []bool{true, false} { // the last pass names its sha
+				s, rel, at := convFormScene(t)
+				s.approves(4)
+				s.put(at("7-1-a.md"), convFormWas)
+				art := "artifact: " + rel + "/7-1-a.md"
+				for n, sha := range []string{base.UpperASCII(convFormSha("", c.first)), convFormSha(stem, convFormWas), c.third} {
+					s.pass(n+1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+sha)
+				}
+				last := []string{art}
+				if named {
+					last = append(last, "artifact_sha: "+was)
+				}
+				s.pass(4, convVerdictDivergent, 2, 0, "", last...)
+				s.rec("REVERT_REPAIR", 4, "a", "b", art, "artifact_sha_before: "+was, "artifact_sha_after: "+convFormSha(stem, convFormWas))
+				name := fmt.Sprintf("after under %q, p3 %.12s, p1 %d bytes, p4 names its sha %v", stem, c.third, len(c.first), named)
+				fix := s.want(name, ConvStateUnfilled).Values[ConvValueFix]
+				if !strings.Contains(fix, "reviewed the same bytes as x-adversarial-p4.md. Fix: ") || strings.Contains(fix, "go back to ") != (c.named != "") || !strings.Contains(fix, "go back to "+c.named+" instead") && c.named != "" {
+					t.Errorf("%s: %s", name, fix)
+				}
+				if c.named != "" {
+					continue
+				}
+				if !strings.Contains(fix, ". Fix: "+convMadeOther) {
+					t.Errorf("%s, no pass left to name: %s", name, fix)
+				}
+				if kinds := ConvergeKinds(s.w, s.args()).Values[ConvValueKinds]; !strings.Contains(kinds, "CUT_SCOPE\tRUNNABLE") {
+					t.Errorf("%s: the kinds: %q", name, kinds)
+				}
+				s.rec("CUT_SCOPE", 4, "a", "b", art, "artifact_sha_before: "+was, "artifact_sha_after: PENDING", "artifact_bytes_after: PENDING")
+				s.want(name+", the fix followed", ConvStateResolved)
+			}
+		}
+	}
+}
+
+// A revert may write the bytes of the earlier pass in the other form. It counts when it was made, and the same bytes of another file
+// are no earlier pass's.
+func TestConvStateFormsRevertBack(t *testing.T) {
+	basetest.Beside(t)
+	for _, c := range []struct {
+		name, first, after string
+		now                string // the story on disk
+		state, says        string
+	}{
+		{"p1 a list, made", convFormSha("7-1-a", convFormOne), convFormSha("", convFormOne), convFormOne, ConvStateResolved, ""},
+		{"p1 a list, not made", convFormSha("7-1-a", convFormOne), convFormSha("", convFormOne), convFormWas, ConvStateDivergent, "is the sha of no pass before x-adversarial-p2.md"},
+		{"p1 a bare sha, made", convFormSha("", convFormOne), convFormSha("7-1-a", convFormOne), convFormOne, ConvStateResolved, ""},
+		{"p1 a bare sha, not made", convFormSha("", convFormOne), convFormSha("7-1-a", convFormOne), convFormWas, ConvStateDivergent, "is the sha of no pass before x-adversarial-p2.md"},
+		{"the same bytes of another file", convFormSha("7-2-b", convFormOne), convFormSha("", convFormOne), convFormOne, ConvStateDivergent, "is the sha of no pass before x-adversarial-p2.md"},
+		{"other bytes", convFormSha("7-1-a", convFormTwo), convFormSha("", convFormOne), convFormOne, ConvStateDivergent, "is the sha of no pass before x-adversarial-p2.md"},
+	} {
+		s, rel, at := convFormScene(t)
+		s.approves(2)
+		s.put(at("7-1-a.md"), c.now)
+		s.put(at("7-2-b.md"), convFormOne)
+		art := "artifact: " + rel + "/7-1-a.md"
+		s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+c.first)
+		s.pass(2, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+convFormSha("7-1-a", convFormWas))
+		s.rec("REVERT_REPAIR", 2, "a", "b", art, "artifact_sha_before: "+convFormSha("7-1-a", convFormWas), "artifact_sha_after: "+c.after)
+		if r := s.want(c.name, c.state); !strings.Contains(r.Values[ConvValueFix]+s.c.Stderr(), c.says) {
+			t.Errorf("%s: %+v\n%s", c.name, r, s.c.Stderr())
+		}
+	}
+
+	// A story that p2 added is still there, so the restore is not made, and the text answers: first the sha as p1 writes it, then the removal.
+	s, rel, at := convFormScene(t)
+	s.approves(2)
+	s.put(at("7-1-a.md"), convFormOne)
+	s.put(at("7-2-b.md"), convFormTwo)
+	art, both := "artifact: "+rel+"/7-1-a.md", convFormSha("7-1-a", convFormWas)+" "+convFormSha("7-2-b", convFormTwo)
+	s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+convFormSha("7-1-a", convFormOne))
+	s.pass(2, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+both)
+	s.rec("REVERT_REPAIR", 2, "a", "b", art, "artifact_sha_before: "+both, "artifact_sha_after: "+convFormSha("", convFormOne))
+	s.want("a story added since", ConvStateDivergent)
+	s.rec("REVERT_REPAIR", 2, "a", "b", art, "artifact_sha_before: "+both, "artifact_sha_after: "+convFormSha("7-1-a", convFormOne))
+	if fix := s.want("a story added since, the sha as p1 writes it", ConvStateUnfilled).Values[ConvValueFix]; !strings.Contains(fix, "leaves out 7-2-b") || !strings.Contains(fix, ". Fix: "+convMadeRevert) {
+		t.Errorf("a story added since: %s", fix)
+	}
+	if err := os.Remove(at("7-2-b.md")); err != nil {
+		t.Fatal(err)
+	}
+	s.want("the added story removed", ConvStateResolved)
+
+	// Two earlier passes reviewed that sha in two files: the one that the record names is meant.
+	s, rel, at = convFormScene(t)
+	s.approves(3)
+	s.put(at("7-1-a.md"), convFormOne)
+	s.put(at("7-2-b.md"), convFormOne)
+	art = "artifact: " + rel + "/7-1-a.md"
+	s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+convFormSha("7-1-a", convFormOne))
+	s.pass(2, convVerdictNotMet, 2, 0, "", "artifact: "+rel+"/7-2-b.md", "artifact_sha: "+convFormSha("", convFormOne))
+	s.pass(3, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+convFormSha("7-1-a", convFormWas))
+	s.rec("REVERT_REPAIR", 3, "a", "b", art, "artifact_sha_before: "+convFormSha("7-1-a", convFormWas), "artifact_sha_after: "+convFormSha("", convFormOne))
+	s.want("two files, and the record names the one of p1", ConvStateResolved)
+}
+
+// The earlier pass that a revert goes back to is found wherever it stands, and the order in which a list names its files decides nothing.
+func TestConvStateFormsRevertBackWhere(t *testing.T) {
+	basetest.Beside(t)
+	a, b := convFormSha("7-1-a", convFormOne), convFormSha("7-2-b", convFormTwo)
+	for _, c := range []struct {
+		name, second, after string
+		now                 string // the first story on disk
+		state               string
+	}{
+		{"to p2 in the other form", a, convFormSha("", convFormOne), convFormOne, ConvStateResolved},
+		{"to p2 in the other form, not made", a, convFormSha("", convFormOne), convFormWas, ConvStateDivergent},
+		{"two stories, the bare one first", a + " " + b, "-@" + convFormSha("", convFormOne) + " " + b, convFormOne, ConvStateResolved},
+		{"two stories, the bare one second", b + " " + a, "-@" + convFormSha("", convFormOne) + " " + b, convFormOne, ConvStateResolved},
+		{"two stories, the bare one second, not made", b + " " + a, "-@" + convFormSha("", convFormOne) + " " + b, convFormWas, ConvStateDivergent},
+	} {
+		s, rel, at := convFormScene(t)
+		s.approves(3)
+		s.put(at("7-1-a.md"), c.now)
+		s.put(at("7-2-b.md"), convFormTwo)
+		art, was := "artifact: "+rel+"/7-1-a.md", convFormSha("7-1-a", convFormWas)
+		if strings.Contains(c.second, "7-2-b") {
+			was += " " + b
+		} else if err := os.Remove(at("7-2-b.md")); err != nil {
+			t.Fatal(err)
+		}
+		s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+convFormSha("7-1-a", "# one\nother bytes\n"))
+		s.pass(2, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+c.second)
+		s.pass(3, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+was)
+		s.rec("REVERT_REPAIR", 3, "a", "b", art, "artifact_sha_before: "+was, "artifact_sha_after: "+c.after)
+		s.want(c.name, c.state)
+	}
+}
+
+// A revert for an earlier pass that the next one declares, its after sha in another form than p1 writes: back to the bytes the resolved pass
+// itself reviewed nothing was restored, and it is refused. Back to other bytes that p1 reviewed it stands, where the values are known to be of
+// one file: where p2 is bare and names no artifact its file is not known, and the revert is refused as it always was.
+func TestConvStateFormsRevertEarlier(t *testing.T) {
+	basetest.Beside(t)
+	const refused = "is the sha of no pass before x-adversarial-p2.md"
+	for _, c := range []struct{ first, stop, next string }{{"", "", "7-1-a"}, {"", "7-1-a", "7-1-a"}, {"7-1-a", "", ""}, {"7-1-a", "7-1-a", ""}} { // the stems
+		for _, v := range []struct {
+			names string // who names the artifact beside p1 and p3
+			back  string // what p1 and p3 reviewed
+		}{{"p2 and the record", convFormOne}, {"p2 and the record", convFormWas}, {"the record", convFormOne}, {"the record", convFormWas}, {"none", convFormWas}} {
+			s, rel, at := convFormScene(t)
+			s.approves(2)
+			s.put(at("7-1-a.md"), v.back)
+			art, before, after := "artifact: "+rel+"/7-1-a.md", convFormSha(c.stop, convFormWas), convFormSha(c.next, v.back)
+			stop, rec := []string{"artifact_sha: " + before}, []string{"artifact_sha_before: " + before, "artifact_sha_after: " + after}
+			if v.names == "p2 and the record" {
+				stop = append(stop, art)
+			}
+			if v.names != "none" {
+				rec = append(rec, art)
+			}
+			s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+convFormSha(c.first, v.back))
+			s.pass(2, convVerdictDivergent, 2, 0, "", stop...)
+			s.pass(3, convVerdictNotMet, 1, 0, "", art, "artifact_sha: "+after, "resolves_divergence: x-resolution-p2.md")
+			s.rec("REVERT_REPAIR", 2, "a", "b", rec...)
+			name := fmt.Sprintf("stems %q %q %q, named by %s, back to %d bytes", c.first, c.stop, c.next, v.names, len(v.back))
+			if v.back == convFormOne && (v.names == "p2 and the record" || c.stop != "") {
+				s.want(name, ConvStateContinue)
+				continue
+			}
+			if r := s.want(name, ConvStateDivergent); !strings.Contains(fmt.Sprint(r.Findings), refused) {
+				t.Errorf("%s: %+v", name, r.Findings)
+			}
+			if v.names == "none" {
+				if err := os.Remove(s.passAt(3)); err != nil {
+					t.Fatal(err)
+				}
+				if s.want(name+", the last pass", ConvStateDivergent); !strings.Contains(s.c.Stderr(), refused) {
+					t.Errorf("%s, the last pass: %s", name, s.c.Stderr())
+				}
+			}
+		}
+	}
+
+	// What the revert starts from is told by p2 itself. Where it names no sha the record is refused as it always was, whatever it says itself.
+	for _, c := range []struct{ stop, before, state string }{{convFormSha("", convFormWas), convFormSha("", convFormWas), ConvStateContinue},
+		{"", convFormSha("", convFormWas), ConvStateDivergent}, {"", convSceneSha("a"), ConvStateDivergent}, {"", "", ConvStateDivergent}} {
+		s, rel, at := convFormScene(t)
+		s.approves(2)
+		s.put(at("7-1-a.md"), convFormOne)
+		art, after := "artifact: "+rel+"/7-1-a.md", convFormSha("", convFormOne)
+		s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+convFormSha("7-1-a", convFormOne))
+		stop := []string{art}
+		if c.stop != "" {
+			stop = append(stop, "artifact_sha: "+c.stop)
+		}
+		s.pass(2, convVerdictDivergent, 2, 0, "", stop...)
+		s.pass(3, convVerdictNotMet, 1, 0, "", art, "artifact_sha: "+after, "resolves_divergence: x-resolution-p2.md")
+		s.rec("REVERT_REPAIR", 2, "a", "b", art, "artifact_sha_before: "+c.before, "artifact_sha_after: "+after)
+		name := fmt.Sprintf("p2 names the sha %.9q, the record %.9q", c.stop, c.before)
+		if r := s.want(name, c.state); c.stop == "" && !strings.Contains(fmt.Sprint(r.Findings), refused) {
+			t.Errorf("%s: %+v", name, r.Findings)
+		}
+	}
+}
+
+// Where the stories directory cannot be known, no list is known by its files, and the text answers as it always did (BL-1622).
+func TestConvBytesUnread(t *testing.T) {
+	basetest.Beside(t)
+	bare, listed := convFormSha("", convFormWas), convFormSha("7-1-a", convFormWas)
+	for _, c := range []struct {
+		name, kind, before, after string
+		dir, closed               bool
+		state                     string
+		exit                      int
+	}{
+		{"a change in two forms", "CHANGE_APPROACH", bare, listed, false, false, ConvStateContinue, 0},
+		{"a change in two forms, closed", "CHANGE_APPROACH", bare, listed, false, true, ConvStateConverged, 0},
+		{"a change in one form", "CHANGE_APPROACH", bare, bare, false, false, ConvStateDivergent, 1},
+		{"a change to another sha", "CHANGE_APPROACH", bare, convFormSha("7-1-a", convFormOne), false, false, ConvStateContinue, 0},
+		{"a change in two forms, under a directory", "CHANGE_APPROACH", convFormSha("7-9-gone", convFormWas), convFormSha("7-9-gone.md", convFormWas), true, false, ConvStateContinue, 0},
+		{"a revert in the other form", "REVERT_REPAIR", bare, convFormSha("7-1-a", convFormOne), false, false, ConvStateDivergent, 1},
+		{"a revert as p1 writes it", "REVERT_REPAIR", bare, convFormSha("", convFormOne), false, false, ConvStateContinue, 0},
+	} {
+		s, rel, at := convFormScene(t)
+		s.approves(2)
+		schema, _ := base.InLayout(s.w.Layout, "core/schemas/sprint-status.json")
+		if err := os.Remove(s.w.Root + "/" + schema); err != nil {
+			t.Fatal(err)
+		}
+		s.put(at("7-1-a.md"), convFormOne)
+		art := "artifact: " + rel + "/7-1-a.md"
+		if c.dir {
+			art = "artifact: " + rel
+		}
+		verdict, crit := convVerdictNotMet, 1
+		if c.closed {
+			verdict, crit = convVerdictMet, 0
+		}
+		s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+convFormSha("", convFormOne))
+		s.pass(2, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+c.before)
+		s.pass(3, verdict, crit, 0, "", art, "artifact_sha: "+c.after, "resolves_divergence: x-resolution-p2.md")
+		s.rec(c.kind, 2, "a", "b", art, "artifact_sha_before: "+c.before, "artifact_sha_after: "+c.after)
+		if r := s.state(); r.Exit != c.exit || r.Values[ConvValueState] != c.state {
+			t.Errorf("%s: state %q exit %d, want %q exit %d\n%s", c.name, r.Values[ConvValueState], r.Exit, c.state, c.exit, s.c.Stderr())
+		}
+	}
+	// The kinds too, of the last pass and of the file on disk.
+	for _, c := range []struct {
+		first, last string
+		runnable    bool
+	}{{bare, listed, true}, {listed, bare, true}, {bare, bare, false}, {listed, convFormSha("", convFormOne), true}} {
+		s, rel, at := convFormScene(t)
+		schema, _ := base.InLayout(s.w.Layout, "core/schemas/sprint-status.json")
+		if err := os.Remove(s.w.Root + "/" + schema); err != nil {
+			t.Fatal(err)
+		}
+		now := convFormWas
+		if c.last == convFormSha("", convFormOne) {
+			now = convFormOne
+		}
+		s.put(at("7-1-a.md"), now)
+		art := "artifact: " + rel + "/7-1-a.md"
+		s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+c.first)
+		s.pass(2, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+c.last)
+		if kinds := ConvergeKinds(s.w, s.args()).Values[ConvValueKinds]; kinds == "" || strings.Contains(kinds, "REVERT_REPAIR\tRUNNABLE") != c.runnable {
+			t.Errorf("the kinds, %.9s and %.9s: %q, want runnable %v", c.first, c.last, kinds, c.runnable)
+		}
+	}
+}
+
+// A bare after sha is of the file that the record's own artifact: names. Where the pass that declares the record read another file the record does
+// not stand.
+func TestConvBytesDeclarer(t *testing.T) {
+	basetest.Beside(t)
+	for _, c := range []struct {
+		name, kind, first, stop, after, art string // art: the artifact: of p3
+		state                               string
+		art1                                string // the artifact: of p1, "" for the first story
+	}{
+		{"a revert, the same story", "REVERT_REPAIR", convFormSha("7-1-a", convFormOne), convFormSha("7-1-a", convFormWas), convFormSha("", convFormOne), "7-1-a.md", ConvStateContinue, ""},
+		{"a revert that leaves the story added since where it is", "REVERT_REPAIR", convFormSha("7-1-a", convFormOne), convFormSha("7-1-a", convFormWas) + " " + convFormSha("7-3-c", convFormOne), convFormSha("", convFormOne), "7-1-a.md", ConvStateDivergent, ""},
+		{"a revert as p1 writes it that leaves the story added since where it is", "REVERT_REPAIR", convFormSha("7-1-a", convFormOne), convFormSha("7-1-a", convFormOne) + " " + convFormSha("7-3-c", convFormOne), convFormSha("7-1-a", convFormOne), "7-1-a.md", ConvStateContinue, ""},
+		{"a revert of another story", "REVERT_REPAIR", convFormSha("7-1-a", convFormOne), convFormSha("7-3-c", convFormOne), convFormSha("", convFormOne), "7-1-a.md", ConvStateDivergent, ""},
+		{"a revert, another story", "REVERT_REPAIR", convFormSha("7-1-a", convFormOne), convFormSha("7-1-a", convFormWas), convFormSha("", convFormOne), "7-3-c.md", ConvStateDivergent, ""},
+		{"no change, the same story", "CHANGE_APPROACH", convFormSha("7-1-a", convFormOne), convFormSha("7-1-a", convFormWas), convFormSha("", convFormWas), "7-1-a.md", ConvStateDivergent, ""},
+		{"no change, and p3 read another story", "CHANGE_APPROACH", convFormSha("7-1-a", convFormOne), convFormSha("7-1-a", convFormWas), convFormSha("", convFormWas), "7-3-c.md", ConvStateDivergent, ""},
+		{"a change, and p3 read another story", "CHANGE_APPROACH", convFormSha("7-1-a", convFormOne), convFormSha("7-1-a", convFormWas), convFormSha("", convFormOne), "7-3-c.md", ConvStateDivergent, ""},
+		{"a change, and p3 read it", "CHANGE_APPROACH", convFormSha("7-1-a", convFormOne), convFormSha("7-1-a", convFormWas), convFormSha("", convFormOne), "7-1-a.md", ConvStateContinue, ""},
+		{"a revert to a sha that p1 reviewed for another story", "REVERT_REPAIR", convFormSha("", convFormOne), convFormSha("7-1-a", convFormWas), convFormSha("", convFormOne), "7-1-a.md", ConvStateDivergent, "7-3-c.md"},
+	} {
+		s, rel, at := convFormScene(t)
+		s.approves(2)
+		s.put(at("7-1-a.md"), convFormWas)
+		s.put(at("7-3-c.md"), convFormOne)
+		art := "artifact: " + rel + "/7-1-a.md"
+		s.pass(1, convVerdictNotMet, 2, 0, "", "artifact: "+rel+"/"+cmp.Or(c.art1, "7-1-a.md"), "artifact_sha: "+c.first)
+		s.pass(2, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+c.stop)
+		s.pass(3, convVerdictNotMet, 1, 0, "", "artifact: "+rel+"/"+c.art, "artifact_sha: "+c.after, "resolves_divergence: x-resolution-p2.md")
+		s.rec(c.kind, 2, "a", "b", art, "artifact_sha_before: "+c.stop, "artifact_sha_after: "+c.after)
+		r := s.want(c.name, c.state)
+		if c.art1 == "" {
+			continue
+		}
+		// The refusal names both files, and its fix, followed once, lifts the stop: the later pass read what the record says.
+		said := fmt.Sprint(r.Findings)
+		for _, want := range []string{"its `artifact:` line and artifact_sha_after name ", "/7-1-a.md, and the passes before x-adversarial-p2.md that hold that sha reviewed it of ", "/" + c.art1 + ". ", "Fix: resolve it again in that record as another kind"} {
+			if !strings.Contains(said, want) {
+				t.Errorf("%s: no %q in %s", c.name, want, said)
+			}
+		}
+		s.rec("CHANGE_APPROACH", 2, "a", "b", art, "artifact_sha_before: "+c.stop, "artifact_sha_after: "+c.after)
+		s.want(c.name+", the fix followed", ConvStateContinue)
+	}
+}
+
+// A record that is not known through is judged by the text, in a converged series and in an open one: one with a field still to be filled in, and
+// one of a file that cannot be looked for.
+func TestConvBytesConverged(t *testing.T) {
+	basetest.Beside(t)
+	for _, c := range []struct {
+		name           string
+		schema, closed bool
+		more           []string
+		state          string
+		exit, gate     int
+	}{
+		{"the count to come", true, true, []string{"artifact_bytes_after: PENDING"}, ConvStateConverged, 0, 0},
+		{"the count to come, the series open", true, false, []string{"artifact_bytes_after: PENDING"}, ConvStateContinue, 0, 1},
+		{"no schema", false, true, nil, ConvStateConverged, 0, 0},
+		{"no schema, the series open", false, false, nil, ConvStateContinue, 0, 1},
+	} {
+		s, rel, at := convFormScene(t)
+		s.approves(2)
+		if !c.schema {
+			schema, _ := base.InLayout(s.w.Layout, "core/schemas/sprint-status.json")
+			if err := os.Remove(s.w.Root + "/" + schema); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s.put(at("7-1-a.md"), convFormOne)
+		art, bare := "artifact: "+rel+"/7-1-a.md", convFormSha("", convFormOne)
+		// No pass is a stop, so the record that p2 left behind is asked for by nobody but the count of the releases.
+		s.pass(1, convVerdictNotMet, 1, 0, "", art, "artifact_sha: "+convFormSha("7-1-a", convFormOne))
+		s.pass(2, convVerdictNotMet, 1, 0, "", art, "artifact_sha: "+convFormSha("", convFormWas))
+		verdict, crit := convVerdictNotMet, 1
+		if c.closed {
+			verdict, crit = convVerdictMet, 0
+		}
+		s.put(s.dir+"/x-repair-p2.md", "disposition: fixed\nedit: as it was\nderivation: read from the story\n")
+		s.pass(3, verdict, crit, 0, "", art, "artifact_sha: "+bare)
+		s.rec("REVERT_REPAIR", 2, "a", "b", append([]string{art, "artifact_sha_before: " + convFormSha("", convFormWas), "artifact_sha_after: " + bare}, c.more...)...)
+		if r := s.state(); r.Values[ConvValueState] != c.state || r.Exit != c.exit {
+			t.Errorf("%s: state %q exit %d, want %q exit %d\n%+v\n%s", c.name, r.Values[ConvValueState], r.Exit, c.state, c.exit, r.Findings, s.c.Stderr())
+		}
+		if g := Converge(s.w, s.args()); g.Exit != c.gate {
+			t.Errorf("%s, the gate: exit %d, arms %q, want %d %+v", c.name, g.Exit, convSceneArms(g.Findings), c.gate, g.Findings)
+		}
+	}
+}
+
+// A file that cannot be looked for changes no answer.
+func TestConvBytesUnreadUnneeded(t *testing.T) {
+	basetest.Beside(t)
+	bare, listed := convFormSha("", convFormWas), convFormSha("7-1-a", convFormWas)
+	scene := func() (*convScene, string, func(string) string) {
+		s, rel, at := convFormScene(t)
+		schema, _ := base.InLayout(s.w.Layout, "core/schemas/sprint-status.json")
+		if err := os.Remove(s.w.Root + "/" + schema); err != nil {
+			t.Fatal(err)
+		}
+		return s, "artifact: " + rel + "/7-1-a.md", at
+	}
+	// A revert that was made: p1 tells the file, p2 in the other form could not be compared.
+	s, art, at := scene()
+	s.approves(3)
+	s.put(at("7-1-a.md"), convFormOne)
+	s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+convFormSha("", convFormOne))
+	s.pass(2, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+convFormSha("7-1-a", convFormOne))
+	s.pass(3, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+bare)
+	s.rec("REVERT_REPAIR", 3, "a", "b", art, "artifact_sha_before: "+bare, "artifact_sha_after: "+convFormSha("", convFormOne))
+	s.want("a revert made", ConvStateResolved)
+
+	// The kinds: p2 reviewed other bytes, whatever p1 did.
+	for _, second := range []struct {
+		text string
+		want string
+	}{{convFormOne, "REVERT_REPAIR\tRUNNABLE"}, {convFormWas, "REVERT_REPAIR\tRUNNABLE"}} {
+		s, art, at = scene()
+		s.put(at("7-1-a.md"), convFormWas)
+		s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+listed)
+		s.pass(2, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+convFormSha("", second.text))
+		s.pass(3, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+bare)
+		if kinds := ConvergeKinds(s.w, s.args()).Values[ConvValueKinds]; !strings.Contains(kinds, second.want) {
+			t.Errorf("the kinds, p2 of %d bytes: %q, want %q", len(second.text), kinds, second.want)
+		}
+	}
+
+	// A change that its authorization does not carry is refused, and one that it carries is taken.
+	for _, c := range []struct {
+		approved bool
+		state    string
+		exit     int
+	}{{false, ConvStateDivergent, 1}, {true, ConvStateResolved, 0}} {
+		s, art, at = scene()
+		if s.approves(1); c.approved {
+			s.approves(2)
+		}
+		s.put(at("7-1-a.md"), convFormWas)
+		s.pass(1, convVerdictNotMet, 2, 0, "a")
+		s.pass(2, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+bare)
+		s.rec("CHANGE_APPROACH", 2, "a", "b", art, "artifact_sha_before: "+bare, "artifact_sha_after: "+listed)
+		if r := s.state(); r.Values[ConvValueState] != c.state || r.Exit != c.exit {
+			t.Errorf("a change, approved %v: state %q exit %d, want %q exit %d\n%s", c.approved, r.Values[ConvValueState], r.Exit, c.state, c.exit, s.c.Stderr())
+		}
+	}
+
+	// The stop stands whatever the later pass read, so its way out goes by the text.
+	s, art, at = scene()
+	s.put(at("7-1-a.md"), convFormWas)
+	s.pass(1, convVerdictNotMet, 2, 0, "a")
+	s.pass(2, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+bare)
+	s.pass(3, convVerdictNotMet, 1, 0, "", art, "artifact_sha: "+listed)
+	if r := s.want("a later pass in the other form", ConvStateDivergent); r.Values[ConvValueWay] != ConvWayWrite {
+		t.Errorf("a later pass in the other form: way %q", r.Values[ConvValueWay])
+	}
+}
+
+// One sha that two files of the same bytes share, in a revert that names one of them. Where the pass it goes back to lists the sha under that
+// file's stem the record stands, for the last pass and for an earlier one. Where that pass is bare the text takes the other file: the record is
+// refused for the last pass and where the next pass lists the story, in whichever form the record gives the sha, and stands where the next
+// pass is bare too, for the texts are then equal (BL-1622, item 13).
+func TestConvRevertSharedSha(t *testing.T) {
+	basetest.Beside(t)
+	bare, listed := convFormSha("", convFormOne), convFormSha("7-1-a", convFormOne)
+	for _, c := range []struct {
+		name, second, after, fourth string // what p2 reviewed of the first story, the record's after sha, and p4, "" for none
+		state                       string
+	}{
+		{"p2 lists it, the last pass", listed, bare, "", ConvStateResolved},
+		{"p2 lists it, p4 lists it", listed, bare, listed, ConvStateContinue},
+		{"p2 is bare, the last pass", bare, bare, "", ConvStateUnfilled},
+		{"p2 is bare, p4 lists it", bare, bare, listed, ConvStateUnfilled},
+		{"p2 is bare, p4 is bare", bare, bare, bare, ConvStateContinue},
+		{"the record lists it, p2 is bare, the last pass", bare, listed, "", ConvStateDivergent},
+		{"the record lists it, p2 is bare, p4 lists it", bare, listed, listed, ConvStateDivergent},
+		{"the record lists it, p2 is bare, p4 is bare", bare, listed, bare, ConvStateContinue},
+	} {
+		s, rel, at := convFormScene(t)
+		s.approves(3)
+		s.put(at("7-1-a.md"), convFormOne)
+		s.put(at("7-3-c.md"), convFormOne)
+		art, stop := "artifact: "+rel+"/7-1-a.md", convFormSha("7-1-a", convFormWas)
+		s.pass(1, convVerdictNotMet, 2, 0, "", "artifact: "+rel+"/7-3-c.md", "artifact_sha: "+bare)
+		s.pass(2, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+c.second)
+		s.pass(3, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+stop)
+		if c.fourth != "" {
+			s.pass(4, convVerdictNotMet, 1, 0, "", art, "artifact_sha: "+c.fourth, "resolves_divergence: x-resolution-p3.md")
+		}
+		s.rec("REVERT_REPAIR", 3, "a", "b", art, "artifact_sha_before: "+stop, "artifact_sha_after: "+c.after)
+		r := s.want(c.name, c.state)
+		if said := fmt.Sprint(r.Findings) + s.c.Stderr(); c.state == ConvStateDivergent && !strings.Contains(said, "artifact_sha_after="+convShaKey(listed)+" is the sha of no pass before x-adversarial-p3.md") {
+			t.Errorf("%s: the refusal is not about the sha that the record gives: %s", c.name, said)
+		}
+	}
+}
+
+// A revert in the other form that no later pass declares counts where the next pass read the text back, and where that pass read other bytes the
+// text refuses it: it is no release, so it takes no series over the ceiling, alone or as a draft beside the record that is declared.
+func TestConvRevertUndeclared(t *testing.T) {
+	basetest.Beside(t)
+	const other, before = "# one\nthe first story, written anew\n", "is the sha of no pass before x-adversarial-p2.md"
+	for _, c := range []struct {
+		name, third, ceiling, state string // third is what p3 reviewed, "" where it names no sha
+		draft                       bool   // the revert is a draft, and p3 declares a record of a change
+		releases                    int
+	}{
+		{"p3 read other bytes", other, "", ConvStateDivergent, false, 0},
+		{"p3 read other bytes, past the ceiling", other, "0", ConvStateDivergent, false, 0},
+		{"p3 read the text back", convFormOne, "", ConvStateDivergent, false, 1},
+		{"p3 names no sha", "", "", ConvStateDivergent, false, 0},
+		{"p3 names no sha, past the ceiling", "", "0", ConvStateDivergent, false, 0},
+		{"a draft", other, "", ConvStateContinue, true, 1},
+		{"a draft, at the ceiling", other, "1", ConvStateContinue, true, 1},
+		{"a draft, the record past the ceiling", other, "0", ConvStateCeiling, true, 1},
+	} {
+		s, rel, at := convFormScene(t)
+		s.approves(2)
+		if c.ceiling != "" {
+			s.c.SetEnv(ConvReleaseCeilingEnv, c.ceiling)
+		}
+		s.put(at("7-1-a.md"), c.third)
+		art, was, now := "artifact: "+rel+"/7-1-a.md", convFormSha("7-1-a", convFormWas), convFormSha("7-1-a", c.third)
+		third, revert := []string{art}, s.recAt(2)
+		if c.third != "" {
+			third = append(third, "artifact_sha: "+now)
+		}
+		if c.draft {
+			revert = s.dir + "/x-resolution-p2-draft.md"
+			third = append(third, "resolves_divergence: x-resolution-p2.md")
+			s.rec("CHANGE_APPROACH", 2, "a", "b", art, "artifact_sha_before: "+was, "artifact_sha_after: "+now)
+		}
+		s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+convFormSha("7-1-a", convFormOne))
+		s.pass(2, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+was)
+		s.pass(3, convVerdictNotMet, 1, 0, "", third...)
+		s.put(revert, convSceneRecord("REVERT_REPAIR", 2, "a", "b", art, "artifact_sha_before: "+was, "artifact_sha_after: "+convFormSha("", convFormOne)))
+		r, g := s.want(c.name, c.state), s.gate()
+		if g.core.Releases != c.releases {
+			t.Errorf("%s: %d releases, want %d", c.name, g.core.Releases, c.releases)
+		}
+		a, err := g.convRecordValid(revert, 1)
+		if refused := strings.Contains(a.Why, before); err != nil || a.OK != (c.third == convFormOne) || refused == a.OK {
+			t.Errorf("%s: the revert is answered ok=%v %q %v", c.name, a.OK, a.Why, err)
+		}
+		if said := fmt.Sprint(r.Values, r.Findings); strings.Contains(said, "reviewed "+convShaKey(now)) {
+			t.Errorf("%s: %s", c.name, said)
+		}
+	}
+}
+
+// The revert is asked about in the earlier pass's form, and where it does not stand so nothing of that question is left: with no transcript to
+// read, a record refused for its sha was never held against one, and one that stands is named as not verified.
+func TestConvRevertAttemptLeavesNothing(t *testing.T) {
+	basetest.Beside(t)
+	for _, c := range []struct {
+		name, disk, state string
+		named             bool
+	}{
+		{"not made", convFormWas, ConvStateDivergent, false},
+		{"made", convFormOne, ConvStateResolved, true},
+	} {
+		s, rel, at := convFormScene(t)
+		s.put(at("7-1-a.md"), c.disk)
+		art, was := "artifact: "+rel+"/7-1-a.md", convFormSha("7-1-a", convFormWas)
+		s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+convFormSha("7-1-a", convFormOne))
+		s.pass(2, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+was)
+		s.rec("REVERT_REPAIR", 2, "a", "b", art, "artifact_sha_before: "+was, "artifact_sha_after: "+convFormSha("", convFormOne))
+		want := map[string]string{ConvValueState: c.state, ConvValuePass: s.passAt(2)}
+		if c.named {
+			want[ConvValueUnverifiable] = s.recAt(2) + "\t" + convNoCorpus
+		}
+		r := s.want(c.name, c.state)
+		if fmt.Sprint(r.Values) != fmt.Sprint(want) {
+			t.Errorf("%s: %q, want %q", c.name, r.Values, want)
+		}
+		if said := s.c.Stderr(); strings.Contains(said, "NOT VERIFIED") != c.named {
+			t.Errorf("%s: %s", c.name, said)
+		}
+	}
+}
+
+// A record reached through `..` after a link has two readings, which a run notes when it looks for the record's project. A revert refused for its
+// sha is never looked up, so the attempt in the other form leaves no note of it; one in the earlier pass's own form is, and does.
+func TestConvRevertAttemptReading(t *testing.T) {
+	basetest.Beside(t)
+	s, rel, at := convFormScene(t)
+	s.approves(2)
+	s.put(at("7-1-a.md"), convFormWas)
+	art, was := "artifact: "+rel+"/7-1-a.md", convFormSha("7-1-a", convFormWas)
+	s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+convFormSha("7-1-a", convFormOne))
+	s.pass(2, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+was)
+	// As text the directory is records, and the system opens far/records.
+	s.put(s.w.Root+"/records/keep", "")
+	s.put(s.w.Root+"/far/in/keep", "")
+	if err := os.Symlink(s.w.Root+"/far/in", s.w.Root+"/link"); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, after string
+		two         bool
+	}{
+		{"the other form", convFormSha("", convFormOne), false},
+		{"the earlier pass's form", convFormSha("7-1-a", convFormOne), true},
+	} {
+		s.put(s.w.Root+"/far/records/x-resolution-p2.md", convSceneRecord("REVERT_REPAIR", 2, "a", "b", art, "artifact_sha_before: "+was, "artifact_sha_after: "+c.after))
+		r := s.gate()
+		r.reading, r.two = convReadOne, false
+		a, err := r.convRecordValid(s.w.Root+"/link/../records/x-resolution-p2.md", 1)
+		if r.two != c.two || (err != nil) != c.two || a.OK || !c.two && !strings.Contains(a.Why, "is the sha of no pass before x-adversarial-p2.md") {
+			t.Errorf("%s: two readings noted %v, %+v, %v", c.name, r.two, a, err)
+		}
+	}
+}
+
+// A next pass that gives the sha of another file shows nothing of the one that the revert names, though the two hold the same bytes.
+func TestConvRevertUndeclaredElsewhere(t *testing.T) {
+	basetest.Beside(t)
+	for _, c := range []struct {
+		name, read string // the story that p3 reviewed
+		releases   int
+	}{
+		{"p3 read another story of the same bytes", "7-3-c", 0},
+		{"p3 read the story itself", "7-1-a", 1},
+	} {
+		s, rel, at := convFormScene(t)
+		s.approves(2)
+		s.put(at("7-1-a.md"), convFormOne)
+		s.put(at("7-3-c.md"), convFormOne)
+		art, bare, was := "artifact: "+rel+"/7-1-a.md", convFormSha("", convFormOne), convFormSha("7-1-a", convFormWas)
+		s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+bare)
+		s.pass(2, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+was)
+		s.pass(3, convVerdictNotMet, 1, 0, "", "artifact: "+rel+"/"+c.read+".md", "artifact_sha: "+bare)
+		s.rec("REVERT_REPAIR", 2, "a", "b", art, "artifact_sha_before: "+was, "artifact_sha_after: "+convFormSha("7-1-a", convFormOne))
+		s.want(c.name, ConvStateDivergent)
+		g := s.gate()
+		a, err := g.convRecordValid(s.recAt(2), 1)
+		if refused := strings.Contains(a.Why, "is the sha of no pass before x-adversarial-p2.md"); err != nil || g.core.Releases != c.releases || a.OK != (c.releases == 1) || refused == a.OK {
+			t.Errorf("%s: %d releases, want %d; the revert is answered ok=%v %q %v", c.name, g.core.Releases, c.releases, a.OK, a.Why, err)
+		}
+	}
+}
+
+// A series over the ceiling on a record that no bytes can check goes on where a draft for the same pass, with a file name that sorts before that
+// record's, is a restore that was made, whichever form the draft gives the sha in. Where the text is not back, or the name sorts after, the stop
+// stands.
+func TestConvRevertDraftCeiling(t *testing.T) {
+	basetest.Beside(t)
+	const other = "# one\nthe first story, written anew\n"
+	for _, c := range []struct{ name, draft, after, third, state string }{
+		{"the earlier pass's form", "p2-draft", convFormSha("7-1-a", convFormOne), convFormOne, ConvStateContinue},
+		{"the other form", "p2-draft", convFormSha("", convFormOne), convFormOne, ConvStateContinue},
+		{"the earlier pass's form, the text not back", "p2-draft", convFormSha("7-1-a", convFormOne), other, ConvStateCeiling},
+		{"the other form, the text not back", "p2-draft", convFormSha("", convFormOne), other, ConvStateCeiling},
+		{"the earlier pass's form, a later name", "p2b", convFormSha("7-1-a", convFormOne), convFormOne, ConvStateCeiling},
+		{"the other form, a later name", "p2b", convFormSha("", convFormOne), convFormOne, ConvStateCeiling},
+	} {
+		s, rel, at := convFormScene(t)
+		s.approves(2)
+		s.c.SetEnv(ConvReleaseCeilingEnv, "0")
+		s.put(at("7-1-a.md"), c.third)
+		art, was, now := "artifact: "+rel+"/7-1-a.md", convFormSha("7-1-a", convFormWas), convFormSha("7-1-a", c.third)
+		s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+convFormSha("7-1-a", convFormOne))
+		s.pass(2, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+was)
+		s.pass(3, convVerdictNotMet, 1, 0, "", art, "artifact_sha: "+now, "resolves_divergence: x-resolution-p2.md")
+		s.rec("CHANGE_APPROACH", 2, "a", "b", art, "artifact_sha_before: "+was, "artifact_sha_after: "+now)
+		s.put(s.dir+"/x-resolution-"+c.draft+".md", convSceneRecord("REVERT_REPAIR", 2, "a", "b", art, "artifact_sha_before: "+was, "artifact_sha_after: "+c.after))
+		s.want(c.name, c.state)
+	}
+}
+
+// A sha that two earlier passes give, each of another file: what the next pass read is held against the oldest pass of that text, so a record that
+// no pass declares is not taken on the earlier pass's form. Where a later pass writes the record's own form for its own file the text stays.
+func TestConvRevertSharedShaUndeclared(t *testing.T) {
+	basetest.Beside(t)
+	bare, listed := convFormSha("", convFormOne), convFormSha("7-1-a", convFormOne)
+	for _, c := range []struct {
+		name, third, after, fifth string // p3 after p1 over 7-3-c and p2 over 7-1-a, both bare; the record's sha; p5, "" for none
+		state                     string
+		releases                  int
+	}{
+		{"p5 lists it", "", listed, listed, ConvStateDivergent, 0},
+		{"p2 as the record writes it, p3 lists it", listed, bare, "", ConvStateUnfilled, 1},
+	} {
+		s, rel, at := convFormScene(t)
+		s.approves(4)
+		s.put(at("7-1-a.md"), convFormOne)
+		s.put(at("7-3-c.md"), convFormOne)
+		art, stop := "artifact: "+rel+"/7-1-a.md", convFormSha("7-1-a", convFormWas)
+		s.pass(1, convVerdictNotMet, 2, 0, "", "artifact: "+rel+"/7-3-c.md", "artifact_sha: "+bare)
+		s.pass(2, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+bare)
+		s.pass(3, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+cmp.Or(c.third, stop))
+		s.pass(4, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+stop)
+		if c.fifth != "" {
+			s.pass(5, convVerdictNotMet, 1, 0, "", art, "artifact_sha: "+c.fifth)
+		}
+		s.rec("REVERT_REPAIR", 4, "a", "b", art, "artifact_sha_before: "+stop, "artifact_sha_after: "+c.after)
+		r := s.want(c.name, c.state)
+		if got := s.gate().core.Releases; got != c.releases {
+			t.Errorf("%s: %d releases, want %d: %v", c.name, got, c.releases, r.Values)
+		}
+	}
+}
+
+// A revert for the last pass that leaves out a story the resolved pass reviewed is answered by what is on disk, not as a record of no change.
+func TestConvRevertLeavesUntouched(t *testing.T) {
+	basetest.Beside(t)
+	s, rel, at := convFormScene(t)
+	s.approves(2)
+	s.put(at("7-1-a.md"), convFormOne)
+	s.put(at("7-2-b.md"), convFormTwo)
+	art, one := "artifact: "+rel+"/7-1-a.md", convFormSha("7-1-a", convFormOne)
+	s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+one)
+	s.pass(2, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+one+" "+convFormSha("7-2-b", convFormTwo))
+	s.rec("REVERT_REPAIR", 2, "a", "b", art, "artifact_sha_before: "+one+" "+convFormSha("7-2-b", convFormTwo), "artifact_sha_after: "+one)
+	if fix := s.want("the added story is there", ConvStateUnfilled).Values[ConvValueFix]; !strings.Contains(fix, "leaves out 7-2-b") {
+		t.Errorf("the fix: %s", fix)
+	}
+	if err := os.Remove(at("7-2-b.md")); err != nil {
+		t.Fatal(err)
+	}
+	s.want("the added story removed", ConvStateResolved)
 }

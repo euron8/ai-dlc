@@ -445,3 +445,41 @@ func TestConvCiteOnce(t *testing.T) {
 	s.put(s.dir+"/z-resolution-p2.md", convSceneRecord("CUT_SCOPE", 2, "b", "d", "operator_authorization:"))
 	s.want("a short quote and no word at all", "DIVERGENT")
 }
+
+// An operator message after a timer's decision is noted with the record it is about. A revert refused for its sha is never held against the
+// transcript, so the attempt in the earlier pass's form leaves no such note; one that stands does.
+func TestConvRevertAttemptLate(t *testing.T) {
+	basetest.Beside(t)
+	const id = "DP-7-2"
+	turn := func(at, stop string, block convSceneJSON) convSceneJSON {
+		return convSceneJSON{"type": "assistant", "timestamp": at, "entrypoint": "cli",
+			"message": convSceneJSON{"id": "m" + at, "role": "assistant", "stop_reason": stop, "content": []any{block}}}
+	}
+	for _, c := range []struct {
+		name, disk, state string
+		late              bool
+	}{
+		{"not made", convFormWas, ConvStateDivergent, false},
+		{"made", convFormOne, ConvStateResolved, true},
+	} {
+		s, rel, at := convFormScene(t)
+		s.put(at("7-1-a.md"), c.disk)
+		art, was := "artifact: "+rel+"/7-1-a.md", convFormSha("7-1-a", convFormWas)
+		s.pass(1, convVerdictNotMet, 1, 0, "", art, "artifact_sha: "+convFormSha("7-1-a", convFormOne))
+		s.pass(2, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+was)
+		s.rec("REVERT_REPAIR", 2, "a", "b", art, "artifact_sha_before: "+was, "artifact_sha_after: "+convFormSha("", convFormOne), "operator_authorization:", "timed_decision: "+id)
+		s.put(record.DecPendingPaths(s.w)[0], "## ESC one\n**Status:** DECIDED_AUTONOMOUSLY\n**Decision/Question:** source: recommendation, option A\n**Veto window:** "+id+
+			" posted to the operator\n**Proceeds at:** 2026-05-01T02:40Z\n\n")
+		s.says(turn("2026-05-01T02:05:00Z", "end_turn", convSceneJSON{"type": "text", "text": "x-adversarial-p2.md stopped the series.\n\nDECISION PENDING \u2014 " + id +
+			" \u2014 proceeding on (Recommended) at 02:40Z unless you answer\n- A: REVERT_REPAIR " + steer.DecisionRecommended + "\n- B: hold it back"}),
+			turn("2026-05-01T02:41:00Z", "tool_use", convSceneJSON{"type": "tool_use", "id": "w1", "name": "Write", "input": convSceneJSON{"file_path": s.recAt(2), "content": "x"}}),
+			convSceneTyped("2026-05-01T02:50:00Z", "take B instead, please"))
+		r := s.want(c.name, c.state)
+		if got := r.Values[ConvValueLate]; strings.HasPrefix(got, s.recAt(2)+"\t2026-05-01T02:50:00") != c.late || (got != "") != c.late {
+			t.Errorf("%s: late %q", c.name, got)
+		}
+		if said := s.c.Stderr(); strings.Contains(said, "LATE ANSWER") != c.late {
+			t.Errorf("%s: %s", c.name, said)
+		}
+	}
+}

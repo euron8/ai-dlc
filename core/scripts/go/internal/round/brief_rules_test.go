@@ -54,6 +54,16 @@ func TestBriefWholeStoryRuleIsOnlyInAPartBriefOfTheFilesAxis(t *testing.T) {
 		if c.pred != "" && !strings.Contains(texts[0], "read the previous pass record `"+c.pred+"`") {
 			t.Errorf("%s: the part brief does not name %s", c.name, c.pred)
 		}
+		// A previous pass that gives one bare sha: compared when it is of the seat's own story, and of no use when it is of another.
+		for _, says := range []string{
+			"A bare sha is the sha of the file that the record's `artifact:` line names: when that is your story file, compare with that sha; ",
+			"when it is another file, the record gives no sha for your story. ",
+			"When they differ, or the record gives no sha for your story, review the repair.",
+		} {
+			if strings.Contains(texts[0], says) != (c.pred != "") || strings.Contains(texts[1], says) {
+				t.Errorf("%s: %q in the part brief: %v, in the cross brief: %v", c.name, says, strings.Contains(texts[0], says), strings.Contains(texts[1], says))
+			}
+		}
 		if strings.Contains(texts[1], rule) {
 			t.Errorf("%s: the cross brief carries the rule", c.name)
 		}
