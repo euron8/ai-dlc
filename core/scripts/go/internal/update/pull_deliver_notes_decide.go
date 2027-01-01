@@ -77,6 +77,34 @@ func pullAgentsNote(files []string, again string) string {
 		strings.Join(quoted, " ") + "` and then " + again + "."
 }
 
+// pullKeptUncommitted says whether a kept copy is one to tell of: it stands, this commit does not take it whole, and
+// git lists it or the project's commit does not hold its path. One that was ignored when the pull began is told of by
+// another note.
+func pullKeptUncommitted(stands, taken, listed, inHead, wasIgnored bool) bool {
+	return stands && !taken && !wasIgnored && (listed || !inHead)
+}
+
+// pullKeptCopyNote is the note for one of them. again is the deliver that takes it whole. partly says that the commit
+// holds what the pull changed in it and not what was uncommitted before. changed says that the release changed its core
+// file: only then is there a merge of the release's that no later step of this pull asks for. The add is forced, for an
+// ignored file that git lists as removed from the index needs it too.
+func pullKeptCopyNote(path string, partly, changed bool, again string) string {
+	said := "which is uncommitted, or ignored and untracked: it is not in this update as it stands, and neither is anything changed in it during this pull."
+	if partly {
+		said = "which this update commits in part: what was changed in it during this pull is in the update, and what was not committed before the pull is not."
+	} else if changed {
+		said += " The merge of this release's change into it is not asked for again; a later release that changes the file asks again."
+	}
+	return "NOTE deliver-kept-uncommitted " + base.ShownName(path) + " a file of yours where the release has it no more, " + said +
+		" To carry it: `git --literal-pathspecs add -f -- " + nextQuote(path) + "` and then " + again +
+		", or, after the merge, go back to your working branch and commit it there."
+}
+
+// pullKeptUnread is the note for one that could not be judged.
+func pullKeptUnread(path string, err error) string {
+	return "NOTE deliver-kept-uncommitted " + base.ShownName(path) + " whether a commit holds this file of yours could not be told (" + base.ShownName(shownErr(err).Error()) + "): look that it is where you want it before the merge"
+}
+
 // pullNotesOfAKind is how many notes of one kind the pull request holds. One line counts the rest.
 const pullNotesOfAKind = 20
 

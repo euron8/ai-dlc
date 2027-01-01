@@ -49,7 +49,14 @@ type reportOriented struct {
 	Blocks             []ClassifyBlock
 	BlocksErr          string
 	Names              ClassifyAnswer[ClassifyFinding]
+	// Unheld is set for a kept copy that no commit is known to hold as it is, and for one the report on disk left so: the
+	// report is committed, so no line of it is printed, and no id of its bytes.
+	Unheld bool
 }
+
+// reportUnheldWords follows the count of a copy's lines that the report leaves unprinted, and is what a later render of
+// the same pull finds under that copy.
+const reportUnheldWords = "not shown: no commit held this copy as it is when this report was written, and the report is committed"
 
 // The names of the detectors that are not ClassifyRefusal.Detector's to give.
 const (
@@ -411,7 +418,12 @@ func (p *reportPage) orient(f reportFacts, o reportOriented) {
 			theirs, ours = append(theirs, b.A...), append(ours, b.B...)
 		}
 		p.sample("THEIRS", theirs)
-		p.sample("OURS", ours)
+		if o.Unheld {
+			ours = slices.DeleteFunc(ours, func(l string) bool { return base.TrimSpaceC(l) == "" })
+			p.line(fmt.Sprintf("    ONLY IN OURS: %d line(s), %s. Read them with the command below", len(ours), reportUnheldWords))
+		} else {
+			p.sample("OURS", ours)
+		}
 	}
 	p.line("      full: diff <(git -C " + reportWord(f.Refs.Dist) + " show " + reportWord(f.Refs.Theirs) + ":" + reportWord(o.Core) + ") " +
 		reportWord(f.Project+"/"+o.Project) + "   # '<' THEIRS, '>' OURS")

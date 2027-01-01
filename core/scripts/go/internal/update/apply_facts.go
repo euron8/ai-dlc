@@ -219,17 +219,15 @@ func (a *applyPull) mergeFacts(x *applyFile) error {
 	if x.Project == "" {
 		return nil
 	}
-	retired := ClassifyRetiredNamesIn(a.w, a.refs, x.Core)
+	at := "" // the installed place
+	if applyKeptCopy(x.Bucket) {
+		at = x.Project // a kept copy is asked where it stands, which can be an older place
+	}
+	retired := classifyRetiredNamesAt(a.w, a.refs, x.Core, at)
 	if err := retired.Err(); err != nil {
 		return fmt.Errorf("whether %s still uses something retired was not told: %w", base.ShownName(x.Core), err)
 	}
-	for _, r := range retired.Rows {
-		said := r.Detail // a retired place is a matter of the whole file, and has no line
-		if r.Line > 0 {
-			said = fmt.Sprintf("line %d, %s", r.Line, r.Detail)
-		}
-		x.Retired = append(x.Retired, said)
-	}
+	x.Retired = append(x.Retired, applyRetiredSaid(retired.Rows)...)
 	if !x.Sited || len(x.Retired) > 0 || x.Ours.Mode == "" || x.Base.Mode == "" || x.Theirs.Mode == "" {
 		return nil
 	}

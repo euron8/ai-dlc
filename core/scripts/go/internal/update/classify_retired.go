@@ -270,8 +270,13 @@ func ClassifyRetiredNames(w base.World, r ClassifyRefs) ClassifyAnswer[ClassifyF
 
 // ClassifyRetiredNamesIn answers for the installed copy of one core file.
 func ClassifyRetiredNamesIn(w base.World, r ClassifyRefs, core string) ClassifyAnswer[ClassifyFinding] {
+	return classifyRetiredNamesAt(w, r, core, "")
+}
+
+// classifyRetiredNamesAt answers for the project's copy of one core file at the place at, "" for the installed place.
+func classifyRetiredNamesAt(w base.World, r ClassifyRefs, core, at string) ClassifyAnswer[ClassifyFinding] {
 	l := &classifyLooker{r: r, detector: "retired-names"}
-	at, placed := base.MapToInstalled(core)
+	installed, placed := base.MapToInstalled(core)
 	if !placed || !strings.HasPrefix(core, "core/") {
 		l.refuse("not-placed", "%s is no core file that install puts in a project", base.ShownName(core))
 		return ClassifyAnswer[ClassifyFinding]{Refusals: l.refusals}
@@ -279,6 +284,9 @@ func ClassifyRetiredNamesIn(w base.World, r ClassifyRefs, core string) ClassifyA
 	n, ok := l.table()
 	if !ok {
 		return ClassifyAnswer[ClassifyFinding]{Refusals: l.refusals}
+	}
+	if at == "" {
+		at = installed
 	}
 	return classifyAnswered(l, classifyRetiredSort(append(l.installed(n, at), l.paths(core, at)...)), nil)
 }

@@ -44,6 +44,7 @@ type pullDelivery struct {
 	unsure  []string          // notes of what the tree cannot tell of an update without records
 	modes   []pullNotIn       // core files that are on disk in another mode than the release's
 	made    []string          // files made from a template that such an update changes
+	copies  []applyTakenCopy  // files the project had changed at places where the release has them no more
 	remote  bool              // there is an origin
 	open    pullPR            // the branch's pull request, Number "" for none
 	merged  map[string]string // the address of each merged one, by the last commit that it took
@@ -312,7 +313,32 @@ func (d *pullDelivery) pick(g pullGathered) (m pullMerged, notes []string, err e
 			all[p] = all[p] || is
 		}
 	}
-	in := pullMergeIn{Take: g.Selected.Take, Keep: g.Named.Keep, Always: all, Overrides: g.Overrides, Whole: d.ask.Whole,
+	// A kept copy that the operator names is committed whole: the command a note prints carries the copy, which a finish
+	// that was withheld for it would otherwise have the merge take apart again. One that stands and is removed from the
+	// index is not: whole, its row would commit the removal.
+	removed := map[string]bool{}
+	for _, r := range g.Now {
+		removed[r.Path] = removed[r.Path] || strings.HasPrefix(r.XY, "D")
+	}
+	asked, named := slices.Clone(d.ask.Whole), []string(nil)
+	for _, c := range d.copies {
+		p, err := keptStored(d.Proj, c.Path)
+		if err != nil {
+			return m, nil, pullUnknown("deliver-status", err)
+		}
+		_, stands, err := d.Proj.Lstat(p)
+		if err != nil {
+			return m, nil, pullUnknown("deliver-status", err)
+		}
+		switch {
+		case stands && removed[p]:
+			asked = slices.DeleteFunc(asked, func(a string) bool { return a == p })
+		case slices.Contains(asked, p):
+			all[p], named = true, append(named, p)
+		}
+	}
+	whole := pullSet(asked)
+	in := pullMergeIn{Take: g.Selected.Take, Keep: g.Named.Keep, Always: all, Overrides: g.Overrides, Whole: asked,
 		Writes: &d.kept.Writes, State: g.State, Unlisted: g.Ledgers}
 	if g.Begun {
 		in.Snapshot = &d.kept.Snapshot
@@ -320,11 +346,17 @@ func (d *pullDelivery) pick(g pullGathered) (m pullMerged, notes []string, err e
 	if m, err = pullMerge(d.Proj, in); err != nil {
 		return m, nil, pullUnknown("deliver-dirty-merge", err)
 	}
+	if g.Begun { // after the merge: a selected file of which the commit takes nothing, or a part, is not taken
+		kept, err := d.keptNotes(g, m)
+		if err != nil {
+			return m, nil, pullUnknown("deliver-status", err)
+		}
+		notes = append(notes, kept...)
+	}
 	added, err := d.operatorNew(in)
 	if err != nil {
 		return m, nil, pullUnknown("deliver-dirty-merge", err)
 	}
-	whole := pullSet(d.ask.Whole)
 	for _, p := range added {
 		if whole[p] {
 			m.Notes = append(m.Notes, pullWholeNote(p))
@@ -334,6 +366,11 @@ func (d *pullDelivery) pick(g pullGathered) (m pullMerged, notes []string, err e
 	}
 	for _, r := range g.Selected.Take { // named by the operator, and no step of the pull recorded it: it came or was staged since the last one
 		if note := pullWholeNote(r.Path); whole[r.Path] && in.Snapshot != nil && !pullWrote(d.kept.Writes, r.Path) && !slices.Contains(m.Notes, note) {
+			m.Notes = append(m.Notes, note)
+		}
+	}
+	for _, r := range g.Selected.Take {
+		if note := pullWholeNote(r.Path); slices.Contains(named, r.Path) && !slices.Contains(m.Notes, note) {
 			m.Notes = append(m.Notes, note)
 		}
 	}
@@ -417,6 +454,78 @@ func (d *pullDelivery) leftNotes(g pullGathered) (notes []string, err error) {
 			return nil, err
 		}
 		notes = append(notes, pullIgnoredLeftNote(was, "ai-dlc-pull/"+d.Name+"/deliver.ignored under the git dir"))
+	}
+	return notes, nil
+}
+
+// keptStored is rel with each name as its directory holds it, which is how git names the file. A path that leads out
+// of the project is kept as given.
+func keptStored(p Proj, rel string) (string, error) {
+	at, err := base.PhysicalFile(p.w.FS, p.root, rel)
+	if err != nil {
+		return "", err
+	}
+	if in, ok := strings.CutPrefix(at, p.root+"/"); ok {
+		return in, nil
+	}
+	return rel, nil
+}
+
+// keptNotes is a note for each kept copy of which this commit leaves out what no commit holds: all of it, or what m
+// merged the pull's change beside. The project's commit that cannot be read is a line of its own.
+func (d *pullDelivery) keptNotes(g pullGathered, m pullMerged) (notes []string, err error) {
+	status, take, was := map[string]bool{}, map[string]bool{}, pullSet(g.Selected.WasIgnored)
+	for _, r := range g.Now {
+		status[r.Path] = true
+	}
+	for _, r := range g.Selected.Take {
+		take[r.Path] = true
+	}
+	merged := map[string]string{}
+	for _, e := range m.Entries {
+		merged[e.Path] = e.Blob
+	}
+	var head map[string]pullEntry
+	var unread error
+	for _, c := range d.copies {
+		path := c.Path
+		_, stands, err := d.Proj.Lstat(path)
+		if err != nil {
+			return nil, err
+		}
+		if stands {
+			if path, err = keptStored(d.Proj, path); err != nil {
+				return nil, err
+			}
+		}
+		inHead := false
+		if !status[path] {
+			if head == nil && unread == nil {
+				head, unread = pullTree(d.Proj, "HEAD")
+			}
+			if unread != nil {
+				notes = append(notes, pullKeptUnread(path, unread))
+				continue
+			}
+			_, inHead = head[path]
+		}
+		// A merged entry that is the file as git would store it holds all of it: the operator committed the rest.
+		part := false
+		if blob, apart := merged[path]; apart && stands && !m.Same[path] {
+			data, _, err := d.Proj.Read(path)
+			if err != nil {
+				return nil, err
+			}
+			form, err := pullFormBlob(d.Proj, path, data, false)
+			if err != nil {
+				return nil, err
+			}
+			part = form != blob
+		}
+		taken := take[path] && !m.Same[path] && !part
+		if pullKeptUncommitted(stands, taken, status[path] || part, inHead, was[path]) {
+			notes = append(notes, pullKeptCopyNote(path, part, c.Changed, pullDeliverAgain(d.pair, d.ask.Whole, path)))
+		}
 	}
 	return notes, nil
 }

@@ -19,6 +19,22 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1587.0] - 2026-12-31
+
+### A pull's finish asks for a merge only where the release changed the file, and a kept copy that the update does not commit is named (BL-1477)
+
+A kept copy is a file of yours at a place where the release has it no more.
+
+- `pull apply` no longer records on `classify:` a kept copy whose core file is the same in both releases, mode included, and that uses nothing retired. Its row says that the release did not change it and nothing is to be done. `pull finish` passes over a line an older engine or an earlier run left for such a file while the file still holds what that line recorded, and a second apply drops it. A copy changed since the line was written is asked after as before until a second apply drops the line. Where that line was the only reason, the finish now exits 0 where it exited 1.
+- Such a copy that still uses something retired stays recorded. The apply row and the finish row ask you to change the file so that it names none of it, or keep it, and no longer to merge the release's change.
+- Where an older engine wrote the marker, which then records nothing of this pull, the row of a kept copy says that the finish does not check the file. It no longer tells you to take a `classify:` line out.
+- What is retired is now looked for in the kept copy where it stands, in the apply and in the report, not in the file at the release's place. A file at the release's own place is asked as before.
+- New note of `pull deliver`, `NOTE deliver-kept-uncommitted`: a kept copy that no commit holds (uncommitted, or ignored and untracked) is not in the update, nor is anything changed in it during the pull. Where the release changed the file, the note says that this release's merge is not asked for again. A copy into which the pull's change was merged beside an uncommitted edit of yours is committed with that change and without your edit, and the note says that it is committed in part. A kept copy whose path you name with `pull deliver --whole <path>` is committed whole where the delivery already takes it, also where a finish that was withheld for it would have had it taken apart: the whole file goes in, including lines that are only your project's, and `NOTE deliver-dirty-whole` says so. A dirty or ignored copy that was never staged, and that no finish was withheld for, stays out though named and gets the note, so stage it first, as the note's first command does. One that was removed from the index before the pull and still stands stays out too. The line gives two ways to carry it. It is printed and goes into the commit message and the pull request. The `ai-dlc-update` skill names it.
+- The report printed the first lines that only your copy holds for such a file. Where no commit holds the file as it is, it now prints their number and the command that shows them, never the lines or an id, and, within the same pull, goes on doing so for that copy once it is committed.
+- `report render` and `report verify` now read the report already at `_bmad-output/ai-dlc-update/reconcile-report.md` before rendering. Where that path is a directory or cannot be read, `report render` exits 2, and so does `report verify` of another file. Both also exit 2, and no report says that no commit held a copy, where git cannot tell what the commit of your project holds of a kept copy. A copy that this pull's report on disk already left unprinted is not asked about again: it stays unprinted.
+
+Limits: within one pull a copy the report once left unprinted stays unprinted after it is committed, so a change of its content that keeps the count of only-ours lines does not show in the report. A change of the count does.
+
 ## [0.1586.0] - 2026-12-31
 
 ### `check trunk-commits` and `decision pre-act` take the box's suite queue (BL-1426)

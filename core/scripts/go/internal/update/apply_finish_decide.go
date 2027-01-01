@@ -36,6 +36,25 @@ func applyKeepAsItIs(word string, refs applyForms) string {
 	return fmt.Sprintf("To keep the file as it is, take its `%s:` line out of %s and lower the number on the `%s-hashes:` line by one. Then run %s", word, applyMarkerRel, word, refs.next(applyNextFinish))
 }
 
+// applyRetiredSaid is each use of something retired, with its line where it has one: a retired place is a matter of the
+// whole file.
+func applyRetiredSaid(rows []ClassifyFinding) (out []string) {
+	for _, r := range rows {
+		said := r.Detail
+		if r.Line > 0 {
+			said = fmt.Sprintf("line %d, %s", r.Line, r.Detail)
+		}
+		out = append(out, said)
+	}
+	return out
+}
+
+// applyKeptUsed is the row of a recorded kept copy that the release did not change and that still uses something retired.
+func applyKeptUsed(f applyMarkerFile, used []string, refs applyForms) ApplyRow {
+	return applyRowOf(ApplyWorklist, "finish-classify-unmerged", f.Path, "the pull handed it back for what it uses, and it is still as the pull found it (%s): it uses %s, which a release retired, and the release did not change the file in this pull, so there is nothing to merge: change it so that it names none of these and run %s. %s",
+		f.Blob, strings.Join(used, "; "), refs.next(applyNextFinish), applyKeepAsItIs(applyMarkerClassify, refs))
+}
+
 // applyMergesLeft is a row for each merge the pull handed back and nobody made. word is the marker's word for the
 // record. A record an older engine never made is a note; one whose scan was refused is work.
 func applyMergesLeft(word string, set applyMarkerSet, now map[string]applyNow, refs applyForms) (rows []ApplyRow) {

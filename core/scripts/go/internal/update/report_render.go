@@ -32,11 +32,21 @@ func reportGather(w base.World, r ReportRefs) (reportFacts, error) {
 	reportHead(&f, c)
 
 	f.Files = ClassifyBuckets(w, c)
+	// The report that stands now, when it is of this pull: a copy it left unprinted stays unprinted once it is committed.
+	was, _, err := c.Proj.Read(ReportRel)
+	if err != nil {
+		return f, err
+	}
+	stood := reportStanding(c, was)
 	seen := map[string]bool{}
 	for _, file := range f.Files.Rows {
 		if reportToMerge(file) && !seen[file.Core+"\x00"+file.Project] {
 			seen[file.Core+"\x00"+file.Project] = true
-			f.Oriented = append(f.Oriented, reportOrient(w, c, file))
+			o, err := reportStood(c, file, stood, reportOrient(w, c, file))
+			if err != nil {
+				return f, err
+			}
+			f.Oriented = append(f.Oriented, o)
 		}
 	}
 	f.Templates = ClassifyTemplates(w, c)
@@ -100,11 +110,84 @@ func reportOrient(w base.World, c ClassifyRefs, file ClassifyFile) reportOriente
 	if !o.HasTheirs || !o.HasOurs {
 		return o
 	}
+	at := "" // the installed place
+	if applyKeptCopy(file.Bucket) {
+		at = file.Project
+	}
 	if o.Blocks, err = ClassifyBlocks(w, o.Theirs, o.Ours); err != nil {
 		o.BlocksErr = err.Error()
 	}
-	o.Names = ClassifyRetiredNamesIn(w, c, file.Core)
+	o.Names = classifyRetiredNamesAt(w, c, file.Core, at)
 	return o
+}
+
+// reportStanding is the region of the report on disk when it names this pull's two releases, and nothing otherwise: what
+// an earlier pull's report left unprinted says nothing of this one.
+func reportStanding(c ClassifyRefs, report []byte) []byte {
+	region, has := ReportRegionOf(report)
+	if !has {
+		return nil
+	}
+	from, to, told := ReportPairOf(region)
+	if !told {
+		return nil
+	}
+	b, errB := c.Dist.Commit(from)
+	t, errT := c.Dist.Commit(to)
+	if errB != nil || errT != nil || b != c.Base || t != c.Theirs {
+		return nil
+	}
+	return []byte(region)
+}
+
+// reportStood marks a kept copy whose lines the report does not print: no commit holds it as it is, or the report on
+// disk left this copy's lines unprinted, which to print once it is committed would render it otherwise.
+func reportStood(c ClassifyRefs, file ClassifyFile, stood []byte, o reportOriented) (reportOriented, error) {
+	if !applyKeptCopy(file.Bucket) || !o.HasTheirs || !o.HasOurs {
+		return o, nil
+	}
+	_, block, _ := strings.Cut(string(stood), "\n    OURS   "+base.ShownName(file.Project)+" (")
+	block, _, _ = strings.Cut(block, "\n\n")
+	if o.Unheld = strings.Contains(block, reportUnheldWords); o.Unheld {
+		return o, nil
+	}
+	held, err := reportHeld(c.Proj, file.Project)
+	o.Unheld = !held
+	return o, err
+}
+
+// reportHeld is whether the project's commit holds the file as it is. Where that cannot be told, it is an error: the
+// report says of an unheld file that no commit holds it.
+func reportHeld(p Proj, rel string) (bool, error) {
+	cannot := func(why any) error {
+		return fmt.Errorf("whether the project's commit holds %s could not be told: %v", base.ShownName(rel), why)
+	}
+	stored, err := keptStored(p, rel)
+	if err != nil {
+		return false, cannot(err)
+	}
+	id, there, err := p.Hash(stored)
+	if err != nil {
+		return false, cannot(err)
+	}
+	if !there {
+		return false, cannot("it is no longer there")
+	}
+	out := p.Git(nil, "--literal-pathspecs", "ls-tree", "HEAD", "--", stored)
+	if out.Err == nil && out.Exit == 0 {
+		return strings.Contains(string(out.Stdout), " blob "+id+"\t"), nil
+	}
+	// A branch with no commit yet holds nothing. Any other failure is no answer. rev-parse also exits 1 on a branch
+	// whose file git cannot read: only the branch with no commit has no ref.
+	if head := p.Git(nil, "rev-parse", "-q", "--verify", "HEAD"); head.Err == nil && head.Exit == 1 {
+		if ref := p.Git(nil, "symbolic-ref", "-q", "HEAD"); ref.Err == nil && ref.Exit == 0 {
+			exists := p.Git(nil, "show-ref", "--exists", strings.TrimRight(string(ref.Stdout), "\n"))
+			if exists.Err == nil && exists.Exit == 2 {
+				return false, nil
+			}
+		}
+	}
+	return false, cannot("git ls-tree failed" + distSaid(out))
 }
 
 // reportHookCheck runs the incoming release's own check on the project as it stands: the running program knows only
