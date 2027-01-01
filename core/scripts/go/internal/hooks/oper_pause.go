@@ -22,7 +22,7 @@ func OperPause(w base.World, p Payload) Answer {
 	class := operPauseClassOf(raw, origin.Prefixes)
 	var notes []string
 	if class == operPauseProse {
-		notes = operPauseRecord(w, origin, at, p.SessionID, raw)
+		notes = append(operPauseRecord(w, origin, at, p.SessionID, raw), operPauseBare(w, at, p.SessionID, raw)...)
 	}
 	done := func(context string) Answer { return Answer{Context: context, Message: operPauseNotes(notes)} }
 
@@ -97,6 +97,18 @@ func operPauseRecord(w base.World, origin steer.Origin, at, session, raw string)
 		notes = append(notes, "this message could not be recorded: "+err.Error())
 	}
 	return notes
+}
+
+// operPauseBare records an update command that has no body, which no history holds, where the updater looks for it: it ends
+// an approval typed before it. Only such a command asks git anything.
+func operPauseBare(w base.World, at, session, raw string) []string {
+	if command, body := operPauseSplit(raw); command != "/ai-dlc-update" || base.TrimSpaceC(body) != "" {
+		return nil
+	}
+	if err := record.UpdateBareAppend(w, at, session); err != nil {
+		return []string{"this update command could not be recorded, so a merge approval typed before it may still stand: " + err.Error()}
+	}
+	return nil
 }
 
 // operPauseReply is the pending decisions a message is recorded for. The

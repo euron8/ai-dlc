@@ -13,7 +13,8 @@ import (
 type pullDeclared func(*Dist, string) ([]string, error)
 
 // PullResolve is `pull resolve [<ref>]`: the release is fetched and the two commits the pull goes between are
-// printed. <ref> is upstream's main when it is not given.
+// printed. <ref> is upstream's main when it is not given. An
+// approval of this update's merge is bound to the release here.
 func PullResolve(w base.World, args []string) base.Result {
 	return pullResolve(w, args, ApplyDeclared)
 }
@@ -26,7 +27,7 @@ func pullResolve(w base.World, args []string, declared pullDeclared) base.Result
 	if len(args) == 1 {
 		ref = args[0]
 	}
-	p, _, err := pullProject(w)
+	p, dir, err := pullProject(w)
 	if err != nil {
 		return pullRefuse(w, "resolve consumer-git-dir", 2, err)
 	}
@@ -53,6 +54,9 @@ func pullResolve(w base.World, args []string, declared pullDeclared) base.Result
 		d.known(id)
 	}
 	f := pullRefFacts{Base: rel.Refs[stamp.Commit.Value], Theirs: rel.Theirs}
+	if err := pullApprovalResolved(w, p, dir, f.Theirs); err != nil {
+		return pullRefuse(w, "resolve approval-write", 2, err)
+	}
 	if f.BaseIsAncestor, err = d.IsAncestor(f.Base, f.Theirs); err != nil {
 		return pullRefuse(w, "resolve base-is-ancestor", 2, err)
 	}

@@ -10,7 +10,11 @@ import (
 	"ai-dlc/internal/record"
 )
 
-// PullMergeApproval is `pull merge-approval`. Its theirs is the one the dirty snapshot of the pull names.
+// pullApprovalsName is the file of the bindings.
+const pullApprovalsName = "merge-approvals"
+
+// PullMergeApproval is `pull merge-approval`. Its theirs is the one the dirty snapshot of the pull names. An approval that it
+// answers yes by is bound to that theirs.
 func PullMergeApproval(w base.World, args []string) base.Result {
 	if len(args) != 0 {
 		fmt.Fprintf(w.Stderr, "usage: %s\n", NextStep(PullMergeApprovalVerb))
@@ -23,6 +27,13 @@ func PullMergeApproval(w base.World, args []string) base.Result {
 		a = pullApprovalUnknown(err.Error())
 	} else {
 		a = pullApproval(w, p, dir, theirs)
+		if a.Unbound && theirs != "" {
+			if err := pullApprovalBind(w, p, a, theirs); err != nil {
+				a = pullApprovalUnknown(err.Error())
+			} else {
+				a = pullApproval(w, p, dir, theirs) // asked again: another worktree may have bound it first
+			}
+		}
 	}
 	fmt.Fprintln(w.Stdout, a.line())
 	outcome := "undecided"
@@ -87,6 +98,11 @@ func pullApproval(w base.World, p Proj, dir, theirs string) pullApprovalAnswer {
 		return pullApprovalNo("an untangle branch is never covered")
 	}
 
+	return pullApprovalOf(w, p, dir, theirs)
+}
+
+// pullApprovalOf is pullApproval without the question of the branch: what the records say of a theirs.
+func pullApprovalOf(w base.World, p Proj, dir, theirs string) pullApprovalAnswer {
 	// The requests history must be there; the answers history beside it may be absent.
 	for _, rel := range []string{pullRequestsRel, pullAnswersRel} {
 		text, there, err := pullReadThere(w, w.Root+"/"+rel)
@@ -107,16 +123,71 @@ func pullApproval(w base.World, p Proj, dir, theirs string) pullApprovalAnswer {
 		return pullApprovalUnknown(pullRequestsRel + " was not read whole")
 	}
 	session := w.Env("CLAUDE_CODE_SESSION_ID")
-	return pullApprovalDecide(pullApprovalScan(list.Entries, session), session, theirs, func(heading string) (string, error) {
-		path := dir + "/ai-dlc-pull/merge-approvals"
+	return pullApprovalDecide(pullApprovalScan(list.Entries, session), session, theirs, func(heading string) (pullApprovalRows, error) {
+		return pullApprovalLook(w, p, dir, session, heading)
+	})
+}
+
+// pullApprovalLook reads the rows that bear on the entry. Earlier engines wrote the bindings in the worktree's own git
+// directory, and a row there counts as one in the directory that the worktrees share.
+func pullApprovalLook(w base.World, p Proj, dir, session, heading string) (rows pullApprovalRows, err error) {
+	common, err := p.CommonDir()
+	if err != nil {
+		return rows, err
+	}
+	read := func(path string, take func(text []byte) (string, error)) (string, error) {
 		text, _, err := pullReadThere(w, path)
 		if err != nil {
 			return "", err
 		}
-		bound, err := pullApprovalBound(text, heading)
+		got, err := take(text)
 		if err != nil {
 			return "", fmt.Errorf("%s does not parse: %w", base.ShownName(path), err)
 		}
-		return bound, nil
-	})
+		return got, nil
+	}
+	bound := func(text []byte) (string, error) { return pullApprovalBound(text, heading) }
+	if rows.Common, err = read(pullRunsFile(common, pullApprovalsName), bound); err != nil {
+		return rows, err
+	}
+	if dir != common {
+		if rows.Own, err = read(pullRunsFile(dir, pullApprovalsName), bound); err != nil {
+			return rows, err
+		}
+	}
+	if rows.Common == "" && rows.Own == "" {
+		rows.Bare, err = read(record.UpdateBarePath(common), func(text []byte) (string, error) {
+			return record.UpdateBareSince(text, session, base.FieldsAwk(heading)[0])
+		})
+	}
+	return rows, err
+}
+
+// pullApprovalBind binds the approval that a rests on to theirs, when no row in the shared file does. The row goes in with
+// one append, so that none of another worktree's is lost.
+func pullApprovalBind(w base.World, p Proj, a pullApprovalAnswer, theirs string) error {
+	if !a.Unbound {
+		return nil
+	}
+	common, err := p.CommonDir()
+	if err == nil {
+		err = w.FS.Mkdir(pullRunsFile(common, ""), 0o755)
+	}
+	if err == nil {
+		err = w.FS.Append(pullRunsFile(common, pullApprovalsName), []byte(a.Source+"\t"+theirs+"\n"), 0o644)
+	}
+	if err != nil {
+		return fmt.Errorf("the operator's approval could not be bound to this pull: %w", err)
+	}
+	return nil
+}
+
+// pullApprovalResolved binds the approval of the update that looked theirs up, whatever the look-up then answers, and on
+// any branch. Only a binding that could not be written is an error: an approval left unbound would cover a later update.
+func pullApprovalResolved(w base.World, p Proj, dir, theirs string) error {
+	a := pullApprovalOf(w, p, dir, theirs)
+	if a.Exit == 2 {
+		fmt.Fprintf(w.Stderr, "%s: whether an approval of the merge belongs to this update could not be told, so none is bound to it: %s\n", PullResolveVerb, base.ShownName(a.Reason))
+	}
+	return pullApprovalBind(w, p, a, theirs)
 }

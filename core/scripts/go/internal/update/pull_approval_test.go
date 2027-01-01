@@ -8,6 +8,7 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/record"
 )
 
 func TestPullMergeApproval(t *testing.T) {
@@ -131,7 +132,63 @@ func TestPullMergeApproval(t *testing.T) {
 	}
 	asks("approvals a directory", 2, no+bound+" cannot be read")
 	gone(bound)
+
+	// A yes for a release known binds the entry to it, once; another release is refused from then on.
+	sha2 := strings.Repeat("f", 40)
+	holds := func(name, text string) {
+		t.Helper()
+		if b, err := os.ReadFile(bound); err != nil || string(b) != text {
+			t.Errorf("%s: the bindings are %q %v", name, b, err)
+		}
+	}
+	put(snap, "ai-dlc-dirty-snapshot 2 "+pullTestSha+" run-1\n")
+	want("unbound, a release known", 0, "MERGE-PREAPPROVED form=pull ")
+	want("the same again", 0, "MERGE-PREAPPROVED form=pull ")
+	holds("bound by the answer", row)
+	gone(bound)
 	gone(snap)
+
+	// Earlier engines bound in the worktree's own git directory; what is written goes to the shared one alone.
+	own := t.TempDir()
+	ownBound := own + "/ai-dlc-pull/merge-approvals"
+	linked := func(name, theirs string, exit int) pullApprovalAnswer {
+		t.Helper()
+		a := pullApprovalOf(w, p, own, theirs)
+		if a.Exit != exit {
+			t.Errorf("%s: %+v", name, a)
+		}
+		return a
+	}
+	put(bound, row)
+	linked("bound in the shared file, asked elsewhere", sha2, 1)
+	linked("bound in the shared file, asked elsewhere for it", pullTestSha, 0)
+	put(ownBound, strings.Replace(row, pullTestSha, sha2, 1))
+	linked("the two files differ", pullTestSha, 1)
+	gone(bound)
+	linked("bound in the own file to another", pullTestSha, 1)
+	must(t, pullApprovalBind(w, p, linked("bound in the own file", sha2, 0), sha2))
+	holds("bound in the shared file too", strings.Replace(row, pullTestSha, sha2, 1))
+	gone(bound)
+	gone(ownBound)
+
+	// A bare command of this session ends an unbound approval and no bound one.
+	bare := record.UpdateBarePath(w.Root + "/.git")
+	if bare != pullRunsFile(w.Root+"/.git", "bare-commands") {
+		t.Errorf("the bare commands are kept at %s", bare)
+	}
+	put(bare, "2026-12-26T10:01:00Z\ts1\n2026-12-26T10:03:00Z\ts2\n")
+	asks("a bare command before it, and another session's", 0, "MERGE-PREAPPROVED form=pull ")
+	must(t, record.UpdateBareAppend(w, "2026-12-26T10:02:00Z", "s1"))
+	asks("a bare command of its second", 1, no+"the entry was not bound to a release")
+	put(bound, row)
+	linked("a bare command after the binding", pullTestSha, 0)
+	gone(bound)
+	put(bare, "junk\n")
+	asks("a damaged record of bare commands", 2, no+bare+" does not parse")
+	gone(bare)
+	must(t, os.Mkdir(bare, 0o755))
+	asks("a record of bare commands that cannot be read", 2, no+bare+" cannot be read")
+	gone(bare)
 	c.SetEnv("CLAUDE_CODE_SESSION_ID", "s2")
 	asks("another session", 1, no+"no standing approval")
 
@@ -164,5 +221,19 @@ func TestPullMergeApproval(t *testing.T) {
 	var zero pullApprovalAnswer
 	if zero.preapproved() || zero.line() != no {
 		t.Errorf("the zero answer: %q", zero.line())
+	}
+}
+
+// A linked worktree writes where every worktree reads.
+func TestPullApprovalBindInALinkedWorktree(t *testing.T) {
+	basetest.Beside(t)
+	w, _, _, linked := reportWorld(t)
+	p, err := ProjOpen(w, linked)
+	must(t, err)
+	must(t, pullApprovalBind(w, p, pullApprovalAnswer{Form: pullApprovalPull, Source: "h", Unbound: true}, pullTestSha))
+	main, err := ProjOpen(w, w.Root)
+	must(t, err)
+	if rows, err := pullApprovalLook(w, main, w.Root+"/.git", "s1", "h"); err != nil || rows.Common != pullTestSha {
+		t.Errorf("the first worktree reads %+v %v", rows, err)
 	}
 }

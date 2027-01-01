@@ -166,6 +166,33 @@ func TestPullResolveEmptyRange(t *testing.T) {
 	equal("nothing owed", "")
 	git(t, w, w.Root, "checkout", "-q", "--detach")
 	opens("an equal pair, no branch", u.base, u.base, dests, "the project is on no branch")
+	// An approval belongs to the release that is looked up first after it, also when that is refused, and on no branch.
+	c.SetEnv("CLAUDE_CODE_SESSION_ID", "s1")
+	approval := pullTestEntry("02", "/ai-dlc-update", "s1", "merges-approved")
+	put(t, w.Root, pullRequestsRel, approval)
+	equal("an approval before it", "the project is on no branch")
+	covers := func(name, theirs string, exit int) {
+		t.Helper()
+		p, dir, err := pullProject(w)
+		must(t, err)
+		if a := pullApprovalOf(w, p, dir, theirs); a.Exit != exit {
+			t.Errorf("%s: %+v", name, a)
+		}
+	}
+	covers("the release refused", u.base, 0)
+	row("a later release", u.templates, dests, false)
+	covers("a later release", u.templates, 1)
+	put(t, w.Root, pullRequestsRel, approval+pullTestEntry("03", "(typed)", "s1", "go on"))
+	covers("the release refused, after a message", u.base, 0)
+	approvals := filepath.Join(w.Root, ".git/ai-dlc-pull", pullApprovalsName)
+	undo(approvals)
+	row("a message before the first release", u.templates, dests, false)
+	covers("a message before the first release", u.templates, 1)
+	if _, err := os.Lstat(approvals); !os.IsNotExist(err) {
+		t.Errorf("an ended approval was bound: %v", err)
+	}
+	undo(filepath.Join(w.Root, pullRequestsRel))
+	c.SetEnv("CLAUDE_CODE_SESSION_ID", "")
 	git(t, w, w.Root, "checkout", "-q", "-B", "ai-dlc-update/1.0.0-reconcile-y")
 	opens("an equal pair, an update branch", u.base, u.base, dests, "the project is on an update branch: ai-dlc-update/1.0.0-reconcile-y")
 	git(t, w, w.Root, "checkout", "-q", "main")
@@ -296,6 +323,9 @@ func TestPullResolveRefusals(t *testing.T) {
 	basetest.Beside(t)
 	w, c := basetest.World(t, basetest.Installed())
 	u := newPullUp(t)
+	// Where the release is known, an approval typed before the step is bound to it.
+	approvals := filepath.Join(w.Root, ".git/ai-dlc-pull", pullApprovalsName)
+	binds := map[string]string{"no ref: main": u.templates, "an empty ref: main": u.templates, "base is theirs": u.base, "theirs older than base": u.old, "theirs off main": u.side}
 	row := func(name string, stamp []string, args []string, exit int, outcome, refused, line string) {
 		t.Helper()
 		must(t, os.RemoveAll(filepath.Join(w.Root, StampRel)))
@@ -306,8 +336,16 @@ func TestPullResolveRefusals(t *testing.T) {
 		if r.Exit != exit || r.Values["outcome"] != outcome || r.Values["refused"] != refused || out != line {
 			t.Errorf("%s: %+v %q %q", name, r, out, errOut)
 		}
+		text, _ := os.ReadFile(approvals)
+		if want := binds[name]; (want == "") != (len(text) == 0) || !strings.HasSuffix(string(text), want+"\n") && want != "" {
+			t.Errorf("%s: the approval is bound as %q, want %q", name, text, want)
+		}
+		_ = os.Remove(approvals) // the next row reads its own alone
 	}
 	good := []string{"commit: " + u.base, "upstream: " + u.dir}
+	// Each row is run with an approval typed before it.
+	c.SetEnv("CLAUDE_CODE_SESSION_ID", "s1")
+	put(t, w.Root, pullRequestsRel, pullTestEntry("02", "/ai-dlc-update", "s1", "merges-approved"))
 	refused := func(what string, exit int) string {
 		return "REFUSED resolve " + what + " rc=" + string(rune('0'+exit)) + "\n"
 	}
@@ -326,4 +364,14 @@ func TestPullResolveRefusals(t *testing.T) {
 	row("theirs older than base", good, []string{u.old}, 1, "refused", "base-is-ancestor", refused("base-is-ancestor", 1))
 	row("theirs off main", good, []string{"side"}, 1, "refused", "reachable-from-default-branch", refused("reachable-from-default-branch", 1))
 	row("two refs", good, []string{"a", "b"}, 2, "", "", "")
+	// A binding that cannot be written stops the update; records that cannot be read bind nothing and are told.
+	must(t, os.RemoveAll(filepath.Dir(approvals)))
+	put(t, w.Root, ".git/ai-dlc-pull", "")
+	row("no place for a binding", good, nil, 2, "", "approval-write", refused("approval-write", 2))
+	must(t, os.Remove(filepath.Dir(approvals)))
+	put(t, w.Root, pullRequestsRel, "\x00")
+	row("a history that cannot be read", good, nil, 0, "resolved", "", "RESOLVE base="+u.base+" theirs="+u.templates+"\n")
+	if !strings.Contains(c.Stderr(), PullResolveVerb+": whether an approval of the merge belongs to this update could not be told") {
+		t.Errorf("the history is not named: %q", c.Stderr())
+	}
 }

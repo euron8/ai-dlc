@@ -19,6 +19,21 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1596.0] - 2027-01-01
+
+### An approval typed for one engine update no longer merges a later one (BL-1190)
+
+For every operator who types `/ai-dlc-update … merges-approved`. Before, an approval was bound to a release only by the last step of an update. One given to an update that was abandoned or refused before that step stayed open, and merged the next update of the session without a question.
+
+- **`pull resolve` binds the approval to the release it looks up**, whatever it then answers: a release, an empty range or a refusal. `pull merge-approval` and `pull deliver` bind it too where no step did. No other release is covered: the operator is asked. That includes the earlier release an update stops at on a `SELF-UPDATE-SAFE-STOP` row, when the first look-up was of a later one.
+- **An approval ends when its session types a message with text, or a bare `/ai-dlc-update`, before that look-up.** Another command typed with no words, such as a bare `/ai-dlc`, is not recorded and does not end it. The cost: an approval holds for the update it starts; say something else before that update has looked up its release, and you are asked once more. That is so for a message typed before the first look-up that finds a release, and for an update whose look-up ran on the engine from before this release, which bound nothing. What is typed after a look-up that bound it changes nothing.
+- The prompt hook now records a bare `/ai-dlc-update`, which has no text for the operator's history, as one line of time and session in `ai-dlc-pull/bare-commands` under the git directory. It ends an open approval as a message with text does. A bare `/ai-dlc-update` typed before this release was installed is not on record and ends nothing, so on the update that installs this release an approval from before such a command can still answer yes.
+- The bindings are kept in the git directory that all worktrees of a repository share, so an approval used in one worktree does not cover another release in a second one. A binding in the worktree's own directory, where earlier engines wrote it, still counts.
+- The first binding of an approval stands. Before, a second row for it was the one that was read.
+- This session's newest update command is now the last one in the history, not the one with the latest time, so a clock that was set back no longer keeps an older approval alive.
+- New refusal: `REFUSED resolve approval-write rc=2`, when the binding cannot be written.
+- Two approvals typed in one second share a heading, so the second is refused for another release and the operator is asked.
+
 ## [0.1595.0] - 2027-01-01
 
 ### A package whose tests take more than 8 GiB of memory is stopped and reported as failed (BL-1625)

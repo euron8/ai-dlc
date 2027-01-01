@@ -102,9 +102,18 @@ merge of the one pull it starts. Take the word off before reading `<ref>` and ne
 - Do not type `merges-approved` on the pull that installs this form: the engine it starts under reads the
   word as a `<ref>` and refuses it. Type it from the next pull on.
 
+**`merges-approved` holds for the update it starts.** `pull resolve` binds it to the first release it looks up, also when it
+then refuses that release or prints `EMPTY-RANGE`, and no other release is covered by it. When the operator types a
+message with text, or a bare `/ai-dlc-update`, in this session before that look-up, it ends, and the operator is asked once
+more. Another command typed with no words does not end it.
+Run `pull resolve` directly after the invocation.
+
+`REFUSED resolve approval-write rc=2` is no refusal of the `<ref>`: the binding could not be written. Report the cause that stderr
+names; once it is cleared, run the same `pull resolve` again.
+
 A `dry-run` invocation is TERMINAL: steps 1-2 run as written, then
 `scripts/ai-dlc/go/ai-dlc-update pull dry-run <base> <theirs>` writes the report and the run ends. It asks nothing and
-writes nothing else. When step 1's `pull resolve` prints `EMPTY-RANGE`, no report is written. The full run is
+writes nothing else, but for the binding of an open approval by step 1's `pull resolve`, in a dry-run that the operator did not type. When step 1's `pull resolve` prints `EMPTY-RANGE`, no report is written. The full run is
 steps 1-2, the step-6 checks, then ONE `scripts/ai-dlc/go/ai-dlc-update pull apply <base> <theirs>`, the rows it
 hands back, `scripts/ai-dlc/go/ai-dlc-update pull finish <base> <theirs>` and
 `scripts/ai-dlc/go/ai-dlc-update pull deliver <base> <theirs>`. There is no approval stop between the dry run
@@ -233,7 +242,8 @@ list is the contract:
   or nothing (exit 0); `rc=2` when either could not be told. The working-tree check of step 8 runs it.
 - `scripts/ai-dlc/go/ai-dlc-update pull merge-approval` — whether the operator pre-approved this update PR's merge:
   `MERGE-PREAPPROVED form=<standing|pull> source=<entry heading>` (exit 0) or `MERGE-NOT-PREAPPROVED <reason>` (exit 1).
-  Exit 2 means the history exists and could not be read whole, which is not an approval. It writes nothing.
+  Exit 2 means the history or a record beside it exists and could not be read whole, or the binding could not be written,
+  which is not an approval. On a yes by `merges-approved` it binds the approval to this pull's `<theirs>` when nothing has yet, and writes nothing else.
 
 **Its lines.** `APPLY-STARTED pid=<n>` (apply's first line, before the render); `PULL run=<dir>`; `TIMING <path>` (needs no action: `<path>` gets one row per phase as each ends); `REFUSED <what> rc=<n>`;
 `ASK <kind> <path> - <question>` (`upstream-url` and `base-confirm`); `DECIDE <kind> <path> <verdict>`; `WORK classify <core path>`;
@@ -1541,7 +1551,8 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      - It covers every tip this same pull pushes. Run the command and the tip check again before each merge attempt.
      - A later operator message in this session that objects to the merge wins over any pre-approval: do
        not merge, and go on by what the message says.
-     - It covers the update PR's merge and nothing else. NOT COVERED: `HARD` rows, every
+     - It covers the update PR's merge and nothing else. NOT COVERED: any other release than the one a `merges-approved` is
+       bound to, `HARD` rows, every
        refusal, a delivery note that step 7 holds the merge for, a red push or a red check, the head-sha STOP, the advisor call, the PR-base refusal, and
        untangle mode. Each goes on exactly as written elsewhere in this skill.
    - **The merge is never asked with AskUserQuestion, and nothing waits for it.** An untangle's merge follows step 8 of
