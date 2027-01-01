@@ -19,6 +19,16 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1604.0] - 2027-01-01
+
+### Fifteen role files say each thing once (BL-1187, partial)
+
+- **Shorter role files for the dev, remediator, gate adjudicator, ops, planning and party seats.** `dev.md`, `dev-escalated.md`, `remediator.md`, `gate-adjudicator.md`, `architect.md`, `pm.md`, `pm-escalated.md`, `ops.md`, `tea.md`, `analyst.md`, `sm.md`, `ux.md`, `cis.md`, `protected-path-editor.md` and `pre-reviewer.md` are 173,995 B together, from 197,551 B. Removed is text that a program already prints to the same seat at that step, text the seat loads twice, and reasons and history that the rule stands without. What this saves in a sprint is not measured.
+- No program changes, so no answer, exit code or printed text moves.
+- **`ux.md` no longer contradicts itself.** It said that the seat writes no artifact, and also told it to write the result file its brief names. It is read-only in the debate, with that result file as the one exception; the lead still applies improvements.
+- For a wait on its own job that exits 1, `dev.md`, `ops.md` and `protected-path-editor.md` now send the seat to the `OWN JOB` lines the wait prints. For `check mutation-red`, `dev.md` sends it to the reason on stderr.
+- **`remediator.md` no longer offers `derivations: not replayed`,** a value that `round join-part` refuses. The seat runs the replay, or writes `derivations: deferred to the join (section/subject shard)` where that value applies.
+
 ## [0.1603.0] - 2027-01-01
 
 ### One file that two review passes write in two forms is the same file, and more records of changes that were not made no longer lift a stop (BL-1622, partial)

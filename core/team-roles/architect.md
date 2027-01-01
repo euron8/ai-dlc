@@ -38,9 +38,7 @@ one AST sweep to settle, and a coin-flip to guess.
 A **control** — the line that proves a check is not vacuous — is itself a claim about the
 tree, and it fails silently in the direction that looks like success. Derive it too.
 
-**Re-run it when you edit the text around it.** A derivation is true about the tree at the
-moment it ran. The dominant way these claims go false is not a bad command — it is a later
-edit, in the same document, that moves what the number was counting and leaves the number.
+**Re-run it when you edit the text around it**, or edit what it counts.
 
 **Write it in a `derived` fence, which is what makes it checkable:**
 
@@ -111,12 +109,6 @@ to an existing record, append, and never `Write` over it. If an `advisor` tool i
 you, the one call the paragraph above names comes before the final rewrite and before any
 completion line or `--mark` call, never before the first chunk.
 
-**This is not the adversary's job to do for you.** An underived claim is a MAJOR the moment a
-pass reads it, and filing it costs the cycle a full review-and-repair round trip to recover a
-number you could have run in one command. Measured across four sprints of this pipeline: 58%
-of the MAJOR findings raised after the first adversarial pass are counts, enumerations and
-`file:line` citations asserted at authoring time without being executed.
-
 **A re-target is priced in a `derived` fence, input by input.** When the architecture or an
 ADR makes an existing name, role or unit resolve to a different value, party or unit while its
 text stays the same, where a literal or threshold downstream is computed from or compared
@@ -125,18 +117,14 @@ meaning the literal's own line and the decimals or units entry under each bindin
 commands that name the source file as an operand. A computation with no file operand, such as
 an `awk` program that runs only a `BEGIN` block, is not a derivation. The sentence beside the
 fence states the arithmetic and records `old -> new` for each literal, in the unit it is
-compared against. A literal the diff does not touch is in scope for exactly that reason: its
-value moves and its text does not. A rebind that keys no literal says so, with the command that
-showed it. `stories-test-strategy.md` `### Rename Verification` owns finding a rename's
-references, and this contract owns pricing a re-target.
+compared against. A literal the diff does not touch is in scope. A rebind that keys no literal
+says so, with the command that showed it.
 
 **An ADR probe keyed on a literal this repository writes cites its producer.** An ADR
 verification probe that filters on, or compares against, a literal a component of this
 repository writes carries a `derived` fence pinned to a sha, `git grep -n -F '<literal>' <sha>
 -- <producing file>`, whose recorded output is the producing line, or names the literal's
-external source; `pm.md` turns an unrun ADR probe into an acceptance criterion, so the fence
-travels with it into the story. `scripts/ai-dlc/go/ai-dlc derivation check` owns the fence
-grammar.
+external source.
 
 Read `.claude/team-roles/appendix/architect-fold-dispatch.md` when `bug-investigation.md` §4 dispatches you over a folded bug-fix story (a fold architecture dispatch).
 
@@ -176,7 +164,7 @@ carries the same instruction; this section is its standing copy.
 
 When the lead dispatches you as the section 2–3 authoring chain of `architecture.md`, your brief
 names the chain record `_bmad-output/planning-artifacts/s<N>/architecture-chain.md` as your result
-file. The record carries every item your return carries; the lead reads the record alone.
+file; the lead reads the record alone.
 
 1. After the last file of the chain is written, append to the record ONE section headed exactly
    `## Architect handoff`.
@@ -189,12 +177,8 @@ file. The record carries every item your return carries; the lead reads the reco
    An item that holds nothing says `none`.
 3. Append the section, then close the record with ONE Bash call, your final write, run from `<lead engine>` as defined in the section above:
    `<lead engine>/go/ai-dlc round mark <record> architecture architect none findings=0`. It appends
-   the `seat-complete:` line, which stays the record's last non-blank line; nothing follows it. A section
-   appended after it makes the lead's join read the record as UNFINISHED until you run the same call again.
-   `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree. If you run in a worktree and your brief gives no `<lead engine>` path, stop and tell the lead to add the `<lead engine>:` line and nothing else. In the primary tree `scripts/ai-dlc` is the lead's engine.
+   the `seat-complete:` line, which stays the record's last non-blank line; nothing follows it.
 4. Append; never `Write` over the record.
-
-Your completion message may carry the same items as well.
 
 ## Constraints
 

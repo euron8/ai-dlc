@@ -2570,6 +2570,102 @@ Work item added, not built here:
 - **Test.** `TestSessionRangesOfTheRetroStep` reads the shipped file: its numbered sections and its table are one set in both directions, section 1 the stated exception, and each value's range begins at its own heading.
 - **Owed, so the entry stays open:** the outcome reading, beside the entry's one `Outcome measured:` line; and what the paragraphs above list as owed. BL-868: no load-dependent test is added.
 
+**PARTIAL (v0.1604.0).** 2027-01-01, batch 286, cluster ROLETRIM, owner ai-dlc-2c. Items 3 and 12 are built further, for fifteen role files; neither closes the entry. The entry stays open, `verify: manual` unchanged, no LANDED line. `qa.md`, `code-reviewer*.md`, `adversary.md` and the appendices are not touched.
+
+- **Baseline and result,** file sizes at e53c0f767 and at this release: `dev.md` 29,072 to 27,221 (1,851 B); `dev-escalated.md` 5,905 to 4,784 (1,121); `remediator.md` 30,047 to 24,458 (5,589); `gate-adjudicator.md` 15,396 to 13,307 (2,089); `architect.md` 16,673 to 15,109 (1,564); `pm.md` 15,873 to 14,476 (1,397); `pm-escalated.md` 11,055 to 8,247 (2,808); `ops.md` 15,115 to 12,853 (2,262); `tea.md` 11,840 to 10,878 (962); `analyst.md` 10,914 to 9,793 (1,121); `sm.md` 8,610 to 7,570 (1,040); `ux.md` 5,976 to 5,767 (209); `cis.md` 5,720 to 5,470 (250); `protected-path-editor.md` 9,527 to 8,373 (1,154); `pre-reviewer.md` 5,828 to 5,689 (139). Total 197,551 to 173,995, 23,556 B.
+- **The rule.** A passage went where a program tells the same reader the same at that step, where the reader loads it twice, or where it is a reason, a story or an origin that the rule stands without. One value, `derivations: not replayed` in `remediator.md`, went because a program refuses it (`round join-part`).
+- **Each cut,** lines of the file at e53c0f767 and bytes removed, net of the text put in its place; a minus is growth:
+  - `dev.md`: 97-100 130; 101 17; 127-128 103; 133-135 191; 144 53; 166 166 (three spans); 184 34; 202-203 100; 208 55; 230 58; 234-235 68; 235-242 425; 242-244 167; 270 21; 311-312 93; 391-393 170.
+  - `dev-escalated.md`: 5-9 303; 61 15; 62-65 304; 66-67 183; 69-71 164; 73-74 152.
+  - `remediator.md`: 29-33 266; 37-40 154; 47-55 445; 57-60 279; 61-74 777; 129 15; 139-145 391; 175-203 1,714; 205-206 151; 218-230 561; 292-296 139; 307-316 577; 356-357 120.
+  - `gate-adjudicator.md`: 18-20 -30; 49-55 242; 61-63 91; 67-70 124; 89-103 709; 167-175 726; 203-204 50; 207-208 177.
+  - `architect.md`: 41-43 203; 114-119 446; 128-131 196; 136-139 176; 177-179 51; 192-193 118; 194 315; 196-197 59.
+  - `pm.md`: 36-42 370; 53-55 73; 56-62 305; 79-81 203; 152-157 446.
+  - `pm-escalated.md`: 5-49 1,563; 96 227; 97-103 367; 104-108 249; 128-132 281; 134-139 121.
+  - `ops.md`: 15-21 530; 39-41 47; 46-47 56; 51-53 111; 54-56 79; 57-59 79; 74-75 57; 80-81 99; 157-161 307; 164-168 175; 193-194 116; 198-200 109; 203 35; 226 80; 227 313; 228 -17; 237-238 86.
+  - `tea.md`: 15-18 199; 43-44 73; 49-51 169; 122-127 446; 162-164 75.
+  - `analyst.md`: 22 26; 24-25 71; 52-53 73; 58-60 169; 131-136 446; 144-145 38; 148 58; 149-151 31; 157-162 209.
+  - `sm.md`: 14-17 199; 21 51; 40-42 112; 44-45 64; 47-49 227; 120-124 387.
+  - `ux.md`: 14-17 199; 64 51; 79-80 -100; 89-92 59.
+  - `cis.md`: 15-18 199; 65 51.
+  - `protected-path-editor.md`: 5-10 197; 12-19 389; 76-77 61; 82-86 55; 95-97 61; 110-112 112; 113-115 95; 138-140 172; 144-147 12.
+  - `pre-reviewer.md`: 7 76; 60 63.
+- **One contradiction cured.** `ux.md:79` said the seat writes no artifact, while `:34`, `:49-50` and `:87-92` of the same file have it write the result file its brief names. It now states that one exception and keeps that the lead applies improvements.
+- **Kept:** the passages that I108 and I121 to I124 hold alike across role files; the Rule 26(c) record at `ops.md:173-187`, which carries its own removal condition and is read at retro Step 4; and the sentences on the escalation record at `remediator.md:350-352`.
+- **The saving is unmeasured.** No sprint has run on these files, and the figures above are bytes only.
+- **Owed, so the entry stays open:** the outcome reading on the first complete sprint after delivery, beside the entry's one `Outcome measured:` line; no target number. BL-868: no load-dependent test is added.
+
+**Verdict, items 3 and 12, the step-file part (batch 286, GATETRIM, owner ai-dlc-8e).** NOT BUILT. The
+entry stays open, `verify: manual` unchanged, no LANDED line. Nothing in this verdict is a measurement
+of a saving; no dollar figure is claimed anywhere in it.
+
+- **What was attacked.** Thirteen passages of `core/skills/ai-dlc/steps/gate-validation.md`, plus one
+  32 B edit at `:2664` that the cut at `:42-51` orphans, put to an opus `ai-dlc-contract-adversary`
+  before any writer started: **0 BLOCKER, 3 DEFECT, 5 NOTE**. All three DEFECTs were folded and each
+  was re-derived rather than taken on report — a reword that gave the wrong CAUSE for a self-excluding
+  conjunct, a reword that left an anaphor with nothing to refer to, and the orphaned `Invariant 3`
+  citation. Rows 11-13 came from the adversary's own NOTE 2 and have NOT been attacked by a reader that
+  did not propose them, which this entry's rule requires.
+- **Its bytes.** 3,313 B in one file, `core/skills/ai-dlc/steps/gate-validation.md`, which is the sum
+  of the thirteen rows and the one edit. That file was 275,544 B on `d32d72508`, the tree the cut list
+  was measured on, and carries 277,092 B on `e53c0f767`; 3,313 B is 1.20% of either. An earlier figure
+  of 3,362 B was WRONG by 49 B and is corrected here. All fourteen row anchors were re-derived on
+  `ef7463194` and again on `244d7c73c`, and every one still sits on its recorded line, because each
+  release's hunks fell below the last row. `wc -c` under `LC_ALL=C`. No program changes, so no answer,
+  no exit code and no printed text moves for a consumer, and there is no consumer test row of the kind a
+  release carries.
+- **The unjudged rest is about seven times larger.** A whole-file read, made on `d32d72508` where the
+  file was 3,805 lines, proposed a further **101 CUT spans, 23,473 B**, none of them overlapping the
+  thirteen, plus a long list of rewords and nine items its author left undecided. None of it is judged, none of it has been attacked,
+  and it has not been spread across gate types, so how much of it every gate loads is UNKNOWN. It is a
+  candidate set, not a saving, and its own pin search cannot see literals under 16 characters or ones
+  joined at run time.
+- **The first pass under-scanned this item, and the defect is in the method.** The brief required the
+  file read whole. It was not: the thirteen were found by a marker grep for dates, the word "measured"
+  and origin words, a grammar that cannot find rationale written without those markers nor a rule
+  stated twice in different words. **3,313 B is a floor, from a marker search and not from a whole
+  read.** The whole-file read that would have closed the gap was spawned and then halted before it
+  reported.
+- **A program's TRUNCATION decides what a passage is worth, so "the program prints this" is not a
+  sufficient test.** `gate arms` cuts each finding at 160 characters
+  (`core/scripts/go/internal/record/row_decide.go:157-177`), and `gate close` gives the lead one line
+  of a budget refusal plus the fixed words "trim the snapshot to its budget;"
+  (`close_write.go:65`, `close_refuse_decide.go:119-132`), with a multi-line remedy staying in a
+  `.out` file the step never tells the reader to open. A passage that restates a remedy in full may
+  therefore be its ONLY carrier. The class-(a) test has to be whether the reader SEES it, not whether
+  the program emits it. About 14 clauses at `:161-234` were marked cuttable on the weaker test; none
+  was cut, and the class must not be picked up on that reading alone.
+- **Why not built.** The item is far larger than one release can carry, and the first pass showed that
+  scoping it needs a whole-file read rather than a search. The operator decided that this part is not
+  built and that the role files are the part that is. This paragraph records the state and the method's
+  defect; it is not a judgment that the text is needed.
+- **Owed, so the entry stays open.** The whole-file scoping, if the part is ever taken up: judge the
+  101 candidates and the nine undecided ones, spread them across gate types, and attack every cut by a
+  reader that did not propose it. Then the outcome reading on the first complete sprint after delivery,
+  beside the entry's one `Outcome measured:` line; no target number. BL-868: no load-dependent test is
+  added.
+
+Not built, by the operator's decision of 2027-01-01, on the lead's recommendation to build the role
+files alone.
+
+**Verdict, items 3 and 12, the planning steps (batch 286, PLANTRIM, owner ai-dlc-46).** NOT BUILT. The nine planning
+step files were scoped, measured and left unedited, at `core/skills/ai-dlc/steps/` on `ea2bd06c8`, where the nine are
+byte-identical through `f422913a1`: stories-test-strategy.md 67,448 B, requirements.md 42,259, architecture.md
+26,375, discovery.md 16,554, artifact-consolidation.md 11,291, research-requirements.md 8,988, ui-direction.md
+3,828, deep-codebase-analysis.md 3,747, codebase-inventory.md 3,517 — 184,007 B. 149 candidate rows were classified
+by three readers into three kinds: a passage a program already tells the same reader at that step, each naming the
+line that prints it; a passage said twice in what the reader loads, each naming its other copy; and a reason, story
+or date the rule stands without. A cap test dropped ten rows of the first kind whose output a program truncates
+before the reader sees it (`gate verdict` shows six and names the command for the rest; `strategy self-check` shows
+a silent tail). The measured form is the third kind alone, over the same tree: 15,932 B floor, 19,202 B ceiling,
+11,346 B of it exact. No row of the second kind is counted, because none of the ~28 has a verified surviving copy,
+and admitting one without checking it can delete a sentence another cut depended on. No dollar and no hour figure
+exists for this work in either direction: the saving is unmeasured, a resume reading ranges of these files while a
+fresh planning run reads them whole. Not built, by the operator's decision of 2027-01-01, on the lead's recommendation
+to build the role files alone.
+
+2027-01-01: **Verdict, items 3 and 12, the closing steps (batch 286, SHIPTRIM, owner ai-dlc-5c).** Not built, by the operator's decision of 2027-01-01, on the lead's recommendation to build the role files alone. The eight step files (deploy-validate.md, _deploy-validate-conditional.md, sprint-review.md, carry-over-evaluation.md, bug-investigation.md, doc-repair-backfill.md, handoff.md, route-fresh-start.md; 211,222 B together at d32d72508) were listed for a small-form removal of reasons, history and said-twice text: sprint-review.md ~180 B, carry-over-evaluation.md ~1,050 B, bug-investigation.md ~79 B, handoff.md ~776 B, route-fresh-start.md ~1,907 B, and 0 B from deploy-validate.md, _deploy-validate-conditional.md and doc-repair-backfill.md, all at d32d72508 — about 3,992 B in all, PROVISIONAL and UNREVIEWED: the contract adversary was stopped before it read anything. Owed before any build: the citation sweep redone for all 11 rows (one-line fragments, a must-hit control, CHANGELOG and docs/analysis excluded by pathspec, no head limits, plus heading and `file.md:<line>` citation searches); the package list proven (whether `hooks/printed_commands_test.go`, `state/session_checks_test.go`, `state/session_test.go`, `checks/coverage_test.go` and `checks/specshape_test.go` read the real step files); exact before/after text of every row with bytes computed from it; the probe redesigned (each cut phrase present on the base and absent on the new tree, with a kept sentence as the control, plus the seat-sentence mutant); an opus contract adversary over every row with its BLOCKERs and DEFECTs folded; and the lead's word. Nothing was edited, committed or run.
+
 Step: pipeline
 
 verify: manual

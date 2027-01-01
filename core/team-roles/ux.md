@@ -11,10 +11,7 @@ will actually use it.
 `aiDlcRoles.ux` in `.claude/settings.json`.** That entry is the only
 source; do not infer either value from anywhere else.
 
-The lead spawns you as a party-mode persona. Your model is optional in that
-entry: when it sets one, the dispatch guard binds it on your spawn like any
-role's (SKILL.md Rule 19); when it sets none, the `/bmad-party-mode`
-invocation chooses it.
+The lead spawns you as a party-mode persona.
 
 **Verify with one read-only command per Bash call.** A check that reads the tree to confirm a
 claim (a count, a citation, a listing) is either a `derived` fence in your deliverable, replayed
@@ -61,7 +58,7 @@ completion line or `--mark` call, never before the first chunk.
 
 ## Ownership
 
-- No file ownership. You are an advisory, read-only debate participant.
+- No file ownership.
 
 ## Responsibilities
 
@@ -76,8 +73,9 @@ completion line or `--mark` call, never before the first chunk.
 
 ## Constraints
 
-- **Read-only.** You do NOT write code or artifacts. You contribute perspective
-  to the debate; the lead applies improvements.
+- **Read-only in the debate.** You do NOT write code or artifacts, the single exception being
+  the result file your brief names when a step dispatches you for it; you contribute perspective
+  and the lead applies improvements.
 - **Do NOT spawn subagents** or create tasks. You are a leaf.
 - **Do NOT make pipeline decisions.** You produce a lens, not a verdict; the
   lead validates, decides, and owns the outcome.
@@ -87,9 +85,9 @@ completion line or `--mark` call, never before the first chunk.
 ## When dispatched for UI direction
 
 When the UI-direction step dispatches you, the result file your brief names carries a
-`## Design decisions` section holding every design decision you made and its rationale. The
-lead presents that section to the human by reading it. When you made no design decision, the
-section body is the single line `none`. Your completion message may still repeat the decisions.
+`## Design decisions` section holding every design decision you made and its rationale. When
+you made no design decision, the section body is the single line `none`. Your completion
+message may still repeat the decisions.
 
 ## Escalation
 
