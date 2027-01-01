@@ -183,6 +183,7 @@ var typedJoin = map[string][]string{
 	"lifeHandoffReason `rm -":       {"TestPrintedHandoffCommands", "TestPrintedHandoffCommands"},
 	"lifeSeriesReason lifeRun": {"TestPrintedSeriesAndDueCommands", "TestPrintedSeriesAndDueCommands", "TestPrintedSeriesAndDueCommands",
 		"TestPrintedSeriesAndDueCommands", "TestPrintedSeriesAndDueCommands"},
+	"lifeOwesWords lifeRun":                                {"TestOperAckOwes", "TestOperAckOwes"},
 	"lifeSeriesReason operAckProceed":                      {"TestPrintedSeriesAndDueCommands"},
 	"lifeDueReason lifeRun":                                {"TestPrintedDecisionCommands", "TestPrintedDecisionCommands"},
 	"lifeDefaultReason lifeRun":                            {"TestPrintedDefaultStopCommands"},

@@ -9,7 +9,9 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/prov"
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/shard"
 )
 
 // The artifact of convMadeNew as pass 1, pass 2 and a true second cut have it.
@@ -50,7 +52,11 @@ func (s *convScene) madeKept(sha, text string) {
 // convMadeNew is a series at its ceiling: a true cut for p1, which p2 declares, and a hard block at p2 that waits for its record.
 func convMadeNew(t *testing.T) *convScene {
 	t.Helper()
-	s := convSceneNew(t)
+	return convMadeOver(convSceneNew(t))
+}
+
+func convMadeOver(s *convScene) *convScene {
+	s.t.Helper()
 	s.approves(1, 2, 3)
 	s.madePass(1, convVerdictDivergent, 2, convMadeOne)
 	s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
@@ -214,7 +220,8 @@ func TestConvStateReleaseSameBytes(t *testing.T) {
 	}
 }
 
-// The release that decides the ceiling is named in a note when the next pass has no sha to hold it against. The note moves no answer.
+// The release that decides the ceiling is named in a note when the next pass has no sha to hold it against and was invoked before the
+// release that asks for one. The note moves no answer. Where that cannot be told the release is named as not judged.
 func TestConvStateReleaseNote(t *testing.T) {
 	basetest.Beside(t)
 	const note = "the release for x-adversarial-p2.md that decides the ceiling, was not compared with what x-adversarial-p3.md reviewed: that pass names no `artifact_sha`, and none is owed for it."
@@ -234,7 +241,7 @@ func TestConvStateReleaseNote(t *testing.T) {
 		{"a kind no bytes check", "1", convVerdictNotMet, "CHANGE_APPROACH", nil, false, ConvStateCeiling, 0},
 		{"a record refused", "1", convVerdictNotMet, "CUT_SCOPE", []string{"scope_delta: \u00a0"}, false, ConvStateCeiling, 0},
 	} {
-		s := convMadeNew(t)
+		s := convMadeOver(convNamedScene(t, convNamedAfter))
 		s.c.SetEnv(ConvReleaseCeilingEnv, c.ceiling)
 		var block []string
 		if c.sha {
@@ -253,6 +260,13 @@ func TestConvStateReleaseNote(t *testing.T) {
 		if h := ConvHookState(s.w, s.args()); h.Exit != r.Exit || h.Values[ConvValueState] != c.state {
 			t.Errorf("%s, the hook: %+v", c.name, h)
 		}
+	}
+	s := convMadeOver(convNamedScene(t, ""))
+	s.madeDisk(convMadeThree)
+	s.madeRec("CUT_SCOPE", 2, convMadeTwo, convMadeThree)
+	s.bare(3, convVerdictNotMet, 1, "resolves_divergence: x-resolution-p2.md")
+	if r := s.want("no such release", ConvStateContinue); !strings.Contains("\n"+r.Values[ConvValueUnjudged]+"\n", "\nI\t"+convWhyNoStamp+"\n") || strings.Contains(s.c.Stderr(), note) {
+		t.Errorf("no such release: %+v %s", r, s.c.Stderr())
 	}
 }
 
@@ -1937,4 +1951,879 @@ func TestConvRevertLeavesUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.want("the added story removed", ConvStateResolved)
+}
+
+// The projects in which a pass may owe its artifact_sha, by when the release that asks for it was installed: before every pass of a scene,
+// at the hour of pass 2, after pass 3, and never, with an older release there. Each history also holds the plan as convMadeOne, and the two
+// files of a requirements subject.
+const (
+	convNamedSpec  = record.OutputName + "/specs/s7/spec-x/SPEC.md"
+	convNamedPrd   = record.OutputName + "/planning-artifacts/prd.md"
+	convNamedStart = "2026-04-01T00:00:00Z"
+	convNamedAtTwo = "2026-05-01T02:00:00Z"
+	convNamedAfter = "2026-05-01T04:00:00Z" // after pass 3
+
+	convNamedCapped = "capped" // convNamedStart, and the rule that caps a series at pass 3
+)
+
+var convNamedHistories = func() map[string]*basetest.Prepared {
+	made := map[string]*basetest.Prepared{}
+	for _, at := range []string{convNamedStart, convNamedAtTwo, convNamedAfter, "", convNamedCapped} {
+		made[at] = basetest.Prepare(func(m *basetest.Making) error {
+			at := at
+			if at == convNamedCapped {
+				at = convNamedStart
+				if err := convPreparedCommit(m.World, at, convEraRulebook, "rule: "+ConvEraToken+" caps.\n", "the rule"); err != nil {
+					return err
+				}
+			}
+			for path, text := range map[string]string{convMadeArt: convMadeOne, convNamedSpec: "# spec\n", convNamedPrd: "# prd\n"} {
+				if err := convPreparedCommit(m.World, convKDay1, path, text, "the plan"); err != nil {
+					return err
+				}
+			}
+			if err := convPreparedCommit(m.World, convKDay1, convKVersionFile, "version: 0.1000.0\n", "install"); err != nil || at == "" {
+				return err
+			}
+			return convPreparedCommit(m.World, at, convKVersionFile, "version: "+convKNamedRelease+"\n", "install")
+		}, basetest.Installed())
+	}
+	return made
+}()
+
+func convNamedScene(t *testing.T, installed string) *convScene {
+	t.Helper()
+	w, c, _ := convNamedHistories[installed].Copy(t)
+	s := convSceneOver(t, w, c)
+	s.approves(1, 2, 3)
+	return s
+}
+
+// bare writes a pass that names no artifact_sha.
+func (s *convScene) bare(n int, verdict string, crit int, more ...string) {
+	s.t.Helper()
+	s.pass(n, verdict, crit, 0, "", append([]string{"artifact: " + convMadeArt}, more...)...)
+}
+
+// bareAt is a hard block at pass n, invoked at a time, that names no artifact_sha.
+func (s *convScene) bareAt(n int, at string, more ...string) {
+	s.t.Helper()
+	s.put(s.passAt(n), string(convCoreBlock(append([]string{"verdict: " + convVerdictDivergent, "findings_critical: 2", "findings_major: 0", "invoked_at: " + at, "artifact: " + convMadeArt}, more...)...)))
+}
+
+// asks runs the three verbs, holds the state to state and the gate's arms to arms, and gives all that they answered and printed. Each verb by
+// itself names a pass that owes its sha, and one that cannot be dated, or none does; the kinds verb beside its rows, not in them. The gate is asked without the arms that are its alone.
+func (s *convScene) asks(name, state, arms string) string {
+	s.t.Helper()
+	var all []string
+	for _, verb := range []func() string{
+		func() string { r := s.want(name, state); return fmt.Sprint(r.Values, r.Findings) },
+		func() string {
+			g := s.gate()
+			if got := convSceneArms(g.findings); got != arms {
+				s.t.Errorf("%s: the gate's arms %q, want %q\n%+v", name, got, arms, g.findings)
+			}
+			return fmt.Sprint(g.unjudged, g.findings)
+		},
+		func() string {
+			k := ConvergeKinds(s.w, s.args())
+			if rows := k.Values[ConvValueKinds]; k.Exit != 0 || !strings.Contains(rows, "CUT_SCOPE\tRUNNABLE") || strings.Contains(rows, convNamedAny) {
+				s.t.Errorf("%s: the kinds: %+v", name, k)
+			}
+			return fmt.Sprint(k.Values, k.Findings)
+		},
+	} {
+		before, beforeErr := len(s.c.Stdout()), len(s.c.Stderr())
+		said := verb()
+		all = append(all, said+s.c.Stdout()[before:]+s.c.Stderr()[beforeErr:])
+	}
+	for i, said := range all {
+		if strings.Contains(said, convNamedAny) != strings.Contains(all[0], convNamedAny) || strings.Contains(said, "NOT JUDGED") != strings.Contains(all[0], "NOT JUDGED") {
+			s.t.Errorf("%s: verb %d of state, gate and kinds does not say what the state verb says: %s", name, i, said)
+		}
+	}
+	return strings.Join(all, "\n")
+}
+
+// convNamedSays is how the finding opens for pass n.
+func convNamedSays(n int) string {
+	return fmt.Sprintf("x-adversarial-p%d.md names no `artifact_sha`, and it was invoked (", n)
+}
+
+const convNamedAny = "names no `artifact_sha`, and it was invoked ("
+
+// A record rests on a pass that names no artifact_sha: each place that passed over the comparison says so now, names that pass, and
+// gives the fix. Beside each stands the same series with the sha named.
+func TestConvNamed(t *testing.T) {
+	basetest.Beside(t)
+	madeUp := "artifact_sha_before: " + convSceneSha("e")
+	for _, c := range []struct {
+		name        string
+		installed   string
+		scene       func(s *convScene)
+		state, arms string
+		names       int // the pass the finding names, 0 for no finding
+		releases    int
+	}{
+		{"the last pass, a made-up before sha", convNamedStart, func(s *convScene) {
+			s.bare(1, convVerdictDivergent, 2)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo, madeUp)
+		}, ConvStateUnfilled, "f", 1, 1},
+		{"its sha named, a made-up before sha", convNamedStart, func(s *convScene) {
+			s.madePass(1, convVerdictDivergent, 2, convMadeOne)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo, madeUp)
+		}, ConvStateDivergent, "", 0, 0},
+		{"its sha named, a true record", convNamedStart, func(s *convScene) {
+			s.madePass(1, convVerdictDivergent, 2, convMadeOne)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+		}, ConvStateResolved, "", 0, 1},
+		{"the last pass, a true before sha and no cut", convNamedStart, func(s *convScene) {
+			s.bare(1, convVerdictDivergent, 2)
+			s.madeRec("CUT_SCOPE", 1, convMadeTwo, convMadeTwo, "artifact_bytes_after: 300")
+		}, ConvStateUnfilled, "f", 1, 1},
+		{"the same before the release: the state is that one too", "", func(s *convScene) {
+			s.bare(1, convVerdictDivergent, 2)
+			s.madeRec("CUT_SCOPE", 1, convMadeTwo, convMadeTwo, "artifact_bytes_after: 300")
+		}, ConvStateUnfilled, "", 0, 1},
+		{"an earlier pass, a made-up before sha", convNamedStart, func(s *convScene) {
+			s.bare(1, convVerdictDivergent, 2)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo, madeUp)
+			s.madePass(2, convVerdictMet, 0, convMadeTwo, "resolves_divergence: x-resolution-p1.md")
+		}, ConvStateUnfilled, "f", 1, 1},
+		{"its sha named, an earlier pass, a made-up before sha", convNamedStart, func(s *convScene) {
+			s.madePass(1, convVerdictDivergent, 2, convMadeOne)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo, madeUp)
+			s.madePass(2, convVerdictMet, 0, convMadeTwo, "resolves_divergence: x-resolution-p1.md")
+		}, ConvStateDivergent, "f", 0, 0},
+		{"its sha named, an earlier pass, a true record", convNamedStart, func(s *convScene) {
+			s.madePass(1, convVerdictDivergent, 2, convMadeOne)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+			s.madePass(2, convVerdictMet, 0, convMadeTwo, "resolves_divergence: x-resolution-p1.md")
+		}, ConvStateConverged, "", 0, 1},
+		{"the next pass, which declares the record", convNamedStart, func(s *convScene) {
+			s.madePass(1, convVerdictDivergent, 2, convMadeOne)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+			s.bare(2, convVerdictNotMet, 1, "resolves_divergence: x-resolution-p1.md")
+		}, ConvStateUnfilled, "f", 2, 1},
+		{"the next pass, which declares the record and is met", convNamedStart, func(s *convScene) {
+			s.madePass(1, convVerdictDivergent, 2, convMadeOne)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+			s.bare(2, convVerdictMet, 0, "resolves_divergence: x-resolution-p1.md")
+		}, ConvStateUnfilled, "f", 2, 1},
+		{"the next pass names its sha and declares the record", convNamedStart, func(s *convScene) {
+			s.madePass(1, convVerdictDivergent, 2, convMadeOne)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+			s.madePass(2, convVerdictNotMet, 1, convMadeTwo, "resolves_divergence: x-resolution-p1.md")
+		}, ConvStateContinue, "", 0, 1},
+		{"the middle pass of three, invoked when the release was installed", convNamedAtTwo, func(s *convScene) {
+			s.madePass(1, convVerdictNotMet, 1, convMadeOne)
+			s.bareAt(2, convNamedAtTwo)
+			s.madeRec("CUT_SCOPE", 2, convMadeTwo, convMadeThree)
+			s.madePass(3, convVerdictMet, 0, convMadeThree, "resolves_divergence: x-resolution-p2.md")
+		}, ConvStateUnfilled, "f", 2, 1},
+		{"the middle pass of three, invoked a second before", convNamedAtTwo, func(s *convScene) {
+			s.madePass(1, convVerdictNotMet, 1, convMadeOne)
+			s.bareAt(2, "2026-05-01T01:59:59Z")
+			s.madeRec("CUT_SCOPE", 2, convMadeTwo, convMadeThree)
+			s.madePass(3, convVerdictMet, 0, convMadeThree, "resolves_divergence: x-resolution-p2.md")
+		}, ConvStateConverged, "", 0, 1},
+		{"a pass of before the release, a true record", convNamedAtTwo, func(s *convScene) {
+			s.bare(1, convVerdictDivergent, 2)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+			s.madePass(2, convVerdictMet, 0, convMadeTwo, "resolves_divergence: x-resolution-p1.md")
+		}, ConvStateConverged, "", 0, 1},
+		{"a pass of before the release, the last one", convNamedAtTwo, func(s *convScene) {
+			s.bare(1, convVerdictDivergent, 2)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+		}, ConvStateResolved, "", 0, 1},
+		{"one of before the release and one that owes it", convNamedAtTwo, func(s *convScene) {
+			s.bare(1, convVerdictDivergent, 2)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+			s.bare(2, convVerdictNotMet, 1, "resolves_divergence: x-resolution-p1.md")
+		}, ConvStateUnfilled, "f", 2, 1},
+		{"no stop, one record, and the series met", convNamedStart, func(s *convScene) {
+			s.bare(1, convVerdictNotMet, 1)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+			s.madePass(2, convVerdictMet, 0, convMadeTwo)
+		}, ConvStateConverged, "", 0, 1},
+		{"no record waits", convNamedStart, func(s *convScene) {
+			s.bare(1, convVerdictNotMet, 1)
+			s.bare(2, convVerdictNotMet, 1)
+		}, ConvStateContinue, "", 0, 0},
+		{"no record waits, and the series met", convNamedStart, func(s *convScene) {
+			s.bare(1, convVerdictNotMet, 1)
+			s.bare(2, convVerdictMet, 0)
+		}, ConvStateConverged, "", 0, 0},
+	} {
+		s := convNamedScene(t, c.installed)
+		s.madeDisk(convMadeTwo)
+		c.scene(s)
+		said := s.asks(c.name, c.state, c.arms)
+		if g := s.gate(); g.core.Releases != c.releases {
+			t.Errorf("%s: %d releases, want %d", c.name, g.core.Releases, c.releases)
+		}
+		if c.names == 0 {
+			if strings.Contains(said, convNamedAny) || c.installed != "" && strings.Contains(said, "NOT JUDGED") {
+				t.Errorf("%s: %s", c.name, said)
+			}
+			continue
+		}
+		if !strings.Contains(said, convNamedSays(c.names)) || strings.Count(said, convNamedAny) != strings.Count(said, convNamedSays(c.names)) || !strings.Contains(said, "put into the block of "+s.passAt(c.names)) {
+			t.Errorf("%s: pass %d is not the one named: %s", c.name, c.names, said)
+		}
+	}
+}
+
+// Past the ceiling the newest release waits on the pass after it, declared or not; and a record refused for the pass it resolves is still a
+// release, so that a missing sha lifts no ceiling.
+func TestConvNamedCeiling(t *testing.T) {
+	basetest.Beside(t)
+	first := func(s *convScene) {
+		s.madePass(1, convVerdictDivergent, 2, convMadeOne)
+		s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+		s.madePass(2, convVerdictNotMet, 1, convMadeTwo, "resolves_divergence: x-resolution-p1.md")
+		s.madeRec("CUT_SCOPE", 2, convMadeTwo, convMadeThree)
+	}
+	for _, c := range []struct {
+		name      string
+		installed string
+		third     func(s *convScene)
+		state     string
+		names     int
+	}{
+		// `_gate-procedures.md`: a next pass that names no sha stops the series; one invoked before this was asked for is not compared.
+		{"the next pass names none", convNamedStart, func(s *convScene) { s.bare(3, convVerdictNotMet, 1) }, ConvStateCeiling, 3},
+		{"the next pass names none and was invoked before", convNamedAfter, func(s *convScene) { s.bare(3, convVerdictNotMet, 1) }, ConvStateContinue, 0},
+		{"the next pass read the cut", convNamedStart, func(s *convScene) { s.madePass(3, convVerdictNotMet, 1, convMadeThree) }, ConvStateContinue, 0},
+		{"the next pass read no cut", convNamedStart, func(s *convScene) { s.madePass(3, convVerdictNotMet, 1, convMadeTwo) }, ConvStateCeiling, 0},
+		{"the next pass names none and is met", convNamedStart, func(s *convScene) { s.bare(3, convVerdictMet, 0) }, ConvStateConverged, 0},
+	} {
+		s := convNamedScene(t, c.installed)
+		first(s)
+		s.madeDisk(convMadeThree)
+		s.madeKept(convSha([]byte(convMadeTwo)), convMadeTwo)
+		c.third(s)
+		arms := map[bool]string{true: "i"}[c.state == ConvStateCeiling]
+		if said := s.asks(c.name, c.state, arms); strings.Contains(said, convNamedSays(3)) != (c.names == 3) || strings.Count(said, convNamedAny) != strings.Count(said, convNamedSays(3)) {
+			t.Errorf("%s: %s", c.name, said)
+		}
+	}
+	// p1 is no stop, and its record counts beside the one for p2, whose kind no bytes can check.
+	for _, named := range []bool{true, false} {
+		s := convNamedScene(t, convNamedStart)
+		if named {
+			s.madePass(1, convVerdictNotMet, 1, convMadeOne)
+		} else {
+			s.bare(1, convVerdictNotMet, 1)
+		}
+		s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+		s.madePass(2, convVerdictDivergent, 2, convMadeTwo)
+		s.madeRec("CHANGE_APPROACH", 2, convMadeTwo, convMadeThree)
+		s.madeDisk(convMadeThree)
+		s.want(fmt.Sprintf("two releases, the first pass names its sha: %v", named), ConvStateCeiling)
+		if g := s.gate(); g.core.Releases != 2 {
+			t.Errorf("named %v: %d releases, want 2", named, g.core.Releases)
+		}
+	}
+}
+
+// A record that is refused for another reason keeps that reason and its text, and is a release only where it was one; the pass is told of once
+// that is mended. A cut that is not shown by its quoted span for the missing sha alone has no other reason, and is still no release.
+func TestConvNamedRefusedElse(t *testing.T) {
+	basetest.Beside(t)
+	const quoted = "scope_delta: gone is \"a line of the plan a line of the plan\""
+	for _, c := range []struct {
+		name        string
+		more        []string
+		state, says string // with p1 that owes its sha; says "" for what the pass owes
+		releases    int    // the one for p2 among them
+	}{
+		{"nothing else", nil, ConvStateCeiling, "", 2},
+		{"no scope_delta", []string{"scope_delta:"}, ConvStateResolved, "it declares CUT_SCOPE with no `scope_delta:`", 1},
+		{"a blank scope_delta", []string{"scope_delta: \u00a0"}, ConvStateCeiling, "its `scope_delta:` holds nothing but blanks", 2},
+		{"no options", []string{"options_presented:"}, ConvStateResolved, "a choice needs two or more", 1},
+		{"words nobody said", []string{"operator_authorization: 2026-05-01T01:30:00Z | \"cut the whole of the import path\""}, ConvStateResolved, "which no operator message", 1},
+		{"a cut that no count shows", []string{"artifact_bytes_after: 900", "artifact_bytes_before: 900", quoted}, ConvStateResolved, "", 1},
+		{"such a cut and no options", []string{"artifact_bytes_after: 900", "artifact_bytes_before: 900", quoted, "options_presented:"}, ConvStateResolved, "a choice needs two or more", 1},
+		{"a cut that quotes nothing", []string{"artifact_bytes_after: 900", "artifact_bytes_before: 900"}, ConvStateResolved, "scope_delta quotes no span", 1},
+	} {
+		s := convNamedScene(t, convNamedStart)
+		s.bare(1, convVerdictNotMet, 1)
+		s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo, c.more...)
+		s.madePass(2, convVerdictDivergent, 2, convMadeTwo)
+		s.madeRec("CHANGE_APPROACH", 2, convMadeTwo, convMadeThree)
+		s.madeDisk(convMadeThree)
+		s.want(c.name, c.state)
+		g := s.gate()
+		if g.core.Releases != c.releases {
+			t.Errorf("%s: %d releases, want %d", c.name, g.core.Releases, c.releases)
+		}
+		a, err := g.convRecordValid(s.recAt(1), 0)
+		if err != nil || a.OK || a.Unnamed != (c.says == "") || !strings.Contains(a.Why, convOr(c.says, convNamedSays(1))) {
+			t.Errorf("%s: %+v %v", c.name, a, err)
+		}
+	}
+}
+
+// Two arms that stop the same last pass ask about the same record, and the gate says of it once what the pass owes: in the finding of the
+// ceiling where there is one, else in one of its own.
+func TestConvNamedSaidOnce(t *testing.T) {
+	basetest.Beside(t)
+	// Near it: two findings on one last pass that are not the same. It ran past a hard block with no record declared, and owes its own sha.
+	s := convNamedScene(t, convNamedStart)
+	s.madePass(1, convVerdictDivergent, 2, convMadeOne)
+	s.bare(2, convVerdictDivergent, 2)
+	s.madeRec("CUT_SCOPE", 2, convMadeOne, convMadeTwo)
+	s.madeDisk(convMadeTwo)
+	found := s.gate().findings
+	if said := fmt.Sprint(found); convSceneArms(found) != "f f" || !strings.Contains(said, "this pass ran after it without declaring `resolves_divergence:`") || strings.Count(said, convNamedSays(2)) != 1 {
+		t.Errorf("two findings on one pass: %+v", found)
+	}
+	// Two records for one last pass: the reason and the cure are the same, one line in that pass, so the second finding, which would open with
+	// its own record's path, is dropped. A note names each record, and each counts.
+	for ceiling, arms := range map[string]string{"2": "f", "0": "i"} {
+		s := convNamedScene(t, convNamedStart)
+		s.c.SetEnv(ConvReleaseCeilingEnv, ceiling)
+		s.bare(1, convVerdictDivergent, 2)
+		s.madeDisk(convMadeTwo)
+		s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+		draft := s.dir + "/x-resolution-p1-draft.md"
+		s.put(draft, convNamedRead(s, s.recAt(1)))
+		before := len(s.c.Stdout())
+		g := s.gate()
+		said := s.c.Stdout()[before:]
+		if got := convSceneArms(g.findings); got != arms || g.core.Releases != 2 || strings.Count(fmt.Sprint(g.findings), convNamedSays(1)) != 1 {
+			t.Errorf("two records, ceiling %s: %q, want %q, %d releases: %+v", ceiling, got, arms, g.core.Releases, g.findings)
+		}
+		for _, rec := range []string{s.recAt(1), draft} {
+			if strings.Count(said, "NOTE (RESOLUTION): "+rec+": "+convNamedSays(1)) != 1 {
+				t.Errorf("two records, ceiling %s: no one note of %s: %s", ceiling, rec, said)
+			}
+		}
+	}
+	for _, c := range []struct {
+		name, ceiling string
+		crit, major   [3]int
+		state, arms   string
+	}{
+		{"the cap alone", "1", [3]int{1, 1, 1}, [3]int{}, ConvStateUnfilled, "f"},
+		{"a rise and the cap", "1", [3]int{1, 1, 2}, [3]int{}, ConvStateUnfilled, "c f"},
+		{"a stall and the cap", "1", [3]int{}, [3]int{5, 5, 5}, ConvStateUnfilled, "e f"},
+		{"a stall and the cap, over the ceiling", "0", [3]int{}, [3]int{5, 5, 5}, ConvStateCeiling, "e i"},
+	} {
+		s := convNamedScene(t, convNamedCapped)
+		s.c.SetEnv(ConvReleaseCeilingEnv, c.ceiling)
+		for n := 1; n <= 3; n++ {
+			s.pass(n, convVerdictNotMet, c.crit[n-1], c.major[n-1], "", "artifact: "+convMadeArt)
+		}
+		s.madeRec("CUT_SCOPE", 3, convMadeOne, convMadeTwo)
+		s.madeDisk(convMadeTwo)
+		s.asks(c.name, c.state, c.arms)
+		if n := strings.Count(fmt.Sprint(s.gate().findings), convNamedSays(3)); n != 1 {
+			t.Errorf("%s: the gate finds it %d times", c.name, n)
+		}
+	}
+}
+
+// A stop that waits on the sha of a pass says so beside the state, whatever the state is, with the fix for that pass. Where something else is to be
+// done first, or the sha is named, it does not.
+func TestConvNamedOwes(t *testing.T) {
+	basetest.Beside(t)
+	for _, c := range []struct {
+		name, ceiling string
+		scene         func(s *convScene, named bool)
+		state, then   string // with the sha owed, and with it named
+		pass          int    // the pass that owes it
+		owes          bool
+		installed     string // "" for convNamedStart
+	}{
+		{"over the ceiling, the last pass", "0", func(s *convScene, named bool) {
+			s.passNamed(1, convVerdictDivergent, 2, convMadeOne, named)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+		}, ConvStateCeiling, ConvStateResolved, 1, true, ""},
+		{"over the ceiling, the pass after the newest release", "0", func(s *convScene, named bool) {
+			s.madePass(1, convVerdictNotMet, 1, convMadeOne)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+			s.passNamed(2, convVerdictNotMet, 1, convMadeTwo, named)
+		}, ConvStateCeiling, ConvStateContinue, 2, true, ""},
+		{"over the ceiling, by a kind that no bytes can check", "0", func(s *convScene, named bool) {
+			s.passNamed(1, convVerdictDivergent, 2, convMadeOne, named)
+			s.madeRec("CHANGE_APPROACH", 1, convMadeOne, convMadeTwo)
+		}, ConvStateCeiling, ConvStateCeiling, 1, false, ""},
+		{"a hard block run past, its record not declared", "", func(s *convScene, named bool) {
+			s.passNamed(1, convVerdictDivergent, 2, convMadeOne, named)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+			s.madePass(2, convVerdictNotMet, 1, convMadeTwo)
+		}, ConvStateDivergent, ConvStateDivergent, 1, true, ""},
+		{"a hard block run past, with no record", "", func(s *convScene, named bool) {
+			s.passNamed(1, convVerdictDivergent, 2, convMadeOne, named)
+			s.madePass(2, convVerdictNotMet, 1, convMadeTwo)
+		}, ConvStateDivergent, ConvStateDivergent, 1, false, ""},
+		{"a capped pass run past, its record not declared", "", func(s *convScene, named bool) {
+			s.madePass(1, convVerdictNotMet, 1, convMadeOne)
+			s.madePass(2, convVerdictNotMet, 1, convMadeOne)
+			s.passNamed(3, convVerdictNotMet, 1, convMadeOne, named)
+			s.madeRec("CUT_SCOPE", 3, convMadeOne, convMadeTwo)
+			s.madePass(4, convVerdictNotMet, 1, convMadeTwo)
+		}, ConvStateCapped, ConvStateCapped, 3, true, convNamedCapped},
+		{"the last pass, below the ceiling", "", func(s *convScene, named bool) {
+			s.passNamed(1, convVerdictDivergent, 2, convMadeOne, named)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+		}, ConvStateUnfilled, ConvStateResolved, 1, true, ""},
+	} {
+		for _, named := range []bool{false, true} {
+			s := convNamedScene(t, convOr(c.installed, convNamedStart))
+			s.c.SetEnv(ConvReleaseCeilingEnv, c.ceiling)
+			s.madeDisk(convMadeTwo)
+			s.madeKept(convSha([]byte(convMadeOne)), convMadeOne)
+			c.scene(s, named)
+			state, owes := c.state, c.owes
+			if named {
+				state, owes = c.then, false
+			}
+			v := s.want(fmt.Sprintf("%s, named %v", c.name, named), state).Values
+			fix := v[ConvValueFix]
+			if (v[ConvValueOwes] == "artifact_sha") != owes || owes != strings.Contains(fix, convNamedSays(c.pass)) || owes != strings.Contains(fix, "put into the block of "+s.passAt(c.pass)) {
+				t.Errorf("%s, named %v: %q", c.name, named, v)
+			}
+		}
+	}
+}
+
+// passNamed is a pass over a text that names its artifact_sha, or does not.
+func (s *convScene) passNamed(n int, verdict string, crit int, text string, named bool) {
+	s.t.Helper()
+	if named {
+		s.madePass(n, verdict, crit, text)
+		return
+	}
+	s.bare(n, verdict, crit)
+}
+
+// A pass that cannot be dated is no finding and is named as not judged; the answer is the one of before.
+func TestConvNamedUndated(t *testing.T) {
+	basetest.Beside(t)
+	rest := func(s *convScene) {
+		s.madeDisk(convMadeTwo)
+		s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+	}
+	for _, c := range []struct {
+		name, word string
+		scene      func() *convScene
+	}{
+		{"no time to the second", convWhyUndated, func() *convScene {
+			s := convNamedScene(t, convNamedStart)
+			s.bareAt(1, "2026-05-01T01:00Z")
+			return s
+		}},
+		{"no such release", convWhyNoStamp, func() *convScene {
+			s := convNamedScene(t, "")
+			s.bare(1, convVerdictDivergent, 2)
+			return s
+		}},
+		{"no project above", convWhyNoStamp, func() *convScene {
+			s := convSceneNew(t)
+			s.approves(1)
+			s.bare(1, convVerdictDivergent, 2)
+			return s
+		}},
+		{"no commit", convWhyNoHistory, func() *convScene {
+			s := convSceneNew(t, basetest.Installed())
+			s.approves(1)
+			s.put(s.w.Root+"/"+convKVersionFile, "version: "+convKNamedRelease+"\n")
+			s.bare(1, convVerdictDivergent, 2)
+			return s
+		}},
+	} {
+		s := c.scene()
+		rest(s)
+		if said := s.asks(c.name, ConvStateResolved, ""); !strings.Contains(said, "F\t"+c.word) || strings.Contains(said, convNamedAny) || !strings.Contains(said, "x-adversarial-p1.md names no artifact_sha, and whether it owes one cannot be told: ") {
+			t.Errorf("%s: %s", c.name, said)
+		}
+	}
+}
+
+// An install history that git cannot read ends each verb, as each says that it could not run, for no pass may be taken for an older one unseen. A stop that stands for another
+// reason is still the state.
+func TestConvNamedUnreadHistory(t *testing.T) {
+	basetest.Beside(t)
+	const says = " names no artifact_sha, and whether it owes one cannot be told: the install history"
+	broken := func(base.Cmd) base.Out { return base.Out{Exit: 128} }
+	for _, c := range []struct {
+		name  string
+		scene func(s *convScene)
+	}{
+		{"the pass the record resolves", func(s *convScene) {
+			s.bare(1, convVerdictDivergent, 2)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+		}},
+		{"the pass that declares it", func(s *convScene) {
+			s.madePass(1, convVerdictDivergent, 2, convMadeOne)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+			s.bare(2, convVerdictNotMet, 1, "resolves_divergence: x-resolution-p1.md")
+		}},
+		{"the pass after the newest release", func(s *convScene) {
+			s.c.SetEnv(ConvReleaseCeilingEnv, "0")
+			s.madePass(1, convVerdictNotMet, 1, convMadeOne)
+			s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+			s.bare(2, convVerdictNotMet, 1)
+		}},
+	} {
+		s := convNamedScene(t, convNamedStart)
+		s.madeDisk(convMadeTwo)
+		c.scene(s)
+		s.w.Run = broken
+		for verb, run := range map[string]func(base.World, []string) base.Result{ConvergeVerb: Converge, ConvergeStateVerb: ConvergeState, ConvergeKindsVerb: ConvergeKinds} {
+			before, beforeErr := len(s.c.Stdout()), len(s.c.Stderr())
+			r := run(s.w, s.args())
+			if said := fmt.Sprint(r) + s.c.Stdout()[before:] + s.c.Stderr()[beforeErr:]; r.Exit != map[string]int{ConvergeVerb: 2, ConvergeStateVerb: 2}[verb] || !strings.Contains(said, says) || verb == ConvergeKindsVerb && strings.Count(r.Values[ConvValueKinds], "\tREFUSED\tSERIES\t") != len(convKinds) {
+				t.Errorf("%s, %s: exit %d: %s", c.name, verb, r.Exit, said)
+			}
+		}
+	}
+	s := convNamedScene(t, convNamedStart)
+	s.madeDisk(convMadeTwo)
+	s.bare(1, convVerdictDivergent, 2)
+	s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+	s.bare(2, convVerdictNotMet, 1)
+	s.w.Run = broken
+	s.want("a hard block that was run past", ConvStateDivergent)
+	if !strings.Contains(s.c.Stderr(), says) || !strings.Contains(s.c.Stderr(), "the series is judged once more") {
+		t.Errorf("the second look was not the one that answered: %s", s.c.Stderr())
+	}
+}
+
+// named puts a printed line into the block of pass n, and unnamed takes it out again.
+func (s *convScene) named(n int, line string) {
+	s.t.Helper()
+	text := convNamedRead(s, s.passAt(n))
+	s.put(s.passAt(n), strings.Replace(text, "artifact: ", line+"\nartifact: ", 1))
+}
+
+func (s *convScene) unnamed(n int, line string) {
+	s.t.Helper()
+	s.put(s.passAt(n), strings.Replace(convNamedRead(s, s.passAt(n)), line+"\n", "", 1))
+}
+
+func convNamedRead(s *convScene, path string) string {
+	s.t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return string(data)
+}
+
+// convNamedBetween is the text between two others, "" when they are not both there.
+func convNamedBetween(text, from, to string) string {
+	_, text, ok := strings.Cut(text, from)
+	if text, _, there := strings.Cut(text, to); ok && there {
+		return text
+	}
+	return ""
+}
+
+// typed runs a printed command line in a directory and gives what it prints.
+func (s *convScene) typed(dir, line string) string {
+	s.t.Helper()
+	out := s.w.Run(base.Cmd{Dir: dir, Argv: []string{"bash", "-c", line}})
+	if out.Err != nil || out.Exit != 0 {
+		s.t.Fatalf("%s: %v %d %s", line, out.Err, out.Exit, out.Stderr)
+	}
+	return strings.TrimRight(string(out.Stdout), "\n")
+}
+
+// marked types the mark that the fix prints for pass n.
+func (s *convScene) marked(fix string, n int) {
+	s.t.Helper()
+	words := base.FieldsAwk(strings.NewReplacer("<step>", "convergence", "<n>", "0").Replace(convNamedBetween(fix, "`"+WaitCommand(WaitMarkVerb)+" ", "`")))
+	if len(words) != 5 || words[0] != s.passAt(n) {
+		s.t.Fatalf("no mark of pass %d in %s", n, fix)
+	}
+	if r := base.Call(s.w, WaitMarkVerb, words...); r.Exit != 0 {
+		s.t.Errorf("the mark: %+v %s %s", r, r.Printed, r.PrintedErr)
+	}
+}
+
+// The fix is followed as it is printed, each of its commands typed: the line of the map record, the sha of the file on disk and the sha
+// that a commit holds. The pass is marked again, and the series goes on to its end.
+func TestConvNamedFixIsFollowed(t *testing.T) {
+	basetest.Beside(t)
+	s := convNamedScene(t, convNamedStart)
+	plan := s.w.Root + "/" + convMadeArt
+	if _, err := shard.PartDir(s.w, plan, "1", "7", false); err != nil {
+		t.Fatal(err)
+	}
+	s.bare(1, convVerdictDivergent, 2)
+	s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo, "artifact_sha_after: PENDING", "artifact_bytes_after: PENDING")
+	fix := s.want("opened by the verb", ConvStateUnfilled).Values[ConvValueFix]
+	// The gate refuses a cut still to come by itself, and that stands first.
+	if a, err := s.gate().convRecordValid(s.recAt(1), 0); err != nil || a.Unnamed || !a.After || !strings.Contains(a.Why, "artifact_sha_after still reads PENDING") {
+		t.Errorf("at the gate: %+v %v", a, err)
+	}
+	line := convNamedBetween(fix, "the line `", "`")
+	if line != "artifact_sha: "+convSha([]byte(convMadeOne)) {
+		t.Fatalf("the line is %q in %s", line, fix)
+	}
+	for _, command := range []string{convShaOnDisk, convShaInCommit} {
+		if !strings.Contains(fix, "`"+command+"`") {
+			t.Errorf("no `%s` in %s", command, fix)
+		}
+		if got := s.typed(s.w.Root, strings.NewReplacer("<file>", convMadeArt, "<commit>", "HEAD").Replace(command)); "artifact_sha: "+got != line {
+			t.Errorf("%s prints %q", command, got)
+		}
+	}
+	s.named(1, line)
+	s.marked(fix, 1)
+	s.want("named, the cut to come", ConvStateResolved)
+	s.madeDisk(convMadeTwo)
+	s.madeRec("CUT_SCOPE", 1, convMadeOne, convMadeTwo)
+	if said := s.asks("named, and cut", ConvStateResolved, ""); strings.Contains(said, convNamedAny) {
+		t.Error(said)
+	}
+	s.madePass(2, convVerdictMet, 0, convMadeTwo, "resolves_divergence: x-resolution-p1.md")
+	if said := s.asks("the next pass", ConvStateConverged, ""); strings.Contains(said, convNamedAny) {
+		t.Error(said)
+	}
+
+	// With no map record, or one that cannot be read, the other two sources are left.
+	s.unnamed(1, line)
+	at := s.dir + "/shards/plan-p1/" + record.PartMapName
+	for _, c := range []struct {
+		name   string
+		broken func()
+	}{{"malformed", func() { s.put(at, "map\tv1\n") }}, {"not there", func() {
+		if err := os.Remove(at); err != nil {
+			t.Fatal(err)
+		}
+	}}} {
+		c.broken()
+		fix := s.want(c.name, ConvStateUnfilled).Values[ConvValueFix]
+		if !strings.Contains(fix, "`artifact_sha: <sha256>`") || !strings.Contains(fix, convShaOnDisk) || !strings.Contains(fix, convShaInCommit) || strings.Contains(fix, "/shards/") {
+			t.Errorf("%s: %s", c.name, fix)
+		}
+	}
+}
+
+// The artifact was written between the opening of the pass and its review, so the map record names other bytes than were reviewed. The
+// value is printed with that condition, the other sources each with its own, and no repair record is named: the map's value, put in all
+// the same, agrees with the map, so arm K2 says nothing of it.
+func TestConvNamedMapCondition(t *testing.T) {
+	basetest.Beside(t)
+	s := convNamedScene(t, convNamedStart)
+	if _, err := shard.PartDir(s.w, s.w.Root+"/"+convMadeArt, "1", "7", false); err != nil {
+		t.Fatal(err)
+	}
+	s.madeDisk(convMadeTwo) // what the pass reviewed
+	s.bare(1, convVerdictDivergent, 2)
+	s.madeRec("CUT_SCOPE", 1, convMadeTwo, convMadeThree, "artifact_sha_after: PENDING", "artifact_bytes_after: PENDING")
+	fix := s.want("as written", ConvStateUnfilled).Values[ConvValueFix]
+	opened, reviewed := "artifact_sha: "+convSha([]byte(convMadeOne)), "artifact_sha: "+convSha([]byte(convMadeTwo))
+	for _, want := range []string{
+		"the line `" + opened + "`, the sha that ", "/shards/plan-p1/" + record.PartMapName + " names, only if nothing wrote the artifact between the opening of that pass and its review; else ",
+		"`" + convShaOnDisk + "` prints, only if nothing has written the file since that pass ran; else ",
+		"`" + convShaInCommit + "` prints for the commit that holds the bytes it reviewed",
+		"A value put in whose condition does not hold is taken out again", "put no value in and ask the operator, who alone may choose RESTART_CYCLE", "the hard block and the count of releases go with them",
+	} {
+		if !strings.Contains(fix, want) {
+			t.Errorf("no %q in %s", want, fix)
+		}
+	}
+	for _, never := range []string{"repair record", "subdirectory", "aside"} {
+		if strings.Contains(fix, never) {
+			t.Errorf("%q is in %s", never, fix)
+		}
+	}
+	for _, c := range []struct{ line, unjudged string }{{opened, ""}, {reviewed, "K2\t" + convWhyBytesMoved}} {
+		s.named(1, c.line)
+		r := convTestOpen(t, s.w, convModeFull, s.args()...)
+		if res := r.convArmK2(); res != nil {
+			t.Fatalf("%+v", res)
+		}
+		got := ""
+		for _, u := range r.unjudged {
+			if strings.HasPrefix(u, "K2") {
+				got = u
+			}
+		}
+		if got != c.unjudged || len(r.findings) != 0 {
+			t.Errorf("%s: arm K2 says %q %+v, want %q", c.line, got, r.findings, c.unjudged)
+		}
+		if c.line == opened {
+			s.want("the map's value, which the pass did not review", ConvStateDivergent)
+		} else {
+			s.want("the value on disk", ConvStateResolved)
+		}
+		s.unnamed(1, c.line)
+		if again := s.want("taken out again", ConvStateUnfilled).Values[ConvValueFix]; again != fix {
+			t.Errorf("taken out again: %s", again)
+		}
+	}
+}
+
+// A pass over the requirements subject, one part: the printed line gives a pair for each stem, stands as it is in the schema's pattern and
+// in every arm, and a value in another form is refused by one of them.
+func TestConvNamedSubject(t *testing.T) {
+	basetest.Beside(t)
+	s := convNamedScene(t, convNamedStart)
+	s.put(s.w.Root+"/.claude/"+"schemas/provenance-block.json", convSceneSchema(t, "provenance-block.json"))
+	spec, prd := "# spec\nthe kernel\n", "# prd\n" // one of the two changed: one part
+	s.put(s.w.Root+"/"+convNamedSpec, spec)
+	manifest := s.dir + "/" + convKManifestName
+	s.put(manifest, string(record.PartSubjectManifestEncode(record.PartSubjectManifest{Sprint: "7", Trunk: "main", Base: s.typed(s.w.Root, "git rev-parse HEAD"),
+		Files: []record.PartSubjectFile{{Stem: "SPEC", Path: convNamedSpec}, {Stem: "prd", Path: convNamedPrd}}})))
+	dir, err := shard.PartDir(s.w, manifest, "1", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Over a subject of several parts arm K3 refuses a pass written by hand, whatever sha it names.
+	if rec, err := record.PartMapRead(s.w, dir); err != nil || rec.Answer != record.PartMapSerial || len(rec.Files) != 2 {
+		t.Fatalf("the subject is not one part: %+v %v", rec, err)
+	}
+	pass := s.dir + "/requirements-adversarial-p1.md"
+	block := func(line string) {
+		lines := []string{"skill: ai-dlc-adversary-review", "tool_use_id: toolu_abcdef01", "mode: subagent", "lead_role: architecture",
+			"verdict: " + convVerdictDivergent, "findings_critical: 2", "findings_major: 0", "findings_minor: 0", "invoked_at: 2026-05-01T01:00:00Z"}
+		if line != "" {
+			lines = append(lines, line)
+		}
+		s.put(pass, string(convCoreBlock(append(lines, "artifact: "+record.OutputName+"/planning-artifacts/s7/"+convKManifestName)...)))
+	}
+	want := "artifact_sha: SPEC@" + convSha([]byte(spec)) + " prd@" + convSha([]byte(prd))
+	s.put(s.dir+"/requirements-resolution-p1.md", convSceneRecord("CUT_SCOPE", 1, "a", "b", "resolves: requirements-adversarial-p1.md", "artifact: "+record.OutputName+"/planning-artifacts/s7/"+convKManifestName,
+		"artifact_sha_before: "+strings.TrimPrefix(want, "artifact_sha: "), "artifact_sha_after: PENDING", "artifact_bytes_after: PENDING"))
+	args := []string{"--series", s.dir + "/requirements-adversarial-", "--transcript-dir", s.talk}
+	block("")
+	r := ConvergeState(s.w, args)
+	line := convNamedBetween(r.Values[ConvValueFix], "the line `", "`")
+	if r.Values[ConvValueState] != ConvStateUnfilled || line != want {
+		t.Fatalf("%+v: the line is %q, want %q", r, line, want)
+	}
+	spec1, prd1 := convSha([]byte(spec)), convSha([]byte(prd))
+	for _, c := range []struct {
+		line           string
+		check          int
+		state, unjudge string
+	}{
+		{line, 0, ConvStateResolved, ""},
+		{strings.ReplaceAll(line, "@", "="), 0, ConvStateResolved, ""},
+		{"artifact_sha: SPEC@" + spec1, 1, ConvStateDivergent, "K3\t" + convWhyBytesMoved},
+		{"artifact_sha: " + spec1, 0, ConvStateDivergent, "K3\t" + convWhyBytesMoved},
+		{"artifact_sha: SPEC@" + spec1 + " prd@" + convSceneSha("d"), 0, ConvStateDivergent, "K3\t" + convWhyBytesMoved},
+		{"artifact_sha: 1-1-export@" + prd1, 1, ConvStateDivergent, "K3\t" + convWhyBytesMoved},
+	} {
+		block(c.line)
+		if p := base.Call(s.w, prov.CheckVerb, pass); p.Exit != c.check {
+			t.Errorf("%s: the block's check is exit %d, want %d: %+v", c.line, p.Exit, c.check, p)
+		}
+		if r := ConvergeState(s.w, args); r.Values[ConvValueState] != c.state {
+			t.Errorf("%s: %+v, want %s", c.line, r, c.state)
+		}
+		g := convTestOpen(t, s.w, convModeFull, args...)
+		if res := g.convArmK3(); res != nil {
+			t.Fatalf("%+v", res)
+		}
+		got := ""
+		for _, u := range g.unjudged {
+			if strings.HasPrefix(u, "K3") {
+				got = u
+			}
+		}
+		if got != c.unjudge || len(g.findings) != 0 {
+			t.Errorf("%s: arm K3 says %q %+v, want %q", c.line, got, g.findings, c.unjudge)
+		}
+	}
+}
+
+// What a map record's files make as an artifact_sha: no stem of a document, and no pair alone.
+func TestConvShaOf(t *testing.T) {
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	doc := record.PartMapRecord{Kind: record.PartMapDocument, Files: []record.PartMapFile{{Path: "/d", SHA256: a}}}
+	stem := record.PartMapRecord{Kind: record.PartMapDocument, Files: []record.PartMapFile{{Stem: "d", Path: "/d", SHA256: a}}}
+	two := record.PartMapRecord{Kind: record.PartMapSubject, Files: []record.PartMapFile{{Stem: "SPEC", SHA256: a}, {Stem: "prd", SHA256: b}}}
+	one := record.PartMapRecord{Kind: record.PartMapSubject, Files: two.Files[:1]}
+	bad := record.PartMapRecord{Kind: record.PartMapSubject, Files: []record.PartMapFile{{Stem: "SPEC", SHA256: a}, {Stem: "prd", SHA256: "b"}}}
+	for _, c := range []struct {
+		name    string
+		rec     record.PartMapRecord
+		subject bool
+		want    string
+	}{
+		{"a document", doc, false, a}, {"a document with a stem", stem, false, a}, {"a subject", two, true, "SPEC@" + a + " prd@" + b},
+		{"a subject of one file", one, true, ""}, {"a subject with no sha", bad, true, ""}, {"a document for a subject", doc, true, ""},
+		{"a subject for a document", two, false, ""}, {"no file", record.PartMapRecord{Kind: record.PartMapDocument}, false, ""},
+	} {
+		if got := convShaOf(c.rec, c.subject); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// A revert is asked about once more in the earlier pass's form. Where that attempt does not stand, for the pass it resolves owes its sha or for
+// the restore was not made, the answer, what is printed and what the run has learned are those of no attempt. The places of files that the
+// attempt looked up stay, and each is what a fresh run finds for the same question.
+func TestConvNamedAttemptLeavesNothing(t *testing.T) {
+	basetest.Beside(t)
+	looked := 0
+	for _, c := range []struct {
+		name    string
+		unnamed bool
+		scene   func() (s *convScene, as string)
+	}{
+		{"the pass owes its sha", true, func() (*convScene, string) {
+			s := convNamedScene(t, convNamedStart)
+			s.madePass(1, convVerdictNotMet, 1, convMadeOne)
+			s.bare(2, convVerdictDivergent, 2)
+			s.madeDisk(convMadeOne)
+			s.madeRec("REVERT_REPAIR", 2, convMadeTwo, convMadeOne)
+			return s, "plan@" + convSha([]byte(convMadeOne))
+		}},
+		{"the restore was not made", false, func() (*convScene, string) {
+			s, rel, at := convFormScene(t)
+			s.approves(2)
+			s.put(at("7-1-a.md"), convFormWas)
+			art, was, one := "artifact: "+rel+"/7-1-a.md", convFormSha("7-1-a", convFormWas), convFormSha("7-1-a", convFormOne)
+			s.pass(1, convVerdictNotMet, 2, 0, "", art, "artifact_sha: "+one)
+			s.pass(2, convVerdictDivergent, 2, 0, "", art, "artifact_sha: "+was)
+			s.rec("REVERT_REPAIR", 2, "a", "b", art, "artifact_sha_before: "+was, "artifact_sha_after: "+convFormSha("", convFormOne))
+			return s, one
+		}},
+	} {
+		s, as := c.scene()
+		r, rec := s.gate(), s.recAt(2)
+		was, err := r.convRecordAsk(rec, 1)
+		if err != nil || was.OK || was.Unnamed != c.unnamed || c.unnamed && !strings.Contains(was.Why, convNamedSays(2)) {
+			t.Fatalf("%s: %+v %v", c.name, was, err)
+		}
+		// Both maps are emptied, so that what stands in them afterwards is the attempt's.
+		r.core.real, r.core.placed = map[string]string{}, map[convFileKey]string{}
+		learned := func() string {
+			core := r.core
+			core.real, core.placed = nil, nil
+			return fmt.Sprintf("%+v", core)
+		}
+		core, out, said := learned(), s.c.Stdout(), s.c.Stderr()
+		a, ok := r.convAskAs(rec, r.core.files[rec], as, 1, was)
+		if ok || fmt.Sprintf("%+v", a) != fmt.Sprintf("%+v", was) {
+			t.Errorf("%s: the attempt answers %v %+v, want %+v", c.name, ok, a, was)
+		}
+		if learned() != core || s.c.Stdout() != out || s.c.Stderr() != said {
+			t.Errorf("%s: the attempt left something behind", c.name)
+		}
+		fresh := convTestOpen(t, s.w, convModeFull, s.args()...)
+		for at, real := range r.core.real {
+			if got := fresh.convMadeReal(at); got != real {
+				t.Errorf("%s: %s is kept as %q, and a fresh run finds %q", c.name, at, real, got)
+			}
+		}
+		for key, at := range r.core.placed {
+			if got, _ := fresh.convFileOf(convPass{File: key.Dir + "/" + convBase(s.passAt(1))}, key.Artifact, key.Stem); got != at {
+				t.Errorf("%s: %+v is kept as %q, and a fresh run finds %q", c.name, key, at, got)
+			}
+		}
+		looked += len(r.core.real) + len(r.core.placed)
+	}
+	if looked == 0 {
+		t.Error("no attempt looked up a place, so nothing was compared")
+	}
 }

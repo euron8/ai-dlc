@@ -34,6 +34,11 @@ type lifeStopSaid struct {
 
 func lifeRun(verb string) string { return "`" + shcmdProgram + " " + verb + "`" }
 
+// lifeOwesWords is operAckOwesWords for a series.
+func lifeOwesWords(series string) string {
+	return operAckFill(operAckOwesWords, "`{CONFIRM}`", lifeRun(steer.VerbRoundConvergeState+" "+operAckSeries(series)), "`{CLEAR}`", lifeRun(steer.VerbSessionClearPause))
+}
+
 func lifeBase(path string) string { return path[strings.LastIndex(path, "/")+1:] }
 
 // lifeStopReason is the reason of a rung that holds.
@@ -85,6 +90,11 @@ func lifeSeriesReason(s lifeStopSaid) string {
 			"record that waits to be filled in, and no resolution record lifts it. The series may stand at a stop that nobody can name until the " +
 			"pass is repaired. The pipeline is not paused for it, and every dispatch is denied until then. Repair the pass named above, confirm " +
 			"that " + lifeRun(steer.VerbRoundConvergeState+of) + " no longer answers " + f.State + " for this series, and continue."
+	}
+	if f.Owes {
+		return "RULE 8 -- A REVIEW PASS DOES NOT NAME THE BYTES IT REVIEWED (" + f.State + " at `" + pass + "`).\n\n" + again + f.Said + "\n\n" +
+			lifeOwesWords(f.Series) +
+			" The pipeline is not paused for this stop, and every dispatch is denied until the pass names them. Then continue."
 	}
 	if f.State == lifeSeriesUnfilled {
 		return "RULE 8 -- A RESOLUTION RECORD IS NOT FILLED IN (" + f.State + " at `" + pass + "`).\n\n" + again + f.Said + "\n\n" + only +

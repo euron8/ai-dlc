@@ -24,6 +24,10 @@ const (
 // first install of it, or of a later one, was to be opened by `part dir`, which writes the record.
 const convKCutoverRelease = "0.1593.0"
 
+// convKNamedRelease is the release from which a pass that a record rests on owes its `artifact_sha`: a pass invoked at or after the first
+// install of it, or of a later one.
+const convKNamedRelease = "0.1605.0"
+
 // convKStampRow is one commit that wrote a version into the installed stamp: its committer time in UTC.
 type convKStampRow struct{ At, Version string }
 

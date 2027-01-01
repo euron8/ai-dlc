@@ -299,7 +299,11 @@ func lifePauseIsStop(log []byte) bool {
 
 // lifeSeriesMark is what is kept about the last stop of a series that was given to the lead.
 func lifeSeriesMark(s lifeSeries) string {
-	return lifeStopField(s.State) + "\t" + lifeStopField(s.Pass)
+	mark := lifeStopField(s.State) + "\t" + lifeStopField(s.Pass)
+	if s.Owes { // with the sha put in the same stop can stand for what comes next, and is given to the lead again
+		mark += "\t" + round.ConvValueOwes
+	}
+	return mark
 }
 
 // lifeSeriesClears says whether the mark goes: only when a state was obtained and it names no stop.

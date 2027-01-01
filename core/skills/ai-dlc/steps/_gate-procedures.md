@@ -655,7 +655,7 @@ tool_use_id: <NOT_ACCESSIBLE as a shard; unsharded, the toolu_... id of the Skil
 mode: subagent                              # never solo.
 lead_role: <the step file that invoked or dispatched the evaluation> # which step owns this pass.
 artifact: <path of the artifact you reviewed> # what this pass reviewed.
-artifact_sha: <sha256 of that file, as you read it> # `shasum -a 256 <artifact> | cut -d' ' -f1`. Makes the pass a notarization of the bytes it reviewed, which is what lets the gate later prove a claimed revert landed on a state some pass actually saw. What a shard notarizes depends on its axis: a per-story shard on the files axis carries its one story's sha; a cross-story shard carries one `<stem><sep><sha>` per story it read; the merged files-axis pass, which the merge writes, carries one `<stem><sep><sha>` per story; a subject-axis shard, cross included, carries one `<stem><sep><sha>` per subject stem; and a sections-axis shard, cross included, carries the whole document's sha. Write `<sep>` as `@`; `=` is accepted too. The `artifact_sha` pattern accepts exactly those two shapes: one sha256, or two or more space-separated `<stem><sep><sha>` entries.
+artifact_sha: <sha256 of that file, as you read it> # `shasum -a 256 <artifact> | cut -d' ' -f1`. Makes the pass a notarization of the bytes it reviewed, which is what lets the gate later prove a claimed revert landed on a state some pass actually saw. Name it in every pass: a resolution record that rests on a pass without it stops the series. What a shard notarizes depends on its axis: a per-story shard on the files axis carries its one story's sha; a cross-story shard carries one `<stem><sep><sha>` per story it read; the merged files-axis pass, which the merge writes, carries one `<stem><sep><sha>` per story; a subject-axis shard, cross included, carries one `<stem><sep><sha>` per subject stem; and a sections-axis shard, cross included, carries the whole document's sha. Write `<sep>` as `@`; `=` is accepted too. The `artifact_sha` pattern accepts exactly those two shapes: one sha256, or two or more space-separated `<stem><sep><sha>` entries.
 findings_critical: <int>                    # the residue the verdict is adjudicated against. Required of EVERY known evaluation, not only verdict-bearing ones — see rules.counts_always.
 findings_critical_prior_scope: <int>        # of the CRITICALs above, those in text the PRIOR pass also reviewed. OPTIONAL BY DESIGN: absent means the validator assumes ALL of them (fail-closed). Requiring it would invert that default and reject the safe omission. This is what separates 'not converging' from 'the document is moving'.
 findings_major: <int>                       # omit it and the stall rung goes silent for the ENTIRE series.
@@ -1088,6 +1088,12 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    reviewed). Make the fix that answer names, in that same record or files; no operator decision is
    owed, and no second record is written. An `UNFILLED` line (exit 1) can also name a pass file instead of a record, whatever the records say; it then names what is wrong in that file and the fix.
 
+   **Where a record rests on a review pass that names no `artifact_sha`, the stop waits on that pass.** Nothing in the record is then to
+   be filled in. `round converge-state` prints the fix on its line for `UNFILLED`; for any other stop that line holds the state and a pass
+   alone, and the fix is in the denial of the dispatch and in the message that holds the end of the turn. Put into the pass the line the
+   fix gives, from the first of its sources whose condition holds, and mark the pass again with the command it prints. No operator
+   decision is owed for that, and no second record is written. Where the condition of none holds, put no value in and ask the operator.
+
    **THE CYCLE GETS ONE SANCTIONED RESOLUTION; A SECOND MUST BE ANCHORED.** Arms C, D and E
    each STOP the cycle and all three take this same exit, so a cycle stopped and released
    repeatedly reads to every one of them as a cycle being legitimately resolved. Arm I counts
@@ -1110,7 +1116,7 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
      `CUT_SCOPE` shown by its byte counts also has fewer bytes on disk than the pass reviewed.
    - For an earlier pass, of any kind, `artifact_sha_after` is the `artifact_sha` of the pass right after it, in either form, whether that
      pass declares the record or not. For a kind other than `REVERT_REPAIR` that pass also reviewed other bytes than the
-     resolved one, and for a `CUT_SCOPE` shown by its byte counts fewer. A next pass that names no sha is not compared.
+     resolved one, and for a `CUT_SCOPE` shown by its byte counts fewer. A next pass that names no sha stops the series until it names it; one that was invoked before this was asked for is not compared.
    - A file that cannot be found or read counts as not made. A listed story is looked for in the sprint's
      stories directory; any other artifact by the `artifact:` of the pass, then by the record's own.
      Correct `artifact:` in the record when the stop says so. A file of the requirements subject that the subject

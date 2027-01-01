@@ -26,12 +26,56 @@ type convRecordAnswer struct {
 	Named     bool // its `resolves:` names the pass it was asked about
 	Why       string
 	After     bool   // its after-state is the only thing wrong
-	Short     string // with After: the part of Why a finding about it holds
+	Short     string // with After or Unnamed: the part of Why a finding about it holds
 	Timed     bool   // it was judged on its timed decision
 	Unbounded bool   // its citation was verified with no time of its own
 	Kind      string
-	Odd       bool // refused here for what a looser reading takes: it lifts nothing and counts as a release
-	Unread    bool // refused because an operator history that would tell whose words it quotes cannot be read
+	Odd       bool          // refused here for what a looser reading takes: it lifts nothing and counts as a release
+	Unread    bool          // refused because an operator history that would tell whose words it quotes cannot be read
+	Unnamed   bool          // refused, or with After, because a pass it rests on owes an artifact_sha and names none
+	Shaless   bool          // refused for a quoted span that cannot be looked for, the pass naming no artifact_sha, and maybe for more
+	Undated   []convShaOwed // the passes it rests on that name no artifact_sha, and of which it cannot be told whether they owe one
+}
+
+// convShaOwed is what a pass without an artifact_sha owes. Word is "" when it owes one, and then Why and Fix say so; else it is why none is
+// held against it, a reason word of convKDateAt, and Why is the sentence, "" for a pass that owes none.
+type convShaOwed struct{ Word, Why, Fix string }
+
+// convShaAsk says whether the pass at idx, which names no artifact_sha, owes one. A history that cannot be read is an error, and on the
+// second look (convBlind) the pass owes none. It prints nothing and writes nothing to r.core: a record can be asked about for an attempt.
+func (r *convRun) convShaAsk(idx int) (convShaOwed, error) {
+	p := r.passes[idx]
+	stamp, word, why := r.convKDateAt(convKNamedRelease, p)
+	switch word {
+	case "":
+		value, at := r.convShaOpened(p)
+		return convShaOwed{Why: convUnnamed(p, stamp), Fix: convUnnamedFix(p.File, value, at)}, nil
+	case convKStampUnread:
+		if !convBlind(r.w) {
+			return convShaOwed{}, fmt.Errorf("%s names no artifact_sha, and whether it owes one cannot be told: the install history of the project above it cannot be read", base.ShownName(p.File))
+		}
+	case convWhyLegacy:
+	default:
+		why = convBase(p.File) + " names no artifact_sha, and whether it owes one cannot be told: " + why
+	}
+	return convShaOwed{Word: word, Why: why}, nil
+}
+
+// convShaOpened is the artifact_sha a pass would name for the bytes it was opened over, and the map record that gives them; both "" when
+// no record of it can be read, and for a pass that names more than one file, for a record is of one.
+func (r *convRun) convShaOpened(p convPass) (value, at string) {
+	words := convKArtifactWords(p.Data)
+	if len(words) == 0 || len(convKOtherArtifacts(words)) > 0 {
+		return "", ""
+	}
+	o := convKOpeningRead(r.w, p.File, words[0])
+	if o.Found != convKSound {
+		return "", ""
+	}
+	if value = convShaOf(o.Record, convBase(words[0]) == convKManifestName); value == "" {
+		return "", ""
+	}
+	return value, o.At
 }
 
 // convFile reads a file that may not be there. One that may be there and cannot be read is an error.
@@ -123,7 +167,7 @@ func (r *convRun) convRecordValid(rec string, idx int) (convRecordAnswer, error)
 		r.core.records[key] = a
 		if a.After && idx < r.convLast() {
 			if r.core.AfterWalked == "" {
-				r.core.AfterWalked = a.Why
+				r.core.AfterWalked, r.core.OwesWalked = a.Why, a.Unnamed
 			}
 			r.core.after = append(r.core.after, convAfterMiss{Short: a.Short, Why: a.Why, Record: rec})
 		}
@@ -134,7 +178,36 @@ func (r *convRun) convRecordValid(rec string, idx int) (convRecordAnswer, error)
 	return a, nil
 }
 
+// convRecordAsk is convRecordText, and then, for a record in which nothing else is refused, whether the pass it resolves names the sha that
+// its before value is held against. It counts as a release where it did without that question, and nowhere else.
 func (r *convRun) convRecordAsk(rec string, idx int) (convRecordAnswer, error) {
+	a, err := r.convRecordText(rec, idx, false)
+	if err != nil || r.passes[idx].Sha != "" || !a.OK && (!a.Shaless || a.After) {
+		return a, err
+	}
+	owed, err := r.convShaAsk(idx)
+	if err != nil {
+		return a, err
+	}
+	if owed.Word != "" {
+		a.Undated = append(a.Undated, owed)
+		return a, nil
+	}
+	counted := a.OK || a.Odd
+	if !a.OK { // what else the text has to say behind the cut that cannot be shown
+		b, err := r.convRecordText(rec, idx, true)
+		if err != nil || !b.OK {
+			b.Odd, b.After = counted, counted && b.After
+			return b, err
+		}
+	}
+	a.OK, a.Odd, a.Unnamed = false, counted, true
+	a.Short, a.Why = owed.Why, rec+": "+owed.Why+". Fix: "+owed.Fix+"."
+	return a, nil
+}
+
+// convRecordText judges a record by its text. past leaves out whether a quoted span shows its cut.
+func (r *convRun) convRecordText(rec string, idx int, past bool) (convRecordAnswer, error) {
 	div := r.passes[idx]
 	refuse := func(a convRecordAnswer, why string) (convRecordAnswer, error) {
 		a.OK, a.Why = false, rec+": "+why
@@ -162,13 +235,22 @@ func (r *convRun) convRecordAsk(rec string, idx int) (convRecordAnswer, error) {
 	settle := func(loose string) (convRecordAnswer, error) {
 		a.Odd = loose != ""
 		in := convAfterIn{Full: r.full(), F: f, Resolved: convBase(div.File), Last: idx == r.convLast()}
-		if !in.Last {
-			if next := r.passes[idx+1]; next.Sha != "" && convBase(next.Resolves) == convBase(rec) {
-				in.Next, in.NextDir, in.NextSha = convBase(next.File), convDir(next.File), next.Sha
+		var next convShaOwed // with Fix: the pass that declares the record does not say what it read
+		if !in.Last && convBase(r.passes[idx+1].Resolves) == convBase(rec) {
+			if p := r.passes[idx+1]; p.Sha != "" {
+				in.Next, in.NextDir, in.NextSha = convBase(p.File), convDir(p.File), p.Sha
 				in.Read = r.convMadeReads(f, idx)
+			} else if next, err = r.convShaAsk(idx + 1); err != nil {
+				return a, err
+			} else if next.Word != "" {
+				a.Undated = append(a.Undated, next)
 			}
 		}
-		if bad, fix := convAfterJudge(in); bad != "" {
+		bad, fix := convAfterJudge(in)
+		if bad == "" && loose == "" && next.Fix != "" {
+			bad, fix, a.Unnamed = next.Why, next.Fix, true
+		}
+		if bad != "" {
 			a.After, a.Short = true, convBase(rec)+": "+bad+"."
 			why := bad + ". Fix: " + fix + "."
 			if loose != "" {
@@ -193,11 +275,12 @@ func (r *convRun) convRecordAsk(rec string, idx int) (convRecordAnswer, error) {
 		loose = append(loose, convKindRefused(f.Kind))
 	}
 	cut := ""
-	if convSpanOwed(f) {
+	if convSpanOwed(f) && !past {
 		var taken bool
 		if cut, taken, err = r.convCutShown(file.Data, f, div); err != nil {
 			return a, err
 		}
+		a.Shaless = cut != "" && div.Sha == "" && len(convCutSpans(convDeltaText(file.Data))) > 0
 		if taken || cut != "" && convCutUncounted(f) {
 			loose, cut = append(loose, convCutRefused(f, cut)), ""
 		}

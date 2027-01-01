@@ -163,6 +163,20 @@ func (r *convRun) convKStamp(release string) (stamp, state string) {
 // convKDate dates the series' first pass against a release: "" when the release binds the series, else the
 // reason word and the sentence that says why it does not.
 func (r *convRun) convKDate(release string) (stamp, word, why string) {
+	first := r.passes[0]
+	stamp, word, why = r.convKDateAt(release, first)
+	switch word {
+	case convWhyUndated:
+		why = "the first pass " + why
+	case convWhyLegacy:
+		why = "the series opened (" + convBase(first.File) + ", " + first.At + ") before " + release + " was installed (" + stamp + ")"
+	}
+	return stamp, word, why
+}
+
+// convKDateAt dates one pass against a release, by that pass's own time: word is "" when the release binds it. why is "" for a pass
+// invoked before the release was installed, and for a history that could not be read.
+func (r *convRun) convKDateAt(release string, p convPass) (stamp, word, why string) {
 	stamp, word = r.convKStamp(release)
 	if word == convKStampUnread {
 		return "", word, "" // convKStamp has set the gate's answer
@@ -174,12 +188,8 @@ func (r *convRun) convKDate(release string) (stamp, word, why string) {
 		}
 		return "", word, why
 	}
-	first := r.passes[0]
-	switch word = convKOpened(first.At, stamp); word {
-	case convWhyUndated:
-		why = "the first pass " + convBase(first.File) + " has no ISO 8601 UTC invoked_at ('" + first.At + "') to date against " + stamp
-	case convWhyLegacy:
-		why = "the series opened (" + convBase(first.File) + ", " + first.At + ") before " + release + " was installed (" + stamp + ")"
+	if word = convKOpened(p.At, stamp); word == convWhyUndated {
+		why = convBase(p.File) + " has no ISO 8601 UTC invoked_at ('" + p.At + "') to date against " + stamp
 	}
 	return stamp, word, why
 }

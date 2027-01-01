@@ -794,6 +794,26 @@ func TestLifeContinueUnfilled(t *testing.T) {
 			t.Errorf("%q: the row:\n%s", outcome, r.log())
 		}
 	}
+	// A pass that owes its artifact_sha is told as that, in the row too.
+	r := newLifeRig(t)
+	lifeSeriesIs(t, lifeSeries{Exit: 1, State: lifeSeriesUnfilled, Owes: true, Pass: "/x/a-p4.md", Series: "/x/a", Said: "words"})
+	r.want("owes", r.stop(), true, "ADVERSARIAL_STOP", "REVIEW PASS DOES NOT NAME THE BYTES IT REVIEWED")
+	if log := r.log(); !strings.Contains(log, "a pass that a resolution record rests on names no artifact_sha; no pause raised (Rule 8). "+strings.TrimSuffix(lifeOwesWords("/x/a"), ".")) || strings.Contains(log, "after-state is not filled") {
+		t.Errorf("owes: the row:\n%s", log)
+	}
+	// At another stop too no pause is raised, which would hold the edit; and with the sha put in the same stop is given once more, as what it is.
+	for _, state := range []string{round.ConvStateCeiling, round.ConvStateDivergent} {
+		r := newLifeRig(t)
+		stop := lifeSeries{Exit: 1, State: state, Owes: true, Pass: "/x/a-p4.md", Series: "/x/a", Said: "words"}
+		lifeSeriesIs(t, stop)
+		r.want("owes, "+state, r.stop(), true, "ADVERSARIAL_STOP", "REVIEW PASS DOES NOT NAME THE BYTES IT REVIEWED ("+state)
+		if log := r.log(); !strings.Contains(log, "no pause raised (Rule 8)") || strings.Contains(log, "pipeline paused (Rule 8)") {
+			t.Errorf("owes, %s: the row:\n%s", state, log)
+		}
+		stop.Owes = false
+		lifeSeriesIs(t, stop)
+		r.want("the sha put in, still "+state, r.stop(), true, "ADVERSARIAL_STOP", "HAS STOPPED")
+	}
 }
 
 func TestLifeContinueDue(t *testing.T) {

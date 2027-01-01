@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
 
 // Whether the change a release record claims was made. It is asked of the newest release over the ceiling, and of a CUT_SCOPE or
@@ -203,11 +204,10 @@ type convMadeNext struct {
 	Back   string // the artifact sha of a pass before the resolved one that reviewed the same, as that pass writes it; else ""
 }
 
-// convMadeEarlier says why the pass after an earlier one did not read what the record for that one says the artifact became. A next
-// pass with no sha is not compared.
+// convMadeEarlier says why the pass after an earlier one did not read what the record for that one says the artifact became. The
+// next pass names its sha.
 func convMadeEarlier(f convRecordFacts, pass, next convPass, read convMadeNext) string {
 	switch {
-	case next.Sha == "":
 	case !read.After:
 		return fmt.Sprintf("artifact_sha_after is %s, and %s reviewed %s", convOr(f.ShaAfter, "<none>"), convBase(next.File), next.Sha)
 	case read.Before && (f.Kind != "REVERT_REPAIR" || f.ShaAfter != next.Sha):
@@ -250,6 +250,57 @@ const convMadeTwoFiles = "remove no file, and " + convMadeOther
 func convMadeNoBefore(pass string) (why, fix string) {
 	return pass + " names no artifact_sha and the record no artifact_sha_before, so nothing says which bytes the revert starts from",
 		"write artifact_sha_before, the sha256 of what " + pass + " reviewed: while the restore has not run, take it from the artifact on disk (`shasum -a 256 <file>`); once it has, from the commit that held those bytes (`git show <commit>:<file> | shasum -a 256`). Where neither holds them, " + convMadeOther
+}
+
+// convUnnamed says of a pass that a record rests on that it owes an artifact_sha and names none.
+func convUnnamed(p convPass, stamp string) string {
+	return fmt.Sprintf("%s names no `artifact_sha`, and it was invoked (%s) once %s was installed (%s), so the record cannot be compared with the bytes that pass reviewed",
+		convBase(p.File), p.At, convKNamedRelease, stamp)
+}
+
+// convShaOf is the artifact_sha that a map record's files make, in the form the pass takes: one bare sha256 for a document, and a pair for
+// each stem of the subject. "" for a record of the other kind, and for one that gives no such value.
+func convShaOf(rec record.PartMapRecord, subject bool) string {
+	if !subject {
+		if rec.Kind != record.PartMapDocument || len(rec.Files) != 1 {
+			return ""
+		}
+		return convKOneSHA(rec.Files[0].SHA256)
+	}
+	if rec.Kind != record.PartMapSubject || len(rec.Files) < 2 {
+		return ""
+	}
+	var pairs []string
+	for _, f := range rec.Files {
+		sha := convKOneSHA(f.SHA256)
+		if sha == "" || f.Stem == "" {
+			return ""
+		}
+		pairs = append(pairs, f.Stem+"@"+sha)
+	}
+	return strings.Join(pairs, " ")
+}
+
+// The commands that print the sha256 of a reviewed file: as it is on disk, and as a commit holds it.
+const (
+	convShaOnDisk   = "shasum -a 256 <file> | cut -d' ' -f1"
+	convShaInCommit = "git show <commit>:<file> | shasum -a 256 | cut -d' ' -f1"
+)
+
+// convUnnamedFix is how a pass comes to name the bytes it reviewed. value is what the map record at says they were when the pass was
+// opened, "" for none. Each source stands under its own condition, and where none holds no value is put in.
+func convUnnamedFix(pass, value, at string) string {
+	shown := base.ShownName(pass)
+	sources := "put into the block of " + shown + " the line `artifact_sha: <sha256>`: the value "
+	if value != "" {
+		sources = "put into the block of " + shown + " the line `artifact_sha: " + value + "`, the sha that " + base.ShownName(at) +
+			" names, only if nothing wrote the artifact between the opening of that pass and its review; else the value "
+	}
+	return sources + "that `" + convShaOnDisk + "` prints, only if nothing has written the file since that pass ran; else the one that `" + convShaInCommit +
+		"` prints for the commit that holds the bytes it reviewed (a pass over two or more files takes `<stem>@<sha256>` for each, with a space between). Then run `" +
+		WaitCommand(WaitMarkVerb, base.ShellWord(pass), "<step>", "adversary", "none", WaitFindingsField+"<n>") + "` again, for the edit breaks the seal of its closing line. " +
+		"A value put in whose condition does not hold is taken out again. Where none of the three holds, put no value in and ask the operator, who alone may choose RESTART_CYCLE: " +
+		"the passes of the series go to an archive, the hard block and the count of releases go with them, and no command checks that record afterwards"
 }
 
 // convMadeSame answers a revert for the pass at idx that goes back to the very bytes that pass reviewed, which the two lists, before and

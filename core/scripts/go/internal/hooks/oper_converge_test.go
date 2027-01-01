@@ -79,11 +79,15 @@ func (r *operAckRig) pass(n int, verdict string, crit, major string) string {
 // time of that commit.
 func operRulebook(w base.World, at string) error {
 	rel := strings.Join([]string{".claude", "skills", "ai-dlc", "steps", "_gate-procedures.md"}, "/")
-	if err := madeFile(filepath.Join(w.Root, rel), "rule: "+round.ConvEraToken+" caps.\n"); err != nil {
+	return operCommitted(w, rel, "rule: "+round.ConvEraToken+" caps.\n", "2026-05-01T"+at+"Z", "the rule")
+}
+
+// operCommitted writes a file and commits it at a time.
+func operCommitted(w base.World, rel, text, at, message string) error {
+	if err := madeFile(filepath.Join(w.Root, rel), text); err != nil {
 		return err
 	}
-	at = "2026-05-01T" + at + "Z"
-	for _, args := range [][]string{{"add", "-f", rel}, {"-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-q", "-m", "the rule"}} {
+	for _, args := range [][]string{{"add", "-f", rel}, {"-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-q", "-m", message}} {
 		out := w.Run(base.Cmd{Dir: w.Root, Argv: append([]string{"git"}, args...), Env: []string{"GIT_AUTHOR_DATE=" + at, "GIT_COMMITTER_DATE=" + at,
 			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t"}})
 		if out.Err != nil || out.Exit != 0 {

@@ -7,6 +7,10 @@ import (
 	"ai-dlc/internal/base"
 )
 
+// ConvValueOwes is the name of a value beside a stop: the field that a pass owes, where that is what the stop waits on first. ConvValueFix is then
+// the fix for it, put into that pass and not into the record, whatever the state.
+const ConvValueOwes = "owes"
+
 // convStateAnswer is the state verb's answer once the series is judged: one line, `<STATE>` and the last pass
 // between a tab, and with UNFILLED the instruction that lifts it as a third field.
 func (r *convRun) convStateAnswer() base.Result {
@@ -34,7 +38,37 @@ func (r *convRun) convStateAnswer() base.Result {
 		r.set(ConvValueWay, way)
 		r.set(ConvValueRecord, rec)
 	}
+	if why := r.convOwes(state); why != "" {
+		r.set(ConvValueOwes, "artifact_sha")
+		r.set(ConvValueFix, convOneLine(why))
+	}
 	return r.convStateSay(state, convOr(c.AfterWalked, c.AfterTerminal), exit)
+}
+
+// convOwes is why the stop a state names waits on a pass that owes its artifact_sha, with its fix; "" where something else is to be done first.
+func (r *convRun) convOwes(state string) string {
+	c, last := &r.core, r.convLast()
+	at := convStatePast(state, c.EarlierStop, c.EarlierReopen, c.EarlierCap, c.ReleaseTop, last)
+	switch {
+	case !ConvStateIsStop(state):
+		return ""
+	case state == ConvStateCeiling:
+		return c.OwesCeiling
+	case at >= 0: // the record is there and is not declared
+		if way, rec := r.convPastWay(at); way == ConvWayMend {
+			if a, err := r.convRecordValid(rec, at); err == nil && a.Unnamed {
+				return a.Why
+			}
+		}
+		return ""
+	case state == ConvStateUnfilled && c.AfterWalked != "":
+		if c.OwesWalked {
+			return c.AfterWalked
+		}
+	case c.OwesTerminal && !c.Resolved:
+		return c.AfterTerminal
+	}
+	return ""
 }
 
 // convHeldAnswer is the state verb's answer when a pass is refused that a looser reading could still count, so that

@@ -21,6 +21,7 @@ type lifeSeries struct {
 	Outcome string // why there is no state, or why the state is not the record's own
 	Series  string // the series that was judged; "" when none is live
 	Said    string // what the lead is told of the state, or why there is none
+	Owes    bool   // the stop waits on a pass that owes its artifact_sha, which the lead puts in
 	Again   string // the command that judges the series again, when the state was found with something unread; else ""
 	Cut     string // with Again: that a command was cut off or the time ran out; "" when neither was seen
 }
@@ -50,9 +51,9 @@ func lifeSeriesLive(w base.World, ask operConvergeAsk) (s lifeSeries) {
 	}
 	seen := operConvergeOf(series, res)
 	s = lifeSeries{Exit: seen.Exit, State: seen.State, GoOn: operConvergeGoes[seen.State], Pass: pass, Past: past,
-		Outcome: seen.Outcome, Series: series, Said: seen.Why}
+		Outcome: seen.Outcome, Series: series, Said: seen.Why, Owes: seen.Owes}
 	switch what := operConvergeStops[s.State]; {
-	case s.State == lifeSeriesUnfilled:
+	case s.State == lifeSeriesUnfilled || s.Owes:
 		if s.Said = seen.Fix; s.Said == "" {
 			s.Said = "The rule named no fix. Run `" + operAckConfirm(seen.Series) + "` and read the one it prints."
 		}

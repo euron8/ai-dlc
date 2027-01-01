@@ -48,7 +48,7 @@ const (
 	ConvValueAfter        = "after"        // with ConvValueEarlier: the pass right after that one, which declares its record
 	ConvValueWay          = "way"          // with ConvValueEarlier: one of the ConvWay words
 	ConvValueRecord       = "record"       // with ConvValueEarlier: the record that way, or the ceiling, is about
-	ConvValueFix          = "fix"          // with UNFILLED: the one instruction that lifts it
+	ConvValueFix          = "fix"          // with UNFILLED, and with any other stop beside ConvValueOwes: the instruction that is to be followed first
 	ConvValueOutcome      = "outcome"      // why there is no state
 	ConvValueUnjudged     = "unjudged"     // lines `<arm>\t<reason word>`: arms that could not judge
 	ConvValueKinds        = "kinds"        // lines `<KIND>\tRUNNABLE` or `<KIND>\tREFUSED\t<arm>\t<reason>`

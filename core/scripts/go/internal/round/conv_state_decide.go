@@ -4,10 +4,10 @@ import "ai-dlc/internal/base"
 
 // convStateFlags is everything the state of a series is decided from.
 type convStateFlags struct {
-	AfterWalked   bool // a record a pass followed has a wrong after-state
+	AfterWalked   bool // a record a pass followed has a wrong after-state, or rests on a pass that owes its artifact_sha
 	Reopened      bool // a pass ran on other bytes after the series closed, unresolved
 	Ceiling       bool // released too often, the latest by a kind no bytes can check or by a change that is not there
-	AfterTerminal bool // a record for the last pass has a wrong after-state and nothing else wrong
+	AfterTerminal bool // a record for the last pass has a wrong after-state and nothing else wrong, or that pass owes its artifact_sha
 	Resolved      bool // a valid record resolves the last pass
 	EarlierStop   bool // a pass ran after a hard block or a rise in prior scope, unresolved
 	CapUnresolved bool // a pass ran after a capped one, unresolved
