@@ -293,6 +293,8 @@ dispatched, has no round epoch and passes `--dispatch` alone, which sets
 the join to the dispatch; an epoch minted after the spawn is the stamp
 `scripts/ai-dlc/go/ai-dlc round wait` refuses, in a line holding
 `is <n> s after the earliest dispatch it joins`.
+A serial reviewer or QA sent back by message is the exception: its re-join, one resumed after a compaction too, passes the
+second read just before the message, from its Open Items line, as `--since` without `--dispatch`, as an `--own-job` wait does (`steps/implementation.md`, "The re-join of a serial seat sent back by message").
 A join resumed after a compaction passes its row's `dispatched-at` with
 `--dispatch` (`steps/_gate-procedures.md`, "Bounded-join beat"), and a
 teammate a prior session dispatched has no dispatch record this session

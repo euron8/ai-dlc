@@ -208,10 +208,18 @@ func TestWaitBeatWave(t *testing.T) {
 	if !strings.Contains(string(r.PrintedErr), WaitSinceFlag+" without "+WaitDispatchFlag) {
 		t.Errorf("no warning: %s", r.PrintedErr)
 	}
+	for _, s := range []string{"nothing checks the instant against the dispatch", "For a new dispatch, pass " + WaitDispatchFlag + " ", "For a seat sent back by message, " + WaitSinceFlag + " stands: its id is the first dispatch's."} {
+		if !strings.Contains(string(r.PrintedErr), s) {
+			t.Errorf("the warning does not say %q: %s", s, r.PrintedErr)
+		}
+	}
 	b.during = nil
 	for n := 2; n <= 6; n++ {
-		r = b.run("never.md")
+		r = b.run("never.md", WaitSinceFlag, since)
 		b.want("beat "+strconv.Itoa(n), r, 0, 59, "waiting=never.md")
+		if strings.Contains(string(r.PrintedErr), "nothing checks the instant") {
+			t.Errorf("beat %d warns again: %s", n, r.PrintedErr)
+		}
 		b.says("beat", r, "WAITING   never.md -- beat "+strconv.Itoa(n)+"/6, ")
 	}
 	r = b.run("never.md")
@@ -238,13 +246,23 @@ func TestWaitBeatAllDelivered(t *testing.T) {
 func TestWaitBeatOldAndEmptyFiles(t *testing.T) {
 	basetest.Beside(t)
 	b := waitBeatNew(t)
+	written := b.now() - 120
 	b.put("old.md", "x", 120)
 	b.put("empty.md", "", 0)
 	r := b.run("old.md", "empty.md")
 	b.want("old and empty", r, 0, 59, "waiting=old.md\nempty.md")
-	b.says("old and empty", r, "NOTE      old.md already had content when this join armed (2m old).")
+	b.says("old and empty", r, "NOTE      old.md already had content when this join armed (2m old).",
+		"    "+WaitCommand(WaitVerb, WaitDispatchFlag)+" ",
+		"    "+WaitCommand(WaitVerb, WaitSinceFlag, "<seconds or 2006-01-02T15:04:05Z>", "<path>", "...")+
+			"\n  For a seat sent back by message, never pass its first dispatch's id: give --since the time read just before the\n"+
+			"  message. Where this join was given that --since, the file is the one it was sent back with: go on waiting.\n")
 	b.not("old and empty", r, "NOTE      empty.md")
 	b.not("the second beat", b.run("old.md"), "NOTE      old.md")
+	// what the note says to do: the instant of a message sent before the file was written takes it, a later one does not
+	r = b.run("old.md", WaitResetFlag, WaitSinceFlag, strconv.FormatInt(written+1, 10))
+	b.want("an instant after the file", r, 0, 59, "waiting=old.md")
+	b.says("an instant after the file", r, "NOTE      old.md already had content")
+	b.want("an instant before the file", b.run("old.md", WaitSinceFlag, strconv.FormatInt(written, 10)), 0, 0, "delivered=old.md")
 }
 
 // Nothing is armed, and nothing sleeps, when the call is refused.

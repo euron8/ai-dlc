@@ -19,6 +19,23 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1594.0] - 2027-01-01
+
+### `round mark` runs the serial check on a serial review or validation file (BL-1624)
+
+- `round mark` on `docs/reviews/s<N>/<story-index>-code-review[-p<M>].md` or `-qa-validation[-p<M>].md` now runs `round merge check-serial` on the bytes it is about to write. Where the check refuses the file, the mark exits 1, prints the check's lines and writes nothing; where the check cannot run, it exits 2. Before, it sealed such a file unchecked, and the lead's join handed it over as `DELIVERED`. Any other file is marked as before, and so is a file closed with `--repair`, but for one named in a way that hides a serial file (below).
+- `round mark` takes the check's words before the file: `[--story <f>] [--range <base> <sha> | --lead-range <base> <sha>]`. It refuses them, exit 2, for any file that is not a serial validation, with `--repair`, and after the file, where it used to seal them into the marker line. Its usage line names them.
+- A validation that is refused and was marked without those words gets one more line: the whole `round mark` command with the places for the story file, the base and the go-signal sha. A PASS that claims no canonical run was owed, or that reports a run recorded at an earlier sha, passes the check only with them.
+- A serial file reached through a link that hides what it is, or with its own name or `docs/reviews/s<N>` in another letter case, is refused, exit 2, also with `--repair`, and the line names the path to use. Another letter case of a directory above `docs/reviews/s<N>` is no reason to refuse. The same line answers for a file under a state directory, a remediator's part, a sprint's shard and a review shard, and it now says that the file "is stored as, or leads through a link to," the path it names; when those files are refused is unchanged.
+- A `LEGACY` line of the check, which names a rule the file was not held to, is passed on by the mark.
+- `qa.md` says to put the words of the `check-serial` call into the copied `round mark` line, between `round mark` and the file. It also says how a validation that claims a waiver is checked and marked, with `--lead-range`, and that the seat sends the lead the refusal that names `round merge record-dispatch` and never runs that command itself.
+
+### The join of a serial seat that was sent back by message (BL-1624)
+
+- `implementation.md` gives the lead the command: read the clock just before the message, then `round wait --complete --reset --since <that second> <file>` without `--dispatch`, with `--reset` on the first beat only. The second is written into the snapshot's Open Items before the message goes, as `serial re-join <file> since <second>`, and a refresh of Open Items keeps that line until the file is joined, so a lead that was compacted still finds it. A lead without the line sends the seat back once more, with a new reading. The plain form is for a seat that does not mark. Under the first dispatch's id the join took the file that was sent back as the delivery. `_gate-procedures.md` and `rule-28.md` name this join as the exception to passing `--dispatch`.
+- `implementation.md` says what the lead does when a QA sends it the refusal that names `round merge record-dispatch`.
+- Three lines that `round wait` prints now say what such a join takes; the first is printed by `round wait-status` too. They are the refusal of a `--since` later than the dispatch, the warning for a `--since` without `--dispatch`, and the note on a file that is older than the join. When each is printed, and every exit code, is unchanged.
+
 ## [0.1593.0] - 2026-12-31
 
 ### A review pass opened without its map record now fails Check 24, and the finding prints the command that clears it (BL-1623)

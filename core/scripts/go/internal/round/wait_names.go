@@ -105,7 +105,7 @@ func init() {
 	})
 	base.Register(base.Verb{
 		Name: WaitMarkVerb,
-		Usage: "<file> <step> <seat> <shard>... " + WaitFindingsField + "<n> | " + WaitMarkRepairFlag +
+		Usage: "[--story <f>] [--range <base> <sha> | --lead-range <base> <sha>] <file> <step> <seat> <shard>... " + WaitFindingsField + "<n> | " + WaitMarkRepairFlag +
 			" <record> <pass>",
 		Run: waitMarkRun,
 	})
