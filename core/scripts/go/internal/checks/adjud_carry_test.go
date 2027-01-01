@@ -12,6 +12,7 @@ import (
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/seal"
 )
 
 func (a adjudTree) armed(nonce string, edit ...string) {
@@ -399,6 +400,10 @@ func TestAdjudMatch(t *testing.T) {
 		{"*.md", "a.md", true}, {"*.md", ".a.md", false}, {".*", ".a", true}, {"a?c", "abc", true}, {"a?c", "ac", false}, {"[ab]", "b", true},
 		{"[!ab]", "b", false}, {"[!ab]", "c", true}, {"[a-c]x", "bx", true}, {"[a-c]x", "dx", false}, {"[a", "[a", true}, {"[]a]", "]", true},
 		{"a*b*c", "aXbYc", true}, {"a*b*c", "aXbY", false}, {"é?", "éa", true}, {"", "", true},
+		// The matcher is untouched by the exclusion side's refusal of a byte that is no character: ? and a
+		// negated class still take each byte that is no character as one character — a truncated multi-byte
+		// sequence is as many as it has bytes (\xe2\x82 is two) — and a multi-byte character is never split.
+		{"a?b", "a\xffb", true}, {"[!a]", "\xff", true}, {"a?", "a\xc3", true}, {"?", "é", true}, {"a\uFFFDb", "a\xffX", false},
 	} {
 		if got := adjudMatch(k.pattern, k.name); got != k.want {
 			t.Errorf("%q with %q: %v", k.pattern, k.name, got)
@@ -411,6 +416,14 @@ func TestAdjudMatch(t *testing.T) {
 		{"d/**", "d/a/b", true}, {"d/**", "d", false}, {"d/**", "dd/a", false}, {"./**", "a", true}, {"d/*.md", "d/a.md", true},
 		{"d/*.md", "d/e/a.md", false}, {"d/a.md/", "d/a.md", false}, {"d/s{sprint}", "d/s4", true},
 		{"d/a.md/.", "d/a.md", true}, {"d/a.md/./.", "d/a.md", true}, {"d/*.md/.", "d/a.md", true}, {"d/a.md/./", "d/a.md", false}, {"d/a.md/.", "d/b.md", false}, {"d/./a.md", "d/a.md", true}, {"d/a.", "d/a.", true},
+		// The exclusion side refuses a byte that is no character to every specific pattern element: a member
+		// spelled with U+FFFD does not match a name that holds the raw byte in its place, and a class holding
+		// U+FFFD does not match a single stray byte. A real U+FFFD still matches both, and the class still
+		// matches its plain member. The exclusion never matches more than the matcher did: a negated class
+		// takes a stray byte only where the matcher took it, so a negated class holding U+FFFD does not hold
+		// the stray byte, while [!a] still does.
+		{"d/a\uFFFDb", "d/a\xffb", false}, {"d/a\uFFFDb", "d/a\uFFFDb", true}, {"d/[\uFFFDb]", "d/\xff", false}, {"d/[\uFFFDb]", "d/\ufffd", true}, {"d/[\uFFFDb]", "d/b", true},
+		{"d/[!\uFFFDb]", "d/\xff", false}, {"d/a[!\uFFFD-\uFFFF]b", "d/a\xffb", false}, {"d/[!a]", "d/\xff", true}, {"d/a?b", "d/a\xffb", true},
 	} {
 		tm, err := adjudFill(k.template, "4")
 		if got := err == nil && adjudExcludes(tm, strings.Split(k.path, "/")); got != k.want {
@@ -430,11 +443,211 @@ func TestAdjudWords(t *testing.T) {
 		`echo "open d.md`: "d.md", `n=$(cat e.md)`: "e.md",
 		"cat a # it's\u00a0b.md": "b.md", "cat a # it's\u2003b.md": "b.md", "cat a # it's\vb.md": "b.md", "cat a # it's\fb.md": "b.md",
 		"cat a # it's\x1cb.md": "b.md", "cat a\u00a0b.md": "a\u00a0b.md",
+		// A quoted name keeps its bytes: a blank and a raw byte inside quotes join into one word, a real
+		// U+FFFD keeps its spelling, and a valid multi-byte name is unchanged.
+		`cat "a b.md"`: "a b.md", `cat "a é b.md"`: "a é b.md", "cat \"a \uFFFDb.md\"": "a \uFFFDb.md",
+		"cat \"a b\xff.md\"": "a b\xff.md",
 	} {
 		if got := adjudWords(command); !slices.Contains(got, want) {
 			t.Errorf("%s: %q lacks %q", command, got, want)
 		}
 	}
+}
+
+// adjudStrayFS lists and stats a file whose name holds the raw byte \xff. A disk that takes no such name is
+// what it stands in for: the name is met only through this FS.
+type adjudStrayFS struct{ base.FS }
+
+func (f adjudStrayFS) ReadDir(dir string) ([]string, error) {
+	names, err := f.FS.ReadDir(dir)
+	if err == nil && strings.HasSuffix(dir, "/d") {
+		return append(names, "a\xffb"), nil
+	}
+	return names, err
+}
+
+func (f adjudStrayFS) statStray(p string) (base.Info, bool) {
+	if strings.HasSuffix(p, "/d/a\xffb") {
+		return base.Info{IsRegular: true, Size: 2}, true
+	}
+	return base.Info{}, false
+}
+
+func (f adjudStrayFS) Stat(p string) (base.Info, error) {
+	if st, stray := f.statStray(p); stray {
+		return st, nil
+	}
+	return f.FS.Stat(p)
+}
+
+func (f adjudStrayFS) Lstat(p string) (base.Info, error) {
+	if st, stray := f.statStray(p); stray {
+		return st, nil
+	}
+	return f.FS.Lstat(p)
+}
+
+func (f adjudStrayFS) ReadFile(p string) ([]byte, error) {
+	if _, stray := f.statStray(p); stray {
+		return []byte("s\n"), nil
+	}
+	return f.FS.ReadFile(p)
+}
+
+// A read root globbed by ? or by a class still finds the stray-byte file: the read roots keep the glob they
+// always had. And a world whose stray-byte file is not excluded keeps the raw name in its recorded row and in
+// the hash input: nothing turns the byte into text.
+func TestAdjudSubjectStrayFile(t *testing.T) {
+	a := newAdjudTree(t)
+	a.put("d/real.txt", "x")
+	a.w.FS = adjudStrayFS{a.w.FS}
+	for _, template := range []string{"d/a?b", "d/[a-c][\uFFFD]b"} {
+		files := map[string]bool{}
+		if err := (&adjudSubject{w: a.w}).expand(template, files); err != nil {
+			t.Fatalf("%s: %v", template, err)
+		}
+		if !files["d/a\xffb"] || len(files) != 1 {
+			t.Errorf("%s: %v, want only d/a\xffb", template, slices.Sorted(maps.Keys(files)))
+		}
+	}
+	// The world's members: a magic one that holds the plain name, and a U+FFFD member that the base's
+	// aliasing held the stray-byte name through — now() refuses that member no longer, so the stray-byte file
+	// is recorded by its raw name.
+	a.put(adjudMapAt, strings.Replace(adjudMapTxt, `"notes/run-{sprint}.md"`, "\"d/*.txt\", \"d/a\uFFFDb\"", 1))
+	a.put("core/skills/ai-dlc/"+manifestRootsName, `{"planning": ["d/**"]}`)
+	c, err := adjudOpen(a.w, "planning")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, err := c.subject("4", false).now()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text strings.Builder
+	got := false
+	for _, f := range now.files {
+		text.WriteString(f.Path + "\x00" + f.SHA + "\n")
+		if f.Path == "d/a\xffb" {
+			got = true
+		}
+		if f.Path == "d/real.txt" {
+			t.Error("the magic exclusion did not hold the plain name")
+		}
+	}
+	if !got {
+		t.Errorf("the stray-byte file is not recorded: %v", now.files)
+	}
+	if seal.Sha([]byte(text.String())) != now.combined || now.combined == record.AdjudEmptySubject {
+		t.Errorf("the hash does not cover the recorded raw name: %q", now.combined)
+	}
+}
+
+// adjudHashUnmoved is the hash over the recorded rows of the world below, without the schema row, taken
+// before the exclusion side began refusing a byte that is no character. A test that records and re-checks
+// with the same binary agrees with itself whatever the matcher does; the literal is the point. The shipped
+// schema's row is left out of it: the world copies the live schema, and a correct future edit of it must not
+// move the pin and blame the matcher.
+const adjudHashUnmoved = "d4e759c6a92041e39bf8711d4c84b8d3d2a16d30b54d4ac5dba7c706a65de954"
+
+// A magic exclusion is compared with non-ASCII names of the same part count, so the changed code is reached:
+// notes/é.md, notes/ü.md and notes/run-4.md each meet the member notes/*.md. No verdict moves on valid
+// UTF-8: the hash over the recorded rows is the literal taken before the change. An adjudExcludeMatch that
+// always refused would leave the excluded files in the record and move this hash.
+func TestAdjudSubjectHashUnmoved(t *testing.T) {
+	a := newAdjudTree(t)
+	a.put(adjudMapAt, strings.Replace(adjudMapTxt, `"notes/run-{sprint}.md"`, `"notes/*.md"`, 1))
+	a.put("notes/é.md", "é\n")
+	a.put("notes/ü.md", "ü\n")
+	a.armed(adjudNow)
+	a.want(a.run("subjects", "planning", adjudNow), 0, "recorded")
+	s, err := record.AdjudSubjectsRead(a.w, record.AdjudSubjectsPath(a.w, adjudNow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	var text strings.Builder
+	schemaSeen := false
+	for _, f := range s.Files {
+		files = append(files, f.Path)
+		if strings.HasSuffix(f.Path, "/gate-adjudication-verdict.json") {
+			schemaSeen = true
+			continue
+		}
+		text.WriteString(f.Path + "\x00" + f.SHA + "\n")
+	}
+	if !schemaSeen {
+		t.Errorf("the record has no schema row: %q", files)
+	}
+	if want := []string{"core/schemas/gate-adjudication-verdict.json", adjudMapAt, "notes/plan-4/a.md"}; !slices.Equal(files, want) {
+		t.Errorf("the files: %q, want %q", files, want)
+	}
+	if got := seal.Sha([]byte(text.String())); got != adjudHashUnmoved {
+		t.Errorf("the hash over the recorded rows: %q, want the literal %q", got, adjudHashUnmoved)
+	}
+}
+
+// A link whose text holds a byte that is no character: the member spelled with U+FFFD does not hold it, so the
+// link stays, and every verb that hashes the subject refuses it CARRY-UNREADABLE — subjects before any
+// adjudicator starts (exit 2), the carry plan (exit 2), the merge (exit 2), and the close of a carried
+// verdict (exit 1, a finding, invalid). A fresh nonce alone does not help while the link is there: the
+// project must remove or repair the link. The twin: a link whose text holds the U+FFFD character itself is
+// still held by the member, as before.
+func TestAdjudSubjectLinkRawByte(t *testing.T) {
+	setup := func(a adjudTree) {
+		a.t.Helper()
+		a.put(adjudMapAt, strings.Replace(adjudMapTxt, "notes/run-{sprint}.md", "state/b\uFFFDb", 1))
+		a.put("core/skills/ai-dlc/"+manifestRootsName, `{"planning": ["r/**"]}`)
+		a.put("state/x", "x")
+		a.put("r/a", "x")
+		a.put("r/z", "x")
+	}
+	// The link is there before any verb runs: each of the three refuses it.
+	a := newAdjudTree(t)
+	setup(a)
+	a.judged()
+	adjudLinks(a, "r/l", "../state/b\xffb")
+	if to, err := os.Readlink(a.w.Root + "/r/l"); err != nil || to != "../state/b\xffb" {
+		t.Fatalf("the disk holds the link as %q, %v: the case is not made", to, err)
+	}
+	a.want(a.run("subjects", "planning", adjudNow), 2, "CARRY-UNREADABLE")
+	a.want(a.run("carry-plan", "planning", adjudNow), 2, "CARRY-UNREADABLE")
+	part := a.part(adjudNow, 1, 1, adjudPartLine("3", "PASS"), adjudPartLine("5", "PASS"), adjudPartLine("6", "PASS"), adjudPartLine("7", "PASS"))
+	a.sealed(part, adjudAgent, "u3", "gate-adjudicator", "2030-01-02T03:01:00Z")
+	a.want(a.run("merge", a.mergeArgs(adjudNow, part)...), 2, "CARRY-UNREADABLE")
+
+	// The verdict is merged before the link is there; the close of the carried verdict asks the subject
+	// again, and refuses the link that has since arrived.
+	c := newAdjudTree(t)
+	setup(c)
+	c.judged()
+	c.want(c.run("subjects", "planning", adjudNow), 0, "recorded")
+	c.want(c.run("carry-plan", "planning", adjudNow), 0, "CARRY 5 "+adjudPrior)
+	part = c.part(adjudNow, 1, 1, adjudPartLine("3", "PASS"), adjudPartLine("7", "PASS"))
+	c.sealed(part, adjudAgent, "u3", "gate-adjudicator", "2030-01-02T03:01:00Z")
+	c.want(c.run("merge", c.mergeArgs(adjudNow, part)...), 0, "MERGED")
+	vp := record.AdjudVerdictPath(c.w, adjudNow)
+	if v, err := record.AdjudVerdictRead(c.w, vp); err != nil || !slices.Equal(v.Carried.Checks, []string{"5", "6"}) {
+		t.Fatalf("the merged verdict: %+v %v", v, err)
+	}
+	c.want(c.run("verdict", "planning", vp), 0, "PASS")
+	adjudLinks(c, "r/l", "../state/b\xffb")
+	if to, err := os.Readlink(c.w.Root + "/r/l"); err != nil || to != "../state/b\xffb" {
+		t.Fatalf("the disk holds the link as %q, %v: the case is not made", to, err)
+	}
+	if r := c.run("verdict", "planning", vp); r.Exit != 1 || len(r.Findings) != 1 ||
+		!strings.Contains(r.Findings[0].Text, "CARRY-UNREADABLE") || r.Values["outcome"] != "invalid" {
+		t.Errorf("the close of a carried verdict: %+v %s", r, r.PrintedErr)
+	}
+
+	// The twin: the member holds a link whose text holds the U+FFFD character.
+	b := newAdjudTree(t)
+	setup(b)
+	b.armed(adjudNow)
+	adjudLinks(b, "r/l", "../state/b\uFFFDb")
+	if to, err := os.Readlink(b.w.Root + "/r/l"); err != nil || to != "../state/b\uFFFDb" {
+		t.Fatalf("the disk holds the link as %q, %v: the case is not made", to, err)
+	}
+	b.want(b.run("subjects", "planning", adjudNow), 0, "recorded")
 }
 
 func TestAdjudSubjectWalk(t *testing.T) {
