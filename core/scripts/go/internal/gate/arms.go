@@ -13,6 +13,7 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/checks"
+	"ai-dlc/internal/derive"
 	"ai-dlc/internal/record"
 )
 
@@ -446,7 +447,8 @@ func armsHomeOf(w base.World) (string, error) {
 }
 
 // armsLimit is how long a gate waits for one command, a project's own check or one that a rule starts.
-const armsLimit = 1800 * time.Second
+// It is the limit the owed reader gives each recorded command, which then ends at the same time here and there.
+const armsLimit = derive.OwedCommandWait
 
 // adoptScript is how the name of the script opens that answers whether a sprint is from before spec adoption.
 const adoptScript = "validate-spec-adoption" + ".sh"

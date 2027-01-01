@@ -2,6 +2,7 @@ package derive
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -85,6 +86,117 @@ func livingReason(kind string) string {
 		return "LIVING-READS-STDIN"
 	}
 	return "LIVING-UNRUN"
+}
+
+// laterReproduces says whether the same command stands at a later line of the file with no failure there.
+func laterReproduces(all []Derivation, d Derivation) bool {
+	for _, l := range all {
+		if l.Line > d.Line && l.Command == d.Command && !failedKind(l.Kind) && l.Kind != KindUnrun {
+			return true
+		}
+	}
+	return false
+}
+
+// An owedCut is the first command that took all of OwedCommandWait, and where it stands; the zero value: none did.
+type owedCut struct {
+	file    string // the document that holds the command
+	line    int    // its line there
+	command string
+	copies  []int    // every line of the file that holds the same command, its own with them: while one is left, it is run
+	rows    []string // the owed rows that are judged by one of those lines
+	named   bool     // the document is read only because the record names it: it is no living document
+}
+
+// owedCutOf is the cut among a file's derivations.
+func owedCutOf(file string, all []Derivation) owedCut {
+	for _, d := range all {
+		if d.Limit {
+			return owedCutAt(file, d.Line, d.Command, all)
+		}
+	}
+	return owedCut{}
+}
+
+// owedCutAt is the cut at a line of a file, with every line there that holds the same command.
+func owedCutAt(file string, line int, command string, all []Derivation) owedCut {
+	c := owedCut{file: file, line: line, command: command}
+	for _, d := range all {
+		if d.Command == command {
+			c.copies = append(c.copies, d.Line)
+		}
+	}
+	return c
+}
+
+func (c *owedCut) hit() bool { return c.file != "" }
+
+// left says whether the cut is why a derivation of the file has no verdict.
+func (c *owedCut) left(file string, d Derivation) bool {
+	return c.hit() && file == c.file && d.Kind == KindUnrun && d.Line >= c.line
+}
+
+// otherUnrun says whether a derivation of the file has no verdict for another reason than the cut.
+func (c *owedCut) otherUnrun(file string, all []Derivation) bool {
+	return slices.ContainsFunc(all, func(d Derivation) bool { return d.Kind == KindUnrun && !c.left(file, d) })
+}
+
+// laterLeft says whether the same command stands at a later line of the file where the cut left it without a verdict.
+func (c *owedCut) laterLeft(file string, all []Derivation, d Derivation) bool {
+	return slices.ContainsFunc(all, func(l Derivation) bool { return l.Line > d.Line && l.Command == d.Command && c.left(file, l) })
+}
+
+// row notes an owed row that the line judges, when that line holds the command of the cut.
+func (c *owedCut) row(key string, line int) {
+	if slices.Contains(c.copies, line) && !slices.Contains(c.rows, key) {
+		c.rows = append(c.rows, key)
+	}
+}
+
+// why is the refusal: the command, the limit, and what clears it. The record's own command is never started, so the block
+// in the document is what clears a row's too.
+func (c *owedCut) why() string {
+	file := base.ShownName(c.file)
+	lines := func(all []int) string {
+		var out []string
+		for _, l := range all {
+			out = append(out, strconv.Itoa(l))
+		}
+		return strings.Join(out, ", ")
+	}
+	why := fmt.Sprintf("the command at %s:%d did not return within %s, the limit for one command, so what is still owed is unknown and nothing after it was run. It is `$ %s`. ",
+		file, c.line, OwedCommandWait, base.ShownName(c.command))
+	several := len(c.copies) > 1
+	switch {
+	case c.file == owedLedger:
+		why += "No row appended to this file clears it: every block of the file is run each time, this one too. Make what the command reads small enough that it ends within the limit, then run this again. Where that cannot be done,"
+		if several {
+			why += fmt.Sprintf(" ask the operator for leave to edit each of the blocks at lines %s, which hold this command: put a command that returns within the limit in each and record the output it prints. While one of them is left, it is run.", lines(c.copies))
+		} else {
+			why += " ask the operator for leave to edit this one block: put a command that returns within the limit in it and record the output it prints."
+		}
+	default:
+		why += fmt.Sprintf("To clear this, edit %s at line %d: put a command that returns within the limit in that derived block and record the output it prints, or remove the block; then run this again.", file, c.line)
+	}
+	if several && c.file != owedLedger {
+		others := slices.DeleteFunc(slices.Clone(c.copies), func(l int) bool { return l == c.line })
+		why += fmt.Sprintf(" The same command also stands at line %s: change or remove every copy, or the next of them is run.", lines(others))
+	}
+	gone := "the block is"
+	if several {
+		gone = "every copy is"
+	}
+	if len(c.rows) > 0 {
+		var rows []string
+		for _, k := range c.rows {
+			rows = append(rows, base.ShownName(k))
+		}
+		why += fmt.Sprintf(" The owed row %s is judged by that command's block, not by the command in the record. When %s changed or gone the row reads MOVED; a REPOINTED row that names the new block closes it.", strings.Join(rows, ", "), gone)
+	}
+	if c.named {
+		why += fmt.Sprintf(" Where %s may not be edited: it is read only because the record names it, so a REPOINTED row for each owed row that is judged in it, naming a block in another file, clears this too.", file)
+	}
+	return why
 }
 
 func unmeasuredAbsent(rel string) string {

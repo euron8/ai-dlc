@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/derive"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/round"
 	"ai-dlc/internal/steer"
@@ -194,5 +196,60 @@ func TestThroughTheSteeringAudit(t *testing.T) {
 	a = judgeRun(runRule(w, steer.AuditVerb, []string{"--transcript", w.Root + "/t.jsonl", "--count"}), nil)
 	if n := closeSteering([]closeRow{{ID: "25", answer: a}}); a.Result != resPass || a.Message != "0 (2 damaged line(s) left out, the count can be too low or too high)" || n != "0" {
 		t.Errorf("%+v, recorded %q", a, n)
+	}
+}
+
+// Check 37 over a command that takes all of the gate's limit. Only exit 0 passes a script row, so an OPEN line's exit 1 and a
+// refusal's exit 2 both fail it. A command of a living document that reads the project's own files alone fails nothing.
+func TestOwedCommandAtTheGatesLimit(t *testing.T) {
+	const slow, core = "grep -c alpha slow.txt", "scripts/ai-dlc/tool.txt"
+	dir := record.OutputName + "/planning-artifacts/"
+	fence := func(cmd string) string { return "# Doc\n\n```derived\n$ " + cmd + "\n1\n```\n" }
+	row := record.OwedRow{Kind: record.OwedKindOwed, Key: dir + "s7/f.md:4", Command: slow, Recorded: "9", Actual: "2", Range: "a..b", Log: "l.md"}
+	for name, c := range map[string]struct {
+		files map[string]string
+		slow  string
+		exit  int
+	}{
+		"an owed row's":                {map[string]string{dir + "s7/f.md": fence(slow), record.OutputName + "/ai-dlc-update/owed-derivations.tsv": row.Text() + "\n"}, slow, 2},
+		"a living document's, of core": {map[string]string{dir + "prd.md": fence("grep -c alpha " + core)}, "grep -c alpha " + core, 2},
+		"a living document's, its own": {map[string]string{dir + "prd.md": fence(slow)}, slow, 0},
+		// The last is stale and reads core. Behind the limit in its own file it was not run, so nothing may read as clear; in a
+		// file of its own it is run, and is open.
+		"its own, before one of core":   {map[string]string{dir + "prd.md": fence(slow) + fence("grep -c beta "+core)}, slow, 2},
+		"its own, a file before core":   {map[string]string{dir + "prd.md": fence(slow), dir + "ux.md": fence("grep -c beta " + core)}, slow, 1},
+		"none: a derivation that holds": {map[string]string{dir + "prd.md": fence("grep -c alpha " + core)}, "", 0},
+	} {
+		w, _ := basetest.World(t)
+		schema, err := os.ReadFile("../../../../schemas/sprint-status.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(t, w, "core/schemas/sprint-status.json", string(schema))
+		put(t, w, "core/skills/ai-dlc/core-manifest.md", "# Core\n\n```\ncore_manifest:\n  - SKILL.md\n  - scripts/ai-dlc/*\n```\n")
+		put(t, w, record.OutputName+"/implementation-artifacts/sprint-status.yaml", "sprint: 7\nstatus: in_progress\n")
+		put(t, w, core, "alpha\n")
+		for f, text := range c.files {
+			put(t, w, f, text)
+		}
+		real, met := w.Run, 0
+		w.Run = func(cmd base.Cmd) base.Out {
+			// The start that runs the command has it as its last word and the marked line on its standard input.
+			if c.slow == "" || cmd.Argv[len(cmd.Argv)-1] != c.slow || len(cmd.Stdin) == 0 {
+				return real(cmd)
+			}
+			if met++; cmd.Timeout != armsLimit {
+				t.Errorf("%s: the command was given %s, want the gate's %s", name, cmd.Timeout, armsLimit)
+			}
+			return base.Out{Exit: -1, Err: base.ErrTimeout}
+		}
+		r := runRule(w, ruleFuncs[derive.OwedVerb], nil)
+		a := judgeRun(r, nil)
+		if (c.slow != "") != (met == 1) || r.Result.Exit != c.exit || (a.Result == resPass) != (c.exit == 0) {
+			t.Errorf("%s: met %d times, exit %d, want %d, row %+v\n%s", name, met, r.Result.Exit, c.exit, a, strings.Join(r.Lines, "\n"))
+		}
+		if c.exit == 2 && !strings.Contains(strings.Join(r.Lines, "\n"), "did not return within 30m0s, the limit for one command") {
+			t.Errorf("%s: no cure is named: %q", name, r.Lines)
+		}
 	}
 }

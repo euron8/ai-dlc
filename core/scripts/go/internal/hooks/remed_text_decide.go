@@ -55,7 +55,7 @@ func remedProductDeny(tool, file string, p remedProduct) string {
 	file = base.ShownName(file)
 	return "AI/DLC Rule 28: THE LEAD DOES NOT EDIT PRODUCT CODE. `" + tool + "` on `" + file + "` is DENIED: it is product code (`" + base.ShownName(p.Rel) + "` in the tree at `" + base.ShownName(p.Tree) + "`) and this is an /ai-dlc pipeline session.\n\n" +
 		"Rule 28: \"The lead MUST delegate any action a subagent can service.\" Writing product code is not in the non-delegable set -- (a) orchestration, (b) routing, (c) gate-validation decisions -- and no gate state changes that.\n\n" +
-		"DO THIS INSTEAD: DISPATCH a `dev` teammate (`.claude/team-roles/dev.md`), or `dev-escalated` (`.claude/team-roles/dev-escalated.md`) where the story's `escalate_model` routes it there, with the file, the change and the acceptance it must meet. A dispatched teammate carries an `agent_id` and this hook never denies it.\n\n" +
+		"DO THIS INSTEAD: DISPATCH a `dev` teammate (`.claude/team-roles/dev.md`), or `dev-escalated` (`.claude/team-roles/dev-escalated.md`) where the story's `escalate_model` routes it there, with the file, the change and the acceptance it must meet. This arm does not deny a dispatched teammate, whose call carries an `agent_id`, its edit of product code.\n\n" +
 		"STILL ALLOWED: everything under `.claude/`, `" + remedState + "` and `docs/`; repo-root dotfiles; repo-root `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md`; a file carrying a `<<<<<<< ` conflict marker (merge-conflict resolution is Rule 28(a) orchestration); any path outside this repo and its registered worktrees; all git operations and every read-only tool."
 }
 
@@ -195,7 +195,7 @@ func remedGateDeny(f remedDenyFacts) string {
 		"2. JOIN it on its deliverable, the bounded file-wait beat (Rule 29). Do not block on a foreground Agent call.\n" +
 		"3. The remediator puts `gate_nonce: " + n + "`, its own `remediator_agent_id:` and `repaired_checks:` (naming a FAILed check) in its REPAIR RECORD:\n" +
 		"     " + remedState + remedPlanning + "s<N>/gate-<type>-repair-p<M>.md\n" +
-		"   When the repair was sharded, the one serial-round remediator writes them to `" + remedGateFile(n, "repair") + "` instead. Each field opens its own line at column 0 or after a `- ` bullet, the grammar every repair record uses (`.claude/team-roles/remediator.md`). Either record, bound to `" + n + "`, lifts this denial. A dispatched teammate carries an `agent_id` and is never denied by this hook -- it can edit anything.\n" +
+		"   When the repair was sharded, the one serial-round remediator writes them to `" + remedGateFile(n, "repair") + "` instead. Each field opens its own line at column 0 or after a `- ` bullet, the grammar every repair record uses (`.claude/team-roles/remediator.md`). Either record, bound to `" + n + "`, lifts this denial. This arm does not deny a dispatched teammate, whose call carries an `agent_id`; a remediator's edit of `" + remedPending + "` is denied by another arm.\n" +
 		"4. THEN re-run the derivations before the next pass, and re-run the failed check PLUS every check whose inputs the repair touched.\n\n" +
 		"WHAT DOES NOT LIFT THIS:\n" +
 		"- A `DECIDED_AUTONOMOUSLY` record. A Rule 12 Tier 2 citation. Any disposition you write yourself. This hook does not read the snapshot at all -- there is no field you can write that reaches it, and that exclusion is the point: it is the lead dispositioning its own violation.\n" +

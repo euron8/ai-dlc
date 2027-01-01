@@ -395,3 +395,25 @@ func TestRetroGitVariables(t *testing.T) {
 	}
 	k.want("the project's own commit", 0, "present", DeployLiterals, []string{sha, "here"})
 }
+
+// A conservation check that could not judge the write: the step stands, and the verb passes on what it says and why.
+func TestDeployEnterSaysNotJudged(t *testing.T) {
+	for _, exit := range []int{0, 2} {
+		k := retroNew(t)
+		retroSnapshot(k, "planning.md", "7")
+		asked := 0
+		basetest.Stub(t, "check snapshot-conservation", func(w base.World, _ []string) base.Result {
+			asked++
+			_, _ = w.Stderr.Write([]byte("the check's own words\n"))
+			return base.Result{Exit: exit}
+		})
+		r := retroCall(k.w, DeployEnter)
+		on := string(r.PrintedErr)
+		if r.Exit != 0 || asked != 1 || !strings.Contains(string(r.Printed), "RECORD: current_step_file: deploy-validate.md\n") {
+			t.Fatalf("the check ends with %d: exit %d, asked %d times\n%s%s", exit, r.Exit, asked, r.Printed, on)
+		}
+		if strings.Contains(on, "NOT JUDGED by the conservation check (exit 2)") != (exit != 0) || strings.Contains(on, "the check's own words") != (exit != 0) {
+			t.Errorf("the check ends with %d: stderr %q", exit, on)
+		}
+	}
+}

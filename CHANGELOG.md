@@ -19,6 +19,25 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1598.0] - 2027-01-01
+
+### A snapshot write says what it did not do, and an owed derivation that never returns ends the reading with its cure (BL-819, BL-1187, partial)
+
+- **The NOT JUDGED line reaches the caller.** When the conservation check could not judge a snapshot write, `gate close`, the `deploy` verbs that set a field of the snapshot, `round wait` and the in-flight hook now say so, with the check's own reason. They said nothing. The write stands and the exit is as before.
+- `round wait` says it as `NOTE: round wait: <agent> now stands as delivered-reachable in the snapshot; its write left this undone: ...`, which is not the warning of a row that was not set.
+- The in-flight hook says it after an `Agent` call as added context that opens `The row was written: do not write it again.` It blocks nothing. A refused row still blocks, as before. At a teammate's end the hook stays silent.
+- **`derivation owed` gives each recorded command 30 minutes.** On a resume it had no limit. At a gate it had the gate's 30 minutes; the two are now one constant.
+- A command that takes all of it ends the reading with exit 2. The refusal names the file, the line, the command, the limit and what clears it, and every other line of the file that holds the same command. The lines judged before it are printed, with and without `--summary`. Where the gate's limit ended such a command, the answer was exit 1 with an `UNASSESSED` or `LIVING-UNRUN` line, and the reading went on to the other files.
+- In the file that holds the command, an owed row judged before it now keeps its own answer, `STALE` for one; it read `UNASSESSED`. A command that itself exits 137 or 143 still makes its file's rows `UNASSESSED`.
+- **Not every such command ends the reading.** In any file in which an owed row is judged it does, a living document too. In a living document in which no owed row is judged it does only when that command, or one after it in the same file that was left without a verdict, reads an ai-dlc core file. When none does, the reading goes on to the next file, as before.
+- **At Check 37** both exit 1 and exit 2 fail the gate, so no gate that passed is refused.
+- For `push-candidate-ledger.md` the refusal says that no appended row clears it, for every block is run each time. The cure is to make what the command reads small enough; where that cannot be done, the operator's leave to edit each block that holds the command.
+- **Two refusals of a lead's edit, of product code and of what a failing gate judged,** no longer say that the hook never denies a dispatched teammate. Each says that its own arm does not. The second adds that a remediator's edit of `docs/escalations/pending.md` is denied by another arm.
+- **Resume rows `5` and `5b` in `retro.md`.** A lead that compacted there gets the section to read and no longer the whole file. Row `4b` now covers its own section alone and sends the lead on to `5b`; row `6` sends it on to `5`.
+- **A remediator shard** is told that a fix in `docs/escalations/pending.md` or `pending-archive.md` is the lead's. It reports an `escalated` entry with the file on its `edit:` line, and the serial remediator does not take it.
+- `_gate-procedures.md` names the one exception to a whole re-adjudication: the rows `check adjudication merge` carries over by record. Nothing is carried by hand, as before.
+- Still open: the git calls that settle whose `GIT_DIR` is set run before any recorded command and have no limit on a resume.
+
 ## [0.1597.0] - 2027-01-01
 
 ### A review pass merged in a fresh clone no longer fails Check 24 for good, and a story the repair rewrote no longer loses its MAJORs after a pass over that story alone (BL-1622, partial; BL-1459)

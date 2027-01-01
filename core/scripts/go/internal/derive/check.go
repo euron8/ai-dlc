@@ -50,7 +50,9 @@ type Options struct {
 	ShiftRecord   string    // the record of line shifts; "" is the root's own
 	ShiftRoot     string    // the tree that record's file names are relative to; "" is Root
 	Deadline      time.Time // zero: none. Past it nothing is started, and what was running is unrun
-	KeepOutput    bool      // keep each compared derivation's normalised actual output in the report
+	// Wait is how long one start may take; zero: no such limit. An earlier Deadline ends a start first.
+	Wait       time.Duration
+	KeepOutput bool // keep each compared derivation's normalised actual output in the report
 }
 
 // A Derivation is one command of a block and what became of it.
@@ -61,6 +63,7 @@ type Derivation struct {
 	Kind    string
 	By      int    // superseded-by: the later line
 	Why     string // refused: the reason; unrun: what stopped it
+	Limit   bool   // unrun: one of its own starts took all of Options.Wait. Those after it are unrun and carry no mark
 	// Recorded and Actual, on a stale derivation: each side joined and cut at 160 columns.
 	Recorded, Actual string
 	Compared         bool     // its output was compared with the recorded one
@@ -250,6 +253,7 @@ func Run(w base.World, o Options) Report {
 		real = allPairs(Blocks(b))
 	}
 	s := newStarter(w, o.Root, o.Deadline)
+	s.wait = o.Wait
 	rep := Report{Excluded: excl}
 	for _, t := range ts {
 		for _, f := range t.files {
@@ -281,7 +285,9 @@ func Run(w base.World, o Options) Report {
 				}
 				rep.Blocks++
 				for _, p := range bl.Pairs {
+					before := s.waited
 					d := s.judge(o, from, Derivation{Path: f, Line: p.Line, Command: p.Command, By: sup[p.Line]}, recorded(lines, bl.Indent, p))
+					d.Limit = s.waited && !before
 					rep.count(d)
 				}
 				if bl.Close == 0 {

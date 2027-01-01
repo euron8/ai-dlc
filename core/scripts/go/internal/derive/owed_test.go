@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
@@ -379,5 +380,422 @@ func TestScopeAndLiveGate(t *testing.T) {
 	closeListing(t, z.abs(gate))
 	if got, err := Scope(z.w, "", live); err == nil || got != nil {
 		t.Errorf("a gate directory that cannot be listed: %v %v", got, err)
+	}
+}
+
+// slow makes one command of the tree the one that never ends: the start of it that runs it, or with words the one that
+// splits it, is answered as a start stopped at its limit. Nothing waits. Every start of a recorded command is held to the
+// limit it was given. It returns the commands that were run.
+func (x *tw) slow(command string, words bool) *[]string {
+	var ran []string
+	real := x.w.Run
+	x.w.Run = func(c base.Cmd) base.Out {
+		split, run := argvHas(c.Argv, wordsScript), argvHas(c.Argv, runScript)
+		if !split && !run {
+			return real(c)
+		}
+		if c.Timeout != OwedCommandWait {
+			x.t.Errorf("a start was given %s, want %s: %q", c.Timeout, OwedCommandWait, c.Argv[len(c.Argv)-1])
+		}
+		if run {
+			ran = append(ran, c.Argv[len(c.Argv)-1])
+		}
+		if strings.TrimSpace(c.Argv[len(c.Argv)-1]) == command && split == words {
+			return base.Out{Exit: -1, Err: base.ErrTimeout}
+		}
+		return real(c)
+	}
+	return &ran
+}
+
+const (
+	slowCmd  = "grep -c alpha slow.txt"
+	slowNext = "grep -c beta slow.txt"
+)
+
+// wantCut runs the reader twice, without and with --summary: exit 2, those lines and no other, and the command at that
+// place refused. It returns the refusal.
+func (x *tw) wantCut(at string, want ...string) string {
+	x.t.Helper()
+	r, got, errOut := x.run(OwedVerb)
+	wantExit(x.t, r, 2, got, errOut)
+	text := ""
+	for _, l := range want {
+		text += l + "\n"
+	}
+	if got != text {
+		x.t.Errorf("lines:\n%swant:\n%s", got, text)
+	}
+	if !strings.HasPrefix(errOut, "REFUSED: the command at "+at+" did not return within 30m0s, the limit for one command, ") || strings.Count(errOut, "\n") != 1 {
+		x.t.Errorf("the refusal: %q", errOut)
+	}
+	sum := filepath.Join(x.w.Root, "sum.txt")
+	r, short, again := x.run(OwedVerb, "--summary", sum)
+	wantExit(x.t, r, 2, short, again)
+	if b, err := os.ReadFile(sum); err != nil || string(b) != text || again != errOut {
+		x.t.Errorf("--summary: %v, the file\n%sstderr %q", err, b, again)
+	}
+	head, open, _ := strings.Cut(short, "\n")
+	wantOpen := ""
+	for _, l := range want {
+		if strings.HasPrefix(l, "OPEN\t") {
+			wantOpen += l + "\n"
+		}
+	}
+	if !strings.Contains(head, ", exit 2, ") || open != wantOpen {
+		x.t.Errorf("--summary printed:\n%s", short)
+	}
+	return errOut
+}
+
+func owedOpen(key, reason, cmd string) string {
+	return openLine(key, reason, cmd, "aaa..bbb", "log.md")
+}
+
+// A command that reaches its limit ends the reading: what was judged before it is printed, nothing after it is run or
+// given a line, and the refusal names the first one.
+func TestOwedLimitRows(t *testing.T) {
+	x := owedWorld(t)
+	f := plan + "s7/f.md"
+	x.put(f, doc(countAlpha, "9", countBeta, "1", slowCmd, "1", slowNext, "1", "grep -c gamma slow.txt", "1"))
+	x.put(plan+"s7/other.md", doc("grep -c gamma data.txt", "9"))
+	past := owedRow(plan+"s6/story.md:4", countAlpha)
+	x.owedRecord(owedRow(f+":24", "grep -c gamma slow.txt"), owedRow(f+":14", slowCmd), owedRow(f+":4", countAlpha), owedRow(f+":9", countBeta),
+		owedRow(plan+"s7/other.md:4", "grep -c gamma data.txt"), past)
+	ran := x.slow(slowCmd, false)
+	lines := []string{owedOpen(f+":4", "STALE", countAlpha), infoLine(ScopePast, past)}
+	said := x.wantCut(f+":14", lines...)
+	for _, part := range []string{"It is `$ " + slowCmd + "`.", "edit " + f + " at line 14: ", "The owed row " + f + ":14 is judged by that command's block, ", "Where " + f + " may not be edited: "} {
+		if !strings.Contains(said, part) {
+			t.Errorf("the refusal does not say %q: %s", part, said)
+		}
+	}
+	if want := []string{countAlpha, countBeta, slowCmd}; !reflect.DeepEqual((*ran)[:3], want) || len(*ran) != 6 {
+		t.Errorf("run, in two readings: %q", *ran)
+	}
+
+	// The limit reached while the words are split, before the command runs.
+	y := owedWorld(t)
+	y.put(f, doc(countAlpha, "9", slowCmd, "1", slowNext, "1", countBeta, "1"))
+	y.owedRecord(owedRow(f+":4", countAlpha), owedRow(f+":19", countBeta))
+	ran = y.slow(slowCmd, true)
+	y.wantCut(f+":9", owedOpen(f+":4", "STALE", countAlpha))
+	if !reflect.DeepEqual(*ran, []string{countAlpha, countAlpha}) {
+		t.Errorf("run: %q", *ran)
+	}
+
+	// And in the git that is asked whose repository a directory is.
+	z := owedWorld(t)
+	z.put(f, doc(countAlpha, "9", "git -C . show HEAD:data.txt", "1", countBeta, "1"))
+	z.owedRecord(owedRow(f+":4", countAlpha))
+	real, asked := z.w.Run, 0
+	z.w.Run = func(c base.Cmd) base.Out {
+		if !argvHas(c.Argv, "--git-common-dir") {
+			return real(c)
+		}
+		if asked++; c.Timeout != OwedCommandWait {
+			t.Errorf("git was given %s", c.Timeout)
+		}
+		return base.Out{Exit: -1, Err: base.ErrTimeout}
+	}
+	z.wantCut(f+":9", owedOpen(f+":4", "STALE", countAlpha))
+	if asked != 2 {
+		t.Errorf("git was asked %d times in two readings", asked)
+	}
+}
+
+// A command that ended on a signal by itself has no verdict and refuses nothing: its file's rows are open, unassessed.
+// Beside a command that reaches the limit in the same file both hold.
+func TestOwedLimitIsNotASignal(t *testing.T) {
+	const killed = "awk 'BEGIN { exit 143 }'"
+	x := owedWorld(t)
+	f := plan + "s7/f.md"
+	x.put(f, doc(countAlpha, "9", killed, "", slowNext, "1"))
+	x.put("slow.txt", "beta\n")
+	x.owedRecord(owedRow(f+":4", countAlpha))
+	r, got, errOut := x.run(OwedVerb)
+	wantExit(t, r, 1, got, errOut)
+	if got != owedOpen(f+":4", "UNASSESSED", countAlpha)+"\n" || errOut != "" {
+		t.Errorf("a signal alone: %q %q", got, errOut)
+	}
+	x.slow(slowNext, false)
+	x.wantCut(f+":13", owedOpen(f+":4", "UNASSESSED", countAlpha))
+
+	// The mark is on the one command that took the limit: not on the signal's, nor on those after it, which say the same.
+	rep := Run(x.w, Options{Targets: []string{x.put("m.md", doc(killed, "", slowNext, "1", countAlpha, "2", countBeta, "1"))}, Wait: OwedCommandWait})
+	var marks []bool
+	for _, d := range rep.Derivations {
+		if d.Kind != KindUnrun {
+			t.Errorf("line %d is %s", d.Line, d.Kind)
+		}
+		marks = append(marks, d.Limit)
+	}
+	if !reflect.DeepEqual(marks, []bool{false, true, false, false}) || rep.Derivations[1].Why != rep.Derivations[2].Why {
+		t.Errorf("the marks are %v: %+v", marks, rep.Derivations)
+	}
+}
+
+// The sweep: a broken living fence of an earlier file, and one before the command in its own file, are printed.
+func TestOwedLimitSweep(t *testing.T) {
+	const core = "scripts/ai-dlc/tool.txt"
+	const stale = "grep -c alpha " + core
+	living := func(key, reason, cmd string) string { return openLine(key, reason, cmd, "-", "living-sweep") }
+	x := owedWorld(t)
+	x.put(plan+"architecture.md", doc(stale, "9"))
+	x.put(plan+"prd.md", doc(stale, "8", slowCmd, "1", slowNext, "1", stale, "7"))
+	x.put(plan+"ux.md", doc(stale, "6"))
+	ran := x.slow(slowCmd, false)
+	said := x.wantCut(plan+"prd.md:9", unmeasuredAbsent(owedRel), living(plan+"architecture.md:4", "LIVING-STALE", stale), living(plan+"prd.md:4", "LIVING-STALE", stale))
+	if strings.Contains(said, "The owed row") || strings.Contains(said, "may not be edited") || len(*ran) != 6 {
+		t.Errorf("%d commands run; the refusal: %s", len(*ran), said)
+	}
+
+	// A stale row of the ledger whose later copy was not reached is not said to be open: that copy may close it.
+	y := owedWorld(t)
+	ledger := out + "/ai-dlc-update/push-candidate-ledger.md"
+	y.put(ledger, doc(stale, "9", "grep -c beta "+core, "4", slowCmd, "1", stale, "1"))
+	y.slow(slowCmd, false)
+	y.wantCut(ledger+":14", unmeasuredAbsent(owedRel), living(ledger+":9", "LIVING-STALE", "grep -c beta "+core))
+
+	// The limit reached while the words of a command are split, when its operands cannot be read either.
+	v := owedWorld(t)
+	v.put(plan+"prd.md", doc(stale, "9", slowCmd, "1"))
+	v.slow(slowCmd, true)
+	v.wantCut(plan+"prd.md:9", unmeasuredAbsent(owedRel), living(plan+"prd.md:4", "LIVING-STALE", stale))
+
+	// What the limit left reads the project's own files alone: it is the project's to keep, and the sweep goes on.
+	u := owedWorld(t)
+	u.put(plan+"prd.md", doc(slowCmd, "1", countBeta, "7"))
+	u.slow(slowCmd, false)
+	if r, got, errOut := u.run(OwedVerb); r.Exit != 0 || got != unmeasuredAbsent(owedRel)+"\n" || errOut != "" {
+		t.Errorf("the project's own: exit %d %q %q", r.Exit, got, errOut)
+	}
+	u.put(plan+"ux.md", doc(stale, "6"))
+	if r, got, errOut := u.run(OwedVerb); r.Exit != 1 || got != unmeasuredAbsent(owedRel)+"\n"+living(plan+"ux.md:4", "LIVING-STALE", stale)+"\n" || errOut != "" {
+		t.Errorf("a later document: exit %d %q %q", r.Exit, got, errOut)
+	}
+
+	// The limit reached while the operands of a broken living fence are read.
+	z := owedWorld(t)
+	const chain = "cd scripts/ai-dlc && wc -l tool.txt"
+	z.put(plan+"prd.md", doc(stale, "9", chain, "", chain, ""))
+	z.slow("wc -l tool.txt", true)
+	if said := z.wantCut(plan+"prd.md:9", unmeasuredAbsent(owedRel), living(plan+"prd.md:4", "LIVING-STALE", stale)); !strings.Contains(said, " The same command also stands at line 13: ") {
+		t.Errorf("the refusal does not name the other copy: %s", said)
+	}
+}
+
+// What the refusal names clears it. The record's command is never run: its row comes to the block in the document.
+func TestOwedLimitCleared(t *testing.T) {
+	f, fresh := plan+"s7/story-repair-p1.md", plan+"s7/new.md"
+	row := owedRow(f+":4", slowCmd)
+	x := owedWorld(t)
+	x.put(f, doc(slowCmd, "9", slowCmd, "2")) // the first copy is superseded by the one that is not reached
+	x.put(fresh, doc(countBeta, "1"))
+	x.owedRecord(row)
+	ran := x.slow(slowCmd, false)
+	if said := x.wantCut(f + ":9"); !strings.Contains(said, "The owed row "+f+":4 is judged by that command's block, ") {
+		t.Errorf("the refusal does not name the row: %s", said)
+	}
+	// The document's way, a step at a time: the later copy alone is not enough, for the earlier one is then run.
+	if said := x.wantCut(f + ":9"); !strings.Contains(said, " The same command also stands at line 4: change or remove every copy, or the next of them is run.") ||
+		!strings.Contains(said, "When every copy is changed or gone the row reads MOVED") {
+		t.Errorf("the refusal does not name the earlier copy: %s", said)
+	}
+	x.put(f, doc(slowCmd, "9", countBeta, "1"))
+	if said := x.wantCut(f + ":4"); strings.Contains(said, "The same command also") || !strings.Contains(said, "When the block is changed or gone the row reads MOVED") {
+		t.Errorf("one copy is left: %s", said)
+	}
+	x.put(f, doc(slowCmd, "9", slowCmd, "2"))
+	*ran = nil
+	clear := func(what string, exit int, want string) {
+		t.Helper()
+		r, got, errOut := x.run(OwedVerb)
+		if r.Exit != exit || got != want || errOut != "" {
+			t.Errorf("%s: exit %d %q %q, want %d %q", what, r.Exit, got, errOut, exit, want)
+		}
+	}
+	// The record's way, where the document may not be edited: the row goes to a block of another file.
+	x.owedRecord(row, repoint(f+":4", fresh+":4", countBeta))
+	clear("re-pointed", 0, "")
+	// Every copy changed, as printed: the row, whose command is still in the record, runs nothing.
+	x.owedRecord(row)
+	x.put(f, doc(countBeta, "1", countAlpha, "2"))
+	clear("every copy changed", 1, owedOpen(f+":4", "MOVED", slowCmd)+"\n")
+	if want := []string{countBeta, countBeta, countAlpha}; !reflect.DeepEqual(*ran, want) {
+		t.Errorf("run: %q, want %q", *ran, want)
+	}
+	// And the last step as printed, a REPOINTED row that names the new block: nothing is owed.
+	x.owedRecord(row, repoint(f+":4", f+":4", countBeta))
+	clear("every copy changed and the row re-pointed to the new block", 0, "")
+	// A record of three copies: each earlier one is named.
+	x.owedRecord(row)
+	x.put(f, doc(slowCmd, "9", slowCmd, "8", slowCmd, "2"))
+	if said := x.wantCut(f + ":14"); !strings.Contains(said, " also stands at line 4, 9: ") {
+		t.Errorf("the refusal does not name both earlier copies: %s", said)
+	}
+	// A file that is no record runs every copy, the first one first. The printed step, a copy at a time, to its end.
+	plain := plan + "s7/f.md"
+	x.owedRecord(owedRow(plain+":4", slowCmd), owedRow(plain+":9", slowCmd))
+	x.put(plain, doc(slowCmd, "9", slowCmd, "2"))
+	if said := x.wantCut(plain + ":4"); !strings.Contains(said, " The same command also stands at line 9: change or remove every copy, or the next of them is run.") ||
+		!strings.Contains(said, "The owed row "+plain+":4, "+plain+":9 is judged by") || !strings.Contains(said, "When every copy is changed or gone the row reads MOVED") {
+		t.Errorf("a file that is no record: %s", said)
+	}
+	x.put(plain, doc(countBeta, "1", slowCmd, "2"))
+	x.wantCut(plain + ":9")
+	x.put(plain, doc(countBeta, "1", countAlpha, "2"))
+	clear("every copy of it changed", 1, owedOpen(plain+":4", "MOVED", slowCmd)+"\n"+owedOpen(plain+":9", "MOVED", slowCmd)+"\n")
+	x.owedRecord(owedRow(plain+":4", slowCmd), owedRow(plain+":9", slowCmd), repoint(plain+":4", plain+":4", countBeta), repoint(plain+":9", plain+":9", countAlpha))
+	clear("and both rows re-pointed", 0, "")
+	// A row that was re-pointed to the command comes to the block it was re-pointed to.
+	x.put(f, doc(countBeta, "1", slowCmd, "2"))
+	x.owedRecord(owedRow(plan+"s7/old.md:4", countAlpha), repoint(plan+"s7/old.md:4", f+":9", slowCmd))
+	if said := x.wantCut(f + ":9"); !strings.Contains(said, "The owed row "+plan+"s7/old.md:4 is judged by that command's block, ") {
+		t.Errorf("the refusal does not name the re-pointed row: %s", said)
+	}
+
+	// A living document is read whatever the record says: a re-point does not clear it and is not offered, an edit does.
+	const slowCore = "grep -c alpha scripts/ai-dlc/tool.txt"
+	y := owedWorld(t)
+	prd := plan + "prd.md"
+	y.put(prd, doc(slowCore, "1"))
+	y.put(fresh, doc(countBeta, "1"))
+	y.slow(slowCore, false)
+	y.owedRecord(owedRow(prd+":4", slowCore))
+	if said := y.wantCut(prd + ":4"); strings.Contains(said, "may not be edited") {
+		t.Errorf("a way that does not clear it is offered: %s", said)
+	}
+	y.owedRecord(owedRow(prd+":4", slowCore), repoint(prd+":4", fresh+":4", countBeta))
+	y.wantCut(prd + ":4")
+	y.put(prd, doc(countBeta, "1"))
+	if r, got, errOut := y.run(OwedVerb); r.Exit != 0 || got+errOut != "" {
+		t.Errorf("the block replaced: exit %d %q %q", r.Exit, got, errOut)
+	}
+}
+
+// An owed row is judged in a living document: the limit ends the reading there whatever the command reads, for what the rows
+// of that file owe is then not known. Without the row the same document ends nothing.
+func TestOwedLimitRowInALivingDocument(t *testing.T) {
+	x := owedWorld(t)
+	prd := plan + "prd.md"
+	x.put(prd, doc(countAlpha, "2", slowCmd, "1"))
+	x.slow(slowCmd, false)
+	x.owedRecord(owedRow(prd+":4", countAlpha))
+	x.wantCut(prd + ":9")
+	x.owedRecord()
+	if r, got, errOut := x.run(OwedVerb); r.Exit != 0 || got != unmeasuredEmpty(owedRel)+"\n" || errOut != "" {
+		t.Errorf("no row judged there: exit %d %q %q", r.Exit, got, errOut)
+	}
+}
+
+// A command that holds a tab is shown quoted, and the refusal around it stays as it is.
+func TestOwedLimitCommandWithATab(t *testing.T) {
+	const tabbed = "grep -c alpha\tscripts/ai-dlc/tool.txt"
+	x := owedWorld(t)
+	x.put(plan+"prd.md", doc(tabbed, "1"))
+	x.slow(tabbed, false)
+	if said := x.wantCut(plan+"prd.md:4", unmeasuredAbsent(owedRel)); !strings.Contains(said, "It is `$ "+`"grep -c alpha\tscripts/ai-dlc/tool.txt"`+"`. To clear this, ") {
+		t.Errorf("the command is not shown by itself: %s", said)
+	}
+}
+
+// The ledger's rows are not edited, so its refusal names other ways. Each is carried out as it is printed, and the sweep then
+// goes through: the stale block behind the command, which it had not reached, is judged and is open.
+func TestOwedLimitClearedInTheLedger(t *testing.T) {
+	const stale = "grep -c alpha scripts/ai-dlc/tool.txt"
+	x := owedWorld(t)
+	ledger := out + "/ai-dlc-update/push-candidate-ledger.md"
+	x.put(ledger, doc(slowCmd, "1", stale, "9"))
+	x.put("slow.txt", strings.Repeat("alpha\n", 100))
+	// The command takes the whole limit for as long as what it reads is large.
+	quick := x.w.Run
+	x.slow(slowCmd, false)
+	slow := x.w.Run
+	x.w.Run = func(c base.Cmd) base.Out {
+		if st, err := os.Stat(x.abs("slow.txt")); err == nil && st.Size() < 100 {
+			return quick(c)
+		}
+		return slow(c)
+	}
+	said := x.wantCut(ledger+":4", unmeasuredAbsent(owedRel))
+	at := 0
+	for _, part := range []string{"No row appended to this file clears it: every block of the file is run each time", "Make what the command reads small enough that it ends within the limit",
+		"Where that cannot be done, ask the operator for leave to edit this one block"} {
+		i := strings.Index(said[at:], part)
+		if i < 0 {
+			t.Fatalf("the refusal does not say, in its place, %q: %s", part, said)
+		}
+		at += i
+	}
+	if strings.Contains(said, "or remove the block") {
+		t.Errorf("the refusal tells to remove a row of the ledger: %s", said)
+	}
+	through := func(what string) {
+		t.Helper()
+		r, got, errOut := x.run(OwedVerb)
+		if want := unmeasuredAbsent(owedRel) + "\n" + openLine(ledger+":9", "LIVING-STALE", stale, "-", "living-sweep") + "\n"; r.Exit != 1 || got != want || errOut != "" {
+			t.Errorf("%s: exit %d %q %q, want 1 %q", what, r.Exit, got, errOut, want)
+		}
+	}
+	// It is so that an appended row clears nothing.
+	// Behind the appended copy stands a block that reads core, so that the limit there ends the sweep too.
+	const last = "grep -c beta scripts/ai-dlc/tool.txt"
+	x.put(ledger, doc(slowCmd, "1", stale, "9", slowCmd, "1", last, "0"))
+	if said := x.wantCut(ledger+":4", unmeasuredAbsent(owedRel)); !strings.Contains(said, "ask the operator for leave to edit each of the blocks at lines 4, 14, which hold this command: ") ||
+		strings.Contains(said, "this one block") || strings.Contains(said, "remove") {
+		t.Errorf("the refusal does not name both blocks: %s", said)
+	}
+	// Each of them is edited, the appended one still there when the first is.
+	open := openLine(ledger+":9", "LIVING-STALE", stale, "-", "living-sweep")
+	x.put(ledger, doc(countBeta, "1", stale, "9", slowCmd, "1", last, "0"))
+	x.wantCut(ledger+":14", unmeasuredAbsent(owedRel), open)
+	x.put(ledger, doc(countBeta, "1", stale, "9", countAlpha, "2", last, "0"))
+	through("each block edited")
+	// And the stale block closed by a later one, which the limit no longer hides: nothing is open.
+	x.put(ledger, doc(countBeta, "1", stale, "9", countAlpha, "2", last, "0", stale, "1"))
+	if r, got, errOut := x.run(OwedVerb); r.Exit != 0 || got != unmeasuredAbsent(owedRel)+"\n" || errOut != "" {
+		t.Errorf("nothing left open: exit %d %q %q", r.Exit, got, errOut)
+	}
+	// The edit of the one block.
+	x.put(ledger, doc(countBeta, "1", stale, "9"))
+	through("the block edited")
+	// What the command reads made small, and no edit.
+	x.put(ledger, doc(slowCmd, "1", stale, "9"))
+	x.put("slow.txt", "alpha\n")
+	through("what it reads made small")
+}
+
+// An earlier end that the caller set still ends a start, and is no limit of one command: the file is unassessed, as it was.
+// Nothing but the owed reader gives a start the limit.
+func TestOwedLimitAndADeadline(t *testing.T) {
+	x := owedWorld(t)
+	f := plan + "s7/f.md"
+	x.put(f, doc(slowCmd, "1"))
+	x.owedRecord(owedRow(f+":4", slowCmd))
+	real := x.w.Run
+	var given []time.Duration
+	x.w.Run = func(c base.Cmd) base.Out {
+		if argvHas(c.Argv, runScript) {
+			given = append(given, c.Timeout)
+			return base.Out{Exit: -1, Err: base.ErrTimeout}
+		}
+		return real(c)
+	}
+	now := x.w.Now()
+	x.w.Now = func() time.Time { return now }
+	near := OwedCheck(x.w, OwedOptions{Deadline: now.Add(OwedCommandWait - time.Second)})
+	if near.Exit() != 1 || !reflect.DeepEqual(near.Lines, []string{owedOpen(f+":4", "UNASSESSED", slowCmd)}) {
+		t.Errorf("an earlier deadline: %+v", near)
+	}
+	far := OwedCheck(x.w, OwedOptions{Deadline: now.Add(OwedCommandWait + time.Second)})
+	if far.Exit() != 2 || !strings.Contains(far.Refused, "the command at "+f+":4 did not return within 30m0s") {
+		t.Errorf("a later deadline: %+v", far)
+	}
+	Run(x.w, Options{Targets: []string{f}})
+	RunCommand(x.w, "", slowCmd, time.Time{})
+	RunCommand(x.w, "", slowCmd, now.Add(time.Hour))
+	if want := []time.Duration{OwedCommandWait - time.Second, OwedCommandWait, 0, 0, time.Hour}; !reflect.DeepEqual(given, want) {
+		t.Errorf("the starts were given %v, want %v", given, want)
 	}
 }

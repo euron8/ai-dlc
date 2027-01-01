@@ -303,3 +303,23 @@ func TestCloseCandidateAtExit(t *testing.T) {
 		t.Error("written again after it was removed", err)
 	}
 }
+
+// A conservation check that could not judge the close's snapshot holds no gate: the gate closes and says it, with the reason.
+func TestCloseSaysNotJudged(t *testing.T) {
+	for _, exit := range []int{0, 2} {
+		f := closeWorld(t, "planning")
+		asked := 0
+		basetest.Stub(t, ruleConservation, func(w base.World, _ []string) base.Result {
+			asked++
+			fmt.Fprintln(w.Stderr, "the check's own words")
+			return base.Result{Exit: exit}
+		})
+		r := base.Call(f.w, CloseVerb, f.args()...)
+		if r.Exit != 0 || !strings.Contains(string(r.Printed), "close PASS") || asked != 1 {
+			t.Fatalf("the check ends with %d: exit %d, asked %d times\n%s%s", exit, r.Exit, asked, r.Printed, r.PrintedErr)
+		}
+		if on := string(r.PrintedErr); strings.Contains(on, "NOT JUDGED by the conservation check (exit 2)") != (exit != 0) || strings.Contains(on, "the check's own words") != (exit != 0) {
+			t.Errorf("the check ends with %d: stderr %q", exit, on)
+		}
+	}
+}

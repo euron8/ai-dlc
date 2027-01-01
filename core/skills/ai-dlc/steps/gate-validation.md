@@ -3677,6 +3677,13 @@ The deny text states, in this order:
    rows are REFUSED and unassessed, never closed. Repair the record or the sprint envelope and re-run.
    Exit 2 also means the LIVING sweep could not decide, because the validator gave no verdict for a
    file: re-run once the fault is gone.
+   Exit 2 also means one recorded command did not return within 30 minutes, the limit for one command: in
+   any file in which an owed row is judged, and in a LIVING document in which no owed row is judged when it or a
+   command after it in that file reads an ai-dlc core file. The `REFUSED:` line names its file and line. The `OPEN` lines printed with it stand; every row after
+   it is unassessed. **Remedy: in that file, put a command that returns within the limit in the derived
+   block and in every other copy of the command that the `REFUSED:` line names, and record the output, or
+   remove them, and re-run.** Once every copy is changed or gone, an owed row judged by one of them reads `MOVED`, and a `REPOINTED` row that names the new block closes it. In `push-candidate-ledger.md`
+   no appended row clears it, no block is removed, and none is edited without the operator's word: do what the `REFUSED:` line says.
 3. An `UNASSESSED` row has a file the validator exited 2 on. **An UNRUN derivation anywhere in the same
    file makes every owed row in it UNASSESSED; run or remove that derivation.**
 4. **Owed work recorded in a sprint that has since finished turns INFO and STOPS BLOCKING.** An

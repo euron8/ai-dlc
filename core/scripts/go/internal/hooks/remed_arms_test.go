@@ -548,3 +548,37 @@ func TestReplacedRowsOfH3(t *testing.T) {
 		t.Errorf("%d rows, want 1", n)
 	}
 }
+
+// The refusal of a product edit says what this arm does for a teammate, and nothing for the whole hook. The refusal of the
+// escalation record says what it said.
+func TestRemedDenySaysWhoIsDenied(t *testing.T) {
+	basetest.Beside(t)
+	b := remedNew(t)
+	b.put(b.transcript, remedMarker(remedSkill))
+	b.put(remedPending, "x\n")
+	b.put(record.TranscriptSubagentMetaPath(b.transcript, "r1"), `{"customAgentType":"remediator"}`)
+	said := b.deny("the lead", "src/a.py", []string{
+		"This arm does not deny a dispatched teammate, whose call carries an `agent_id`, its edit of product code.\n\n",
+		"STILL ALLOWED: everything under `.claude/`, `" + remedState + "` and `docs/`; "})
+	// The refusal of a gate's repair by the lead sends it to dispatch a remediator, and says the same.
+	b.verdict(remedPass1, remedFail("core", "3a"), true)
+	gate := b.deny("the lead at a failing gate", remedArch, []string{"GATE REMEDIATION IS DELEGATED",
+		" This arm does not deny a dispatched teammate, whose call carries an `agent_id`; a remediator's edit of `" + remedPending + "` is denied by another arm.\n4. THEN "})
+	for _, text := range []string{said, gate} {
+		if strings.Contains(text, "never denie") || strings.Contains(text, "edit anything") {
+			t.Errorf("the flat claim stands: %s", text)
+		}
+	}
+	b.allow("a remediator at a failing gate", remedArch, remedAgentCallOf("r1"))
+	// What the sentence says is so, and a claim for the whole hook would not be, and the lead's own edit of an allowed place passes.
+	b.allow("a remediator on product code", "src/a.py", remedAgentCallOf("r1"))
+	b.deny("a remediator on the escalation record", remedPending, nil, remedAgentCallOf("r1"))
+	b.allow("the lead on the escalation record", remedPending)
+
+	want := "AI/DLC: A REMEDIATOR DOES NOT EDIT THE ESCALATION RECORD. `Edit` on `f` is DENIED: this dispatch's definition is `remediator` (read from `m`), and `" + remedPending + "` is the record the lead and the operator adjudicate. A correction written into it by a repair seat changes the premise the operator rules on.\n\n" +
+		"DO THIS INSTEAD: record the correction as an `escalated` entry in YOUR OWN repair record (`disposition: escalated`, with an `edit:` line naming `" + remedPending + "` and the line(s) the correction is about, and the evidence). The lead reads your record and applies the correction to the escalation record itself.\n\n" +
+		"STILL ALLOWED: every other file your brief names, and your repair record. The lead's own edit to `" + remedPending + "` is not affected by this arm."
+	if got := remedPendingDeny("Edit", "f", "m"); got != want {
+		t.Errorf("the refusal of the escalation record is now\n%s", got)
+	}
+}

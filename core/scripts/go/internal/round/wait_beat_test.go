@@ -1125,3 +1125,31 @@ func (f waitBeatTestLedgerFS) ReadFile(path string) ([]byte, error) {
 	}
 	return f.FS.ReadFile(path)
 }
+
+// The row of a delivery is written though the conservation check could not judge the write: the beat says so, and why.
+func TestWaitBeatRowNotJudged(t *testing.T) {
+	for _, exit := range []int{0, 2} {
+		b := waitBeatNew(t)
+		basetest.Stub(t, "check artifact-budget", func(base.World, []string) base.Result {
+			return base.Result{Values: map[string]string{"tokens": "1", "budget": "9", "ceiling": "9", "bytes_per_token": "4"}}
+		})
+		asked := 0
+		basetest.Stub(t, "check snapshot-conservation", func(w base.World, _ []string) base.Result {
+			asked++
+			_, _ = w.Stderr.Write([]byte("the check's own words\n"))
+			return base.Result{Exit: exit}
+		})
+		b.agent("a1", 30, b.turn(20))
+		b.put(record.SnapshotPath(b.w), "# Snapshot\n\n## "+record.InflightSection+"\n"+record.InflightHeader+"\na1 dev | dev | d/x.md | t | in-flight\n", 0)
+		b.put("d/x.md", "x", 0)
+		r := b.run("d/x.md", WaitDispatchFlag, "a1")
+		b.want("delivered", r, 0, 0, "delivered=d/x.md")
+		if got := waitLeaseTestGet(record.SnapshotPath(b.w)); asked != 1 || !strings.Contains(got, "| d/x.md | t | delivered-reachable\n") {
+			t.Fatalf("the check ends with %d, asked %d times; the row is\n%s", exit, asked, got)
+		}
+		on := string(r.PrintedErr)
+		if strings.Contains(on, "NOT JUDGED by the conservation check (exit 2)") != (exit != 0) || strings.Contains(on, "the check's own words") != (exit != 0) || strings.Contains(on, "NOTE: "+WaitVerb+": a1 now stands as delivered-reachable") != (exit != 0) || strings.Contains(on, "was not set to") {
+			t.Errorf("the check ends with %d: stderr %q", exit, on)
+		}
+	}
+}

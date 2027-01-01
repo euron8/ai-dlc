@@ -55,8 +55,9 @@ const (
 	SnapshotRefusedLock         = "lock"
 )
 
-// SnapshotUnrecordedKey is in Result.Values, with exit 0, when the snapshot was written and its step change got no row: the
-// line that says so. A caller that drops what the call printed prints this.
+// SnapshotUnrecordedKey is in Result.Values, with exit 0, when the snapshot was written and something beside it was not
+// done: the lines that say what the write did not do (a step change that got no row, a conservation check that could not
+// judge, with that check's own reason). A caller that drops what the call printed prints this.
 const SnapshotUnrecordedKey = "unrecorded"
 
 // SnapshotConservationMinBytes is the length, in bytes after trimming space, tab and carriage return, from
