@@ -418,8 +418,8 @@ func (b *waitBeat) run() base.Result {
 		p.join = waitJoinedArm(b.w, b.ask, p.Target)
 		if p.join.First && b.o.Since != "" && len(b.o.Dispatch) == 0 && !b.o.OwnJob && !warned {
 			warned = true
-			fmt.Fprintf(b.w.Stderr, "WARN: %s: %s without %s: nothing checks the instant against the dispatch, and one later than it misses the teammate's early writes. Pass %s <the id the Agent result returned>.\n",
-				WaitVerb, WaitSinceFlag, WaitDispatchFlag, WaitDispatchFlag)
+			fmt.Fprintf(b.w.Stderr, "WARN: %s: %s without %s: nothing checks the instant against the dispatch, and one later than it misses the teammate's early writes. For a new dispatch, pass %s <the id the Agent result returned>. For a seat sent back by message, %s stands: its id is the first dispatch's.\n",
+				WaitVerb, WaitSinceFlag, WaitDispatchFlag, WaitDispatchFlag, WaitSinceFlag)
 		}
 		if b.poll(p) {
 			b.deliver(p)
@@ -821,7 +821,9 @@ func (b *waitBeat) sayOld(old []*waitBeatPath, now int64) {
 	b.say("  It is not taken: nothing shows that a file older than the join is THIS dispatch's answer. If your teammate may",
 		"  have delivered BEFORE this join armed, wait again with the dispatch's id, or with its time:",
 		"    "+WaitCommand(WaitVerb, WaitDispatchFlag, "<id>", "<path>", "..."),
-		"    "+WaitCommand(WaitVerb, WaitSinceFlag, "<seconds or 2006-01-02T15:04:05Z>", "<path>", "..."))
+		"    "+WaitCommand(WaitVerb, WaitSinceFlag, "<seconds or 2006-01-02T15:04:05Z>", "<path>", "..."),
+		"  For a seat sent back by message, never pass its first dispatch's id: give "+WaitSinceFlag+" the time read just before the",
+		"  message. Where this join was given that "+WaitSinceFlag+", the file is the one it was sent back with: go on waiting.")
 }
 
 // sayWrongMark warns, when a join on a serial repair record is armed for a seat's marker, that the record's

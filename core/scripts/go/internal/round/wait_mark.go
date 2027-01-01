@@ -220,7 +220,11 @@ func (j *waitMarkJob) check() *waitMarkRefusal {
 		hidden = err != nil || at != waitMarkState(phys)
 	}
 	if hidden {
-		return waitMarkNo(2, waitMarkCauseUsage, "'%s' leads through a link to %s, and its own spelling does not say what that file is or whose it is, so it would be marked with no check of it or no seal row; name the file by that path.", base.ShownName(m.File), base.ShownName(phys))
+		return waitMarkNo(2, waitMarkCauseUsage, "'%s' is stored as, or leads through a link to, %s, and its own spelling does not say what that file is or whose it is, so it would be marked with no check of it or no seal row; name the file by that path.", base.ShownName(m.File), base.ShownName(phys))
+	}
+	serial, isSerial := waitMarkSerialFile(j.path)
+	if len(m.Check) > 0 && !(isSerial && serial == WaitGateQA) {
+		return waitMarkNo(2, waitMarkCauseUsage, "%s is read only for a serial validation, docs"+"/reviews/s<N>/<story-index>-qa-validation[-p<M>].md, and '%s' is none; mark it without those words.", m.Check[0], base.ShownName(m.File))
 	}
 	if j.snapshot, err = w.FS.ReadFile(m.File); err != nil || len(j.snapshot) == 0 {
 		return waitMarkNo(2, waitMarkCauseFile, "cannot take a snapshot of %s.", base.ShownName(m.File))
@@ -261,7 +265,12 @@ func (j *waitMarkJob) check() *waitMarkRefusal {
 		}
 	}
 	if !m.Repair && !j.review && waitMarkShardFile(j.path) {
-		return j.checkShard()
+		if no := j.checkShard(); no != nil {
+			return no
+		}
+	}
+	if !m.Repair && !j.review && isSerial {
+		return j.checkSerial(serial, phys)
 	}
 	return nil
 }
@@ -654,6 +663,40 @@ func (j *waitMarkJob) checkShard() *waitMarkRefusal {
 		return waitMarkNo(2, waitMarkCauseEnv, "the merge's own check of the shard gave no verdict (%s), so '%s' is not marked; repair what it names, then mark again.", first, base.ShownName(m.File))
 	}
 	return nil
+}
+
+// checkSerial holds a serial review or validation to the check its gate reads it by, with the words this mark was
+// given. It judges the bytes this call is about to write. No transcript directory is given, so the check writes and
+// commits nothing.
+func (j *waitMarkJob) checkSerial(gate, phys string) *waitMarkRefusal {
+	m := j.words
+	provisional, _ := waitMarkWritten(j.src, j.keep, m.Token, m.Fields, m.Tail)
+	var out bytes.Buffer
+	w := j.quiet(&out)
+	w.FS = base.FSOver(waitMarkAhead{FS: j.w.FS, cwd: w.Cwd, data: map[string][]byte{phys: provisional}}, j.w.FS)
+	switch r := MergeCheckSerial(w, append([]string{m.File, "--gate", gate}, m.Check...)); r.Exit {
+	case 0:
+		for _, l := range waitMarkLines(out.Bytes()) {
+			if waitHasPrefix(l, "LEGACY") { // a rule the check did not hold the file to
+				fmt.Fprintln(j.w.Stderr, l)
+			}
+		}
+		return nil
+	case 1:
+		text := out.String()
+		if gate == WaitGateQA && len(m.Check) == 0 {
+			words := []string{"--story", "<story file>", "--range", "<base>", "<go-signal sha>", waitBeatWord(m.File)}
+			for _, f := range waitWords(m.Fields) {
+				words = append(words, waitBeatWord(f))
+			}
+			text += "These words go on the mark too, before the file. If the check-serial call that printed SERIAL-OK carried --story with --range or --lead-range, run the mark with the same words:\n  " +
+				base.EngineCommand(record.EngineDir(j.w), WaitMarkVerb, append(words, m.Tail)...) +
+				"\n<base> is the base gate 1 used and <go-signal sha> the last full sha the lead sent you; your brief's gate-plan: file holds them as base, sha and story-file.\n"
+		}
+		return waitMarkNo(1, waitMarkCauseCheck, "the serial check refused '%s'; do what the lines below ask, a change of the file with Edit, then run the mark again:\n%s", base.ShownName(m.File), text)
+	default:
+		return waitMarkNo(2, waitMarkCauseEnv, "the serial check of '%s' gave no verdict, so it is not marked; repair what it names, then mark again:\n%s", base.ShownName(m.File), out.String())
+	}
 }
 
 // checkout finds the main checkout of a file that stands in another worktree: the lead waits there, and the session

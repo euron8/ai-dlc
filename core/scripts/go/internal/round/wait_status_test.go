@@ -233,8 +233,11 @@ func TestWaitStatusDispatch(t *testing.T) {
 	if r := waitStatusTestRun(t, w, append([]string{WaitSinceFlag, waitDeliverTestSince(60)}, both...)...); r.Exit != 0 {
 		t.Errorf("an equal instant: %s", r.PrintedErr)
 	}
-	if r := waitStatusTestRun(t, w, append([]string{WaitSinceFlag, waitDeliverTestSince(59)}, both...)...); r.Exit != 2 || r.Values[WaitValueRefused] != waitStatusRefusedSince {
-		t.Errorf("a later instant: %+v", r)
+	if r := waitStatusTestRun(t, w, append([]string{WaitSinceFlag, waitDeliverTestSince(59)}, both...)...); r.Exit != 2 || r.Values[WaitValueRefused] != waitStatusRefusedSince ||
+		!strings.Contains(string(r.PrintedErr), "is 1 s after the earliest dispatch it joins") ||
+		!strings.Contains(string(r.PrintedErr), "leave "+WaitSinceFlag+" out: "+WaitDispatchFlag+" alone sets the join to the dispatch.") ||
+		!strings.Contains(string(r.PrintedErr), "leave "+WaitDispatchFlag+" out and give "+WaitSinceFlag+" the time read just before the message.") {
+		t.Errorf("a later instant: %+v %s", r, r.PrintedErr)
 	}
 	if r := waitStatusTestRun(t, w, WaitDispatchFlag, "toolu_none", "a.md"); r.Exit != 2 || r.Values[WaitValueRefused] != waitStatusRefusedDispatch {
 		t.Errorf("an id of no dispatch: %+v", r)

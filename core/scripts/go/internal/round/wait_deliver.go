@@ -97,8 +97,8 @@ func waitDeliverAskDispatch(w base.World, o waitOptions, ask waitDeliverAsk, com
 	}
 	since, late := waitJoinSince(ask.Since, at)
 	if late > 0 {
-		return refuse(waitStatusRefusedSince, fmt.Sprintf("%s is %d s after the earliest dispatch it joins: what was written in between would read as older than the join. Leave %s out; %s alone sets the join to the dispatch.",
-			WaitSinceFlag, late, WaitSinceFlag, WaitDispatchFlag))
+		return refuse(waitStatusRefusedSince, fmt.Sprintf("%s is %d s after the earliest dispatch it joins: what was written in between would read as older than the join. For the work of that dispatch, leave %s out: %s alone sets the join to the dispatch. For a seat sent back by message since then, leave %s out and give %s the time read just before the message.",
+			WaitSinceFlag, late, WaitSinceFlag, WaitDispatchFlag, WaitDispatchFlag, WaitSinceFlag))
 	}
 	ask.Since = since
 	return ask, rows, nil

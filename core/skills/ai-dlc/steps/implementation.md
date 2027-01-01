@@ -415,7 +415,7 @@ cross QA's does below.
 Every shard brief carries the absolute path of the LEAD checkout's `scripts/ai-dlc` (`<lead engine>`); the seat runs every `<lead engine>/go/ai-dlc <verb>` command from it, never from its worktree, with `check mutation-red` run in the worktree it replays in as its working directory, and the first cross reviewer's `session admit` suite run in the frozen worktree as its working directory.
 Every shard checks itself with `<lead engine>/go/ai-dlc round merge check-shard <shard dir> --gate code-review <shard file>`
 until SHARD-OK. The join beat is `scripts/ai-dlc/go/ai-dlc round wait <path> [<path> ...] --complete`.
-After a beat that ends with exit 1, take each spent path out and call the beat over the others. `_gate-procedures.md`, "Bounded-join beat", says what each spent path and each printed line asks for, and it binds here. Before you re-dispatch a spent path, look whether its seat still works (its transcript, or the file moved since the last beat), for an `absent` path too: a serial QA seat at work holds an EMPTY file, which reads `absent`. An `UNFINISHED` file is read first. While the seat works, do not re-dispatch it: begin its wait again with `--reset`, ONCE for each seat and pass; a lead that cannot tell whether it has used that one, as after a compaction, takes it as NOT used. The `--reset` call keeps the join's other flags and carries the join's start as "Bounded-join beat" gives it, ordinarily `--dispatch <agentId>` of that seat's current dispatch. Where the seat no longer works, go on as "Bounded-join beat" and Rule 29 say, which let an `UNFINISHED` path be re-dispatched once its file is read. Where its one `--reset` is used and the seat still works, do not begin that wait again, whatever a printed line offers: stop the seat (`TaskStop`), then re-dispatch it ONCE, as Rule 29 says. An agent resumed after `DISPATCH FAILED`, or waited for again after the operator has cleared `TEAMMATE STALLED`, is not this case.
+After a beat that ends with exit 1, take each spent path out and call the beat over the others. `_gate-procedures.md`, "Bounded-join beat", says what each spent path and each printed line asks for, and it binds here. Before you re-dispatch a spent path, look whether its seat still works (its transcript, or the file moved since the last beat), for an `absent` path too: a serial QA seat at work holds an EMPTY file, which reads `absent`. An `UNFINISHED` file is read first. While the seat works, do not re-dispatch it: begin its wait again with `--reset`, ONCE for each seat and pass; a lead that cannot tell whether it has used that one, as after a compaction, takes it as NOT used. The `--reset` call keeps the join's other flags and carries the join's start as "Bounded-join beat" gives it, ordinarily `--dispatch <agentId>` of that seat's current dispatch; for a serial seat sent back by message it is the `--since` of its re-join and no `--dispatch` ("The re-join of a serial seat sent back by message", below). Where the seat no longer works, go on as "Bounded-join beat" and Rule 29 say, which let an `UNFINISHED` path be re-dispatched once its file is read. Where its one `--reset` is used and the seat still works, do not begin that wait again, whatever a printed line offers: stop the seat (`TaskStop`), then re-dispatch it ONCE, as Rule 29 says. An agent resumed after `DISPATCH FAILED`, or waited for again after the operator has cleared `TEAMMATE STALLED`, is not this case.
 Join with the LEAD checkout's
 `scripts/ai-dlc/go/ai-dlc round merge review <shard-dir> --gate code-review --out <frozen worktree>/docs/reviews/s<N>/<story-index>-code-review.md --transcript-dir <transcript dir>`,
 run against the shard directory in the frozen worktree,
@@ -512,6 +512,33 @@ spawn-ledger row reads `rendered` and the join is the `--complete` one. A `shard
 at gate 2 its row decides the join, and a row that reads `bare` takes the plain one. A serial seat that is refused or sent
 to a later sha corrects its own file, runs `round merge check-serial` again until SERIAL-OK and marks it again; the lead
 never edits or marks that file.
+
+**The re-join of a serial seat sent back by message.**
+1. Read the clock ONCE, `date +%s`, immediately before you send the message. That second is `<sent>`, in the line below and in
+   the join's `--since` alike.
+2. Write the line `serial re-join <file> since <sent>`, and nothing more, into the snapshot's Open Items with
+   `scripts/ai-dlc/go/ai-dlc snapshot update --open-item 'serial re-join <file> since <sent>'`, `<file>` being the path the join watches.
+   Where a line for that file still stands, put `--close-item 'serial re-join <file> since '` first in the same call.
+3. Send the message, then join. The spawn-ledger row that decided the seat's first join decides the form. `rendered`, which the
+   row of every serial seat briefed with `round brief dispatch` reads:
+   `scripts/ai-dlc/go/ai-dlc round wait --complete --reset --since <sent> <file>`. The plain
+   `scripts/ai-dlc/go/ai-dlc round wait --reset --since <sent> <file>` is only for a seat that does not mark, because its
+   brief carries no `round mark` line and its correction lands in one whole write. `--reset` goes on the FIRST beat only;
+   every later beat carries the same `--since <sent>` and no `--reset`.
+4. Pass NO `--dispatch`, on any beat: a message returns no Agent result, and the id you hold is the first dispatch's, which hands
+   the file you sent back to you again. A FRESH dispatch has an `agentId` of its own: join it on `--dispatch <that agentId>`.
+5. Once the corrected file is joined, delete the line with
+   `scripts/ai-dlc/go/ai-dlc snapshot update --close-item 'serial re-join <file> since '`, so that it does not stand for a later pass.
+
+After a compaction take `<sent>` from that line, never from the In-Flight row, whose `dispatched-at` is the first dispatch's
+time. With no such line, never pass the first dispatch's id: send the seat back again by 1 to 4, the message saying to finish
+the correction, run `check-serial` until SERIAL-OK, and run the same `round mark` call even where the file is corrected and
+marked already (a seat that does not mark lands the whole file again in one `Write`). That write falls after the new `<sent>`,
+so the join takes it.
+
+**A QA that sends you a REFUSED line naming `round merge record-dispatch`** claims a waiver the lead has not backed. Run
+`scripts/ai-dlc/go/ai-dlc round merge record-dispatch s<N>-<story-index> <dispatch sha>` from the lead checkout, with the sha the
+story was dispatched on, then read the clock, message the seat to run its check and its mark again, and re-join it as above.
 
 **Gate 3 once gates 1 and 2 have passed.** A `MERGED:` or `SERIAL-OK:` line of `round merge review` or `round merge check-serial` and a
 successful `gate transition <story> close` are followed by one `next: scripts/ai-dlc/go/ai-dlc gate transition <story> 3

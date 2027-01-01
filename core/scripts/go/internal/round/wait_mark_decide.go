@@ -32,11 +32,26 @@ const waitMarkDeadlineSeconds = 590
 // waitMarkWords is a mark as its words give it.
 type waitMarkWords struct {
 	Repair   bool
+	Check    []string // the words of the serial check given before the file, as they were given; nil for none
 	File     string
 	Fields   string // the marker's words between the token and sha=, joined by one space
 	Tail     string // "" or findings=<n>
 	Findings int    // with Tail
 	Token    string
+}
+
+// waitMarkCheckFlags are the flags of the serial check a mark takes before its file and hands on.
+const waitMarkCheckFlags = "--story --range --lead-range"
+
+// waitMarkCheckNeeds is how many values a flag of the serial check takes; 0 for a word that is none of them.
+func waitMarkCheckNeeds(word string) int {
+	switch word {
+	case "--story":
+		return 1
+	case "--range", "--lead-range":
+		return 2
+	}
+	return 0
 }
 
 // waitMarkParse reads the words after the verb. why is "" for a mark that can be asked.
@@ -45,12 +60,34 @@ func waitMarkParse(args []string) (m waitMarkWords, why string) {
 		m.Repair = true
 		args = args[1:]
 	}
+	for len(args) > 0 && waitMarkCheckNeeds(args[0]) > 0 {
+		need := waitMarkCheckNeeds(args[0])
+		if m.Repair {
+			return m, args[0] + " goes with the mark of a serial validation, not with " + WaitMarkRepairFlag + "."
+		}
+		if len(args) <= need {
+			return m, args[0] + " needs " + strconv.Itoa(need) + " value(s), and the file to mark after them."
+		}
+		for _, v := range args[1 : need+1] {
+			if waitHasPrefix(v, "--") {
+				return m, args[0] + " needs " + strconv.Itoa(need) + " value(s), and '" + base.ShownName(v) + "' is a flag."
+			}
+		}
+		m.Check = append(m.Check, args[:need+1]...)
+		args = args[need+1:]
+	}
+	if _, ok := mergeReviewArgsParse(m.Check, waitMarkCheckFlags); !ok {
+		return m, "the words before the file are not the serial check's: an empty value, or a second range. They are [--story <story file>] [--range <base> <sha> | --lead-range <base> <sha>]."
+	}
 	if len(args) == 0 || args[0] == "" {
 		return m, "needs the file to mark."
 	}
 	m.File = args[0]
 	words := args[1:]
 	for _, word := range words {
+		if waitMarkCheckNeeds(word) > 0 {
+			return m, word + " goes before the file, with its value(s); after the file it would be sealed into the marker."
+		}
 		if word == "" || waitIndex(word, "\r") >= 0 || waitIndex(word, "\n") >= 0 {
 			return m, "a marker field is empty or carries a line break."
 		}
@@ -66,7 +103,7 @@ func waitMarkParse(args []string) (m waitMarkWords, why string) {
 		return m, ""
 	}
 	if len(words) < 4 {
-		return m, "takes <file> <step> <seat> <shard>... " + WaitFindingsField + "<n>."
+		return m, "takes [--story <f>] [--range <base> <sha> | --lead-range <base> <sha>] <file> <step> <seat> <shard>... " + WaitFindingsField + "<n>."
 	}
 	last := words[len(words)-1]
 	count := ""
@@ -142,8 +179,8 @@ func waitMarkShardFile(path string) bool {
 }
 
 // waitMarkHidden says whether the place a file really has makes it something its spelled path does not show: a
-// file whose seal rows are under a state directory, a remediator's part, a sprint's shard, a review shard. The
-// checks a mark makes, and the row it writes, are chosen from the spelled path.
+// file whose seal rows are under a state directory, a remediator's part, a sprint's shard, a review shard, a serial
+// review or validation. The checks a mark makes, and the row it writes, are chosen from the spelled path.
 func waitMarkHidden(spelled, physical string) bool {
 	shown := waitMarkKinds(spelled)
 	for i, is := range waitMarkKinds(physical) {
@@ -321,14 +358,55 @@ func waitMarkWritten(src []byte, keep bool, token, fields, tail string) (out []b
 }
 
 // waitMarkKinds is what a path's names make of a file, by which a mark chooses its checks and its row: a file whose
-// seal rows are under a state directory, a remediator's part, a sprint's shard, a review shard.
-func waitMarkKinds(path string) (k [4]bool) {
+// seal rows are under a state directory, a remediator's part, a sprint's shard, a review shard, and last, one for each
+// gate, a serial review and a serial validation.
+func waitMarkKinds(path string) (k [6]bool) {
 	k[0] = waitMarkState(path) != ""
 	_, _, k[1] = waitPartWords(path)
 	k[2] = waitMarkShardFile(path)
 	_, k[3] = waitReviewGate(waitBaseName(waitDirName(path)))
+	gate, serial := waitMarkSerialFile(path)
+	k[4], k[5] = serial && gate == WaitGateCodeReview, serial && gate == WaitGateQA
 	return k
 }
 
-// waitMarkJudged says whether a path's names make a file one that a mark checks or gives a row.
-func waitMarkJudged(path string) bool { return waitMarkKinds(path) != [4]bool{} }
+// waitMarkSerialFile says whether path, by the text of its end alone, is a serial review file, and of which gate:
+// docs/reviews/s<digits>/<idx>-code-review[-p<text>].md or <idx>-qa-validation[-p<text>].md. Any text after -p
+// counts: whether a pass must be a number is the serial check's to say (it holds a validation to that, and no review), and a
+// path passed over here is not checked.
+func waitMarkSerialFile(path string) (gate string, ok bool) {
+	dir := waitDirName(path)
+	sprint, ok := mergePathReviewSprint(dir)
+	if !ok || !waitHasSuffix(dir, "/"+mergePathReviews+"s"+sprint) {
+		return "", false
+	}
+	const md = ".md"
+	stem := waitBaseName(path)
+	if !waitHasSuffix(stem, md) {
+		return "", false
+	}
+	stem = stem[:len(stem)-len(md)]
+	gates := [2]string{WaitGateCodeReview, WaitGateQA}
+	for _, name := range gates {
+		g, _ := mergeReviewGateOf(name)
+		if end := "-" + g.Suffix; len(stem) > len(end) && waitHasSuffix(stem, end) {
+			return name, true
+		}
+	}
+	for _, name := range gates {
+		g, _ := mergeReviewGateOf(name)
+		if idx, _, found := waitCutLast(stem, "-"+g.Suffix+"-p"); found && idx != "" {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// waitMarkJudged says whether a path's names make a file one whose seal row, or whose check, hangs on every name of
+// its path being the stored one. The serial kinds are left out: a serial file has no seal row, so a mark by another
+// letter case of a directory above its docs/reviews/s<N> leaves nothing behind, and refusing it would refuse a right
+// file. Another letter case of its own name, or of one of those three, hides what it is: that is waitMarkHidden's.
+func waitMarkJudged(path string) bool {
+	k := waitMarkKinds(path)
+	return k[0] || k[1] || k[2] || k[3]
+}

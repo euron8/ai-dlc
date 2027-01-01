@@ -43,7 +43,8 @@ When a step file says "run sub-step snapshot update", execute:
 2. Refresh **Open Items** from current state of
    `docs/escalations/pending.md` and any open triage items. Keep any
    `fan-out round <subject> since <epoch>` line until that round's join has
-   completed (Rule 28, "Split dispatch").
+   completed (Rule 28, "Split dispatch"), and any `serial re-join <file> since <sent>` line until that file is joined
+   (`implementation.md`, "The re-join of a serial seat sent back by message").
 
    A story the lead holds is one Open Items line per prerequisite, written with
    `scripts/ai-dlc/go/ai-dlc snapshot update --open-item` and removed on dispatch with
@@ -184,7 +185,9 @@ check `findings=` against parsed findings, and `round join` and `seal check` rea
 Agent result's `agentId`: `jq -r --arg t "$(jq -r .toolUseId ~/.claude/projects/*/"$CLAUDE_CODE_SESSION_ID"/subagents/agent-<agentId>.meta.json)" 'select(.tool_use_id == $t) | .mark // "bare"' "_bmad-output/spawn-ledger.jsonl"`
 (a named `<name>@<team>` teammate: select on `.name == "<name>"`). Any output but `rendered`, empty too, is `bare`. The
 guard writes `"mark":"rendered"` only when every `round mark` line in the brief is well-formed. `rendered`: one call,
-`scripts/ai-dlc/go/ai-dlc round wait --complete --dispatch <agentId> <path>`; `bare`: the plain call above. The row decides
+`scripts/ai-dlc/go/ai-dlc round wait --complete --dispatch <agentId> <path>`; `bare`: the plain call above. A serial reviewer or QA
+sent back by message keeps the form its row gave and joins with `--reset --since <the second read just before the message>` and no
+`--dispatch` (`implementation.md`, "The re-join of a serial seat sent back by message"). The row decides
 only a non-shard teammate's result file: seat, shard, cross and repair-part files keep `--complete` (`--complete-repair` where that is their form), as do epic part files, regardless of the row.
 
 - `exit 0` — beat complete. Read the output: consume the `DELIVERED <path>` lines, beat again over the `WAITING <path>`
@@ -210,6 +213,7 @@ normally when resuming a join after a compaction. Pass the row's `dispatched-at`
 `--dispatch <agentId>`, the `agentId` (or a named teammate's `agent_id`) the Agent result returned: the beat reads the
 dispatch's time from the spawn ledger and refuses a `--since` later than it, which a hand-stamped row can be. It only
 moves the threshold earlier; a stamp later than now is clamped, a stamp after the dispatch is not: pass `--dispatch`.
+A serial seat sent back by message is the one exception: its `--since` is the second read just before the message, from its Open Items line, never the row's `dispatched-at`, and it takes no `--dispatch`.
 **Pass the whole wave to ONE call.** Never chain beats in a single `Bash` call. **Never hand-roll the wait.**
 `until [ -s <path> ]; do sleep 15; done`, `while [ ! -s <path> ]; ...`, and any bare `sleep` on a deliverable are
 **Rule 29 Check A violations**; gate Check 25 counts them. Do not poll a subagent's raw output file under

@@ -572,7 +572,12 @@ finding, and skip the mutation and null-impl replays. Before you return, run
 from the lead checkout's `scripts/ai-dlc` path your brief carries, adding
 `--story <story file> --range <base> <go-signal sha>` (the base gate 1 used, on
 every pass; a later sha is refused) when your record claims the
-record-only exemption. The sprint is the one in your validation file's
+record-only exemption or reports a canonical run recorded at an earlier sha. When your record claims a waiver
+(`none, <AC-id> waives it`), run `check-serial`, and then the mark, with
+`--story <story file> --lead-range <base> <go-signal sha>` instead. When it is refused naming
+`round merge record-dispatch`, leave the file unmarked, send the lead that REFUSED line by SendMessage and end your
+turn: never run `record-dispatch` yourself. The lead records the dispatch and sends you back; then run both again.
+The sprint is the one in your validation file's
 `docs/reviews/s<N>/` path: the view's `sprint:` must read `<N>` at the base and at the go-signal sha, and
 `--story` must sit in sprint `<N>`'s stories directory. It reads your
 verdict exactly as `gate-validation.md` Check 1 does (at least one verdict line, every
@@ -586,7 +591,9 @@ every REFUSED line and run it again until it prints SERIAL-OK.
 chunk there rather than at the result path; the result path is first written by the final rewrite. When `check-serial`
 prints SERIAL-OK, and only then, run the `round mark` line your brief carries with ONE Bash call, copied and never
 retyped, `<n>` being the number of `#### ` findings in your file. That is the moment the brief means by "When the
-deliverable is written". The mark is the file's LAST line. Nothing follows it: the `advisor:` line, the
+deliverable is written". The mark runs `check-serial` on your file itself and is refused where that is. When the
+`check-serial` call that printed SERIAL-OK carried `--story` with `--range` or `--lead-range`, put the same words in the
+copied line between `round mark` and the file, and change nothing else in it. The mark is the file's LAST line. Nothing follows it: the `advisor:` line, the
 `reviewed-sha:` line and every finding stand ABOVE it, and a rewrite that puts one below it reads unfinished until you
 run the same call again. An edit anywhere in the file after the mark reads unfinished too. A later change goes ABOVE
 the mark line, and the same `round mark` call is run again, with `<n>` as it now stands, once `check-serial` prints
