@@ -19,6 +19,12 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1590.0] - 2026-12-31
+
+### A cut that would keep the review code out of what the updater's tests rest on is measured over 40 releases and not built (BL-1591)
+
+- Nothing a consumer runs changes. BL-1591 item 5 records both ways of cutting `internal/round` out of what the five update packages rest on, their sizes, and the decision not to build: moving out the files that import it as they stand would make an import cycle, and over the 40 releases measured a cut that removed it wholly would have saved 3.
+
 ## [0.1589.0] - 2026-12-31
 
 ### A close line that waits for its version number counts as closing, and a reading of the box that a disk cut short is counted apart (BL-1391, BL-1591)
