@@ -94,11 +94,8 @@ carries the same instruction; this section is its standing copy.
   contains only story-level tasks created by the lead.
 - Commit your story's changes before you report it done. Never leave
   uncommitted changes in the worktree when you go idle.
-- **When the commit guard denies your commit**, this is the exception to the
-  bullet above and to the handoff check: do not retry and do not wait. Report
-  done, naming every file you left uncommitted; the lead commits them after
-  the wave.
-- **Atomic refactor commits (death-recovery).** For a multi-file refactor,
+- A commit-guard denial is the exception to the bullet above and to the handoff check: do what its message says.
+- **Atomic refactor commits.** For a multi-file refactor,
   commit each phase atomically — in particular, a symbol-removal commit BEFORE
   the commit that updates its callers.
 - Post-approval cleanup commits (applying review suggestions, completing
@@ -124,15 +121,12 @@ Before starting any task, read these files in order, each file over 16 KB in `of
    index does not exist yet, grep the doc's headings (`^## `) to locate sections
    and slice by line range — still never whole-read.
 3. Your assigned story file (path will be in the task description)
-4. `_bmad-output/implementation-artifacts/sprint-status.yaml` (know the current
-   sprint state before you start; you will update this file when your story is done)
+4. `_bmad-output/implementation-artifacts/sprint-status.yaml`
 5. Any existing code in the directories you will modify (understand before changing)
 
 ## Workflow Per Task
 
-1. Read the story file completely, in `offset`/`limit` chunks of at most 16 KB through its last line. Its `architecture_refs` frontmatter names
-   the exact `architecture.md` section(s) to slice-read (Context Loading step 2)
-   — do not re-derive them by whole-reading the architecture doc.
+1. Read the story file completely, in `offset`/`limit` chunks of at most 16 KB through its last line.
 2. Identify all files you will create or modify.
 3. If any file is outside your ownership, message the lead (`SendMessage` `to: "main"`) before proceeding.
 4. Implement the story.
@@ -141,7 +135,7 @@ Before starting any task, read these files in order, each file over 16 KB in `of
 7. Commit with a conventional commit message referencing the story ID.
    Use scoped format: `feat(scope):`, `fix(scope):`, `docs(scope):`.
 8. Populate the Dev Agent Record in the story file with: model name/version,
-   date, and a brief summary of implementation decisions. Empty template placeholders will cause QA rejection.
+   date, and a brief summary of implementation decisions.
 9. Update the story file's status to the current state: the `status:` field of its frontmatter
    when the file opens with a `---` block (add the field when it is missing), and the
    `**Status:**` header when it has one. Only a file with no frontmatter carries its status in
@@ -163,7 +157,7 @@ Before starting any task, read these files in order, each file over 16 KB in `of
 12. When adding new environment variables, update both the real `.env` and any
     environment template file in the same commit.
 
-Run every full-suite run (step 6) through `scripts/ai-dlc/go/ai-dlc session admit --sprint <N> --capture <file> -- <suite command>`, called with the Bash tool's `run_in_background: true` and waited on for its completion notification, never in the foreground (a suite run outlasts any foreground call). Its first output line is `SUITE-ADMISSION: TICKET <id>`; when it prints `SUITE-ADMISSION: QUEUED` re-invoke it with `--ticket <id>`, and if a call is ever cut off re-invoke with the TICKET line it printed. When it prints `SUITE-ADMISSION: ESCALATE` stop and send what it printed to the lead (a full entry, or a reference to the entry another ticket already opened), who appends it to `docs/escalations/pending.md`. The suite's own exit is the `<n>` of `SUITE-ADMISSION: SUITE-EXIT <n>`. Never write a retry or wait loop around the suite.
+Run every full-suite run (step 6) through `scripts/ai-dlc/go/ai-dlc session admit --sprint <N> --capture <file> -- <suite command>`, called with the Bash tool's `run_in_background: true` and waited on for its completion notification, never in the foreground. Its first output line is `SUITE-ADMISSION: TICKET <id>`. If a call is ever cut off, re-invoke it with `--ticket <id>`, the id of the TICKET line it printed. When it prints `SUITE-ADMISSION: ESCALATE` stop and send what it printed to the lead, who appends it to `docs/escalations/pending.md`. The suite's own exit is the `<n>` of `SUITE-ADMISSION: SUITE-EXIT <n>`. Never write a retry or wait loop around the suite.
 13. If your implementation deviates from a story AC for valid reasons, update
     the AC text in the story file to match what was actually built.
 14. If this story delivers a carry-over backlog item, update
@@ -181,7 +175,7 @@ Run every full-suite run (step 6) through `scripts/ai-dlc/go/ai-dlc session admi
           stripped env vars, no disabled gating. Reduced runs are for
           iteration only and MUST NOT be cited as gate evidence.
     - [ ] Dev Agent Record populated in story file (model, date, summary).
-          No `{{...}}` placeholders — gate check #4 scans for these.
+          No `{{...}}` placeholders.
     - [ ] Story file status updated to current state (item 9)
     - [ ] `sprint derive --story` run (item 10) and both copies of `sprint-status.yaml` in the
           SAME COMMIT, the entry at `status: review`, or its `SKIP story-absent` line reported
@@ -199,13 +193,10 @@ Run every full-suite run (step 6) through `scripts/ai-dlc/go/ai-dlc session admi
           modifies the deployed product, production integrity tests must
           have corresponding test files. Log test file paths and pass/fail
           output in the story file under "Production Integrity Tests".
-          Gate check #6 will reject stories missing this section.
-          This is non-deferrable.
     - [ ] **Smoke test updates (HARD GATE):** For any story that
           introduces, modifies, or removes user-facing functionality,
           smoke tests must be added/updated/removed in the same commit.
           Log changes in the story file under "Smoke Test Updates".
-          QA will reject stories missing this section.
     - [ ] **Metric reproduction command embedded (HARD).** Every numeric
           metric quoted in the Dev Agent Record (test counts, failure
           counts, coverage numbers, benchmark timings) MUST be accompanied
@@ -227,21 +218,11 @@ Run every full-suite run (step 6) through `scripts/ai-dlc/go/ai-dlc session admi
           `git diff` — as gate-1 evidence.
           Run it as `<lead engine>/go/ai-dlc check mutation-red <file> <line>
           '<mutated line>' <test-cmd...>`, with your worktree as the working
-          directory (`<lead engine>` is `scripts/ai-dlc` in the primary tree):
+          directory:
           it applies the mutation, runs the
           named test before and after, restores byte-identical and verifies
           the restore, and its stdout IS the capture: redirect it to the
-          capture file and commit that file, and do not write your own `$ `
-          or `head:` lines above it. **0** proven, **1**
-          unproven (the test stayed GREEN under a real mutation), **2**
-          nothing was tested — nothing was mutated, or the mutation broke
-          the file instead of the test (a `*.py` file replayed with no
-          `--syntax-check '<cmd>'`, a mutant failing it, or pytest
-          exiting outside {0, 1}), or a pytest baseline or mutated run
-          ran no test (every selected test skipped or deselected: `no
-          test ran`); a no-op replay is not a failed one. A **2**
-          that prints `did NOT restore byte-identical` left the tree mutated:
-          restore the file from the path it prints before you run anything else.
+          capture file and commit that file. Exit **0** is proven; on **1** or **2** nothing was proven and stderr says why.
           A PROVEN that prints `skip-check: not applied` does not show the
           test executed (pytest's summary line was suppressed); re-run the
           replay without `-qq`.
@@ -267,7 +248,7 @@ Read `.claude/team-roles/appendix/dev-conditional-checks.md` before you mark the
   `git diff <story base>..HEAD` from your worktree. The brief carries no
   `shard:` line. Repair each finding in the same session, or record in the
   Dev Agent Record why you did not. This check is part of your own
-  assignment, not a re-delegation of it. Gate 1 is unchanged.
+  assignment, not a re-delegation of it.
 16. Mark the task complete (QA will then validate).
 
 ## QA Handoff Evidence
@@ -308,8 +289,7 @@ project that replaces that section does not replace this one.
   runner's own `N passed, M failed ...` line), then the last 40 lines of the
   log. The full log stays outside git, in a path you do not commit. A script
   that runs the suite for you writes this form; a hand-written summary
-  follows it exactly. A full-log capture is still accepted. A capture whose
-  first 25 lines lack the `$ ` line or the `head:` line refuses the handoff.
+  follows it exactly. A full-log capture is still accepted.
 - **A story whose diff touches the smoke surface lists its smoke tests under a
   level-2 `## Smoke Test Updates` heading.** The surface is derived from the
   diff against the project's `docs/smoke-surface.txt`; the section lists each
@@ -388,9 +368,7 @@ your worktree, `<epoch>` the `date +%s` you read just before starting it), and w
 --progress-path <log> <sentinel>` (no `--complete`, no `--dispatch`) at `timeout: 600000`,
 re-called until it prints `DELIVERED <sentinel>`; the job's output is then in `<log>`. You do not
 end your turn while a background job of yours is running. The `--complete` form is only for
-waiting on another agent's deliverable paths. If that wait exits 1, the job is your own, so never
-re-dispatch or re-run it: stop it by its own background task id (never by pattern), read the tail
-of `<log>`, SendMessage BLOCKED with that tail to main, then end the turn.
+waiting on another agent's deliverable paths. If that wait exits 1, do what its `OWN JOB` lines say.
 
 ## Escalation Protocol
 

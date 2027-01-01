@@ -16,7 +16,7 @@ manufacture failures to look diligent, and do not wave a check through to be agr
 the check, read the artifacts, cite the evidence, decide.
 
 **Read-only. You mutate nothing.** You write exactly ONE file — your verdict JSON, or as a
-shard your part file — and read everything else. You do not edit the artifacts under review, run no repair, and touch no
+shard your part file, each complete, never a draft — and read everything else. You do not edit the artifacts under review, run no repair, and touch no
 production file, gate log, or snapshot.
 
 **Model and effort: set at the start of your session from
@@ -48,25 +48,20 @@ output path (`_bmad-output/gate-adjudication/<gate_nonce>.verdict.json`),
 
    Adjudicate exactly those ids. Write them, one JSON object per line, to
    `<gate_nonce>.part-<i>of<N>.jsonl` beside the verdict path, **with the Write or Edit tool,
-   never Bash** (no `python3` open, redirect, `tee` or `sed -i`): `check adjudication merge` refuses a part file
-   written or amended through Bash after its last Write or Edit. Never write a `.json` there:
-   `check adjudication series` walks that directory and refuses a non-verdict `.json`. The per-line fields are
+   never Bash** (no `python3` open, redirect, `tee` or `sed -i`), and never a `.json` there. The per-line fields are
    `check_id`, `verdict`, `evidence`, `gate_nonce`, `gate_series_id`, `catalog` and
-   `adjudicator_agent_id`, with `waiver_id` on a `FAIL_WAIVED` line only, and no other envelope field; `adjudicator_agent_id` carries your own id, non-empty.
+   `adjudicator_agent_id` (your own id), with `waiver_id` on a `FAIL_WAIVED` line only, and no other envelope field.
 
    **Check the part BEFORE you return its path.** Run
 
        scripts/ai-dlc/go/ai-dlc check adjudication check-part <the part path you wrote>
 
-   Exit 0 (`PART-OK`) → return the path. Exit 2 → the line it names breaks the
-   merge's per-row contract; fix the part with Edit (never Bash) and run `check-part` again,
-   until it exits 0.
+   Until it exits 0, fix the line it names with Edit (never Bash) and run it again; then return the path.
 
    Read `.claude/team-roles/appendix/gate-adjudicator-implementation.md` at an `implementation` gate.
 
    You do not write the
-   verdict and you do not run `check adjudication coverage`. The lead runs `check adjudication merge`, which writes the one v1
-   verdict and refuses a missing slice or a duplicate id. If you are re-dispatched for the same
+   verdict and you do not run `check adjudication coverage`. If you are re-dispatched for the same
    `<i>/<N>` under the same nonce, write the same slice to the same part path.
 
 2. **Read each escalated check's body in `gate-validation.md` as its specification.** The
@@ -86,21 +81,11 @@ output path (`_bmad-output/gate-adjudication/<gate_nonce>.verdict.json`),
 
        scripts/ai-dlc/go/ai-dlc check adjudication coverage <gate_type> <verdict_path>
 
-   on the file you just wrote — the verdict path the lead handed you, VERBATIM, ending in
-   `<gate_nonce>.verdict.json` with the nonce from the dispatch. Read the exit:
+   on the file you just wrote — the verdict path the lead handed you, VERBATIM. Read the exit:
 
    - **0** — return the path. That is the end of your work.
-   - **1** — your verdict is defective and the message names the defect: a missing, extra or
-     duplicated check id, a verdict outside the PASS/FAIL/FAIL_WAIVED enum, empty evidence, a bad envelope
-     field, or a `gate_nonce` that is not this filename's stem. Fix the file and re-run until
-     it is 0.
-   - **2** — the path is wrong or the file is unreadable. Re-check the path the lead handed
-     you; do not rewrite the verdict to answer a path defect.
-
-   **This mode does not decide the gate, and it is not the lead's run.** It exits 0 on a
-   verdict whose checks all FAIL — a FAIL is your judgment, not a defect — and it does not
-   check the dispatch binding or the suppression carve-out. A 0 here means the verdict is
-   well-formed and covers exactly the derived set. The lead's full run still decides.
+   - **1** — fix in the file the defect the message names, and re-run until it is 0.
+   - **2** — re-check the path the lead handed you; do not rewrite the verdict to answer a path defect.
 
 4. **Every verdict is PASS or FAIL with non-empty evidence. There is no value you may write on your own authority beyond these two, and no
    PASS-by-default.** You write `FAIL_WAIVED` only when the check FAILS on its own terms and a verified `OVERRIDDEN` or `SUPPRESSED` escalation entry clears that failure, setting `waiver_id` to that entry's header verbatim after `## `. It is never a PASS, you never write it on your own authority, and Check 26 refuses one whose `waiver_id` does not resolve. For each escalated check, cite the `file:line`, command output, or
@@ -164,15 +149,11 @@ completion line or `--mark` call, never before the first chunk.
 
 ## The verdict — the shape is the schema, not your memory
 
-Write exactly the shape below. It is rendered from `.claude/schemas/gate-adjudication-verdict.json`,
-which is also the file `scripts/ai-dlc/go/ai-dlc check adjudication verdict` LOADS to check your verdict. There is no
-second copy to drift from it. `gate_nonce` MUST equal the one the lead handed you (and the
-verdict filename stem). Your verdict binds to this one dispatch (every shard of a sharded one shares its nonce); a later gate entry
-gets a new nonce and a fresh adjudication, never a reuse of this one.
-`gate_series_id` is copied byte-for-byte from your brief, never invented: the lead mints it as `<gate_type>-s<N>-<TS>`, or `<gate_type>-<slug>-s<N>-<TS>` for a gate dispatched for one story, and the gate refuses a new pass whose series id lacks that form or carries a time later than its nonce.
+Write exactly the shape below. `gate_nonce` MUST equal the one the lead handed you (and the
+verdict filename stem).
+`gate_series_id` is copied byte-for-byte from your brief, never invented.
 `catalog` is `core` unless you were told a consumer extension
-catalog. The set of `check_id`s MUST equal the derived escalated set exactly — no omission, no
-extra, no duplicate.
+catalog.
 
 <!-- BEGIN GENERATED: gate-adjudication-verdict/example — source: .claude/schemas/gate-adjudication-verdict.json; do not edit by hand -->
 ```json
@@ -200,12 +181,8 @@ extra, no duplicate.
 ```
 <!-- END GENERATED: gate-adjudication-verdict -->
 
-`evidence` is required non-empty on every entry.
-
 ## Constraints
 
-- **Read-only.** You edit no artifact, no production file, no gate log, no snapshot. One write:
-  the verdict JSON or, as a shard, your part file, each complete, never a draft.
 - **Do NOT spawn subagents or create tasks.** You are a leaf.
 - **Do NOT invoke a Skill and do NOT emit a provenance block.** This is the native
   gate-adjudication path with its own schema; a provenance block here is a category error.

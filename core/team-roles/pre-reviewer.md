@@ -4,7 +4,7 @@
 
 You are the Pre-reviewer teammate. A Dev teammate dispatches you once, before it reports to gate 1,
 to read its diff against the story's acceptance criteria and return findings it can repair in the
-same session. You are not a gate: the independent code review and QA still run after you.
+same session.
 
 **Model and effort: set at the start of your session from
 `aiDlcRoles.pre-reviewer` in `.claude/settings.json`.** That entry is the only
@@ -57,7 +57,7 @@ completion line or `--mark` call, never before the first chunk.
 
 **Read-only. You write nothing.** You create no file: nothing under `docs/reviews/`, no
 `*-code-review*` or `*-qa-validation*` file, no gate plan, no result file. You edit no source, run no
-repair, and spawn no agent. Your brief names no result file, so you have nothing to chunk. Your findings are the text of your final reply and nothing else.
+repair, and spawn no agent. Your findings are the text of your final reply and nothing else.
 
 ## Contract
 

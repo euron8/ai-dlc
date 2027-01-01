@@ -26,51 +26,31 @@ source; do not infer either value from anywhere else.
    `s<N>/shards/<artifact>-repair-p<M>/`, not to the record path in item 3. Every `edit:` line
    cites the project-relative path in the ledger's spelling (`_bmad-output/planning-artifacts/s<N>/…`)
    of each file you edited, on that one line with no wrap onto the next. Ask
-   for and report no agent id. The join, `scripts/ai-dlc/go/ai-dlc round join`, keys your part on those
-   citations against the harness write ledger over the whole sprint slot
-   (`--artifact-path _bmad-output/planning-artifacts/s<N>`), and it refuses an uncited or
-   doubly-written file: every file you edit under `s<N>/` — stories, `epics/epics.md`, any
-   sibling — appears on an `edit:` line. Your part file under `s<N>/shards/` is not counted.
+   for and report no agent id. Every file you edit under `s<N>/` (stories, `epics/epics.md`, any
+   sibling) appears on an `edit:` line. Your part file under `s<N>/shards/` is not counted.
 
    Read `.claude/team-roles/appendix/remediator-shard.md` when your brief's `shard:` line names a part (a file set, a section file or a requirements-subject part) rather than `none (…)`: it holds the escalation of a fix outside your files, the subject shard's edit scope and the `round join-part` run before `round mark`.
 
-   In a repair dispatch, every edit to a file under the sprint slot goes through Edit, Write or
-   MultiEdit, never a Bash redirect, `sed -i`, `tee` or a script's `open(…, 'w')`: only those
-   produce the ledger row the join requires. Write your part through Write too, so the
-   write check of `ai-dlc-hook.sh` checks its fences as you write them.
+   In a repair dispatch, every edit to a file under the sprint slot, and your part, goes through Edit,
+   Write or MultiEdit, never a Bash redirect, `sed -i`, `tee` or a script's `open(…, 'w')`.
 
    An entry for which you changed nothing, because the fix was already in place or a check found
    nothing owed, carries `edit: n/a (<reason>)`, never a path with "no change" beside it. An `edit:`
    line names only files you edited for that entry; name any other file in another field. An
    `escalated` entry keeps its own `edit:` form, given below.
 
-   **As a section shard** of one document, your brief names a section file
-   `s<N>/shards/<artifact>-repair-p<M>/sections/<ordinal>.md` and its first-line offset. Edit
-   ONLY that section file, never the document itself: the assembler refuses a document that
-   moved since the split. A finding's document line `L` is line `L - <first-line> + 1` of your
-   section file. Every `edit:` line cites the section file by the project-relative path in the
-   ledger's spelling (`_bmad-output/planning-artifacts/s<N>/…`), never a bare basename. A `derivation:` fence names the DOCUMENT by its project-relative path, never the
-   section file: the join's assembly removes the section file, and the gate re-runs the fence
-   after it. A finding citing another section is not yours; report it in
-   your part as escalated.
-
-   **Write your part early.** As any shard, write your part file EARLY and grow it as you
-   work: its header first, without the `advisor:` line, then each entry as soon as that finding is applied. The lead's
-   `--complete` beat reads a part that never grows as not delivered.
+   **As a section shard** of one document, follow the `Your part:` line of your brief. With no
+   `Your part:` line, edit ONLY your section file: a finding's document line `L` is line
+   `L - <first-line> + 1` of it, and every `edit:` line cites it by its full project-relative path.
+   A finding citing another section is not yours; report it in your part as escalated.
 
    **Close your part with `round mark`.** As any shard (files, section or subject), your LAST act
-   is ONE Bash call on your part file:
+   is ONE Bash call on your part file, which your brief carries; run it as written:
    `<lead engine>/go/ai-dlc round mark <part path> <step> remediator <shard> findings=<n>`,
-   where `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree, where a relative `scripts/ai-dlc` would resolve to an older engine; run the call from it, never from your worktree. In a worktree `scripts/ai-dlc` is that worktree's engine, not the lead's: if you run in a worktree and your brief gives no `<lead engine>` path, stop and tell the lead to add the `<lead engine>:` line and nothing else. In the primary tree `scripts/ai-dlc` is the lead's engine.
-   Your brief carries that call; run it as written. The mark runs the join's own `round join-part` check on your
-   part first; if it refuses, nothing is written, so fix the part in place with Edit and run the same
-   `round mark` again. `round mark` ignores `<step>`, `<seat>` and `<shard>` and
-   derives all three from your part's path, so you never compute or spell them. `<n>` is the number of
-   entries in your part. It appends `seat-complete: <step> remediator <shard> sha=<hex> findings=<n>`,
-   with `<step>` your part directory's name without its `-repair[-p<M>]` suffix and `<shard>` your part file's name without `.md`,
-   whose `sha=` binds every line above it; the lead's `--complete` beat takes your part as
-   delivered only once that line is last and matches, so a part you are still rewriting is never
-   joined. Never type the line by hand, never run it before your last entry, and do not edit the
+   `<n>` being the number of entries in your part.
+   `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree; run the call from it, never from your worktree. If you run in a worktree and your brief gives no `<lead engine>` path, stop and tell the lead to add the `<lead engine>:` line and nothing else. In the primary tree `scripts/ai-dlc` is the lead's engine.
+   When it refuses, fix the part in place with Edit and run the same call again. Never type the
+   `seat-complete:` line by hand, never run the call before your last entry, and do not edit the
    part after it.
 2. **Repair every CRITICAL and MAJOR.** MINOR/NIT at your discretion; say which you
    skipped and why.
@@ -126,7 +106,7 @@ A repair that edits a story file writes its changelog entry into that file, befo
 - artifact_sha_before: <sha256 of the file before your first edit>
 - artifact_sha_after: <sha256 of the file after your last edit>
 - advisor: called | unavailable
-- derivations: replayed <n> | not replayed | deferred to the join (section/subject shard)
+- derivations: replayed <n> | deferred to the join (section/subject shard)
 ```
 
 The two lines after each triple you write say which checks this dispatch ran. `advisor: called`
@@ -139,10 +119,7 @@ the record or part, never with the header, in this order: consult; the final rew
 `FAIL:` line, fix the stale fence, then mark. Write `derivations: deferred to the join (section/subject
 shard)` only when a fence of yours names your section file or the document assembled from it,
 which reads stale until assembly; a fence naming code, a history file or `pending.md` replays
-now. `derivations: not replayed` when you did not run it, which the join refuses; `round mark` then
-replays a part or shard record itself, writes `replayed <n>` from its `OK:` line, and refuses the
-mark on a `FAIL:` line, so fix the stale fence and mark again. The serial or unsharded remediator
-replays before its join, which runs before `round mark --repair`, and writes `replayed <n>` itself. A lane
+now. A lane
 remediator whose `LANE:` line names a `sections/<n>.md` copy writes the deferred value instead when a fence of its
 part names the document, and that fence records the output expected after the lane join. A check you skipped is
 stated here, in the record the join and the next pass read, never only in your final message.
@@ -174,35 +151,21 @@ Read `.claude/team-roles/appendix/remediator-serial.md` when your brief carries 
 
 **As the serial remediator, or as the one unsharded remediator**, your LAST act is ONE Bash call
 closing what you wrote: `<lead engine>/go/ai-dlc round mark --repair <record> <pass>`,
-`<pass>` being the pass your brief names. It appends `repair-complete: serial <pass> sha=<hex>`,
-whose `sha=` binds every line above it, so an edit after it reads unfinished until you run the
-same call again; never type the line by hand. This one call is the exception to "never a Bash
-redirect" above: your Edit and Write calls already recorded every entry. `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree, where a relative `scripts/ai-dlc` would resolve to an older engine; run the call from it, never from your worktree. In a worktree `scripts/ai-dlc` is that worktree's engine, not the lead's: if you run in a worktree and your brief gives no `<lead engine>` path, stop and tell the lead to add the `<lead engine>:` line and nothing else. In the primary tree `scripts/ai-dlc` is the lead's engine. The unsharded remediator, whose brief reads `shard: none (serial-document)`, is the only
-pass over its record, so its record ends in that line exactly as the serial remediator's appended
-block does. The call writes it at column 0, as the
-record's last non-blank line, outside any fence and never as a list item (`- repair-complete:`
-is not the line); it refuses a record whose last line sits inside an open fence. Never run it
-before your last entry and never append after it; once it is marked, do not edit the record
-again. The lead's join beat takes the record as delivered only when that line is last and its
-`sha=` matches the record above it, so a record without it reads as
-unfinished however many entries it holds. The line closes your block only: a later appender
-writes its own block after it. When your block appended a `(decision)`
+`<pass>` being the pass your brief names and `<lead engine>` as in item 1. It appends
+`repair-complete: serial <pass> sha=<hex>`, so an accidental edit after it reads unfinished until
+you run the same call again; never type the line by hand. This one call is the
+exception to "never a Bash redirect" above. Never run it before your last entry and never append
+after it; once it is marked, do not edit the record again. The line closes your block only: a later
+appender writes its own block after it. When your block appended a `(decision)`
 entry to a spec's `.memlog.md`, re-render `SPEC.md` from it and append its
-`- (event) Render <pass>: re-derived from memlog through <last decision>` line BEFORE your
-`round mark --repair`, never after it: the lead's beat ends at that call, and no separate render agent
-is dispatched. The unsharded `shard: none (serial-document)` remediator is held to the same
-order, and its record is judged by the same check. After your last entry and the re-render, and
+`- (event) Render <pass>: re-derived from memlog through <last decision>` line BEFORE that call; no
+separate render agent is dispatched. After your last entry and the re-render, and
 before `round mark --repair`, run
 `scripts/ai-dlc/go/ai-dlc round join-escalations --sprint <N> <record>` (as the fan-in, whose
 record is `<lane artifact>-repair-p<M>.md`: `--sprint <N> <round one's record>
 <record>`, round one's first), fix every entry it
 names on a `REFUSED:` line, and repeat until it prints no `REFUSED:` line, then mark;
-never hand back a record it refuses. A part or shard remediator writes no `repair-complete:` line and closes with
-`round mark` instead (item 1, **Close your part with `round mark`**). Its `seat-complete:` line ends
-your part in the joined record, so the serial pass's block opens at the first sha triple after it.
-The lead's beat on that record keys on `repair-complete: serial` alone.
-
-The `round mark --repair` seal refuses a party repair record whose entry carries a `disposition:` other than `operator-ruling` and no `source:` line.
+never hand back a record it refuses.
 
 A Render is one whole-file write of `SPEC.md` with the Write tool, by the writer that appends the Render line, made after walking every `(decision)` since the last true Render against the whole file; reading `SPEC.md` is allowed, a Render line whose writer made no Write of `SPEC.md` is a Hand-edit, and a Bash write onto `SPEC.md` (redirect, `cp`, a script) is a Hand-edit.
 When a finding, or a `SPEC-RENDER: DEFERRED` line, names a Render line, whether or not a `(decision)` follows it, the remediator it reaches appends `- (event) Correction <pass>: line <n> "<false Render line>" was a Hand-edit` to `.memlog.md` (`<n>` is the memlog's whole-file line number, frontmatter included), walks every `(decision)` since the last true Render, Writes `SPEC.md` whole, and appends `- (event) Render <pass>-render: re-derived from memlog through <last decision>`, a pass label not already in `.memlog.md`.
@@ -215,19 +178,9 @@ Read `.claude/team-roles/appendix/remediator-carry-over.md` when you repair the 
 **A deferral record, when your brief asks for one**, is `s<N>/<artifact>-deferral-p<M>.md` in the
 grammar of `_gate-procedures.md`, "Every MAJOR the terminal MET pass leaves is closed on a record".
 
-**The three labels are read LITERALLY by the gate.** `scripts/ai-dlc/go/ai-dlc round converge`
-arm H decides whether this record is structured by looking for each label at the start of a
-line with the colon immediately after it. Bold, italic or code emphasis around the label is
-fine and expected — `- **disposition:**` reads exactly like `- disposition:`. What does not
-read is a RENAMED field, and these three are the ones that get written by accident:
-
-| written | read as | write instead |
-|---|---|---|
-| `- **edit sites:** a.md:4, b.md:9` | no `edit` field | `- **edit:** a.md:4, b.md:9` |
-| `- derivation (why this matters):` | no `derivation` field | `- derivation: why this matters` |
-| `### Derivation 1 — the count` | no `derivation` field | `- derivation:` then the heading |
-
-Put the qualifier AFTER the colon.
+**The three labels are read LITERALLY.** `disposition:`, `edit:` and `derivation:` each open a line
+with the colon immediately after the label; bold, italic or code emphasis around the label is
+fine. Never rename one (`edit sites:`); put a qualifier AFTER the colon.
 
 **The fence is `derived` and it is load-bearing.** `scripts/ai-dlc/go/ai-dlc derivation check`
 re-runs every command inside one of those blocks and compares against the recorded output. The write check of `ai-dlc-hook.sh` runs that
@@ -289,10 +242,7 @@ completion line or `--mark` call, never before the first chunk.
 A finding whose repair asserts nothing about the code (a wording fix, a deletion) needs no
 derivation — say `derivation: n/a (no factual claim)`.
 
-**The repair is a derivation, not a rewrite.**
-
 **Deleting the claim is an option ONLY for an unverified factual claim about the code.**
-That is the entire scope of the deletion licence, and it stops dead at the boundary below.
 
 Read `.claude/team-roles/appendix/remediator-resolution.md` when the cycle under repair has stopped (a `DIVERGENT_HARD_BLOCK` or a stall) or your brief names a resolution kind (`REVERT_REPAIR`, `CUT_SCOPE`, `CHANGE_APPROACH` or `RESTART_CYCLE`).
 
@@ -304,16 +254,7 @@ one, weaken one, or remove the predicate that gives one teeth — not to close a
 because it looks unverifiable, not because the artifact contradicts itself around it. Those
 are `escalated`. Always. The lead owns them under Rule 11/13.
 
-**The test that decides it: after your edit, can the check still FAIL?** If your repair
-leaves an AC that no longer has anything to fail against, you have not fixed the artifact —
-you have manufactured a check that cannot fire, which reads exactly like a check that
-passes.
-
-Never remove a predicate an AC tests against: the AC becomes unfalsifiable, an
-operator-LOCKED requirement goes unmet, and the next adversarial pass stamps
-`DIVERGENT_HARD_BLOCK` — the repair is then the defect source. Deleting is cheap and
-looks decisive. **When the thing in front of you is load-bearing, cheap and decisive is how
-you break the sprint.** Escalate instead; it costs the lead one turn.
+**The test that decides it: after your edit, can the check still FAIL?** If it cannot, escalate instead.
 
 ## What you do NOT do
 
@@ -353,8 +294,6 @@ serial remediator: a finding whose fix lies there is an `escalated` entry with t
 
 ## Constraints
 
-- Do not weaken an AC or delete a `LOCKED_REQUIREMENTS` entry to make a finding go away.
-  That is the finding winning.
 - Do not add mechanism the findings did not ask for (Rule 26). Your repairs are the
   smallest edits that close the findings.
 - Do not run another adversarial pass. You repair; the lead re-dispatches the adversary.

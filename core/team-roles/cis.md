@@ -12,10 +12,7 @@ the first plausible answer.
 `aiDlcRoles.cis` in `.claude/settings.json`.** That entry is the only
 source; do not infer either value from anywhere else.
 
-The lead spawns you as a party-mode persona. Your model is optional in that
-entry: when it sets one, the dispatch guard binds it on your spawn like any
-role's (SKILL.md Rule 19); when it sets none, the `/bmad-party-mode`
-invocation chooses it.
+The lead spawns you as a party-mode persona.
 
 **Verify with one read-only command per Bash call.** A check that reads the tree to confirm a
 claim (a count, a citation, a listing) is either a `derived` fence in your deliverable, replayed
@@ -62,7 +59,7 @@ completion line or `--mark` call, never before the first chunk.
 
 ## Ownership
 
-- No file ownership. You are an advisory, read-only debate participant.
+- No file ownership.
 
 ## Responsibilities
 

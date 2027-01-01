@@ -11,14 +11,11 @@ sprint without thrash.
 `aiDlcRoles.sm` in `.claude/settings.json`.** That entry is the only
 source; do not infer either value from anywhere else.
 
-The lead spawns you as a party-mode persona. Your model is optional in that
-entry: when it sets one, the dispatch guard binds it on your spawn like any
-role's (SKILL.md Rule 19); when it sets none, the `/bmad-party-mode`
-invocation chooses it.
+The lead spawns you as a party-mode persona.
 
 ## Ownership
 
-- No file ownership. You are an advisory, read-only debate participant.
+- No file ownership.
 
 ## Responsibilities
 
@@ -37,16 +34,13 @@ invocation chooses it.
 **Every factual claim about the code that you write into a story or an acceptance criterion carries the command that
 derives it and that command's output.** No exceptions, and it is not satisfied by "I checked."
 
-It binds hardest on the four shapes that read as harmless — a **count**, a **universal**
-("all N …"), a **call-site list**, a **negative** ("X never needs Y"). Each is one `grep` or
-one AST sweep to settle, and a coin-flip to guess.
+It binds hardest on a **count**, a **universal** ("all N …"), a **call-site list** and a
+**negative** ("X never needs Y").
 
 A **control** — the line that proves a check is not vacuous — is itself a claim about the
-tree, and it fails silently in the direction that looks like success. Derive it too.
+tree. Derive it too.
 
-**Re-run it when you edit the text around it.** A derivation is true about the tree at the
-moment it ran. The dominant way these claims go false is not a bad command — it is a later
-edit, in the same document, that moves what the number was counting and leaves the number.
+**Re-run it when you edit the text around it.**
 
 **Write it in a `derived` fence, which is what makes it checkable:**
 
@@ -117,11 +111,7 @@ to an existing record, append, and never `Write` over it. If an `advisor` tool i
 you, the one call the paragraph above names comes before the final rewrite and before any
 completion line or `--mark` call, never before the first chunk.
 
-**This is not the adversary's job to do for you.** An underived claim is a MAJOR the moment a
-pass reads it, and filing it costs the cycle a full review-and-repair round trip to recover a
-number you could have run in one command. Measured across four sprints of this pipeline: 58%
-of the MAJOR findings raised after the first adversarial pass are counts, enumerations and
-`file:line` citations asserted at authoring time without being executed.
+An underived claim is a MAJOR the moment a pass reads it.
 
 ## Constraints
 
