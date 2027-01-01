@@ -500,6 +500,19 @@ section is a retro finding.
 waits for the gate-1 verdict. When both gates return findings the lead sends the dev ONE rework list, the merge of the
 two review files' findings, and one rework follows.
 
+**A `shard: 1/1` seat's brief is rendered, at gate 1 and at gate 2.** Before you dispatch a serial reviewer or a serial QA,
+run in the lead checkout
+`scripts/ai-dlc/go/ai-dlc round brief dispatch --role <role> --step s<N>-g1-p<M> --shard '1/1 <story-index>' --deliverable <root>/docs/reviews/s<N>/<story-index>-code-review[-p<M>].md --mark-step implementation --plan <plan path relative to the project root> [--field k=v ...] --out <project>/_bmad-output/planning-artifacts/briefs`,
+at gate 2 with `--step s<N>-g2-p<M>` and `<story-index>-qa-validation[-p<M>].md`, `<role>` being the role you actually
+dispatch (`code-reviewer` or `code-reviewer-escalated` at gate 1, `qa` at gate 2) and `<root>` the absolute
+path of the frozen worktree. Dispatch it as `_gate-procedures.md`, "Gate-adjudication dispatch", says of a rendered brief;
+the prompt repeats none of the brief's `Deliverable:`, `shard:`, `gate-plan:` and `round mark` lines. The brief then
+carries the `Deliverable:` and `round mark` lines that `_gate-procedures.md`, "Bounded-join beat", names, so the
+spawn-ledger row reads `rendered` and the join is the `--complete` one. A `shard: 1/1` file is no shard file: at gate 1 as
+at gate 2 its row decides the join, and a row that reads `bare` takes the plain one. A serial seat that is refused or sent
+to a later sha corrects its own file, runs `round merge check-serial` again until SERIAL-OK and marks it again; the lead
+never edits or marks that file.
+
 **Gate 3 once gates 1 and 2 have passed.** A `MERGED:` or `SERIAL-OK:` line of `round merge review` or `round merge check-serial` and a
 successful `gate transition <story> close` are followed by one `next: scripts/ai-dlc/go/ai-dlc gate transition <story> 3
 ...` line for every story of the sprint whose newest gate-1 pass reads APPROVED or GATE1-SKIP, whose newest gate-2 pass

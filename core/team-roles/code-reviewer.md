@@ -179,6 +179,20 @@ verdict exactly as `gate-validation.md` Check 1 does: at least one verdict line,
 one reading the same value, and that value a member of the `## Verdict` set above. Fix
 every REFUSED line and run it again until it prints SERIAL-OK.
 
+**A serial review closes in this order:** the advisor call; the final rewrite, which carries the `advisor:` and
+`reviewed-sha:` lines; `check-serial` until it prints SERIAL-OK; the mark; the review commit, so that the commit
+carries the mark. When `check-serial` prints SERIAL-OK, and only then, run the `round mark` line your brief carries
+with ONE Bash call, copied and never retyped, `<n>` being the number of `#### ` findings in your file. That is the
+moment the brief means by "When the deliverable is written". The mark is the file's LAST line. Nothing follows it: the
+`advisor:` line, the `reviewed-sha:` line and every finding stand ABOVE it, and a rewrite that puts one below it reads
+unfinished until you run the same call again. An edit anywhere in the file after the mark reads unfinished too. A later
+change goes ABOVE the mark line, and the same `round mark` call is run again, with `<n>` as it now stands, once
+`check-serial` prints SERIAL-OK again. When your brief carries a `round mark` line and the lead refuses your file or
+sends you to a later sha, your first act, before any other command, is to delete the file's `seat-complete:` line, if
+it carries one, keeping every other line; then make the change, run `check-serial` until it prints SERIAL-OK, run the
+same `round mark` call, and commit. Never type the mark line by hand. When your brief carries no `round mark` line, do
+not mark: draft at `<file>.draft`, and land the file, and any correction of it, in one whole `Write`.
+
 **A re-review answers every carried finding.** On pass M >= 2 your brief
 carries the Critical and Important findings of pass M-1 assigned to you, each
 as the carry string `scripts/ai-dlc/go/ai-dlc check carried-findings --list` printed. Answer each

@@ -581,6 +581,21 @@ FAIL-row rules to your table and findings, and holds a PASS to the canonical-run
 lines above. It does not check severity backing. Fix
 every REFUSED line and run it again until it prints SERIAL-OK.
 
+**A serial validation closes in this order:** the advisor call; the final rewrite, which carries the `advisor:` and
+`reviewed-sha:` lines; `check-serial` until it prints SERIAL-OK; the mark. Draft it at `<validation file>.draft` and
+chunk there rather than at the result path; the result path is first written by the final rewrite. When `check-serial`
+prints SERIAL-OK, and only then, run the `round mark` line your brief carries with ONE Bash call, copied and never
+retyped, `<n>` being the number of `#### ` findings in your file. That is the moment the brief means by "When the
+deliverable is written". The mark is the file's LAST line. Nothing follows it: the `advisor:` line, the
+`reviewed-sha:` line and every finding stand ABOVE it, and a rewrite that puts one below it reads unfinished until you
+run the same call again. An edit anywhere in the file after the mark reads unfinished too. A later change goes ABOVE
+the mark line, and the same `round mark` call is run again, with `<n>` as it now stands, once `check-serial` prints
+SERIAL-OK again. When your brief carries a `round mark` line and the lead refuses your file or sends you to a later
+sha, your first act, before any other command, is to delete the file's `seat-complete:` line, if it carries one,
+keeping every other line; then make the change, run `check-serial` until it prints SERIAL-OK, and run the same
+`round mark` call. Never type the mark line by hand. When your brief carries no `round mark` line, do not mark: land
+the file, and any correction of it, in one whole `Write`.
+
 ## Escalation Protocol
 
 Follow the three-tier escalation model in SKILL.md Rule 12:
