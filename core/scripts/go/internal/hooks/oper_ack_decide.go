@@ -53,6 +53,7 @@ type operConvergeSeen struct {
 	Last, Way, Record                      string // with Past: the last pass, how the stop is lifted, and the record that is about
 	Unverifiable                           bool
 	Unread                                 bool // a stop found with something taken as not there; Why says what
+	Owes                                   bool // the stop waits on a pass that owes its artifact_sha: Fix goes into it, and not into the record
 	Exit                                   int
 }
 
@@ -471,7 +472,7 @@ func operConvergeOf(series string, res base.Result) operConvergeSeen {
 	s := operConvergeSeen{Series: base.ShownName(series), Exit: res.Exit,
 		State: res.Values[round.ConvValueState], Fix: operAckKinds(base.ShownName(res.Values[round.ConvValueFix]), base.ShownName(series)),
 		Outcome: res.Values[round.ConvValueOutcome], Unverifiable: res.Values[round.ConvValueUnverifiable] != "",
-		Unread: operConvergeUnread(res)}
+		Unread: operConvergeUnread(res), Owes: res.Values[round.ConvValueOwes] != ""}
 	pass, past := operConvergeAt(res)
 	if pass != "" {
 		s.Pass = base.ShownName(filepath.Base(pass))
@@ -516,18 +517,21 @@ func operAckRule8(f operAckFacts, v *operAckVerdict) {
 			unread = operAckFill(operAckUnreadText, "{WHY}", strings.TrimRight(c.Why, "."), "{CONFIRM}", operAckConfirm(c.Series))
 		}
 		why := "no resolution record present"
-		if c.State == round.ConvStateUnfilled {
+		if c.State == round.ConvStateUnfilled || c.Owes {
 			why = "the resolution record's after-state is not filled"
 			text := operAckUnfilledText
 			if c.Outcome == round.ConvOutcomeUnadjudicable {
 				why = "a pass cannot be judged as written, so the series may stand at a stop"
 				text = operAckHeldText
+			} else if c.Owes {
+				why = "a pass that a resolution record rests on names no artifact_sha"
+				text = operAckOwesText
 			}
 			fix := c.Fix
 			if fix == "" {
 				fix = "The rule named no fix. Run `" + operAckConfirm(c.Series) + "` and read the one it prints."
 			}
-			v.Deny = operAckFill(text, "{UNREAD}", unread, "{TOOL}", f.Tool, "{FIX}", fix, "{CLEAR}", shcmdProgram+" "+steer.VerbSessionClearPause, "{CONFIRM}", operAckConfirm(c.Series))
+			v.Deny = operAckFill(text, "{UNREAD}", unread, "{STATE}", word, "{TOOL}", f.Tool, "{FIX}", fix, "{CLEAR}", shcmdProgram+" "+steer.VerbSessionClearPause, "{CONFIRM}", operAckConfirm(c.Series))
 		} else if c.Past != "" {
 			why = operConvergePast[c.State].log
 			v.Deny = operAckFill(operAckPastText, "{UNREAD}", unread, "{STATE}", word, "{TOOL}", f.Tool, "{EXIT}", operConvergePastSaid(c))
@@ -957,6 +961,20 @@ the fields: do not escalate that, and do not write a second record;
 answers UNFILLED, and retry.
 
 Clearing the pause flag does NOT lift this.`
+
+// operAckOwesWords is what the denial of a dispatch and the Stop check both say where a pass owes its artifact_sha: {CONFIRM} and {CLEAR} are commands.
+const operAckOwesWords = "What is missing is the `artifact_sha:` line of the pass named above, not a field of the record. You write it into that pass; " +
+	"write no second record. NO OPERATOR DECISION IS OWED where the condition of one of the values above holds. Where none holds, put none in and ask the operator. " +
+	"`{CONFIRM}` says where the series stands then: what else is to be done for the stop, if anything, is said once the line is in. While the pipeline is paused the lead's own edit of a pass is held as well: deal with " +
+	"the operator's message first, then clear the pause with `{CLEAR}` as its own Bash call, which must exit 0."
+
+const operAckOwesText = `AI/DLC Rule 8: A REVIEW PASS DOES NOT NAME THE BYTES IT REVIEWED ({STATE}). ~{TOOL}~ is DENIED until it does, because a resolution record rests on them.
+
+{UNREAD}{FIX}
+
+` + operAckOwesWords + ` Then retry.
+
+Clearing the pause flag alone does NOT lift this.`
 
 const operAckHeldText = `AI/DLC Rule 8: A REVIEW PASS CANNOT BE JUDGED AS WRITTEN (UNFILLED). ~{TOOL}~ is DENIED, because the series may stand at a stop that nobody can name until the pass is repaired.
 

@@ -2,6 +2,7 @@ package round
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -92,6 +93,7 @@ func (r *convRun) convTerminal(arm string) error {
 		}
 		if a.OK {
 			c.Sound = true
+			r.convUndated(rec, a)
 			if a.Kind == "CUT_SCOPE" || a.Kind == "REVERT_REPAIR" {
 				if why, fix := r.convMade(convRelease{Rec: rec, At: last, A: a}); why != "" {
 					pass := convBase(r.passes[last].File)
@@ -109,8 +111,12 @@ func (r *convRun) convTerminal(arm string) error {
 			c.Resolved = true
 			return nil
 		}
-		if a.After && c.AfterTerminal == "" {
-			c.AfterTerminal = a.Why
+		r.convUndated(rec, a)
+		if (a.After || a.Unnamed) && c.AfterTerminal == "" {
+			c.AfterTerminal, c.OwesTerminal = a.Why, a.Unnamed
+		}
+		if a.Unnamed {
+			c.after = append(c.after, convAfterMiss{Short: a.Short, Why: a.Why, Record: rec})
 		}
 		if a.Named && !c.noted[a.Why] {
 			r.convNote(a.Why)
@@ -162,10 +168,28 @@ func (r *convRun) convWalked(idx int) (declared bool, why string, err error) {
 		}
 	}
 	a, err := r.convRecordValid(rec, idx)
-	if err == nil && !a.OK {
+	if err != nil {
+		return true, a.Why, err
+	}
+	r.convUndated(rec, a)
+	if !a.OK {
 		a.Why = r.convNamesNone(rec, a.Why, idx)
 	}
-	return true, a.Why, err
+	if a.Unnamed && r.core.AfterWalked == "" {
+		r.core.AfterWalked, r.core.OwesWalked = a.Why, true
+	}
+	return true, a.Why, nil
+}
+
+// convUndated says once a run of a record which pass it rests on names no artifact_sha and cannot be dated.
+func (r *convRun) convUndated(rec string, a convRecordAnswer) {
+	for _, one := range a.Undated {
+		note := rec + ": " + one.Why + "."
+		if one.Why != "" && !r.core.noted[note] {
+			r.convNote(note)
+			r.unjudge("F", one.Word, note)
+		}
+	}
 }
 
 // convNamesNone is why a declaration that leads to no file resolves nothing: which record belongs there. One that leads to a file keeps
@@ -318,7 +342,25 @@ func (r *convRun) convReleases() error {
 		}
 		c.counted = append(c.counted, convRelease{rec, at, a})
 	}
-	return nil
+	return r.convReleaseNext()
+}
+
+// convReleaseNext asks what the pass after the newest release owes, for convCeiling, which can hand on no error: only where that release
+// decides the ceiling and waits on what the pass read.
+func (r *convRun) convReleaseNext() (err error) {
+	c, newest := &r.core, convNewest(r.core.counted)
+	if !slices.ContainsFunc(newest, r.convUncompared) {
+		return nil
+	}
+	if ceiling, ok := convReleaseCeiling(r.w); ok && convCeilingOver(c.Releases, ceiling, r.passes[r.convLast()].Verdict) {
+		c.next, err = r.convShaAsk(newest[0].At + 1)
+	}
+	return err
+}
+
+// convUncompared says whether a release waits on the artifact_sha of the pass after it, which names none.
+func (r *convRun) convUncompared(one convRelease) bool {
+	return !one.A.After && !one.A.Odd && !convUnchecked(one.A.Kind) && one.At < r.convLast() && r.passes[one.At+1].Sha == ""
 }
 
 // convCeiling judges the newest release. It comes last: what the other arms found of the last pass's record says whether its after-state
@@ -343,13 +385,15 @@ func (r *convRun) convCeiling() {
 		}
 	}
 	c.ReleaseTop, c.ReleaseRec = one.At, one.Rec
-	if over && why == "" && !one.A.After && !convUnchecked(one.A.Kind) && one.At < r.convLast() && r.passes[one.At+1].Sha == "" {
-		// The note moves no answer: a pass without the field is correct older data.
-		note := fmt.Sprintf("%s, the release for %s that decides the ceiling, was not compared with what %s reviewed: that pass names no `artifact_sha`, and none is owed for it.",
+	if over && why == "" && r.convUncompared(one) {
+		// Neither line moves an answer: a pass invoked before the release that asks for the field is correct older data.
+		said := fmt.Sprintf("%s, the release for %s that decides the ceiling, was not compared with what %s reviewed: ",
 			one.Rec, convBase(r.passes[one.At].File), convBase(r.passes[one.At+1].File))
-		if !c.noted[note] {
-			r.convNote(note)
-			r.say("NOTE (RESOLUTION): %s", note)
+		switch {
+		case c.next.Word == convWhyLegacy:
+			r.say("NOTE (RESOLUTION): %s", said+"that pass names no `artifact_sha`, and none is owed for it.")
+		case c.next.Why != "":
+			r.unjudge("I", c.next.Word, said+c.next.Why+".")
 		}
 	}
 	switch kind := one.A.Kind; {
@@ -360,6 +404,11 @@ func (r *convRun) convCeiling() {
 			c.Releases, ceiling, convBase(r.passes[c.ReleaseTop].File), kind, convCutSpanFloor))
 	case why != "":
 		c.CeilingLive = true
+		if one.A.Unnamed {
+			c.OwesCeiling = one.A.Why
+		} else if r.convUncompared(one) {
+			c.OwesCeiling = one.Rec + ": " + why + ". Fix: " + fix + "."
+		}
 		pass, next := convBase(r.passes[one.At].File), ""
 		if one.At < r.convLast() {
 			next = convBase(r.passes[one.At+1].File)

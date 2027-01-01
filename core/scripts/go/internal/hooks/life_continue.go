@@ -311,10 +311,12 @@ func (c *lifeStop) records(arm lifeStopArm) lifeStopArm {
 		if !kept("the mark of this series stop could not be written", mark, []byte(lifeSeriesMark(f.Series)+"\n")) {
 			return lifeArmUnkept
 		}
-		if f.Series.State == lifeSeriesUnfilled {
+		if f.Series.State == lifeSeriesUnfilled || f.Series.Owes { // a pause would hold the edit that is asked for
 			c.said.RaisedNote = "the resolution record's after-state is not filled; no pause raised (Rule 8)"
 			if f.Series.Outcome == round.ConvOutcomeUnadjudicable {
 				c.said.RaisedNote = "the pass cannot be judged as written; no pause raised (Rule 8)"
+			} else if f.Series.Owes {
+				c.said.RaisedNote = "a pass that a resolution record rests on names no artifact_sha; no pause raised (Rule 8). " + strings.TrimSuffix(lifeOwesWords(f.Series.Series), ".")
 			}
 		} else {
 			c.said.RaisedNote = c.pause()

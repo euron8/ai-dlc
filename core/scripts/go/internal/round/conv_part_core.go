@@ -35,6 +35,9 @@ type convCore struct {
 	EarlierCap int     // the first such pass a pass ran past without a valid record; -1 when there is none
 
 	AfterWalked   string // the first after-state failure of a record a pass followed; "" for none
+	OwesWalked    bool   // AfterWalked is about a pass that owes its artifact_sha
+	OwesTerminal  bool   // AfterTerminal is
+	OwesCeiling   string // with CeilingLive: why, where the newest release does not count for a pass that owes its artifact_sha; else ""
 	AfterTerminal string // the first after-state failure of a record that resolves the last pass, a cut that was not made among them; "" for none
 
 	Unbounded    int      // times a record's citation was verified with no time of its own to bound it
@@ -42,6 +45,7 @@ type convCore struct {
 	Late         []string // lines `<record>\t<time>`: operator records after a timed decision proceeded, each once
 
 	counted []convRelease
+	next    convShaOwed // what the pass after the newest release owes, where that release waits on it
 	after   []convAfterMiss
 	noted   map[string]bool
 	files   map[string]convRecordFile

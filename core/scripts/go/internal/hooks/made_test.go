@@ -60,6 +60,11 @@ var (
 	// operCappedMade is a rulebook that holds the cap's sentence, committed before the passes of a series.
 	operCappedMade = basetest.Prepare(func(m *basetest.Making) error { return operRulebook(m.World, "00:30:00") })
 
+	// operOwesMade is an install of a release that asks a pass for its artifact_sha, committed before the passes of a series.
+	operOwesMade = basetest.Prepare(func(m *basetest.Making) error {
+		return operCommitted(m.World, ".claude/.ai-dlc"+"-version", "version: 9999.0.0\n", "2026-04-01T00:00:00Z", "install")
+	})
+
 	// remedCommitMade is one empty commit, in the distribution's layout and in an installed one.
 	remedCommitMade = [2]*basetest.Prepared{remedMade(nil), remedMade([]basetest.Option{basetest.Installed()})}
 	remedSideMade   = remedMade(nil, "side")

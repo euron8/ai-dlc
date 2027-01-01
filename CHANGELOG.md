@@ -19,6 +19,24 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1605.0] - 2027-01-01
+
+### A resolution record that rests on a review pass without its `artifact_sha` no longer lifts a stop (BL-1622, partial)
+
+For every project that runs a review series. A pass names the bytes it reviewed in `artifact_sha:`, and a resolution record is compared with them. Where the pass named none, nothing was compared, and the record stood: a made-up `artifact_sha_before` resolved a hard block. Only a pass written by hand can lack the line; a merged one always has it.
+
+- **Which passes are asked.** A pass invoked at or after the first commit that installed this release or a later one, by its own `invoked_at`, and only where a resolution record waits on the value: a record for that pass, a record for the pass before that it declares, or the newest release for the pass before once the series is over its ceiling. Any other pass without the line is answered as before, and so is every pass invoked before.
+- **`round converge-state`** answers `UNFILLED`, exit 1, where it answered `RESOLVED`, `CONTINUE` or `CONVERGED`, and the fix is its third field. Over the ceiling it answers `CEILING`, for a next pass that does not declare the record and for the last pass itself, where it answered `CONTINUE` or `RESOLVED`. A true record is refused too, and one whose after fields are still `PENDING`, until the pass names its sha; at the gate `PENDING` is refused by itself, as before.
+- **`round converge`** fails with `converge-f`, or with `converge-i` over the ceiling, and says it once where two arms stop the same last pass, or where two records are for it; a note names each record. **`round converge-kinds`** prints its rows as before and the reason beside them, as a note for the last pass and as a finding for an earlier one.
+- **No count of releases changes.** A record refused for this is a release where it was one before, so a missing sha lifts no `CEILING`, and it is none where it was none. A record that is refused for another reason keeps that reason and its text, and the pass is told of once that is mended.
+- **The denial of a dispatch** on such a series, and the check at the end of a turn, say that the pass is what lacks a line, that the lead writes it, when the operator is asked, and that the edit is held while the pipeline is paused. Both called the record not filled in, and so did their rows `ADVERSARIAL_STOP_DENIED` and `ADVERSARIAL_STOP` in the project's flow log, which now name the pass that lacks the line. The gate procedures have a paragraph for the case. Over the ceiling, and where a later pass ran past the stop, both say this first too; no pause is raised for it, since a pause would hold the edit. What is left of the stop is said once the line is in. `round converge-state` names the case in one more value beside the fix, `owes`.
+- **A cut that no count shows** was refused for a quoted span that could not be looked for where its pass names no sha. Where the pass owes the sha that is now what the refusal says, or the next thing that is wrong with the record.
+- **The fix** gives the line to put into the pass, with the sha that the pass's map record names; it is right only if nothing wrote the artifact between the opening of the pass and its review. Else it names the command for the file on disk and the one for a commit, each with its own condition, and the `round mark` that seals the pass again. Where none of the three holds, no value is put in, and the operator alone may choose `RESTART_CYCLE`; the text says what that costs.
+- **Not judged, and not a finding:** a pass whose `invoked_at` is no UTC time to the second, and a project whose history installed no such release or has no commit. `NOT JUDGED (F)` or `NOT JUDGED (I)` says so once, `unjudged` among the values names it, and the answer is as before. The note that the newest release was not compared, and that no sha is owed, is now printed only for a pass of before the release.
+- **An install history that git cannot read** ends `round converge` and `round converge-state` with exit 2 where such a record waits, and `round converge-kinds` then prints every kind as `REFUSED SERIES`. `round converge-state` then looks a second time, as it does for any file it cannot read, and still answers a stop that stands for another reason.
+- The taught pass block in `team-roles/adversary.md` and in the gate procedures says to name the line in every pass. The gate procedures say that a next pass which names no sha stops the series until it names it, and that one invoked before this was asked for is not compared.
+- Not covered: a pass invoked before the release was installed whose record is written after it.
+
 ## [0.1604.0] - 2027-01-01
 
 ### Fifteen role files say each thing once (BL-1187, partial)

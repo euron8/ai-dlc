@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/round"
@@ -349,6 +350,109 @@ func TestPrintedKindChosen(t *testing.T) {
 			t.Errorf("%s, a pass not judged: %s", who, text)
 		}
 	}
+}
+
+// A record that rests on a pass without its artifact_sha holds a dispatch and a stop for the pass, in the same words: what is missing, who writes it, when the operator is asked and
+// that the edit is held while paused. With the line put in the dispatch goes, and a record that waits to be filled in keeps its own text.
+func TestOperAckOwes(t *testing.T) {
+	r := operOwesRig(t)
+	pass, rec := r.pass(1, "DIVERGENT_HARD_BLOCK", "2", "0"), r.planning("s7", "x-resolution-p1.md")
+	line := "artifact_sha: " + strings.Repeat("1", 64) + "\n"
+	operPastSwap(t, pass, line, "")
+	operAckPut(t, rec, operPastRecord(1, "CUT_SCOPE"))
+	operPastCut(t, r, rec, "2")
+	texts := operPastTexts(r)
+	for who, text := range texts {
+		said := strings.Join(base.FieldsAwk(text), " ")
+		for _, want := range []string{"A REVIEW PASS DOES NOT NAME THE BYTES IT REVIEWED (UNFILLED", "put into the block of " + pass + " the line `artifact_sha: ",
+			"What is missing is the `artifact_sha:` line of the pass named above, not a field of the record. You write it into that pass; write no second record.",
+			"Where none holds, put none in and ask the operator.", "While the pipeline is paused the lead's own edit of a pass is held as well"} {
+			if !strings.Contains(said, want) {
+				t.Errorf("%s: no %q in %s", who, want, text)
+			}
+		}
+		if strings.Contains(said, "IS NOT FILLED IN") || strings.ContainsAny(text, "~{") {
+			t.Errorf("%s: %s", who, text)
+		}
+		printedAnswers(t, r.w, printedTicked(t, text, shcmdProgram+" "+round.ConvergeStateVerb), 1, "UNFILLED")
+		printedTaken(t, r.w, printedTicked(t, text, shcmdProgram+" "+steer.VerbSessionClearPause))
+	}
+	if !strings.Contains(r.log(), "- UNFILLED at x-adversarial-p1.md; a pass that a resolution record rests on names no artifact_sha\n") {
+		t.Errorf("the row: %s", r.log())
+	}
+	operPastSwap(t, pass, "\ninvoked_at: ", "\n"+line+"invoked_at: ")
+	if deny := r.call("Agent", "", nil).Deny; deny != "" {
+		t.Errorf("named: %s", deny)
+	}
+	for who, text := range texts {
+		if res := printedVerb(t, r.w, printedTicked(t, text, shcmdProgram+" "+round.ConvergeStateVerb)); strings.Contains(string(res.Printed), "UNFILLED") {
+			t.Errorf("%s: confirmed as %s", who, res.Printed)
+		}
+	}
+	operPastSwap(t, rec, "artifact_bytes_after: 800", "artifact_bytes_after: PENDING soon")
+	for who, text := range operPastTexts(r) {
+		if !strings.Contains(text, "A RESOLUTION RECORD IS NOT FILLED IN (UNFILLED") || strings.Contains(text, "What is missing is") {
+			t.Errorf("%s, a record not filled in: %s", who, text)
+		}
+	}
+}
+
+// operOwesRig is a project that installed a release before every pass that asks a pass for its artifact_sha, and whose operator spoke.
+func operOwesRig(t *testing.T) *operAckRig {
+	t.Helper()
+	w, c, _ := operOwesMade.Copy(t)
+	r := operAckRigOver(t, w, c, operAckTyped).converge()
+	r.say(operAckTyped, operAckRouted, `{"type":"user","timestamp":"2026-05-01T09:30:10Z","message":{"role":"user","content":"`+operPastWords+`"}}`)
+	return r
+}
+
+// The same where the state is not UNFILLED: over the ceiling, and where a later pass ran past the stop. Both texts lead with the pass, ask the
+// operator for nothing else, and with the line put in what is left of the stop is said.
+func TestOperAckOwesOtherStops(t *testing.T) {
+	for _, c := range []struct {
+		name, state, ceiling string
+		later, unmade        bool
+		then                 string // what both texts say with the sha named; "" for a series that goes on
+	}{
+		{"over the ceiling", round.ConvStateCeiling, "0", false, false, ""},
+		{"over the ceiling, and the cut not made", round.ConvStateCeiling, "0", false, true, "HAS STOPPED (" + round.ConvStateCeiling},
+		{"a pass ran past the stop", round.ConvStateDivergent, "", true, false, "x-resolution-p1.md"},
+	} {
+		r := operOwesRig(t)
+		r.c.SetEnv(round.ConvReleaseCeilingEnv, c.ceiling)
+		pass, rec := r.pass(1, "DIVERGENT_HARD_BLOCK", "2", "0"), r.planning("s7", "x-resolution-p1.md")
+		if c.later {
+			r.pass(2, operOpenPass, "1", "0")
+		}
+		line := "artifact_sha: " + strings.Repeat("1", 64) + "\n"
+		operPastSwap(t, pass, line, "")
+		operAckPut(t, rec, operPastRecord(1, "CUT_SCOPE"))
+		if !c.unmade {
+			operPastCut(t, r, rec, "2")
+		}
+		for who, text := range operPastTexts(r) {
+			if !strings.Contains(text, "A REVIEW PASS DOES NOT NAME THE BYTES IT REVIEWED ("+c.state) || !strings.Contains(text, "put into the block of "+pass+" the line `artifact_sha: ") ||
+				!strings.Contains(text, operAckFill(operAckOwesWords, "`{CONFIRM}`", printedTickedWhole(t, text, round.ConvergeStateVerb), "`{CLEAR}`", printedTickedWhole(t, text, steer.VerbSessionClearPause))) ||
+				strings.Contains(text, "TIMED decision") || strings.Contains(text, "artifact_sha_after") {
+				t.Errorf("%s, %s: %s", c.name, who, text)
+			}
+		}
+		operPastSwap(t, pass, "\ninvoked_at: ", "\n"+line+"invoked_at: ")
+		for who, text := range operPastTexts(r) {
+			if strings.Contains(text, "DOES NOT NAME THE BYTES") || c.then != "" && !strings.Contains(text, c.then) {
+				t.Errorf("%s, named, %s: %s", c.name, who, text)
+			}
+		}
+		if deny := r.call("Agent", "", nil).Deny; (deny == "") != (c.then == "") {
+			t.Errorf("%s, named: %s", c.name, deny)
+		}
+	}
+}
+
+// printedTickedWhole is a command as a text prints it, its backticks with it.
+func printedTickedWhole(t *testing.T, text, verb string) string {
+	t.Helper()
+	return "`" + printedTicked(t, text, shcmdProgram+" "+verb) + "`"
 }
 
 // operPastTexts is what the dispatch check and the Stop check say of a series.

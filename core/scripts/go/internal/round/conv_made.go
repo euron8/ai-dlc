@@ -40,8 +40,14 @@ func (r *convRun) convMade(one convRelease) (why, fix string) {
 		return convMadeRefused(one.Rec, one.A.Why)
 	}
 	next := r.passes[one.At+1]
+	if next.Sha == "" {
+		if c.next.Word == "" {
+			return c.next.Why, c.next.Fix
+		}
+		return "", "" // it owes none, or that cannot be told: convCeiling says which
+	}
 	why = convMadeEarlier(f, pass, next, r.convMadeReads(f, one.At))
-	if why != "" || next.Sha == "" || !convMadeCounts(f) {
+	if why != "" || !convMadeCounts(f) {
 		return why, ""
 	}
 	was, err := r.convMadeBytes(pass, f.BytesBefore)
