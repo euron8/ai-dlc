@@ -19,6 +19,15 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1607.0] - 2027-01-01
+
+### A `carry_exclude` member spelled with U+FFFD no longer hides a stray-byte file, and a quoted word keeps its bytes (BL-1365, partial)
+
+- **The stray-byte file is no longer hidden from the subject record.** A `carry_exclude` member spelled with the character U+FFFD used to match a file name that holds the raw byte `\xff` in its place, and the file was left out of the gate's subject record, so a change to it would not be seen by a carried PASS. The exclusion side now refuses a byte that is no character to every specific pattern element: the member matches only U+FFFD itself, and a class holding U+FFFD matches no single stray byte. The record gains the file, and its hash changes. `?` and `*` still take the byte as the shell's glob does, a negated class takes it only where it did before, the read roots are unchanged, and this change moves no exclusion verdict on valid UTF-8 names.
+- **A dangling link whose text holds such a byte is now refused CARRY-UNREADABLE.** The member's aliasing used to leave the link out of the record; the link is now kept and the hash refuses it. It is refused by `subjects`, before any adjudicator starts (exit 2), by the carry plan (exit 2), by the merge (exit 2), and by the close of a carried verdict (exit 1, a finding, invalid). The project must remove or repair the link: a fresh nonce alone does not help while the link is there — take one and adjudicate the pass again after removing or repairing it.
+- **A path or a directory whose name holds a byte that is no character is now recorded, not hidden.** Where a member's aliasing used to leave such a path out of the record, it now stays: a readable file or directory whose name holds such a byte is recorded by its raw name, and `subjects` and the merge exit 0. While the path is there, every later pass carries nothing: its carry-plan refuses the earlier pass's record because the raw name is not UTF-8 text (exit 2), and every check is judged anew. Once the path is gone, one more pass is judged whole, and its clean record clears it. CARRY-UNREADABLE stays for what truly cannot be read, such as the dangling link above. A real file or directory with such a name is not testable end to end on macOS: the disk refuses a raw byte in a name (`Illegal byte sequence`).
+- **A quoted word keeps its bytes.** A derived command's quoted name that holds a blank and a raw byte is now one word and resolves to the disk's name, and the file is recorded by its raw name as above: `cat "d/a b\xff.md"` behaves the same — while the file is there, every later pass's carry-plan exits 2. Valid UTF-8 and a real U+FFFD's spelling are unchanged.
+
 ## [0.1606.0] - 2027-01-01
 
 ### A rewritten story is held to the ceiling whatever the pass before called it, and an unsharded adversary is told which id to write (BL-1622, partial)

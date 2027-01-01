@@ -3,6 +3,7 @@ package checks
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"ai-dlc/internal/base"
 )
@@ -116,11 +117,38 @@ func adjudExcludes(t adjudTemplate, path []string) bool {
 		return false
 	}
 	for i, p := range t.parts {
-		if !adjudMatch(p, path[i]) {
+		if !adjudExcludeMatch(p, path[i]) {
 			return false
 		}
 	}
 	return true
+}
+
+// adjudExcludeMatch matches one name of an exclusion with a pattern of *, ? and [...], and requires BOTH
+// readings: the matcher's own, and the sentinel reading in which a byte that is no character becomes a rune
+// no pattern can hold. So a member spelled with U+FFFD matches only U+FFFD itself and never a name that
+// holds the raw byte in its place, a positive class holding U+FFFD matches no single stray byte, and the
+// exclusion never matches more than the matcher did: a negated class takes a stray byte only where the
+// matcher took it, and ? and * take it as they always did. For a name of valid UTF-8 the two readings agree,
+// and the answer is the matcher's.
+func adjudExcludeMatch(pattern, name string) bool {
+	return adjudMatch(pattern, name) && adjudMatchRunes([]rune(pattern), adjudExcludeRunes(name))
+}
+
+// adjudExcludeRunes is a name with every byte that is no character as a sentinel rune no pattern can hold. A
+// real U+FFFD is a character, and is kept as itself.
+func adjudExcludeRunes(name string) []rune {
+	out := make([]rune, 0, len(name))
+	for i := 0; i < len(name); {
+		r, size := utf8.DecodeRuneInString(name[i:])
+		if r == utf8.RuneError && size == 1 {
+			out = append(out, -1)
+		} else {
+			out = append(out, r)
+		}
+		i += size
+	}
+	return out
 }
 
 // adjudWords is every word of a command that may name a file it reads: its words as a shell cuts them, its
@@ -139,21 +167,25 @@ func adjudWords(command string) []string {
 }
 
 // adjudShellWords cuts a command at blanks outside quotes and takes the quotes away; nil when a quote is open.
+// The bytes of a name are kept as they are: every comparison here is ASCII, and no byte of a multi-byte
+// character is below 0x80, so a quoted name that holds a blank and a raw byte is one word, and a real U+FFFD
+// keeps its spelling.
 func adjudShellWords(s string) []string {
 	var (
 		out   []string
 		word  strings.Builder
 		in    bool
-		quote rune
+		quote byte
 		esc   bool
 	)
-	for _, r := range s {
+	for i := 0; i < len(s); i++ {
+		r := s[i]
 		switch {
 		case esc:
 			if quote == '"' && r != '"' && r != '\\' {
 				word.WriteByte('\\')
 			}
-			word.WriteRune(r)
+			word.WriteByte(r)
 			esc = false
 		case r == '\\' && quote != '\'':
 			esc, in = true, true
@@ -161,18 +193,18 @@ func adjudShellWords(s string) []string {
 			if r == quote {
 				quote = 0
 			} else {
-				word.WriteRune(r)
+				word.WriteByte(r)
 			}
 		case r == '"' || r == '\'':
 			quote, in = r, true
-		case strings.ContainsRune(" \t\r\n", r):
+		case r == ' ' || r == '\t' || r == '\r' || r == '\n':
 			if in {
 				out = append(out, word.String())
 			}
 			word.Reset()
 			in = false
 		default:
-			word.WriteRune(r)
+			word.WriteByte(r)
 			in = true
 		}
 	}
