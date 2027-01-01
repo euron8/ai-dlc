@@ -56,13 +56,21 @@ func mergeAdvRepairPairs(value string) []mergeAdvDerivePair {
 }
 
 // mergeAdvRepairWord is the stem an `artifact:` value gives: its first word's last name, less `.md` in either case.
-func mergeAdvRepairWord(artifact string) string {
+// file says that the name ended so: one that did not may be a directory's, which is the name of no story.
+func mergeAdvRepairWord(artifact string) (stem string, file bool) {
 	const md = ".md"
 	name := convBase(convFirstWord(base.TrimSpaceC(artifact)))
 	if i := len(name) - len(md); i >= 0 && base.EqualFoldASCII(name[i:], md) {
-		name = name[:i]
+		return name[:i], true
 	}
-	return name
+	return name, false
+}
+
+// mergeAdvRepairBare is what is known of the file that the pass before names by one bare sha.
+type mergeAdvRepairBare struct {
+	Artifact string   // that pass's own `artifact:` value as it is written, "" for none
+	Named    []string // the stems that other passes of the series pair with that sha
+	Off      bool     // the file is looked for by neither, and a pass where it is not found is judged like any other
 }
 
 // mergeAdvRepairText is one stem of one pass and the lines of the bytes it stood for.
@@ -80,7 +88,7 @@ type mergeAdvRepairIn struct {
 	Missing []string             // what the join lacks, each as it is said; any at all makes the pass pending
 	Now     []mergeAdvRepairText // this pass's stems, in its artifact_sha's order
 	Before  []mergeAdvRepairText // the pass before's
-	Word    string               // where the pass before names one file by a bare sha: the stem its own `artifact:` line gives, "" for none
+	Bare    mergeAdvRepairBare   // read only where the pass before names one file by a bare sha
 }
 
 // mergeAdvRepairOut is the derivation's answer.
@@ -95,10 +103,17 @@ type mergeAdvRepairOut struct {
 	CeilingPct int64    // the ceiling of the measure
 	SnapsOnly  bool     // pending, and only because bytes are gone: the pass's records themselves were read
 	Rows       []string // `H` one per stem, `C` the stems over the ceiling, `F` one per CRITICAL and MAJOR
-	// Held is the stems that the bare sha of the pass before is held to by its own word alone, with their shares; "" for none.
+	// Held is the stems over the ceiling that are held to the bare sha of the pass before by their names alone, with
+	// their shares; "" for none.
 	Held string
-	// Old is, with Held, the answer without that rule, which every merge gave before the rule was there. A pass that
-	// declares it was merged then, and no record dates a merge. WHEN THE DERIVATION CHANGES ONCE MORE, each answer an
+	// Unknown: the pass before names one file by a bare sha, and no story of this pass is known to be that file or to have
+	// been renamed from it. What the repair wrote cannot be told, so every MAJOR is unjoinable. Artifact is mergeAdvRepairBare.Artifact.
+	Unknown  bool
+	Artifact string
+	// Old is, with Held or Unknown, the answer without those rules, which merges gave before the rules were there. A pass
+	// that declares it was merged then, and no record dates a merge. One release held the story of the `artifact:` line
+	// alone: where that story was over the ceiling it gave no key, as the rules do now, and elsewhere it gave Old, so Old
+	// stands for it too. WHEN THE DERIVATION CHANGES ONCE MORE, each answer an
 	// earlier release gave has to be kept beside this one, with the case in which it was given, and convRiStands has to
 	// take a pass that declares it: a pass is derived again by the code installed now, and cannot be merged again over itself.
 	Old *mergeAdvRepairOut
@@ -146,8 +161,9 @@ type mergeAdvRepairSide struct {
 }
 
 // mergeAdvRepairShares measures each stem against the pass before, and against the story it was renamed from.
-// over lists the stems over the ceiling. word is as mergeAdvRepairIn.Word, and held the entry of over that is there by it alone.
-func mergeAdvRepairShares(measure string, now, before mergeAdvRepairSide, count map[string]map[string]int, word string) (rows, over []string, held string) {
+// over lists the stems over the ceiling, and held those of them that are there by what bare says alone. unknown is as
+// mergeAdvRepairOut.Unknown.
+func mergeAdvRepairShares(measure string, now, before mergeAdvRepairSide, count map[string]map[string]int, bare mergeAdvRepairBare) (rows, over []string, held string, unknown bool) {
 	pct := mergeAdvRepairCeiling(measure)
 	add := func(stem string, changed, total int64, held bool) {
 		rows = append(rows, fmt.Sprintf("H\t%s\t%s\t%d\t%d", stem, mergeAdvRepairShare(changed, total), changed, total))
@@ -221,27 +237,45 @@ func mergeAdvRepairShares(measure string, now, before mergeAdvRepairSide, count 
 		}
 		add(stem, changed, total, true)
 	}
-	// A pass before that names one file by a bare sha gives it no stem. Its own `artifact:` line says which file it
-	// reviewed, and that story is held to the ceiling too. No two names are held to be one file here: the pass's own word
-	// for what it reviewed is read, and a word that fits no story leaves today's answer. A word that differs in the case
-	// of ASCII letters alone fits, for a disk that ignores case opens the story by it, and holding it can only take a
-	// discount away. The bytes still come from the disk.
+	// A pass before that names one file by a bare sha gives it no stem. The name its own `artifact:` line gives and every
+	// name another pass of the series pairs with that sha are held to the ceiling too, each story on its own. No two names
+	// are held to be one file here. A name that differs in the case of ASCII letters alone fits, for a disk that ignores
+	// case opens the story by it, and holding it can only take a discount away. The bytes still come from the disk.
 	// `-` stays a stem that another story may have been renamed from, so this takes a discount away and never gives one.
-	bare, one := before.lines["-"]
-	_, exact := now.lines[word]
-	n := len(over)
+	// A document is held by its own sign above, and nothing here is asked of it.
+	old, one := before.lines["-"]
+	if _, document := now.lines["-"]; !one || document || len(before.order) != 1 || bare.Off {
+		return rows, over, "", false
+	}
+	word, file := mergeAdvRepairWord(bare.Artifact)
+	holds := func(stem string) bool {
+		for _, name := range append([]string{word}, bare.Named...) {
+			if _, exact := now.lines[name]; name != "" && (name == stem || !exact && base.EqualFoldASCII(name, stem)) {
+				return true
+			}
+		}
+		return false
+	}
+	// Whether the file is known is asked of the names, never of what was measured: a story under the ceiling is known.
+	known := measured != "" && (file || len(bare.Named) > 0)
+	n, done := len(over), map[string]bool{measured: true}
 	for _, stem := range now.order {
-		if _, known := before.lines[stem]; !one || known || word == "" || stem == measured || exact && stem != word || !base.EqualFoldASCII(stem, word) {
+		if !holds(stem) {
 			continue
 		}
+		known = true
+		if done[stem] {
+			continue
+		}
+		done[stem] = true
 		total := bytesOf(now.lines[stem])
 		changed := total - shares(stem, "-")
 		if measure == mergeAdvRepairWords {
-			changed, total = mergeAdvRepairWordShare(now.lines[stem], bare)
+			changed, total = mergeAdvRepairWordShare(now.lines[stem], old)
 		}
 		add(stem, changed, total, true)
 	}
-	return rows, over, strings.Join(over[n:], " ")
+	return rows, over, strings.Join(over[n:], " "), !known && len(over) == 0
 }
 
 // mergeAdvRepairOccurs counts the places a span stands in within lines, overlapping ones too, up to most.
@@ -360,11 +394,11 @@ func mergeAdvRepairDecide(in mergeAdvRepairIn) mergeAdvRepairOut {
 				count[t.Stem][l]++
 			}
 		}
-		rows, over, held := mergeAdvRepairShares(in.Measure, now, before, count, in.Word)
-		out.Rows, out.Over, out.Held = rows, strings.Join(over, " "), held
-		if held != "" {
+		rows, over, held, unknown := mergeAdvRepairShares(in.Measure, now, before, count, in.Bare)
+		out.Rows, out.Over, out.Held, out.Unknown, out.Artifact = rows, strings.Join(over, " "), held, unknown, in.Bare.Artifact
+		if held != "" || unknown {
 			was := in
-			was.Word = ""
+			was.Bare.Off = true
 			old := mergeAdvRepairDecide(was)
 			out.Old = &old
 		}
@@ -389,6 +423,8 @@ func mergeAdvRepairDecide(in mergeAdvRepairIn) mergeAdvRepairOut {
 			why = "a snapshot is absent"
 		case out.Over != "":
 			why = fmt.Sprintf("the %d%% rewrite ceiling", out.CeilingPct)
+		case out.Unknown:
+			why = "the pass before names one file by a bare sha, and no story is known to be that file"
 		case len(f.Quotes) == 0:
 			why = "no quote line"
 		case f.ID == "":
@@ -419,6 +455,14 @@ func mergeAdvRepairNotes(o mergeAdvRepairOut, stood bool) (notes []string) {
 	}
 	if o.Over != "" && !stood {
 		notes = append(notes, fmt.Sprintf("NOTE: every MAJOR of this pass counts blocking: the repair rewrote more than %d%% of %s", o.CeilingPct, o.Over))
+	}
+	if o.Unknown && !stood {
+		artifact := "it has no `artifact:` value"
+		if o.Artifact != "" {
+			artifact = "its `artifact:` line says " + base.ShownName(o.Artifact)
+		}
+		notes = append(notes, "NOTE: every MAJOR of this pass counts blocking: the pass before it names the file it reviewed by a bare sha alone, "+
+			"and no story of this pass is known to be that file ("+artifact+"). Repair these MAJORs and run the next pass: it is compared with this one, which names each file with its sha")
 	}
 	if o.Unquoted > 0 && o.State != mergeAdvRepairFirst {
 		notes = append(notes, fmt.Sprintf("NOTE: %d CRITICAL/MAJOR finding(s) carry no quote: line; each is unjoinable and blocks", o.Unquoted))

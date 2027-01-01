@@ -3,6 +3,7 @@ package prov
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -180,6 +181,79 @@ func TestStampBackfillsThePass(t *testing.T) {
 		t.Error("the story does not carry the override id")
 	}
 	wantExit(t, "the gate's check needs no override", Stamp(w, []string{"--terminal", "work/pass.md", "--check", "work/one.md"}), 0)
+}
+
+// shippedSchema is the schema that ships with these programs: the nearest one, walking up from the test's directory.
+func shippedSchema(t *testing.T) string {
+	t.Helper()
+	d, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ; ; d = filepath.Dir(d) {
+		for _, sub := range []string{distSchemas, instSchemas} {
+			if data, err := os.ReadFile(filepath.Join(d, sub, SchemaFile)); err == nil {
+				return string(data)
+			}
+		}
+		if filepath.Dir(d) == d {
+			t.Fatal("no schema is above the test's directory")
+		}
+	}
+}
+
+// Must-not: an unsharded adversary that writes, as it is told to, that it cannot know its own dispatch id is refused by
+// the gate's check, or the stamp takes that for an id, or the id the lead hands the stamp does not reach the pass, or a
+// refusal says to write another id than the schema does, or says to do what does not end in a stamp.
+func TestUnshardedSentinelUnderTheShippedSchema(t *testing.T) {
+	const sentinel, id = "NOT_ACCESSIBLE", "toolu_real_id_42"
+	for _, c := range []struct {
+		name, skill string
+		pass        string
+		args        []string
+	}{
+		{"a review pass", "ai-dlc-adversary-review", native().with("tool_use_id", sentinel).block(), nil},
+		{"a bug-fix one-shot", "bmad-review", oneShot().with("tool_use_id", sentinel).block(), []string{"--profile", "bug-story-provenance"}},
+	} {
+		w, _ := basetest.World(t)
+		// printed is a refusal as the program prints it.
+		printed := func(what string, r base.Result) string {
+			wantExit(t, c.name+what, r, 1)
+			out := ""
+			for _, f := range r.Findings {
+				out += base.FindingLine(f) + "\n"
+			}
+			return out
+		}
+		put(t, w.Root, distSchemas+"/"+SchemaFile, shippedSchema(t))
+		put(t, w.Root, "_bmad-output/spawn-ledger.jsonl", `{"tool_use_id":"`+id+`"}`+"\n")
+		pass := put(t, w.Root, "work/pass.md", passOf(c.pass))
+		story := put(t, w.Root, tStory, tBody)
+		stamp := func(more ...string) base.Result {
+			return Stamp(w, append(append(append([]string{}, c.args...), "--terminal", "work/pass.md"), append(more, tStory)...))
+		}
+		wantExit(t, c.name+": the gate's check", Check(w, []string{"work/pass.md", "--require-skill", c.skill}), 0)
+		put(t, w.Root, "work/forged.md", strings.Replace(slurp(t, pass), sentinel, "toolu_placeholder", 1))
+		if out := printed(": the gate's check of a placeholder", Check(w, []string{"work/forged.md", "--require-skill", c.skill})); !strings.Contains(out, "A dispatched adversary writes NOT_ACCESSIBLE; a lead that made the call writes the id from that call's response.") {
+			t.Errorf("%s: the refusal of a placeholder:\n%s", c.name, out)
+		}
+		// What the refusal says to do, as it prints it: the file to take the id from, and the flag to add.
+		refusal := printed(": a stamp with no id", stamp())
+		said := regexp.MustCompile(`\. Take the tool_use_id of the row of the adversary that wrote work/pass\.md, in (\S+), and stamp again with (--\S+) <toolu_\.\.\.>\. Refusing`).FindStringSubmatch(refusal)
+		if said == nil {
+			t.Fatalf("%s: the refusal of a stamp with no id:\n%s", c.name, refusal)
+		}
+		row := regexp.MustCompile(`"tool_use_id":"([^"]+)"`).FindStringSubmatch(slurp(t, filepath.Join(w.Root, said[1])))
+		wantExit(t, c.name+": a check with the id", stamp("--tool-use-id", id, "--check"), 1)
+		if slurp(t, pass) != passOf(c.pass) || slurp(t, story) != tBody {
+			t.Errorf("%s: a refused stamp wrote", c.name)
+		}
+		wantExit(t, c.name+": a stamp as the refusal says", stamp(said[2], row[1]), 0)
+		if got := slurp(t, pass); got != strings.Replace(passOf(c.pass), sentinel, id, 1) || !strings.Contains(slurp(t, story), "tool_use_id: "+id+"\n") {
+			t.Errorf("%s: the pass after the stamp:\n%s", c.name, got)
+		}
+		wantExit(t, c.name+": the gate's --check", stamp("--check"), 0)
+	}
 }
 
 // Must-not 26: a one-shot binds the story its artifact field names, under every spelling, and no other.

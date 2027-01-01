@@ -302,7 +302,12 @@ architect's step 2 writes the `AD-<n>` that binds it, or the `No-AD` line, into
 story-readiness gate requires a `SKILL_INVOCATION_PROVENANCE` block on the story
 itself, and nothing else writes one. Run:
 
-`scripts/ai-dlc/go/ai-dlc provenance stamp --terminal _bmad-output/planning-artifacts/s<N>/bug-fix-oneshot-<slug>.md --profile bug-story-provenance <story-file>`
+`scripts/ai-dlc/go/ai-dlc provenance stamp --terminal _bmad-output/planning-artifacts/s<N>/bug-fix-oneshot-<slug>.md --profile bug-story-provenance --tool-use-id <toolu_...> <story-file>`
+
+`<toolu_...>` is the `tool_use_id` of the one-shot adversary's row in `_bmad-output/spawn-ledger.jsonl`, the row whose
+`tool_use_id` is the `toolUseId` in `agent-<agentId>.meta.json` (`_gate-procedures.md`, "Bounded-join beat"). The
+adversary wrote `NOT_ACCESSIBLE`, which the stamp refuses; the stamp writes the id into the one-shot too, where Check
+17's fold architecture gate joins it to that row.
 
 `--profile bug-story-provenance` is load-bearing: the default profile pins the
 convergence skill and demands `verdict: EXIT_CONDITION_MET`, so it refuses every

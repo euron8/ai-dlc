@@ -233,7 +233,7 @@ func decidePass(s Schema, profileName, passPath, text, override string) (plan st
 		if placeholder {
 			what = "is a placeholder literal the schema forbids"
 		}
-		return plan, 1, fmt.Sprintf("tool_use_id from %s %s (%q). Recover the terminal dispatch's tool_use_id from the session transcript and either write it into %s or pass it as --tool-use-id <toolu_...>. Refusing to stamp a malformed id onto the stories", from, what, tid, passPath)
+		return plan, 1, fmt.Sprintf("tool_use_id from %s %s (%q). Take the tool_use_id of the row of the adversary that wrote %s, in _bmad-output/spawn-ledger.jsonl, and stamp again with --tool-use-id <toolu_...>. Refusing to stamp a malformed id onto the stories", from, what, tid, passPath)
 	}
 	plan.ToolUseID = tid
 	plan.Values["tool_use_id"], plan.Legacy["tool_use_id"] = tid, tid

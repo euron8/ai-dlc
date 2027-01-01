@@ -651,7 +651,7 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
 <!-- SKILL_INVOCATION_PROVENANCE v1
 skill: bmad-advanced-elicitation            # the evaluation that ACTUALLY RAN. Naming one you did not invoke is a forged block.
 invoked_at: <ISO 8601 UTC, to the second>   # Check 24 orders the pass series on this. Ambiguity here reorders the cycle.
-tool_use_id: <NOT_ACCESSIBLE as a shard; unsharded, the toolu_... id of the Skill call or Agent dispatch that spawned you> # a SHARD writes the literal NOT_ACCESSIBLE, never an id it was told or guessed: it cannot know its own dispatch id, and the merge derives each shard's id from the harness records and refuses a real-shaped id that differs. An UNSHARDED pass writes the id of the Skill/Agent call that ran this evaluation. CHECKED FOR SHAPE ONLY — nothing verifies it against a transcript, so it is not proof the evaluation ran.
+tool_use_id: <NOT_ACCESSIBLE as a dispatched adversary, sharded or not; a lead that made the call itself, that call's toolu_... id> # a dispatched ADVERSARY, sharded or not, writes the literal NOT_ACCESSIBLE, never an id it was told or guessed: it cannot know its own dispatch id. The merge derives each shard's id from the harness records and refuses a real-shaped id that differs. A LEAD that made the Skill/Agent call itself writes that call's id. CHECKED FOR SHAPE ONLY — nothing verifies it against a transcript, so it is not proof the evaluation ran.
 mode: subagent                              # never solo.
 lead_role: <the step file that invoked or dispatched the evaluation> # which step owns this pass.
 artifact: <path of the artifact you reviewed> # what this pass reviewed.
@@ -835,9 +835,9 @@ It writes findings to `_bmad-output/planning-artifacts/s<N>/<artifact>-adversari
 carrying a `SKILL_INVOCATION_PROVENANCE v1` block. Every review brief, sharded or not, carries
 that block as the generated `provenance-block/adversary-pass` region of `team-roles/adversary.md`
 (an elicitation brief: the `provenance-block/elicitation` region above) copied verbatim (`sync taught-schema` renders it from `.claude/schemas/provenance-block.json`),
-never as a field list the lead retypes; an unsharded pass fills `tool_use_id` with THIS Agent
-dispatch's id. A SHARD writes `tool_use_id: NOT_ACCESSIBLE`, because a
-dispatched adversary cannot know its own dispatch id, and the merge derives each shard's dispatch id
+never as a field list the lead retypes. Every dispatched adversary, sharded or not, writes `tool_use_id: NOT_ACCESSIBLE`, because it
+cannot know its own dispatch id. An unsharded pass's id is the `tool_use_id` of its dispatch's row in
+`_bmad-output/spawn-ledger.jsonl`, which the lead hands to `provenance stamp`. The merge derives each shard's dispatch id
 from the harness records: the write ledger names the agent that wrote the shard, its meta file names
 the dispatch, and the spawn ledger must record that dispatch as an `adversary`. Write your shard
 with Write or Edit, never Bash; a Bash-written shard has no harness record and the merge refuses it.

@@ -19,6 +19,20 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1606.0] - 2027-01-01
+
+### A rewritten story is held to the ceiling whatever the pass before called it, and an unsharded adversary is told which id to write (BL-1622, partial)
+
+- **A MAJOR that quotes rewritten text is no longer taken off because the pass before did not name the story.** Where that pass was written by one seat alone, it names the file it reviewed by a bare sha. The merge (`round merge adversarial`) held that file to the 15% rewrite ceiling only when the pass's `artifact:` line gave the story's name. It now also holds every story that another pass of the series pairs with that sha, each judged on its own. With a directory, an older name, a path with a space, the requirements manifest or nothing in that line, a pass of four such MAJORs counted 0 blocking and now counts 4. A story under the ceiling, or renamed with a small change, keeps its discount, and a document is judged as before.
+- **Where no story can be told to be that file, every MAJOR blocks,** and the merge says: `NOTE: every MAJOR of this pass counts blocking: the pass before it names the file it reviewed by a bare sha alone, and no story of this pass is known to be that file (<what its artifact: line says>). Repair these MAJORs and run the next pass`. `round merge repair-introduced` gives the same reason on each finding's row. This is so when the story was renamed and rewritten whole, was deleted, or is named by no pass.
+- A pass that an earlier release merged with the discount stands: `round converge` prints a `NOTE (R)` that says why the counts differ, in new words where no story is known to be the file. Nothing has to be done to it.
+- To find the names, the merge and `round converge` read the other passes of the series where the pass before is bare and this one names stories. One that is there and cannot be read is exit 2.
+- Still open: where the pass before names a story that did not change, a MAJOR that quotes old text of another story is still taken off. A limit: a story renamed and rewritten, with its old text kept under a third name, is taken for a plain rename.
+- **`tool_use_id` is now worded by who writes it.** A dispatched adversary, sharded or not, writes `NOT_ACCESSIBLE`, for it cannot know its own dispatch id; a lead that made the call writes that call's id. Before, an unsharded adversary was told to write the id of its own dispatch. The provenance schema, `adversary.md`, its appendix, `_gate-procedures.md` and `retro.md` say the same.
+- `provenance stamp` refuses `NOT_ACCESSIBLE`, as before. `stories-test-strategy.md` and `bug-investigation.md` now say to take the id from that adversary's row in `_bmad-output/spawn-ledger.jsonl` (the first of them: or from the session transcript) and pass it as `--tool-use-id`; the command for a bug-fix story carries it. The stamp writes it into the review as well. No check is changed: `provenance check` and `round converge` answer the same for `NOT_ACCESSIBLE` and for an id, and the gate of a folded bug fix still joins the id of the one-shot to the ledger, which is why the stamp has to be given it.
+- **Two refusals now say the same.** `provenance check`, on a placeholder id, told a dispatched adversary to write the id of its own dispatch. It now prints: `A dispatched adversary writes NOT_ACCESSIBLE; a lead that made the call writes the id from that call's response.`
+- `provenance stamp`, on an id it cannot use, told the lead to search the session transcript, and offered writing the id into the adversary's review by hand. It now names the row of the adversary that wrote the pass, in `_bmad-output/spawn-ledger.jsonl`, and `--tool-use-id <toolu_...>`, and nothing else; the `call_` id of a local model in that row is not covered, for the stamp still refuses it.
+
 ## [0.1605.0] - 2027-01-01
 
 ### A resolution record that rests on a review pass without its `artifact_sha` no longer lifts a stop (BL-1622, partial)
