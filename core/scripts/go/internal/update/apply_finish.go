@@ -337,6 +337,16 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 			s.set.Files = slices.DeleteFunc(slices.Clone(s.set.Files), func(f applyMarkerFile) bool { // it is to go, and a row says so
 				return slices.ContainsFunc(stand, func(d ApplyDropped) bool { return d.Path == f.Path })
 			})
+			// Where the command's base is not the pull's, what the release changed is not told here: the lines stand as
+			// they are, and the finish-base-unverified row holds the stamp.
+			if s.word == applyMarkerClassify && from == given {
+				left, used, err := a.keptSame(s.set.Files, changed, now, refs)
+				if err != nil {
+					return err
+				}
+				s.set.Files = left
+				say(used...)
+			}
 			if s.word != applyMarkerFilled {
 				say(applyMergesLeft(s.word, s.set, now, refs)...)
 				continue
@@ -385,6 +395,34 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 		}
 	}
 	return nil
+}
+
+// keptSame takes out of a marker's set each untouched copy that the project keeps of a core file the release did not
+// change in this pull: one that uses nothing retired holds nothing, and one that does has a row of its own.
+func (a *applyPull) keptSame(set []applyMarkerFile, changed []applyFile, now map[string]applyNow, refs applyForms) (left []applyMarkerFile, rows []ApplyRow, err error) {
+	if len(set) == 0 {
+		return set, nil, nil
+	}
+	was, err := applyRelease(a.refs.Dist, a.refs.Base)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, m := range set {
+		at := slices.IndexFunc(changed, func(f applyFile) bool { return f.Project == m.Path && applyKeptCopy(f.Bucket) })
+		untouched, _ := applyOwed(m, now[m.Path])
+		if at < 0 || !untouched || changed[at].Theirs.Blob == "" || applyReleaseSide(was, changed[at].Core) != changed[at].Theirs {
+			left = append(left, m)
+			continue
+		}
+		retired := classifyRetiredNamesAt(a.w, a.refs, changed[at].Core, m.Path)
+		if err := retired.Err(); err != nil {
+			return nil, nil, fmt.Errorf("whether %s still uses something retired was not told: %w", base.ShownName(m.Path), err)
+		}
+		if len(retired.Rows) > 0 {
+			rows = append(rows, applyKeptUsed(m, applyRetiredSaid(retired.Rows), refs))
+		}
+	}
+	return left, rows, nil
 }
 
 // unfilled is a row for each line of a file that setup fills in which the project still holds as the release has it,

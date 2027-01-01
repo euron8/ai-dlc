@@ -125,6 +125,11 @@ func applyPlanOf(f applyFacts) (applyPlan, error) {
 			Row: applyRowOf(ApplyResolved, code, file.Core, "%s", detail)}
 	}
 	var merges, filled []applyMarkerFile
+	type keptRow struct { // a kept copy's row: what it says rests on whether the marker holds the copy
+		at   int
+		file applyFile
+	}
+	var kept []keptRow
 	refiled := f.Refile != nil && f.Refile.Reason == ""
 	for _, file := range f.Files {
 		act := applyActOf(file.Core, file.Bucket)
@@ -153,22 +158,12 @@ func applyPlanOf(f applyFacts) (applyPlan, error) {
 			case ClassifyUpstreamDeletedMine, ClassifyOrphanedMine, ClassifyOrphanedUnknown:
 				code = applyKeptCode
 			}
-			// A kept copy whose release side is empty, as one the release deleted is, is not recorded: the finish holds
-			// nothing, and its row says that nothing is to be done. A copy at an old place whose core file the release
-			// still ships is recorded, so the finish asks after it: its row says so, and one that uses something
-			// retired has the row of any file to merge.
 			detail := ""
 			switch {
-			case code == applyKeptCode && !applyMergeRecorded(file):
-				detail = "the release has it here no more and the project changed it: it stays, and nothing is to be done"
-				if len(file.Retired) > 0 {
-					detail += ", though it still uses " + strings.Join(file.Retired, "; ")
-				}
+			case code == applyKeptCode:
+				kept = append(kept, keptRow{len(p.Rows), file})
 			case len(file.Retired) > 0:
 				detail = "the merged file must also stop using what a release retired: " + strings.Join(file.Retired, "; ") + ". " + applyRetiredWay
-			case code == applyKeptCode:
-				detail = "the release has it here no more and the project changed it: it stays, and the finish asks after it: merge the release's " +
-					"change into it, its mode too. " + applyKeepAsItIs(applyMarkerClassify, f.Refs)
 			}
 			row(ApplyWorklist, code, file.Core, "%s", detail)
 			if applyMergeRecorded(file) {
@@ -249,12 +244,67 @@ func applyPlanOf(f applyFacts) (applyPlan, error) {
 		templates = append(templates, *f.Settings)
 	}
 	p.Marker = applyMarkerNew(f, merges, templates, filled)
+	for _, k := range kept {
+		p.Rows[k.at] = applyRowOf(ApplyWorklist, applyKeptCode, k.file.Core, "%s", applyKeptDetail(k.file, p.Marker.Classify, f.Refs))
+	}
 	return p, nil
 }
 
-// applyMergeRecorded says whether the finish asks after a merge: of a file both sides hold.
+// applyKeptCopy says whether a bucket is that of a copy the project keeps at a place where the release has the file no more.
+func applyKeptCopy(bucket string) bool {
+	switch bucket {
+	case ClassifyUpstreamDeletedMine, ClassifyOrphanedMine, ClassifyOrphanedUnknown:
+		return true
+	}
+	return false
+}
+
+// applyKeptSame says whether a kept copy's core file is the same in both releases, mode too: nothing of the release is to
+// be merged.
+func applyKeptSame(f applyFile) bool {
+	return applyKeptCopy(f.Bucket) && f.Theirs.Blob != "" && f.Base == f.Theirs
+}
+
+// applyKeptIdle is a kept copy that holds nothing: the release did not change it, and it uses nothing retired.
+func applyKeptIdle(f applyFile) bool { return applyKeptSame(f) && len(f.Retired) == 0 }
+
+// applyMergeRecorded says whether the finish asks after a merge: of a file both sides hold, but for an idle kept copy.
 func applyMergeRecorded(f applyFile) bool {
-	return f.Ours.Blob != "" && f.Theirs.Blob != ""
+	return f.Ours.Blob != "" && f.Theirs.Blob != "" && !applyKeptIdle(f)
+}
+
+// applyKeptDetail is what the row of a kept copy says. classify is that set of the marker of this run. A copy whose release
+// side is empty, as one the release deleted is, is never recorded.
+func applyKeptDetail(f applyFile, classify applyMarkerSet, refs applyForms) string {
+	const stays = "the release has it here no more and the project changed it: it stays"
+	recorded := slices.ContainsFunc(classify.Files, func(m applyMarkerFile) bool { return m.Path == f.Project })
+	same, used := applyKeptSame(f), strings.Join(f.Retired, "; ")
+	switch {
+	case recorded && used != "" && same:
+		return stays + ", and the release did not change it in this pull. The finish asks after it, for it still uses " + used +
+			", which a release retired: change the file so that it names none of these and run " + refs.next(applyNextFinish) + ". " +
+			applyKeepAsItIs(applyMarkerClassify, refs)
+	case recorded && used != "":
+		return "the merged file must also stop using what a release retired: " + used + ". " + applyRetiredWay
+	case recorded:
+		return stays + ", and the finish asks after it: merge the release's change into it, its mode too. " + applyKeepAsItIs(applyMarkerClassify, refs)
+	case applyMergeRecorded(f): // an older engine wrote the marker, and it records nothing of this pull
+		older := stays + ". An older engine wrote " + applyMarkerRel + ", so the finish does not check this file: "
+		switch {
+		case used != "" && same:
+			return older + "the release did not change it in this pull, and it still uses " + used +
+				", which a release retired: change the file so that it names none of these, or keep it as it is"
+		case used != "":
+			return older + "merge the release's change into it by hand, its mode too, or keep it as it is. It uses what a release retired (" +
+				used + "): in a merge, change the file so that it names none of these"
+		}
+		return older + "merge the release's change into it by hand, its mode too, or keep it as it is"
+	case same:
+		return "the release has it here no more, the project changed it, and the release did not change it in this pull: it stays, and nothing is to be done"
+	case used != "":
+		return stays + ", and nothing is to be done, though it still uses " + used
+	}
+	return stays + ", and nothing is to be done"
 }
 
 // applyMarkerNew is the marker of this run. A file that an earlier run of the same pull recorded keeps its line, so
@@ -272,6 +322,14 @@ func applyMarkerNew(f applyFacts, merges, templates, filled []applyMarkerFile) a
 		out.Files = applyMarkerFiles(kept.Files, found)
 		return out
 	}
+	// An earlier run, or an older engine, can have recorded a kept copy that holds nothing: its line goes.
+	idle := map[string]bool{}
+	for _, file := range f.Files {
+		if applyKeptIdle(file) {
+			idle[file.Project] = true
+		}
+	}
+	f.Kept.Classify.Files = slices.DeleteFunc(slices.Clone(f.Kept.Classify.Files), func(m applyMarkerFile) bool { return idle[m.Path] })
 	m.Classify, m.Template = set(f.Kept.Classify, merges), set(f.Kept.Template, templates)
 	if f.Kept.Filled.State == applyMarkerUnrecorded { // recorded now: of these files the finish can tell one that is merged
 		f.Kept.Filled.State = applyMarkerRecorded

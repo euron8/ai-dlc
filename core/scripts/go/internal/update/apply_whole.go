@@ -20,6 +20,14 @@ type applyTold struct {
 	Marked []string    // the ones of those that hold the marks of a merge
 	Unsaid []string    // files of the release that the update cannot place
 	Made   []string    // files made from a template that the release changes
+	Copies []applyTakenCopy
+}
+
+// applyTakenCopy is a file the project changed at a place where the release has it no more. Changed says that the release
+// changed its core file in this update, its text or its mode.
+type applyTakenCopy struct {
+	Path    string
+	Changed bool
 }
 
 // applyTell looks at each file that the release changes, by the checks of the finish that need no mark of a pull: what is to be written, to be
@@ -72,7 +80,23 @@ func applyTell(w base.World, r ApplyRequest) (out applyTold, err error) {
 	for _, m := range marks {
 		left(m.Path, m.Why)
 	}
+	was, err := applyRelease(a.refs.Dist, a.refs.Base)
+	if err != nil {
+		return out, err
+	}
 	for _, f := range changed {
+		// Every kept copy, before any other answer about its path: the delivery names those that no commit holds.
+		if f.Bucket == ClassifyUpstreamDeletedMine || f.Bucket == ClassifyOrphanedMine {
+			respelled := false
+			if f.Bucket == ClassifyUpstreamDeletedMine { // the release's file under the new spelling of this name is no kept copy
+				if respelled, err = a.shippedAs(applyShips(files), f.Project); err != nil {
+					return out, err
+				}
+			}
+			if !respelled {
+				out.Copies = append(out.Copies, applyTakenCopy{f.Project, f.Theirs.Blob != "" && applyReleaseSide(was, f.Core) != f.Theirs})
+			}
+		}
 		switch applyActOf(f.Core, f.Bucket) {
 		case applyActWrite, applyActTokens:
 			if text, there, err := a.refs.Proj.Read(f.Project); err != nil {

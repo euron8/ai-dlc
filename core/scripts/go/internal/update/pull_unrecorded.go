@@ -102,6 +102,7 @@ func (d *pullDelivery) stillWhole() error {
 		var told applyTold
 		told, err = applyTell(d.W, req)
 		left = told.Left
+		d.copies = told.Copies
 		d.modes = told.Modes
 		d.unsure = append(d.unsure, pullOwedRows(told.Owed)...)
 		for _, path := range told.Both {
