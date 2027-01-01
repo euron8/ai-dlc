@@ -49,8 +49,13 @@ func mergeAdvRepairDerive(w base.World, a mergeAdvRepairAsk) (mergeAdvRepairOut,
 	if err != nil {
 		lack("%s did not parse;", predName)
 	}
-	sha, _ := MergeAdvFindings(data, "stories", "").Field("artifact_sha")
+	prev := MergeAdvFindings(data, "stories", "")
+	sha, _ := prev.Field("artifact_sha")
 	before := mergeAdvRepairPairs(sha)
+	if len(before) == 1 && before[0].Stem == "-" {
+		artifact, _ := prev.Field("artifact")
+		in.Word = mergeAdvRepairWord(artifact)
+	}
 	if len(a.Pairs) == 0 {
 		lack("%s names no artifact_sha;", a.Name)
 	}
@@ -106,6 +111,11 @@ func MergeRepairIntroduced(w base.World, args []string) base.Result {
 	}
 	if err != nil {
 		return mergeNo(w, "%s could not be read: %v", args[0], err)
+	}
+	// The keys open with the name, and every row is one line whose columns a tab parts.
+	if shown := base.ShownName(p.Name); shown != p.Name {
+		mergeSay(w.Stdout, "REFUSED: the pass file's name %s holds a control character, U+2028 or U+2029, or is not UTF-8, so its findings' keys cannot be printed one to a line; rename the file", shown)
+		return base.Result{Exit: 1}
 	}
 	sha, _ := MergeAdvFindings(p.Data, "stories", "").Field("artifact_sha")
 	out, err := mergeAdvRepairDerive(w, mergeAdvRepairAsk{

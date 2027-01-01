@@ -235,6 +235,7 @@ func (r *convRun) readPasses() error {
 			if has {
 				r.say("NOTE (ATTESTATION): %s is not attested (the merge's newest row for it records other bytes); those bytes were recovered from history and their header counts are read: findings_critical=%s findings_major=%s findings_major_underived=%s findings_major_repair_introduced=%s.", f, convOr(rec.Crit, "-"), convOr(rec.Major, "-"), convOr(rec.H.Underived, "-"), convOr(rec.H.Repair, "-"))
 				crit, major = rec.Crit, rec.Major
+				p.HasRepair = p.HasRepair || rec.H.HasRepair && rec.H.Merged // the count is taken off though the line is gone since
 				badLine = convOr(badLine, rec.BadLine)
 				underived, repair = convOr(rec.H.Underived, "0"), convOr(rec.H.Repair, "0")
 				if !rec.H.Merged {

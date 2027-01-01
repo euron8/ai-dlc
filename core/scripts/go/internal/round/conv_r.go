@@ -5,6 +5,7 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/seal"
 )
 
 // convRForged lists the snapshots of a pass and of the pass before it that are there and do not hold the bytes
@@ -43,7 +44,9 @@ func (r *convRun) convRForged(p mergeAdvDeriveOpenPass, sha string) ([]string, e
 }
 
 // convArmR derives again the repair-introduced count of every pass after the first that declares one. A snapshot
-// that does not hold the bytes it is named for is a finding. The answer is non-nil only when the arm could not run.
+// that does not hold the bytes it is named for is a finding. A pass that declares fewer than its bytes give, or what an
+// earlier release derived, stands, with a note, and the
+// keys derived are kept for arm J3. The answer is non-nil only when the arm could not run.
 func (r *convRun) convArmR() *base.Result {
 	stop := func(name string, err error) *base.Result {
 		res := convCouldNotRun(r.w, r.mode, "%s: arm R cannot derive the repair-introduced count of %s: %v", ConvergeVerb, name, err)
@@ -84,8 +87,25 @@ func (r *convRun) convArmR() *base.Result {
 			r.unjudge("R", convWhyNoRecord, name+": its repair-introduced count could not be derived: "+got.Why)
 			continue
 		}
-		if text := convRiJudge(name, r.passes[i].RepairLine, ConvBlockField(p.Data, "repair_introduced_keys"), got); text != "" {
-			r.fail("R", file, text)
+		if r.rr.derived == nil {
+			r.rr.derived = map[string][]string{}
+		}
+		r.rr.derived[file] = got.Keys
+		digits, keys := convRiDeclared(p.Data)
+		read := r.passes[i].Repair
+		kind := convRiStands(digits, keys, got)
+		edited := r.passes[i].Att == seal.AttestDiffers
+		if edited {
+			kind = convRiEdited(digits, keys, read, got)
+		}
+		switch kind {
+		case convRiFewer, convRiOld:
+			r.say("%s", convRiNote(kind, name, digits, keys, read, got))
+		case convRiDiffers:
+			if !edited {
+				read = digits
+			}
+			r.fail("R", file, convRiFinding(name, digits, keys, read, edited, got))
 		}
 	}
 	return nil

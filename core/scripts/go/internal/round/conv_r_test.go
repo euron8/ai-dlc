@@ -11,33 +11,76 @@ import (
 )
 
 // Must-not: a repair-introduced count or key list that differs from the derivation passes.
-func TestConvRiJudge(t *testing.T) {
+func TestConvRiStands(t *testing.T) {
 	got := mergeAdvRepairOut{Introduced: 2, Keys: []string{"01.md#F-1", "02.md#F-2"}}
 	for _, c := range []struct {
 		name, digits, keys string
-		ok                 bool
+		want               convRiKind
 	}{
-		{"both", "2", "01.md#F-1 02.md#F-2", true},
-		{"spaced otherwise", "2", " 01.md#F-1 \t 02.md#F-2\t", true},
-		{"a count too low", "1", "01.md#F-1 02.md#F-2", false},
-		{"a count too high", "3", "01.md#F-1 02.md#F-2", false},
-		{"a leading zero", "02", "01.md#F-1 02.md#F-2", false},
-		{"no digits", "-", "01.md#F-1 02.md#F-2", false},
-		{"no keys", "2", "", false},
-		{"a key short", "2", "01.md#F-1", false},
-		{"another key", "2", "01.md#F-1 02.md#F-3", false},
-		{"another order", "2", "02.md#F-2 01.md#F-1", false},
-		{"another case", "2", "01.md#f-1 02.md#F-2", false},
-		{"a vertical tab between", "2", "01.md#F-1\v02.md#F-2", false},
-		{"a no-break space between", "2", "01.md#F-1\u00a002.md#F-2", false},
-		{"a letter more", "2", "01.md#F-1 02.md#F-2é", false},
+		{"both", "2", "01.md#F-1 02.md#F-2", convRiAgrees},
+		{"spaced otherwise", "2", " 01.md#F-1 \t 02.md#F-2\t", convRiAgrees},
+		{"a count too low", "1", "01.md#F-1 02.md#F-2", convRiDiffers},
+		{"a count too high", "3", "01.md#F-1 02.md#F-2", convRiDiffers},
+		{"a leading zero", "02", "01.md#F-1 02.md#F-2", convRiDiffers},
+		{"no digits", "-", "01.md#F-1 02.md#F-2", convRiDiffers},
+		{"no keys", "2", "", convRiDiffers},
+		{"a key short", "2", "01.md#F-1", convRiDiffers},
+		{"another key", "2", "01.md#F-1 02.md#F-3", convRiDiffers},
+		{"another order", "2", "02.md#F-2 01.md#F-1", convRiDiffers},
+		{"another case", "2", "01.md#f-1 02.md#F-2", convRiDiffers},
+		{"a vertical tab between", "2", "01.md#F-1\v02.md#F-2", convRiDiffers},
+		{"a no-break space between", "2", "01.md#F-1\u00a002.md#F-2", convRiDiffers},
+		{"a letter more", "2", "01.md#F-1 02.md#F-2é", convRiDiffers},
+		{"none of them", "0", "", convRiFewer},
+		{"the first alone", "1", "01.md#F-1", convRiFewer},
+		{"the last alone", "1", "02.md#F-2", convRiFewer},
+		{"one twice", "2", "02.md#F-2 02.md#F-2", convRiDiffers},
+		{"none of them in two digits", "00", "", convRiDiffers},
+		{"fewer, and a key that is not derived", "1", "03.md#F-1", convRiDiffers},
 	} {
-		if text := convRiJudge("p2.md", c.digits, c.keys, got); (text == "") != c.ok || (!c.ok && strings.Count(text, "Fix:") != 1) {
-			t.Errorf("%s: %q", c.name, text)
+		if kind := convRiStands(c.digits, c.keys, got); kind != c.want {
+			t.Errorf("%s: %d, want %d", c.name, kind, c.want)
 		}
 	}
-	if text := convRiJudge("p2.md", "0", "", mergeAdvRepairOut{}); text != "" {
-		t.Errorf("none of either: %q", text)
+	if kind := convRiStands("0", "", mergeAdvRepairOut{}); kind != convRiAgrees {
+		t.Errorf("none of either: %d", kind)
+	}
+	was := got
+	got = mergeAdvRepairOut{Old: &was}
+	for _, c := range []struct {
+		name, digits, keys string
+		want               convRiKind
+	}{
+		{"the older answer", "2", "01.md#F-1 02.md#F-2", convRiOld},
+		{"the answer of now", "0", "", convRiAgrees},
+		{"the older one, a key short", "2", "01.md#F-1", convRiDiffers},
+		{"the older one, a key and the count short", "1", "01.md#F-1", convRiDiffers},
+		{"the older one, another count", "3", "01.md#F-1 02.md#F-2", convRiDiffers},
+		{"the older one, another order", "2", "02.md#F-2 01.md#F-1", convRiDiffers},
+	} {
+		if kind := convRiStands(c.digits, c.keys, got); kind != c.want {
+			t.Errorf("%s: %d, want %d", c.name, kind, c.want)
+		}
+	}
+	// A pass with other bytes than the merge wrote: the count it is read with is the one that is judged.
+	got = was
+	for _, c := range []struct {
+		name, digits, keys, read string
+		want                     convRiKind
+	}{
+		{"both, and read so", "2", "01.md#F-1 02.md#F-2", "2", convRiAgrees},
+		{"both, and read with none", "2", "01.md#F-1 02.md#F-2", "0", convRiAgrees},
+		{"both, and read with more", "2", "01.md#F-1 02.md#F-2", "3", convRiDiffers},
+		{"none, and read with more", "0", "", "3", convRiDiffers},
+		{"none, and read with as many as are derived", "0", "", "2", convRiDiffers},
+		{"none, and read with none", "0", "", "0", convRiDiffers},
+	} {
+		if kind := convRiEdited(c.digits, c.keys, c.read, got); kind != c.want {
+			t.Errorf("edited, %s: %d, want %d", c.name, kind, c.want)
+		}
+	}
+	if kind := convRiEdited("2", "01.md#F-1 02.md#F-2", "2", mergeAdvRepairOut{Old: &was}); kind != convRiDiffers {
+		t.Errorf("edited, the older answer: %d", kind)
 	}
 }
 
@@ -91,7 +134,7 @@ func TestConvArmR(t *testing.T) {
 			}
 			switch {
 			case c.finding == "" && len(r.findings) == 0:
-			case len(r.findings) != 1 || c.finding == "" || r.findings[0].Rule != "converge-r" || !strings.Contains(r.findings[0].Text, c.finding) || !strings.Contains(r.findings[0].Text, "merge the pass again from its shards with `scripts/ai-dlc/go/ai-dlc round merge adversarial <the arguments of this round's merge>`, or"):
+			case len(r.findings) != 1 || c.finding == "" || r.findings[0].Rule != "converge-r" || !strings.Contains(r.findings[0].Text, c.finding) || !strings.Contains(r.findings[0].Text, "Fix: move the file aside and merge the pass again from its shards with `scripts/ai-dlc/go/ai-dlc round merge adversarial <the arguments of this round's merge>`, while the reviewed files still hold the bytes it names."):
 				t.Errorf("%s: %+v, want %q", c.name, r.findings, c.finding)
 			}
 		}
