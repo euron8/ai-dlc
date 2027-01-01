@@ -19,6 +19,15 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1609.0] - 2027-01-01
+
+### Each smoke run keeps its own capture file, and a read that comes before smoke has a seat and a record (BL-1628)
+
+- **Two smoke runs no longer overwrite each other's output.** `deploy-validate.md` §3 still writes `test-results/smoke-test-output.txt`, and now has a second command run right after the smoke command: it copies that file to `_bmad-output/implementation-artifacts/s<N>/smoke-test-output-rXXXXXX`, where `mktemp` makes the last six characters, and prints the path. The gate log records that printed path, and the old path still holds the latest run.
+- **A read that a story's acceptance criterion requires after the freshness gate (§2b) and before smoke is now the `ops` seat's.** The lead holds the smoke run until the read is recorded as a `pre_smoke:` line under `deferred_ac_discharge` in the sprint's gate log. After a later roll it is taken again before the next smoke run. Where §4b owes that criterion a row, its `discharge:` row cites that capture once smoke is green.
+- **The evidence fields name each run's own output path.** `smoke_run_evidence`, the `HARD_BLOCK` entry and the checkpoint over a red smoke run now ask for "the smoke run's output path", a retry that cleared a failure for "the re-run's output path", and a live mutation for "the output paths of the run before it and the run after it". Each is the path that the run printed. They asked for "the tee'd output path", and the `HARD_BLOCK` entry for "the tee'd smoke output path". What a gate log already holds stays as it is.
+- **A project that filled in its commands has nothing to merge.** The smoke line is unchanged, so `pull apply` merges the step itself, prints `DECIDE setup-site-merge` for it, and keeps the project's deploy and smoke commands. A project that changed other text of the step is asked, as before.
+
 ## [0.1608.0] - 2027-01-01
 
 ### A party round of ten or more parts passes its gate under the seat file names its briefs gave (BL-1627)

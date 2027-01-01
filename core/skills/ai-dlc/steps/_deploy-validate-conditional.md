@@ -131,7 +131,7 @@ through a bounded tool that cannot be run in-line.
 6. When the loop is exhausted — every diagnosis run, both routes taken,
    the test still red — the smoke verdict stays FAILED and the loop stops
    being the answer. File a Tier 1 `HARD_BLOCK` in
-   `docs/escalations/pending.md` carrying the tee'd smoke output path and
+   `docs/escalations/pending.md` carrying the smoke run's output path and
    the failing assertions verbatim, and STOP. The operator records an
    explicit disposition on that entry — `approved-deferral` / `do-now` /
    `descope` — per Rule 13 + Rule 12 Tier 1. That
@@ -168,7 +168,7 @@ present it to the human for validation.
 it.** Where a recorded `approved-deferral` disposition releases the
 checkpoint over a red smoke run, the `Deployment` block reports
 `Smoke tests: FAILED` and the `Escalation Log` block names the
-HARD_BLOCK id, the recorded disposition, the tee'd output path, and the
+HARD_BLOCK id, the recorded disposition, the smoke run's output path, and the
 failing assertions as captured. A checkpoint that reports a smoke pass,
 omits the smoke line, or narrates the failure in place of the captured
 output is a forged checkpoint, and the deferral it rests on is void.

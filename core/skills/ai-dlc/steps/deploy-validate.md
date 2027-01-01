@@ -199,13 +199,22 @@ every deploy-validate regardless of which paths changed. "No service
 deploy" does NOT exempt the sprint from smoke verification — scripts
 modifying smoke-test infrastructure, thresholds, or operational
 behavior MUST be verified against live infrastructure. A deploy-validate
-gate log entry without `smoke_run_evidence` (the tee'd output path or
+gate log entry without `smoke_run_evidence` (the smoke run's output path or
 CI run ID) FAILS the gate unconditionally. The same entry without the
 four fields below FAILS the gate the same way.
 
 If live infrastructure is unreachable (VPN down, SSM broken, cloud
 outage), file HARD_BLOCK — do NOT present PVC without smoke evidence.
 Restoring access is the operator's act: that entry never goes on the timed route.
+
+**A read-only read a story's acceptance criterion requires after §2b and
+before smoke is taken by the `ops` seat, not beside smoke.** The lead holds
+§3's smoke run until the read is recorded under `deferred_ac_discharge` in
+the sprint's `## Gate Log: Sprint <N>` section as `pre_smoke: <story> <AC id>
+unit=<deployable unit> at=<UTC ISO-8601 the read captured> epoch=<epoch>
+<command> -> <verbatim output>`; after any later roll the read is taken
+again before the next smoke run, and, where §4b owes that AC a row, its
+`discharge:` row cites that capture after smoke is green.
 
 **§3b's and §4b's read-only work is dispatched beside smoke, not after it.**
 When §2b's freshness gate passes, the lead dispatches §3b's telemetry and
@@ -229,6 +238,16 @@ Run live smoke tests and **capture output**:
 {smoke_test_command} 2>&1 | tee test-results/smoke-test-output.txt
 ```
 
+**Each smoke run records its own capture file.** `mktemp` makes this
+run's path from `_bmad-output/implementation-artifacts/s<N>/smoke-test-output-rXXXXXX`,
+replacing the Xs with a name not used before; copy the tee'd capture to
+that path and print it before any other smoke run starts, and record the
+printed path.
+
+```bash
+d="_bmad-output/implementation-artifacts/s<N>" && mkdir -p "$d" && f="$(mktemp "$d/smoke-test-output-rXXXXXX")" && cp test-results/smoke-test-output.txt "$f" && echo "$f"
+```
+
 **Classify every first-run failure before reading the verdict.** The
 `smoke_run_evidence` record carries four fields beside the output path,
 and each is written even when its value is zero or `none`:
@@ -236,13 +255,13 @@ and each is written even when its value is zero or `none`:
 - `first_run_failures` — the count of tests that failed on the first run.
 - `transient_failures_cleared_on_retry` — the count, the test ids (or
   the path of a file listing them), and WHERE the clearing retry is
-  recorded: the tee'd output path of the re-run, or the value
+  recorded: the re-run's output path, or the value
   `in-run retry, same output` when the smoke harness retries inside the
   run and the retry is in the same captured output.
 - `persistent_failures` — the ids of every test still red, verbatim as
   the runner printed them.
 - `per_action_attribution` — one row per live mutation made between two
-  smoke runs: the action, the tee'd output paths of the run before it and
+  smoke runs: the action, the output paths of the run before it and
   the run after it, and the test ids whose pass-or-fail state changed
   across that pair. The value `none` when no live mutation was made.
 
