@@ -19,6 +19,22 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1597.0] - 2027-01-01
+
+### A review pass merged in a fresh clone no longer fails Check 24 for good, and a story the repair rewrote no longer loses its MAJORs after a pass over that story alone (BL-1622, partial; BL-1459)
+
+For every project that runs a review series with merged passes.
+
+- **A pass that counts too few repair-introduced MAJORs now passes arm R.** A merge that lacked the snapshots of the passes before it, as in a fresh clone, wrote `findings_major_repair_introduced: 0`; its own merge then published the missing bytes, and `round converge` failed the pass with two remedies that could not be followed. Now it prints `NOTE (R)` with both counts, and the lower count stands. A count that is too high, keys that are not derived or out of order, or a count that is not the number of keys still fail.
+- **Those keys close only by a repair.** Arm J3 refuses a deferral of a key the last repair introduced also where the pass does not list it in `repair_introduced_keys:`. Such a pass failed arm R before; a closed series that deferred one of those keys now fails arm J3 instead.
+- **A merge over such a pass answers `UNCHANGED`** with the same NOTE, where it was refused. It is refused as before when the pass was edited or a shard changed, and also where the write ledger has no row of the merge for the pass, though the gate lets such a pass stand.
+- **The 15% rewrite ceiling now holds after a pass over one story.** Such a pass writes `artifact_sha` as a bare sha256, and the next merge took the story for a new one: MAJORs that quoted rewritten text did not block. The story is now found by the name on that pass's `artifact:` line, in any letter case, and every MAJOR of a pass over a story rewritten beyond the ceiling blocks.
+- **A pass merged by an earlier release keeps its count.** Arm R and a second merge say in a NOTE that the count would be lower now, with the story and its share. Nothing has to be done to the file, and it must not be edited. One that was edited since the merge, so that the write ledger records other bytes for it, now fails arm R where its count is too high by the new rule.
+- **Editing or deleting a pass's count line and keys no longer hides a count that is too high.** Where the bytes a merge wrote are still in history, the gate takes off the count those bytes declare. Arm R now holds that same count against the derivation, so a pass edited to declare what its bytes give fails when the merged count is higher. Before, it passed. A pass from which the repair count and its keys were both deleted after the merge now fails Check 24's arm R (`converge-r`), whatever the count was, where the history still holds the merged bytes. Putting those bytes back clears it, unless the merged count itself is higher than what the passes give. Where only the count line was edited, the keys were not, and the merged count equals the derived one, the arm R finding becomes quiet: the gate takes off the derived number, and the `NOTE (ATTESTATION)` line still says that the merge's row records other bytes.
+- The fix that arm R prints for what still fails is now to move the file aside and merge the pass again, while the reviewed files still hold the bytes it names. For a pass that was edited it first says to put back the bytes the merge wrote, from a commit that holds them, if there is one.
+- `round merge repair-introduced` refuses, exit 1, a pass file whose name holds a control character, U+2028 or U+2029, or is not UTF-8. Before, such a name could begin a printed row or move its columns.
+- Still open: the ceiling is not applied where that `artifact:` line names a directory, a file renamed since, a path with a space, or a path through a link of another name.
+
 ## [0.1596.0] - 2027-01-01
 
 ### An approval typed for one engine update no longer merges a later one (BL-1190)

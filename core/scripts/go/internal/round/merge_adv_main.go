@@ -333,25 +333,47 @@ func (r *mergeAdvMainRun) repair() *mergeAdvMainStop {
 	if err != nil {
 		return mergeAdvMainCannot("the passes %s is judged by could not be read: %v", r.m.Out, err)
 	}
-	stood := false
 	if p.Repair.SnapsOnly {
 		r.gone = p.Repair.Why
-		if r.there {
-			status, stop := mergeAdvOutAttested(r.w, r.rec.State, mergeAdvOutAt(r.m))
-			if stop != nil {
-				return stop
-			}
-			introduced, unjoined, keys, ok := mergeAdvVerdictStored(r.disk)
-			if stood = ok && status == seal.AttestAttested; stood {
-				p.Repair.Introduced, p.Repair.Unjoined, p.Repair.Keys = introduced, unjoined, keys
-			}
-			if stood || status != seal.AttestAttested {
-				r.notes(mergeAdvVerdictStands(r.m.Out, status, introduced, r.gone))
-			}
-		}
 	}
-	r.notes(mergeAdvRepairNotes(p.Repair, stood)...)
-	return nil
+	stood, stop := false, (*mergeAdvMainStop)(nil)
+	if r.there {
+		stood, stop = r.stands(name)
+	}
+	if stop == nil {
+		r.notes(mergeAdvRepairNotes(p.Repair, stood)...)
+	}
+	return stop
+}
+
+// stands puts the repair-introduced counts of the pass file that is there in place of the derived ones, where the
+// bytes to derive from are gone or arm R lets the declared ones stand, and says so. They stand only while the merge's
+// own row records the file's bytes. A merge that finds its file there writes no row, so the row it is held to is
+// the one that was written with the file.
+func (r *mergeAdvMainRun) stands(name string) (stood bool, stop *mergeAdvMainStop) {
+	got := &r.pass.Repair
+	digits, keys := convRiDeclared(r.disk)
+	kind := convRiStands(digits, keys, *got)
+	lets := got.State == mergeAdvRepairDerived && (kind == convRiFewer || kind == convRiOld)
+	if !lets && !got.SnapsOnly {
+		return false, nil
+	}
+	status, stop := mergeAdvOutAttested(r.w, r.rec.State, mergeAdvOutAt(r.m))
+	if stop != nil {
+		return false, stop
+	}
+	introduced, unjoined, stored, ok := mergeAdvVerdictStored(r.disk)
+	stood = ok && status == seal.AttestAttested
+	switch {
+	case stood && lets:
+		r.notes(convRiNote(kind, name, digits, keys, digits, *got))
+	case stood || status != seal.AttestAttested:
+		r.notes(mergeAdvVerdictStands(r.m.Out, status, introduced, r.gone))
+	}
+	if stood {
+		got.Introduced, got.Unjoined, got.Keys = introduced, unjoined, stored
+	}
+	return stood, nil
 }
 
 // verdict computes the verdict. One that is met only because repair-introduced MAJORs were taken off stands

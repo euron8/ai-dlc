@@ -1182,7 +1182,8 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    goes into `ARCHITECTURE-SPINE.md`, where Check 30 joins every capability to one of the two. A
    deferral naming the key FAILs Check 24 arm J3.
 
-   **A key the pass header lists in `repair_introduced_keys:` closes only by way 1, REPAIRED**;
+   **A key the pass header lists in `repair_introduced_keys:`, or a `NOTE (R)` of Check 24 lists,
+   closes only by way 1, REPAIRED**;
    a deferral naming it does not close it (`team-roles/adversary.md`, "The verdict").
 
    **Convergence check after a repair or deferral closes a key.** Re-run `scripts/ai-dlc/go/ai-dlc gate verdict round converge --series <the series prefix> --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>` before dispatching the next pass; the required result is a `PASS` line and exit 0, and a `FAIL` naming arm J3 means the key is still open.

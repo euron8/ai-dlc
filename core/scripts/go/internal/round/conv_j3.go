@@ -93,6 +93,10 @@ func (r *convRun) convArmJ3() *base.Result {
 		Pass:       s.Pass,
 		Successor:  next,
 	}
+	// What arm R derived is as much the last repair's as what the pass declares: a pass that declares less closes no more.
+	for _, k := range r.rr.derived[p.File] {
+		in.Introduced[k] = true
+	}
 	open := convJ3Judge(in)
 	if n := convJ3Unkeyed(declared, heads, len(keys)); n > 0 {
 		open = append(open, fmt.Sprintf("%d MAJOR(s) have no key: under `## Findings` no `### F-<n> — MAJOR — <title>` heading with an id of its own names them", n))
