@@ -39,7 +39,8 @@ type goTestEnd struct {
 // LeadGoTest runs each named package, or with none named each of the module, as a `go test -count=1 -p 1` of its own, two at a time, also
 // while a push gate runs. A package whose tests passed and of which no input has changed since does not run (goPasses): a line says when it
 // passed. With -all every package runs, and with a flag of go test or with base.ListMakersEnv too. A package that writes nothing for ten
-// minutes is stopped and has failed; one that goes on writing may take as long as it does. What go printed goes out when its package has ended; the verb's own
+// minutes is stopped and has failed, and so is one whose processes hold more memory than goHoldLimit (goTester.holds); one that does neither may take as
+// long as it does. No run waits for another, and nothing limits how many the box has. What go printed goes out when its package has ended; the verb's own
 // lines go to standard error. After the last package it trims Go's shared build cache (trimCache), which changes nothing of the answer.
 //
 // Exit 0: every package passed, now or before. Exit 1, Values "outcome": T1 a package failed. Exit 2: it could not run.
@@ -152,6 +153,7 @@ type goTestRun struct {
 	passed        int
 	ended         func(goTestEnd) // called for each package that ended, one after another
 	broken        error           // why the verb cannot go on: no package starts any more
+	hold          func()          // as look, and before it: reads what the packages that run hold, and stops those that hold too much
 	look          func()          // called again and again while packages run; nil: the tests have no volume in memory
 }
 
@@ -180,6 +182,9 @@ func (r *goTestRun) all() error {
 		}
 		if r.running == 0 {
 			return r.broken
+		}
+		if r.hold != nil {
+			r.hold()
 		}
 		if r.look != nil {
 			r.look()
@@ -232,6 +237,7 @@ type goTester struct {
 	aside      string    // the directory of what a run leaves for this verb, and the beginning of the names
 	left       int       // packages that did not run
 	told       func(e goTestEnd, starts *base.Starts)
+	held       goHolds
 }
 
 // goTestLogs is the kinds of the logs that a run leaves: its own, and for a share of package update the one of the go test it starts.
@@ -316,8 +322,8 @@ func (t *goTester) plan(packages []string) {
 	}
 }
 
-// goTest is one package's go test. It has no limit on its time: it is stopped when it has written nothing for goTestSilence, and is then a
-// package that failed, with Exit -1, which names the tests that had not ended. What its tests start and read is written down beside the
+// goTest is one package's go test. It has no limit on its time: it is stopped when it has written nothing for goTestSilence, or when it holds too
+// much memory, and is then a package that failed, with Exit -1, which names the tests that had not ended. What its tests start and read is written down beside the
 // build cache; where that cannot be, they run all the same and leave no pass. There too lies the
 // directory for temporary files that go gets; where that cannot be made, go has the caller's. It is not GOTMPDIR, which package testing obeys
 // too: a test's directory would not lie where basetest puts the others of its process.
@@ -337,12 +343,20 @@ func (t *goTester) goTest(pkg string) base.Out {
 	c := goTestCmd(t.W, env, argv...)
 	c.Idle, c.IdleQuit = goTestSilence, goTestQuit
 	c.Alive = func() bool { silent = t.W.Now(); return false }
+	run := t.held.begin(pkg)
+	c.Started, c.Stop = run.started, run.halt
 	out := t.W.Run(c)
-	stopped := errors.Is(out.Err, base.ErrIdle)
-	if !stopped {
-		silent = time.Time{}
+	held, at := t.held.ended(run)
+	// Only base knows what ended the command: one that was told to stop can have ended by itself first.
+	idle, over := errors.Is(out.Err, base.ErrIdle), errors.Is(out.Err, base.ErrStopped)
+	stopped, until := idle || over, time.Time{}
+	switch {
+	case idle:
+		until = silent
+	case over:
+		until = at
 	}
-	said := goTestRead(out.Stdout, silent)
+	said := goTestRead(out.Stdout, until)
 	if stopped {
 		out.Err, out.Exit = nil, -1
 	}
@@ -353,7 +367,11 @@ func (t *goTester) goTest(pkg string) base.Out {
 		if n := len(out.Stdout); n > 0 && out.Stdout[n-1] != '\n' { // go ended within a line
 			out.Stdout = append(out.Stdout, '\n')
 		}
-		out.Stdout = append(out.Stdout, said.silent(pkg, goTestSilence)...)
+		if over {
+			out.Stdout = append(out.Stdout, said.over(pkg, held)...)
+		} else {
+			out.Stdout = append(out.Stdout, said.silent(pkg, goTestSilence)...)
+		}
 	}
 	return goTestStarted(out, argv[0])
 }
@@ -366,7 +384,10 @@ func (t *goTester) end(e goTestEnd) {
 			starts = &s
 		}
 	}
-	if t.passes != nil && e.out.Err == nil && e.out.Exit == 0 {
+	unread := t.held.unread(e.pkg)
+	if t.passes != nil && e.out.Err == nil && e.out.Exit == 0 && unread {
+		t.tell("the pass of %s is not kept: %v", e.pkg, errGoHoldUnread)
+	} else if t.passes != nil && e.out.Err == nil && e.out.Exit == 0 {
 		read := func(kind string) ([]byte, error) { return t.W.FS.ReadFile(t.file(e.pkg, kind)) }
 		if err := t.passes.keep(e, starts, read); err != nil {
 			t.tell("the pass of %s is not kept: %v", e.pkg, err)
@@ -424,6 +445,7 @@ func goTestRemove(files base.FS, at string) error {
 
 func (t *goTester) sayEnd() {
 	t.tell("%d package(s) passed, %d failed, %d did not run for they passed before", t.passed, len(t.failed), t.left)
+	t.sayHeld()
 }
 
 // verdict is the run's, with how many packages did not run.

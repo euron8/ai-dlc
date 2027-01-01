@@ -148,10 +148,10 @@ func (s *goTestSaid) running(open func(*goTestOne) bool) (ran []string, waited i
 	return ran, waited
 }
 
-// silent is the line for a package that was stopped because it wrote nothing for so long. It names each test that ran.
-func (s *goTestSaid) silent(pkg string, limit time.Duration) string {
+// stood is how far the tests of a package that was stopped had come. It names each test that ran; ended is what to say when none was open.
+func (s *goTestSaid) stood(ended string) string {
 	ran, waited := s.running(func(t *goTestOne) bool { return t.end == "" })
-	why := "every test that it started had ended, so something that a test left running holds its output"
+	why := ended
 	switch {
 	case !s.begun:
 		why = "its test program had not started"
@@ -163,7 +163,13 @@ func (s *goTestSaid) silent(pkg string, limit time.Duration) string {
 	if waited > 0 {
 		why += fmt.Sprintf("; %d more waited for their turn", waited)
 	}
-	return fmt.Sprintf("SILENT: %s wrote nothing for %.0f seconds and was stopped; %s\n", pkg, limit.Seconds(), why)
+	return why
+}
+
+// silent is the line for a package that was stopped because it wrote nothing for so long.
+func (s *goTestSaid) silent(pkg string, limit time.Duration) string {
+	return fmt.Sprintf("SILENT: %s wrote nothing for %.0f seconds and was stopped; %s\n", pkg, limit.Seconds(),
+		s.stood("every test that it started had ended, so something that a test left running holds its output"))
 }
 
 // goTestShows is what the caller's flags of go test ask to see: the events themselves, or all that the tests print.

@@ -123,8 +123,13 @@ func (l *goTestLab) silent(c base.Cmd) base.Out {
 	if c.Idle != 600*time.Second || c.IdleQuit <= 0 || c.Timeout != 0 || c.Alive == nil || c.Alive() {
 		l.Errorf("idle %v, quit %v, timeout %v, or its Alive does not let it be stopped", c.Idle, c.IdleQuit, c.Timeout)
 	}
+	return base.Out{Exit: -1, Err: base.ErrIdle, Stdout: l.within()}
+}
+
+// within is what go says of a package that is stopped within its test X, whose end comes after the stop.
+func (l *goTestLab) within() []byte {
 	after := l.w.Now().Add(time.Second).Format(time.RFC3339Nano)
-	return base.Out{Exit: -1, Err: base.ErrIdle, Stdout: append(saidEvents("start -", "run X", "output X a stack"), `{"Time":"`+after+`","Action":"fail","Test":"X"}`+"\n"...)}
+	return append(saidEvents("start -", "run X", "output X a stack"), `{"Time":"`+after+`","Action":"fail","Test":"X"}`+"\n"...)
 }
 
 // A package that is stopped for silence has failed, and the others run to their end.

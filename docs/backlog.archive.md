@@ -66021,3 +66021,33 @@ Step: pipeline
 Provenance: batch 286, found by reading the code of `round converge`; it comes from the code, not from a consumer's candidate. Id allocated by lead ai-dlc-manager.
 
 verify: sh cd core/scripts/go || exit 9; out="$(go test -trimpath -count=1 -v -run "^(TestConvKCutoverInstalled|TestConvKFixOpensTheNextPass|TestConvKCarryOverCleared|TestConvKOpenedForTheDirectory|TestPartDirSlash)$" ./internal/round ./internal/shard)" || exit 1; for t in ConvKCutoverInstalled ConvKFixOpensTheNextPass ConvKCarryOverCleared ConvKOpenedForTheDirectory PartDirSlash; do case "$out" in *"--- PASS: Test$t "*) ;; *) exit 1 ;; esac; done
+## BL-1625 — a test run that takes all the memory of the computer is stopped only by a script that each session starts by hand
+
+**LANDED (v0.1595.0).** Batch 286, cluster RUNSTOP. Items 1 to 6 are built.
+
+**DEFECT.** Filed 2027-01-01 (batch 286, cluster RUNSTOP). Owner: `core/scripts/go/internal/release/gohold.go`, `gohold_decide.go` and the `Stop` of `base.Cmd`.
+
+`release go-test` and `release go-gate` stopped a package that wrote nothing for ten minutes, and nothing else. Against one that takes more and more memory `docs/go-unit-standards.md` 8.8 asked for a watch script outside the run, which each session wrote and started itself; a run started without it, and every push gate, had no such stop. The highest of 128 recorded watches is 1.99 GiB, and no gate has recorded its memory.
+
+Goal, one done condition: `release go-test` and `release go-gate` stop a package whose run holds more than 8388608 KiB with the programs found of it, and report it as a failed package, by name and with what it held.
+
+1. BUILT. `base.Cmd` has `Started`, which gives the number of the command's process, and `Stop`, on which a caller has the command stopped as at a `Timeout`, with further process groups. `Out.Err` is then `ErrStopped`. A group is let go at the first look that finds it empty, and KILL goes to what is left after the grace of 2 seconds, whether the command has ended or not.
+2. BUILT. While packages run the verbs read the table of `ps`, at least a second apart. The count goes down by parent from the package's `go`, and takes in whole each process group met on the way, so a process whose parent has ended stays in it.
+3. BUILT. A recorded group is counted and signalled only where the table just read shows a process below `go` in it, or one counted before, by number and start time. Any other is left and named, and so is one that stands in the groups of two packages.
+4. BUILT. The reading does not hang on the volume in memory: a run whose volume cannot be made has the same stop.
+5. BUILT. A reading that fails stops nothing and is told once. A package of which every reading failed keeps no pass; one that ended before the first reading keeps it.
+6. BUILT. 8.8 of the standards names the verb as the memory stop of what runs through it. The time limit of a mutant stays with the watch script, for the verb has none.
+
+Limits:
+- It is a limit for one package's run. Nothing limits how many runs the computer has, and no run waits for another.
+- The volume in memory is not in the count: it is held by a process that is no descendant of the run.
+- Not found: a process that left its group and lost its parent between two readings, and what such a process, or one known by its group alone, starts in a group of its own.
+- Not signalled: a group made between the reading and the TERM. The package has ended then, and is not read again. It is left to the test program, which ends the commands of its tests when it gets TERM and has the same 2 seconds for it (`EndsOwn` of `base.Cmd`); what it does not end by then runs on.
+- A group that empties and whose number is given out again within 50 ms, one look of package base, would be signalled.
+- A signal that ends the verb while the further groups of a stop have their 2 seconds does not end those groups.
+
+Step: pipeline
+
+Provenance: batch 286; it comes from the code and the batch's watch records, not from a consumer's candidate. Id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go || exit 9; out="$(go test -trimpath -count=1 -v -run "^(TestStopEndsTheNamedGroups|TestStopLeavesTimeToEndItsOwn|TestStopLetsAnEmptyGroupGo|TestGoTestStopsAPackageOverItsMemory|TestGoGateStopsAPackageOverItsMemory|TestGoHoldNext)$" ./internal/base ./internal/release)" || exit 1; for t in StopEndsTheNamedGroups StopLeavesTimeToEndItsOwn StopLetsAnEmptyGroupGo GoTestStopsAPackageOverItsMemory GoGateStopsAPackageOverItsMemory GoHoldNext; do case "$out" in *"--- PASS: Test$t "*) ;; *) exit 1 ;; esac; done

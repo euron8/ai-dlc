@@ -19,6 +19,17 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1595.0] - 2027-01-01
+
+### A package whose tests take more than 8 GiB of memory is stopped and reported as failed (BL-1625)
+
+- `release go-test` and `release go-gate` now stop a package when its `go test`, with the programs found below it, holds more than 8388608 KiB. The package has then failed like any other: exit 1, outcome T1, no pass kept, and the other packages run on. Before, only a package that wrote nothing for ten minutes was stopped.
+- After what the tests said, a line names the package, what it held, the limit, the process groups that were signalled and the tests that had not ended: `MEMORY: <package> held <n> KiB in the processes found of its run, over the limit of 8388608 KiB; stopped: its go test and process group(s) <numbers>; not ended: <tests>`. A group whose number may have come to another program is not signalled, and the line names it.
+- In the record of `release go-gate` such a package has exit -1, as a silent one has.
+- Both verbs print a new line at the end of every run in which a package ran: how many readings of the memory worked, how many failed and why the first did, and the most that one package held. When each package ended before the first reading, the line says so.
+- When the memory cannot be read, a line says so once, and nothing is stopped for it. A package of which every reading failed keeps no pass, and a line says that; its result stays what it was.
+- The limit is for one package's run. Nothing limits how many runs the computer has, and no run waits for another. The volume in memory on which the tests make their files is not in the count.
+
 ## [0.1594.0] - 2027-01-01
 
 ### `round mark` runs the serial check on a serial review or validation file (BL-1624)

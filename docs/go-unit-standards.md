@@ -234,6 +234,9 @@ tests, and is no catalogue of what a script still in use lets through.
    minutes before that trim's end, so that its hour is over 10 minutes later, not the time that trim began.
    A session and its hands together run one `go test`
    command, mutant or comparison program at a time.
+
+   The verb stops a package in two cases, and it has then failed: when it has written nothing for ten minutes, and when its run
+   holds more memory than 8.8 allows. It has no limit on time. `release go-gate` does the same.
 5. Nothing outside this repository's checkouts and the session's scratchpad is opened, listed, copied or run. One
    exception: a session that the lead has assigned an analysis run of the pipeline's efficiency may open and list, read
    only, the session transcript directory and the consumer checkout that it names as arguments of the extraction. It
@@ -245,11 +248,21 @@ tests, and is no catalogue of what a script still in use lets through.
    After a move the unit's own tests run again.
 7. Clock times: `.claude/rules/operator-rulings.md`, "Reaching the operator".
 8. Every mutant, generated-input or comparison program that a session, hand or reviewer starts runs under a memory
-   watch. The program is started in a process group of its own, with the watch outside that group.
-   - Once a second the watch adds up the resident memory (`ps`, `rss`) of the whole group. Above 8388608 KiB, or at
+   stop and a time limit. For a run through `release go-test` or `release go-gate` the verb is the memory stop, and a watch script
+   keeps the time limit, which the verb does not have. Any other program runs under a watch script for both: it is started in a
+   process group of its own, with the watch outside that group.
+   - The verb reads the processes at least a second apart, longer when `ps` or `df` is slow. A package that holds more than 8388608 KiB gets
+     TERM, with the recorded groups of its run, and what is left of them gets KILL 2 seconds later. It has then failed, and a line that begins with
+     `MEMORY:` says what it held and what was stopped. A reading that fails stops nothing. A package of which every reading failed keeps no pass.
+   - The verb's count leaves out the volume in memory, which is held by a process that is no descendant of the run, and a process that left its group and
+     lost its parent between two readings.
+   - Not signalled is a recorded group whose number may have come to another program, which the line names, and a group made between the reading and the
+     TERM, which the test program has those 2 seconds to end. A group that empties and whose number is given out again within one look of package
+     base, 50 ms, would be signalled.
+   - Once a second a watch script adds up the resident memory (`ps`, `rss`) of the whole group. Above 8388608 KiB, or at
      the time limit, it sends TERM to the group, and KILL 5 seconds later.
    - A command started through package base's `World` is in a process group of its own, except on a terminal it is not lent, where
-     it may be in the program's own (`runShared`); so is each command that one starts the same way. At each reading the watch finds every descendant of the program by parent pid, at any
+     it may be in the program's own (`runShared`); so is each command that one starts the same way. At each reading the watch script finds every descendant of the program by parent pid, at any
      depth, and records its group; it drops a recorded group that has no process left. It counts the memory of the
      recorded groups with the program's, and sends each of them the same TERM and KILL.
    - The time limit is 120 seconds for one mutant. For a generated-input or comparison program, and for a run of a
@@ -257,7 +270,7 @@ tests, and is no catalogue of what a script still in use lets through.
      stopped at its limit, also while a push runs.
    - A mutant that removes a loop's advance, a bound, a termination test or a size cap runs last and alone, or is
      skipped and named as not run.
-   - Both stops, memory and time, are proved once on a harmless program before the first real run.
+   - Each stop of a watch script, memory and time, is proved once on a harmless program before the first real run.
    - This rule goes into every hand's and every reviewer's brief.
 
 ## 9. READY
