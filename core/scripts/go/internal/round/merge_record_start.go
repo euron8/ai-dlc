@@ -3,9 +3,11 @@ package round
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
 
 var errMergeRecordRunPlace = errors.New("it was found through an entry of PATH that is not from the root, so it was not started: name it by a path")
@@ -16,7 +18,10 @@ var errMergeRecordRunPlace = errors.New("it was found through an entry of PATH t
 // could not be started, whose exit is then 127. The error: the capture could not be made.
 //
 // The command sees dir as PWD (its links as they are spelled), the C locale, and none of the variables a git hook exports.
-func mergeRecordRunStart(w base.World, dir, capture string, argv []string) (output []byte, exit int, started bool, err error) {
+//
+// locked says that this call holds the box's suite lock: the command is then marked as admitted, and the lock is held until
+// it has ended. What runs marked, by this call or by the one that started this program, has no probe to queue behind.
+func mergeRecordRunStart(w base.World, dir, capture string, argv []string, locked bool) (output []byte, exit int, started bool, err error) {
 	pwd, plain := mergeRecordRunPWD(dir)
 	if !plain {
 		if pwd, err = mergePhysical(w, dir); err != nil {
@@ -25,8 +30,16 @@ func mergeRecordRunStart(w base.World, dir, capture string, argv []string) (outp
 	}
 	why := mergeRecordRunCannot(w, pwd, argv[0])
 	if why == nil {
-		out := w.Run(base.Cmd{Dir: dir, Argv: argv, OutputFile: capture, Unset: mergeGitUnset, Env: []string{"LC_ALL=C", "PWD=" + pwd},
-			Group: base.GroupShared})
+		cmd := base.Cmd{Dir: dir, Argv: argv, OutputFile: capture, Unset: mergeGitUnset, Env: []string{"LC_ALL=C", "PWD=" + pwd},
+			Group: base.GroupShared}
+		if locked {
+			cmd.Env = append(cmd.Env, record.SuiteAdmittedEnv+"=1")
+			cmd.Group, cmd.Outlast = base.GroupSharedINT, true
+		}
+		if locked || w.Env(record.SuiteAdmittedEnv) != "" {
+			cmd.Unset = append(slices.Clone(mergeGitUnset), record.SuiteProbeEnv)
+		}
+		out := w.Run(cmd)
 		if why = out.Err; why == nil {
 			if output, err = w.FS.ReadFile(capture); err != nil {
 				return nil, out.Exit, true, err

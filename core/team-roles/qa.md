@@ -30,7 +30,7 @@ source; do not infer either value from anywhere else.
 - If validation passes, approve the task for merge.
 - Write or extend e2e tests for critical user flows when warranted.
 
-Run every full-suite run through `scripts/ai-dlc/go/ai-dlc session admit --sprint <N> --capture <file> -- <suite command>`, called with the Bash tool's `run_in_background: true` and waited on for its completion notification, never in the foreground (a suite run outlasts any foreground call). Its first output line is `SUITE-ADMISSION: TICKET <id>`; when it prints `SUITE-ADMISSION: QUEUED` re-invoke it with `--ticket <id>`, and if a call is ever cut off re-invoke with the TICKET line it printed. When it prints `SUITE-ADMISSION: ESCALATE` stop and send what it printed to the lead (a full entry, or a reference to the entry another ticket already opened), who appends it to `docs/escalations/pending.md`. The suite's own exit is the `<n>` of `SUITE-ADMISSION: SUITE-EXIT <n>`. Never write a retry or wait loop around the suite.
+Run every full-suite run through `scripts/ai-dlc/go/ai-dlc session admit --sprint <N> --capture <file> -- <suite command>`, called with the Bash tool's `run_in_background: true` and waited on for its completion notification, never in the foreground (a suite run outlasts any foreground call). Its first output line is `SUITE-ADMISSION: TICKET <id>`; when it prints `SUITE-ADMISSION: QUEUED` re-invoke it with `--ticket <id>`, and if a call is ever cut off re-invoke with the TICKET line it printed. When it prints `SUITE-ADMISSION: ESCALATE` stop and send what it printed to the lead (a full entry, or a reference to the entry another ticket already opened), who appends it to `docs/escalations/pending.md`. The suite's own exit is the `<n>` of `SUITE-ADMISSION: SUITE-EXIT <n>`. Never write a retry or wait loop around the suite. The canonical run is the one exception to the `--capture` and the exit above: "The canonical run goes through the recorder" (under the Validation Checklist) gives its command, its wait and where its exit stands.
 
 ## Constraints
 
@@ -303,8 +303,9 @@ For each completed task, verify:
   and re-runs the check. A NEEDS_REWORK written before the run finishes is allowed.
   **The canonical run goes through the recorder, and the result is the recorder's line.** Write a
   column-0 `Canonical result:` copied from `round merge record-run`, never typed: from the lead checkout run
-  `<lead engine>/go/ai-dlc round merge record-run <shard dir, or your serial validation file's path>
-  [--dir <subdirectory of the frozen worktree>] -- <the canonical invocation>`, `<lead engine>` being the
+  `<lead engine>/go/ai-dlc session admit --sprint <N> -- <lead engine>/go/ai-dlc round merge record-run
+  <shard dir, or your serial validation file's path> [--dir <subdirectory of the frozen worktree>] --
+  <the canonical invocation>`, always with `--sprint <N>` and never with `--capture`, `<lead engine>` being the
   lead checkout's `scripts/ai-dlc` path your brief carries. The serial seat also passes
   `--frozen <the full go-signal sha>` after its file's path, the sha from the lead's
   `gate-2 go-signal:` line; a shard directory takes its sha from the manifest. It runs the invocation
@@ -313,7 +314,17 @@ For each completed task, verify:
   shard (`cross` or `cross-1`) or the serial seat runs it; `cross-2` and later never do. It takes up
   to about 25 minutes, longer than one foreground tool call, so start and wait on it as "A job you
   need the result of runs in the foreground." (under Communication) says, and read its output from
-  that `<log>`. Copy its `RECORDED-RESULT:` value verbatim and alone into `Canonical result:`, with any
+  that `<log>`. Decide by the last `SUITE-ADMISSION:` line in `<log>`, never by the `rc` in `<sentinel>`:
+  `SUITE-EXIT 0` means only that the run was recorded, passed or failed: its own exit is the `(exit <n>` of the
+  `RECORDED-CAPTURE:` line and its result the `RECORDED-RESULT:` line. `SUITE-EXIT` with any other number means
+  that the recorder recorded nothing: do what its `REFUSED:` line names. `QUEUED` means that nothing ran: start the same
+  command again with `--ticket <id>` after `--sprint <N>`, with a NEW `<log>`, a NEW `<sentinel>` and a new
+  `<epoch>`; that is not the re-run the job rule forbids. Two things end in 1 and are not the same: a `QUEUED` job
+  ended by itself with `rc=1` in `<sentinel>`, and the wait for it prints `DELIVERED` and exits 0; a WAIT that
+  exits 1 has a job that did not end, and only then you stop the job and send BLOCKED. `ESCALATE` means
+  that nothing ran: stop and send the text in `<log>` to the lead. Any other last line, or none, is an error of
+  the probe or of the queue: send it to the lead.
+  Copy its `RECORDED-RESULT:` value verbatim and alone into `Canonical result:`, with any
   commentary on the next line, and its `RECORDED-RUN:` invocation, inside one pair of backticks, into
   `Canonical run:`. The merge and `round merge check-serial` refuse a result or an invocation that differs from
   the recorded one, and a PASS with no recorded run.
@@ -509,6 +520,20 @@ for it.
 ## As a Shard
 
 Read `.claude/team-roles/appendix/qa-shard.md` when your brief carries a `shard:` line other than `shard: 1/1 <story-index>`.
+
+**The first cross shard writes to its shard file while it works.** The lead joins that file with `round wait --complete`, and
+that join goes on for a seat whose file is written; this rule is for that join only, since a join without `--complete` takes
+any write for the delivery. In this order:
+1. When you are dispatched again and the file still ends in its `seat-complete:` line, rewrite it first: the header, and no mark.
+2. Write the header before your first `session admit` call.
+3. From the header until you mark, run `touch <shard path>` after every command or wait that may have taken minutes and
+   before you start the next. `<shard path>` is the absolute path of your brief's `Deliverable:` line. A finding
+   appended as you verify it counts as that write. Never use `round mark` for it, which closes the file.
+
+**The `shard: 1/1` seat touches its validation file while that is EMPTY.** The lead creates the file empty before it dispatches
+you. As long as it is empty, run `touch <validation file>` after each `QUEUED`, each wait and every other command that may have taken
+minutes, and before you start the next. Write no header into it. Once the file holds anything, text of an earlier dispatch too, never
+touch it: a join without `--complete` takes a touched file that is not empty for the delivery.
 
 **The shard grammar.** Each shard carries one column-0
 `shard-verdict: <VALUE>` (`PASS` or `NEEDS_REWORK`) and one column-0

@@ -2,6 +2,7 @@ package round
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -116,13 +117,21 @@ func mergeGate3Persist(w base.World, sprint, story string) mergeGate3Persisted {
 }
 
 // mergeGate3PersistRecords is the review files both gates of the story wrote, and the gates whose file is neither in
-// the worktree nor in the root. The error: one of them could not be asked for.
+// the worktree nor in the root. An empty file is the one a seat at work keeps there, and no record of its gate yet. The
+// error: one of them could not be asked for.
 func mergeGate3PersistRecords(w base.World, p mergeFreezePlans) (rels, waits []string, err error) {
 	need := func(rel, what string) {
 		is := false
 		if rel != "" && err == nil {
+			at := p.Tree.At + "/" + rel
 			if is, err = p.Tree.has(w, rel); err == nil && !is {
-				is, err = mergeAdvPlaceIsFile(w, w.Root+"/"+rel)
+				at = w.Root + "/" + rel
+				is, err = mergeAdvPlaceIsFile(w, at)
+			}
+			if err == nil && is {
+				var st base.Info
+				st, _, err = mergeStat(w, at)
+				is = st.Size > 0
 			}
 			if err != nil {
 				err = fmt.Errorf("the review record %s cannot be read: %w", rel, err)
@@ -185,6 +194,10 @@ func mergeGate3PersistSet(w base.World, p mergeFreezePlans, rels []string) (reco
 			}
 			if err != nil {
 				return nil, fmt.Sprintf("%s/%s cannot be read: %v", t.Given, path, err)
+			}
+			// An empty review file git does not track is what a seat that ended left: no record, and no change of anybody's.
+			if own.IsRegular && own.Size == 0 && strings.HasSuffix(path, ".md") && slices.Contains(strings.Split(string(out.Stdout), "\x00"), "?? "+path) {
+				continue
 			}
 			c.Dir, c.Link = st.IsDir, own.IsLink
 		}

@@ -365,17 +365,24 @@ type mergeReviewBindRun struct {
 	// Worktree is the repository the frozen sha is read in; Arg is what the recording verb is given; Frozen is the
 	// serial form's own sha argument, "" for a shard directory.
 	Worktree, Arg, Frozen string
+	Engine                string // the scripts/ai-dlc directory the printed recorder is run from
+	Sprint                string // the review's sprint, "" when its path names none
 }
 
 // mergeReviewBindRecorded is one recorded run.
 type mergeReviewBindRecorded struct{ Key, Sha string }
 
+// remedy is the recorder's command, through the box's suite queue, and what to copy from it.
 func (r mergeReviewBindRun) remedy() string {
-	words := []string{r.Arg}
+	words := []string{base.ShellWord(r.Arg)}
 	if r.Frozen != "" {
 		words = append(words, "--frozen", r.Frozen)
 	}
-	return mergeCommand(MergeRecordRunVerb, append(words, "[--dir <subdir>]", "--<the canonical invocation>")...) +
+	sprint, which := r.Sprint, ""
+	if sprint == "" {
+		sprint, which = "<N>", ", where <N> is the sprint's number"
+	}
+	return mergeRecordRunWrapped(r.Engine, sprint, append(words, "[--dir <subdir>]", "--", "<the canonical invocation>")...) + which +
 		", run from the lead checkout, and copy its RECORDED-RESULT line verbatim and alone into 'Canonical result:'"
 }
 

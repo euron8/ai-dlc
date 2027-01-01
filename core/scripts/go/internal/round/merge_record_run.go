@@ -35,6 +35,10 @@ type mergeRecordRunPlace struct {
 // recorded and never refused on; output with no summary line is, and then nothing is recorded. The capture file
 // (standard output and standard error as one stream, in the order written, up to the command's end) is kept for the
 // caller, and the summary line is read from that stream.
+//
+// With an admission probe declared the command runs with the box's suite lock held or not at all: one try at the lock
+// and one run of the probe. Not admitted is exit 1 with nothing recorded, and the command that waits in the box's
+// queue is printed on a line of its own. Inside an admitted suite, as under session admit, the command runs at once.
 func MergeRecordRun(w base.World, args []string) base.Result {
 	a, ok := mergeRecordRunParse(args)
 	if !ok {
@@ -47,6 +51,47 @@ func MergeRecordRun(w base.World, args []string) base.Result {
 		return mergeRecordRefuse(w, 1, "%s --dir '%s' is absolute or climbs out with '..'; name the subdirectory of the frozen worktree the canonical run starts in",
 			MergeRecordRunVerb, a.dir)
 	}
+	var r mergeRecordRunReady
+	if res := mergeRecordRunAsk(w, a, &r); res.Exit != 0 {
+		return res
+	}
+	if record.SuiteProbeDeclared(w) == "" {
+		return mergeRecordRunDo(w, a, r, false)
+	}
+	var res base.Result
+	ans := record.SuiteQueued(w, MergeRecordRunVerb, false, func() {
+		// The probe is a command of the project, so it ended what git said before it: under the lock all is asked again.
+		var again mergeRecordRunReady
+		if res = mergeRecordRunAsk(w, a, &again); res.Exit == 0 {
+			res = mergeRecordRunDo(w, a, again, true)
+		}
+	})
+	switch ans.Outcome {
+	case record.SuiteRan:
+		return res
+	case record.SuiteRefused:
+		engine, err := mergeEngineDir(w)
+		if err != nil {
+			return mergeRecordRefuse(w, 2, "%s: the canonical run was not started and nothing was recorded: %s; the command that waits in the box's suite queue cannot be printed: %v", MergeRecordRunVerb, ans.Reason, err)
+		}
+		// The command is alone on its line: what follows it there would be handed to the canonical invocation.
+		fmt.Fprintf(w.Stdout, "REFUSED: %s: the canonical run was not started and nothing was recorded: %s. Run it through the box's suite queue, with the next line:\n%s\n",
+			MergeRecordRunVerb, base.ShownName(ans.Reason), mergeRecordRunWrapped(engine, r.place.sprint, mergeRecordRunWords(a)...))
+		return base.Result{Exit: 1}
+	}
+	return mergeRecordRefuse(w, 2, "%s: the canonical run was not started and nothing was recorded: %s", MergeRecordRunVerb, ans.Reason)
+}
+
+// mergeRecordRunReady is a run that may start: whose it is, the story's record, the directory and the command as it is
+// recorded.
+type mergeRecordRunReady struct {
+	place                 mergeRecordRunPlace
+	path, dir, invocation string
+}
+
+// mergeRecordRunAsk asks all that can refuse the run before it starts, and fills r. Any exit but 0 is the answer,
+// already printed.
+func mergeRecordRunAsk(w base.World, a mergeRecordRunArgs, r *mergeRecordRunReady) base.Result {
 	place := mergeRecordRunSerial
 	is, err := mergeAdvPlaceIsDir(w, a.target)
 	if err != nil {
@@ -98,13 +143,20 @@ func MergeRecordRun(w base.World, args []string) base.Result {
 		return mergeRecordRefuse(w, 1, "%s: the check half would refuse this record: `%s` %s (RUN-FILTER, the rule the check holds the recorded invocation to); nothing was run or recorded",
 			MergeRecordRunVerb, invocation, reason)
 	}
+	*r = mergeRecordRunReady{place: p, path: path, dir: dir, invocation: invocation}
+	return base.Result{}
+}
+
+// mergeRecordRunDo runs the command and records what it left. locked says that this call holds the box's suite lock.
+func mergeRecordRunDo(w base.World, a mergeRecordRunArgs, r mergeRecordRunReady, locked bool) base.Result {
+	p, path, dir, invocation := r.place, r.path, r.dir, r.invocation
 	capture, err := mergeRecordRunCaptureDir(w)
 	if err != nil {
 		return mergeRecordRefuse(w, 2, "%s: mktemp failed", MergeRecordRunVerb)
 	}
 	capture += "/capture.txt"
 
-	output, left, started, err := mergeRecordRunStart(w, dir, capture, a.argv)
+	output, left, started, err := mergeRecordRunStart(w, dir, capture, a.argv, locked)
 	if err != nil {
 		return mergeRecordRefuse(w, 2, "%s: the run exited %d and its output cannot be written to %s; nothing was recorded", MergeRecordRunVerb, left, capture)
 	}
@@ -218,4 +270,27 @@ func mergeRecordRunCaptureDir(w base.World) (string, error) {
 			return "", err
 		}
 	}
+}
+
+// mergeReadFS keeps the first Stat that failed for another reason than that nothing is there.
+type mergeReadFS struct {
+	base.FS
+	failed *error
+}
+
+func (f mergeReadFS) Stat(path string) (base.Info, error) {
+	st, err := f.FS.Stat(path)
+	if err != nil && !base.NothingThere(err) && *f.failed == nil {
+		*f.failed = fmt.Errorf("the place of this program cannot be told: %w", err)
+	}
+	return st, err
+}
+
+// mergeEngineDir is record.EngineDir for a command that is printed to be run. The error: a read it rests on failed, so the
+// place it would name is a guess.
+func mergeEngineDir(w base.World) (string, error) {
+	var failed error
+	w.FS = mergeReadFS{w.FS, &failed}
+	dir := record.EngineDir(w)
+	return dir, failed
 }

@@ -248,3 +248,98 @@ func TestMergeFreezePlanOdd(t *testing.T) {
 		}
 	}
 }
+
+// An empty file where a gate's review goes is what a seat at work keeps there: the records wait for it as for a file that is
+// not there, nothing is committed, and a canonical run under way finds HEAD where it was. Written, it is committed.
+func TestMergeGate3EmptyRecord(t *testing.T) {
+	f := newMergeFreezeFx(t, "dev", basetest.BetweenRuns)
+	started := 0
+	basetest.Stub(t, MergeGateTransitionVerb, func(base.World, []string) base.Result {
+		started++
+		return base.Result{}
+	})
+	qa := filepath.Join(f.tree, mergePathReviews, "s3", mergeGate3TestQA+".md")
+	waits := func(name, out string) {
+		t.Helper()
+		p, g, got := f.start("x/s3/1-1-code-review.md")
+		if p != "deferred" || g != "none" || got != out || f.head() != f.pin || f.staged() != "" || started != 0 {
+			t.Errorf("%s: %s %s %q, want %q; HEAD %s, staged %q, %d started", name, p, g, got, out, f.head(), f.staged(), started)
+		}
+	}
+	f.passed()
+	f.review(mergeGate3TestQA, "")
+	waits("gate 2's file is empty", "PERSIST-DEFERRED: 1-1 waiting for qa\n")
+	// A whole one under the root does not stand for the empty one in the worktree, which is the one that would be committed.
+	root := filepath.Join(f.w.Root, mergePathReviews, "s3", mergeGate3TestQA+".md")
+	mergeRecordPut(t, root, "## Verdict\nPASS\n")
+	waits("and one is under the root", "PERSIST-DEFERRED: 1-1 waiting for qa\n")
+	os.Remove(root)
+	f.review(mergeGate3TestCode, "")
+	waits("both files are empty", "PERSIST-DEFERRED: 1-1 waiting for qa and code-review\n")
+	f.plan("1-1-g1-p1", f.pin, "skip")
+	waits("gate 1 is skipped, and gate 2's file stands alone", "PERSIST-DEFERRED: 1-1 waiting for qa\n")
+	f.plan("1-1-g1-p1", f.pin, "1")
+	f.passed()
+	f.review(mergeGate3TestQA, "")
+
+	// The code review is done while the canonical run is under way.
+	mergeRecordPut(t, f.tree+"/pytest", "#!/bin/sh\necho 3 passed\n")
+	run, during := f.w.Run, 0
+	f.w.Run = func(c base.Cmd) base.Out {
+		if c.Argv[0] == "./pytest" {
+			during++
+			waits("while the canonical run is under way", "PERSIST-DEFERRED: 1-1 waiting for qa\n")
+		}
+		return run(c)
+	}
+	res, out := f.run(MergeRecordRun, qa, "--frozen", f.pin, "--", "./pytest")
+	f.w.Run = run
+	if res.Exit != 0 || during != 1 || res.Values["sha"] != f.pin {
+		t.Errorf("the canonical run: %+v, %d, %q", res, during, out)
+	}
+	os.Remove(f.tree + "/pytest")
+
+	f.passed()
+	p, g, got := f.start("x/s3/1-1-code-review.md")
+	if head := f.head(); p != "persisted" || g != "started" || started != 1 || head == f.pin || !strings.HasPrefix(got, "PERSISTED: 1-1 sha="+head+" parent="+f.pin+" paths=2\n") {
+		t.Errorf("both written: %s %s %q, HEAD %s", p, g, got, head)
+	}
+}
+
+// An empty review file that git does not track is left out of the commit of the records, whoever left it; a record that git
+// tracks and that is empty now is committed as it is.
+func TestMergeGate3EmptyLeftover(t *testing.T) {
+	code, qa := mergePathReviews+"s3/"+mergeGate3TestCode, mergePathReviews+"s3/"+mergeGate3TestQA
+	for _, c := range []struct {
+		name string
+		lay  func(f *mergeFreezeFx)
+		want string
+	}{
+		{"of a skipped gate 2", func(f *mergeFreezeFx) {
+			f.plan("1-1-g2-p1", f.pin, "skip")
+			f.passed()
+			f.review(mergeGate3TestQA, "")
+		}, code + ".md"},
+		{"of an earlier pass beside a whole later one", func(f *mergeFreezeFx) {
+			f.plan("1-1-g2-p2", f.pin, "2")
+			f.passed()
+			f.review(mergeGate3TestQA, "")
+			f.review(mergeGate3TestQA+"-p2", "reviewed-sha: "+f.pin+"\n## Verdict\nPASS\n")
+		}, code + ".md\n" + qa + "-p2.md"},
+		{"none, and a tracked record is empty now", func(f *mergeFreezeFx) {
+			f.passed()
+			f.review("old", "")
+			mergeRecordGit(t, f.w, f.tree, "add", "-N", "--", mergePathReviews+"s3/old.md")
+		}, code + ".md\n" + qa + ".md\n" + mergePathReviews + "s3/old.md"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newMergeFreezeFx(t, "dev", basetest.BetweenRuns)
+			basetest.Stub(t, MergeGateTransitionVerb, func(base.World, []string) base.Result { return base.Result{} })
+			c.lay(f)
+			p, _, got := f.start("x/s3/1-1-code-review.md")
+			if in := mergeRecordGit(t, f.w, f.tree, "show", "--name-only", "--format=", "HEAD"); p != "persisted" || in != c.want || f.head() == f.pin {
+				t.Errorf("%s, committed %q, want %q\n%s", p, in, c.want, got)
+			}
+		})
+	}
+}

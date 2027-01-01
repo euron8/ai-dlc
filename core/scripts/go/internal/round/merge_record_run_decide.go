@@ -157,3 +157,29 @@ func mergeRecordRunInvocation(argv []string) string {
 	}
 	return mergeRecordRunQuote(flat)
 }
+
+// mergeSuiteAdmitVerb is the verb of package state that waits in the box's suite queue and then runs a command. State
+// imports this package, so the name stands here; a test of state runs the line it is printed in.
+const mergeSuiteAdmitVerb = "session admit"
+
+// mergeRecordRunWrapped is the command that runs the recorder through the box's suite queue. Both programs are the one
+// of engine, a scripts/ai-dlc directory named by its whole path; sprint and words stand as they are given.
+func mergeRecordRunWrapped(engine, sprint string, words ...string) string {
+	return base.EngineCommand(engine, mergeSuiteAdmitVerb, "--sprint", sprint, "--", base.EngineCommand(engine, MergeRecordRunVerb, words...))
+}
+
+// mergeRecordRunWords is the verb's arguments as a shell reads them back.
+func mergeRecordRunWords(a mergeRecordRunArgs) []string {
+	words := []string{base.ShellWord(a.target)}
+	if a.frozen != "" {
+		words = append(words, "--frozen", base.ShellWord(a.frozen))
+	}
+	if a.dir != "" {
+		words = append(words, "--dir", base.ShellWord(a.dir))
+	}
+	words = append(words, "--")
+	for _, arg := range a.argv {
+		words = append(words, base.ShellWord(arg))
+	}
+	return words
+}

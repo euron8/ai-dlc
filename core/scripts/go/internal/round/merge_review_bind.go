@@ -143,17 +143,21 @@ func mergeReviewBindRecord(w base.World, say *mergeReviewShardSay, a mergeReview
 		}
 	}
 	if !read.ok {
-		return mergeReviewBindNoRecord(a)
+		return mergeReviewCanonQueued(w, a, mergeReviewBindNoRecord)
 	}
 	path, data := read.path, read.data
 	runs := mergeReviewBindRuns(data)
 	if len(runs) == 0 {
-		return mergeReviewBindNoRun(a, path)
+		return mergeReviewCanonQueued(w, a, func(a mergeReviewCanonAsk) *mergeReviewRefusal {
+			return mergeReviewBindNoRun(a, path)
+		})
 	}
 	key, found := mergeReviewBindOwn(r, runs)
 	if !found {
 		if a.Story == "" {
-			return mergeReviewBindNoStory(a, runs)
+			return mergeReviewCanonQueued(w, a, func(a mergeReviewCanonAsk) *mergeReviewRefusal {
+				return mergeReviewBindNoStory(a, runs)
+			})
 		}
 		why, unread := "", shard.PartRo{Answer: shard.PartRoNo}
 		for _, x := range runs {
@@ -168,7 +172,9 @@ func mergeReviewBindRecord(w base.World, say *mergeReviewShardSay, a mergeReview
 			why += mergeReviewBindNotReused(r, x, ans)
 		}
 		if !found {
-			return mergeReviewBindNoReuse(a, unread, why)
+			return mergeReviewCanonQueued(w, a, func(a mergeReviewCanonAsk) *mergeReviewRefusal {
+				return mergeReviewBindNoReuse(a, unread, why)
+			})
 		}
 	}
 	run := mergeReviewBindRecorded{Key: key}
@@ -180,5 +186,7 @@ func mergeReviewBindRecord(w base.World, say *mergeReviewShardSay, a mergeReview
 	}
 	result, _ := record.MergeLeadTextGet(data, "run."+key+".result")
 	invocation, _ := record.MergeLeadTextGet(data, "run."+key+".invocation")
-	return mergeReviewBindSame(a, path, run, invocation, result, ran, reported)
+	return mergeReviewCanonQueued(w, a, func(a mergeReviewCanonAsk) *mergeReviewRefusal {
+		return mergeReviewBindSame(a, path, run, invocation, result, ran, reported)
+	})
 }
