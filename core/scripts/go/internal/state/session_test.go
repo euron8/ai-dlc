@@ -3,8 +3,10 @@ package state
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -586,6 +588,51 @@ func sessionTestSame(t *testing.T, label, before, after string) {
 	for _, l := range a {
 		if !slices.Contains(b, l) {
 			t.Errorf("%s: new: %s", label, l)
+		}
+	}
+}
+
+// The Resume table of the shipped retro step and its numbered sections are one set, and each value gives its own section.
+func TestSessionRangesOfTheRetroStep(t *testing.T) {
+	_, text, err := retroShipped(base.Distribution, "core/skills/ai-dlc/steps/retro"+".md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(text, "\n")
+	fenced := sessionFencesStrict(lines)
+	at := slices.Index(lines, "## Resume")
+	if at < 0 {
+		t.Fatal("the step has no Resume section")
+	}
+	rows, sections, numbered := map[string]bool{}, map[string]bool{}, regexp.MustCompile(`^### ([0-9]+[a-z]?)\. `)
+	inTable := true
+	for i := at + 1; i < len(lines); i++ {
+		if strings.HasPrefix(lines[i], "## ") {
+			inTable = false
+		}
+		if m := sessionRowRE.FindStringSubmatch(lines[i]); m != nil && inTable {
+			rows[m[1]] = true
+		}
+		if m := numbered.FindStringSubmatch(lines[i]); m != nil && !fenced[i] {
+			sections[m[1]] = true
+		}
+	}
+	if len(rows) == 0 || !sections["1"] || rows["1"] {
+		t.Fatalf("rows %v, sections %v", rows, sections)
+	}
+	delete(sections, "1") // the step's beginning: a lead there reads the file from its top
+	if !maps.Equal(rows, sections) {
+		t.Errorf("the table's rows %v are not the numbered sections %v", rows, sections)
+	}
+	for v := range rows {
+		got, err := SessionResumeRanges("retro"+".md#"+v, []byte(text), false)
+		var head, start, end int
+		if n, _ := fmt.Sscanf(got, "1-%d %d-%d\n", &head, &start, &end); err != nil || n != 3 {
+			t.Errorf("%s: %q %v", v, got, err)
+			continue
+		}
+		if !strings.HasPrefix(lines[start-1], "### "+v+". ") {
+			t.Errorf("%s begins at %q", v, lines[start-1])
 		}
 	}
 }

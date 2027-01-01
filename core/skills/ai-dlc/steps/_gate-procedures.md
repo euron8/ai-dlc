@@ -243,7 +243,8 @@ check whose enforcement-map entry carries an `enforcer:` (`gate-validation.md` "
 before the adjudicator"). A FAIL there is repaired through `gate-validation.md` **Gate Failure**
 before any nonce exists, so no adjudicator is running while the repair happens. Only once
 those pass does the program mint the nonce and the lead dispatch. A script FAIL discovered after a dispatch costs a second full
-adjudication, because there is no partial re-adjudication to fall back on.
+adjudication, because there is no partial re-adjudication to fall back on, except for the rows that
+`check adjudication merge` carries over by record ("Carry at a non-implementation gate" below).
 
 **The suppression lifetimes are Check 2t, a script check.** Row `2t` runs them inside `gate arms`; at
 implementation gate 3 `gate transition <story> 3` runs them itself. No adjudicator runs them under Check 2.
@@ -294,7 +295,9 @@ verdict and runs the coverage arms on it. Check 26 reads that file as it reads a
 
 **A re-dispatch is a whole new dispatch.** The escalation preamble at the top of
 `gate-validation.md` governs: a fresh `gate_nonce`, every escalated check re-derived from current
-state, and no verdict cited or reconciled from a superseded dispatch. The
+state, and no verdict cited or reconciled from a superseded dispatch. The one exception is the rows that
+`check adjudication merge` itself carries over by record ("Carry at a non-implementation gate" below);
+the lead and the adjudicators carry none by hand. The
 `gate_series_id` is exempt: the same-series rule decides it at dispatch, never `close`. A verdict file
 assembled by hand is not a dispatch's verdict. `scripts/ai-dlc/go/ai-dlc check adjudication verdict` makes that
 binding: it refuses any verdict whose covered set differs from the escalated set (the schema's

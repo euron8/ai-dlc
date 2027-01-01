@@ -3,6 +3,7 @@ package derive
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +26,15 @@ const (
 	OwedOpen    = "open"
 	OwedRefused = "refused"
 )
+
+// OwedCommandWait is how long one command may take. It is asked of each start, never of the whole reading: a large tree
+// holds more commands than any one bound for all of them allows. It is
+// the gate's limit for each command of its arms too (armsLimit of package gate is this constant), so that nobody changes it
+// for the owed reader alone: a derivation that ends in time at the gate ends in time in the reader.
+const OwedCommandWait = 1800 * time.Second
+
+// owedLedger is the one living document whose rows are never edited: a later row supersedes a stale one.
+var owedLedger = out + "/" + updateDirName + "/push-candidate-ledger.md"
 
 // OwedOptions are what the reader is given.
 type OwedOptions struct {
@@ -61,11 +71,23 @@ type owedRun struct {
 	judged  map[string]Report // a file's check, by its root-relative path
 	covered map[string]bool   // <file>:<line> an owed row already reported on
 	rep     OwedReport
+	cut     owedCut
 }
 
 type owedRefusal struct{ why string }
 
-func (r *owedRun) refuse(format string, a ...any) { panic(owedRefusal{fmt.Sprintf(format, a...)}) }
+// refuse ends the reading. Once a command reached its limit, that is the reason, whatever else is then missing.
+func (r *owedRun) refuse(format string, a ...any) {
+	r.stopAtCut()
+	panic(owedRefusal{fmt.Sprintf(format, a...)})
+}
+
+// stopAtCut ends the reading when a command reached its limit.
+func (r *owedRun) stopAtCut() {
+	if r.cut.hit() {
+		panic(owedRefusal{r.cut.why()})
+	}
+}
 
 func (r *owedRun) say(line string) {
 	r.rep.Lines = append(r.rep.Lines, line)
@@ -84,8 +106,11 @@ func (r *owedRun) check(rel string) Report {
 	if rep, ok := r.judged[rel]; ok {
 		return rep
 	}
-	rep := Run(r.w, Options{Targets: []string{r.root + "/" + rel}, Root: r.root, Deadline: r.o.Deadline})
+	rep := Run(r.w, Options{Targets: []string{r.root + "/" + rel}, Root: r.root, Deadline: r.o.Deadline, Wait: OwedCommandWait})
 	r.judged[rel] = rep
+	if !r.cut.hit() {
+		r.cut = owedCutOf(rel, rep.Derivations)
+	}
 	return rep
 }
 
@@ -122,7 +147,9 @@ func OwedCheck(w base.World, o OwedOptions) (rep OwedReport) {
 		r.refuse("the root %s is not a directory, so what it owes is unknown", given)
 	}
 	r.rows()
+	r.stopAtCut()
 	r.sweep()
+	r.stopAtCut()
 	r.rep.Outcome = OwedClear
 	if r.rep.Open > 0 {
 		r.rep.Outcome = OwedOpen
@@ -189,6 +216,9 @@ func (r *owedRun) rows() {
 			continue
 		}
 		file, line := splitKey(p.tkey)
+		if _, ran := r.judged[file]; r.cut.hit() && !ran {
+			continue // nothing more is started; the refusal says that what is owed is not known
+		}
 		pre := ""
 		if p.hops > 0 {
 			pre = "REPOINTED-"
@@ -206,6 +236,9 @@ func (r *owedRun) judge(key, file string, line int, command string) string {
 		return "MOVED"
 	}
 	rep := r.check(file)
+	if r.cut.hit() && r.cut.file == file {
+		r.cut.named = r.sc.scope(file) != ScopeLiving
+	}
 	if rep.Refused != "" {
 		r.refuse("%s could not be checked, so the row %s cannot be placed: %s", file, key, rep.Refused)
 	}
@@ -227,10 +260,14 @@ func (r *owedRun) judge(key, file string, line int, command string) string {
 	// The covered set: the line this row judged and, below, the copy that superseded it. A broken line of
 	// a living document inside it is this row's to report, and is not reported twice.
 	r.covered[file+":"+strconv.Itoa(at2)] = true
-	if rep.Outcome == OutcomeUnrun {
+	if r.cut.otherUnrun(file, rep.Derivations) {
 		return "UNASSESSED"
 	}
 	d := at[at2]
+	if r.cut.left(file, d) || d.Kind == KindSuperseded && r.cut.left(file, at[d.By]) {
+		r.cut.row(key, max(at2, d.By))
+		return "" // no verdict, and no line that claims one: the refusal stands for it
+	}
 	if d.Kind == KindSuperseded {
 		r.covered[file+":"+strconv.Itoa(d.By)] = true
 		if later := at[d.By]; failedKind(later.Kind) || later.Kind == KindUnrun {
@@ -278,7 +315,47 @@ func (r *owedRun) sweep() {
 	type candidate struct {
 		key, kind, command string
 	}
-	var cands []candidate
+	var (
+		cands  []candidate
+		s      *starter
+		globs  []string
+		isCore = func(p string) bool { _, ok := base.IsCore(globs, p); return ok }
+		isLink = func(rel string) bool {
+			st, err := r.w.FS.Lstat(r.root + "/" + rel)
+			return err == nil && st.IsLink
+		}
+	)
+	// core says whether a living derivation reads an upstream-owned file. What it needs is asked for at the first one.
+	core := func(key, command string) bool {
+		if s == nil {
+			w := r.w
+			w.Root = r.root
+			var err error
+			if globs, _, err = base.CoreGlobs(w); err != nil || len(globs) == 0 {
+				r.refuse("the ai-dlc core set is unknown (%v), so whether a LIVING derivation reads an ai-dlc core file cannot be decided; it is never assumed consumer-owned.", err)
+			}
+			s = newStarter(r.w, r.root, r.o.Deadline)
+			s.wait = OwedCommandWait
+		}
+		walks, why := s.explain(command)
+		if why != "" {
+			if file, line := splitKey(key); s.waited && !r.cut.hit() {
+				r.cut = owedCutAt(file, line, command, r.judged[file].Derivations)
+			}
+			r.refuse("the operands of the LIVING derivation at %s are unknown: %s", key, why)
+		}
+		words, forced := askedWords(segments(walks), isLink)
+		return forced || readsCore(words, r.root, globs, isCore)
+	}
+	// flush prints the broken derivations found so far that read an upstream-owned file.
+	flush := func() {
+		for _, c := range cands {
+			if core(c.key, c.command) {
+				r.say(openLine(c.key, livingReason(c.kind), c.command, "-", "living-sweep"))
+			}
+		}
+		cands = nil
+	}
 	for _, rel := range fenced {
 		if r.sc.scope(rel) != ScopeLiving {
 			continue
@@ -290,9 +367,9 @@ func (r *owedRun) sweep() {
 		if !ran && rep.Refused != "" {
 			r.refuse("the LIVING sweep's check of %s gave no verdict, so the LIVING documents have not been shown to reproduce: %s", rel, rep.Refused)
 		}
-		ledger := rel == out+"/"+updateDirName+"/push-candidate-ledger.md"
+		ledger := rel == owedLedger
 		for _, d := range rep.Derivations {
-			if !failedKind(d.Kind) && d.Kind != KindUnrun {
+			if !failedKind(d.Kind) && d.Kind != KindUnrun || r.cut.left(rel, d) {
 				continue
 			}
 			if r.covered[rel+":"+strconv.Itoa(d.Line)] {
@@ -300,47 +377,24 @@ func (r *owedRun) sweep() {
 			}
 			// The ledger is append-only, so a stale row there is closed by a later row with the same
 			// command that reproduces, never by an edit. This file only.
-			if ledger && laterReproduces(rep.Derivations, d) {
+			if ledger && (laterReproduces(rep.Derivations, d) || r.cut.laterLeft(rel, rep.Derivations, d)) {
 				continue
 			}
 			cands = append(cands, candidate{rel + ":" + strconv.Itoa(d.Line), d.Kind, d.Command})
 		}
-	}
-	if len(cands) == 0 {
-		return
-	}
-	w := r.w
-	w.Root = r.root
-	globs, _, err := base.CoreGlobs(w)
-	if err != nil || len(globs) == 0 {
-		r.refuse("the ai-dlc core set is unknown (%v), so whether a LIVING derivation reads an ai-dlc core file cannot be decided; it is never assumed consumer-owned.", err)
-	}
-	isCore := func(p string) bool { _, ok := base.IsCore(globs, p); return ok }
-	isLink := func(rel string) bool {
-		st, err := r.w.FS.Lstat(r.root + "/" + rel)
-		return err == nil && st.IsLink
-	}
-	s := newStarter(r.w, r.root, r.o.Deadline)
-	for _, c := range cands {
-		walks, why := s.explain(c.command)
-		if why != "" {
-			r.refuse("the operands of the LIVING derivation at %s are unknown: %s", c.key, why)
-		}
-		words, forced := askedWords(segments(walks), isLink)
-		if forced || readsCore(words, r.root, globs, isCore) {
-			r.say(openLine(c.key, livingReason(c.kind), c.command, "-", "living-sweep"))
+		// What the limit left without a verdict ends the sweep when any of it reads an upstream-owned file. When none
+		// does, all of it is the project's to keep, like any other derivation here that has no verdict: the sweep goes on.
+		if r.cut.hit() {
+			flush()
+			if slices.ContainsFunc(rep.Derivations, func(d Derivation) bool {
+				return r.cut.left(rel, d) && core(rel+":"+strconv.Itoa(d.Line), d.Command)
+			}) {
+				break
+			}
+			r.cut = owedCut{}
 		}
 	}
-}
-
-// laterReproduces says whether the same command stands at a later line of the file with no failure there.
-func laterReproduces(all []Derivation, d Derivation) bool {
-	for _, l := range all {
-		if l.Line > d.Line && l.Command == d.Command && !failedKind(l.Kind) && l.Kind != KindUnrun {
-			return true
-		}
-	}
-	return false
+	flush()
 }
 
 // Owed is the verb: exit 0 when nothing is open, 1 with an OPEN line for each thing that is, 2 when it

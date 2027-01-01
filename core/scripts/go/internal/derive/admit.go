@@ -69,10 +69,12 @@ var bareExplicit = []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.bareRep
 type starter struct {
 	w        base.World
 	root     string
-	bad      string    // why the root cannot be resolved: nothing is started in it, and nothing is a verdict
-	deadline time.Time // zero: none
-	late     bool      // the deadline passed, or a start ran into it: nothing after it is a verdict
-	chars    bool      // the last word-building start read UTF-8; the run that follows it does too
+	bad      string        // why the root cannot be resolved: nothing is started in it, and nothing is a verdict
+	deadline time.Time     // zero: none
+	late     bool          // the deadline passed, or a start ran into it: nothing after it is a verdict
+	wait     time.Duration // how long one start may take; zero: no such limit
+	waited   bool          // a start took all of wait, and nothing nearer would have ended it
+	chars    bool          // the last word-building start read UTF-8; the run that follows it does too
 }
 
 func newStarter(w base.World, root string, deadline time.Time) *starter {
@@ -107,10 +109,14 @@ func (s *starter) start(c base.Cmd) (out base.Out, ok bool) {
 		}
 		c.Timeout = left
 	}
+	ours := s.wait > 0 && (c.Timeout == 0 || s.wait < c.Timeout)
+	if ours {
+		c.Timeout = s.wait
+	}
 	c.Unset = append(base.GitVars(), c.Unset...)
 	out = s.w.Run(c)
 	if errors.Is(out.Err, base.ErrTimeout) {
-		s.late = true
+		s.late, s.waited = true, ours
 		return out, false
 	}
 	return out, true

@@ -316,9 +316,12 @@ func waitBeatFlip(e *waitBeatEyes, target string) {
 		quiet := e.w
 		quiet.Stdout, quiet.Stderr = &said, &said
 		args := []string{"--row-status", agent, "delivered-reachable"}
-		if r := record.SnapshotUpdate(quiet, args); r.Exit != 0 {
+		r := record.SnapshotUpdate(quiet, args)
+		if r.Exit != 0 {
 			fmt.Fprintf(e.w.Stderr, "WARN: %s: the In-Flight row of %s was not set to delivered-reachable: %s Run: %s\n", WaitVerb, agent,
 				waitDeliverOneLine(said.String()), WaitCommand(record.SnapshotUpdateVerb, args...))
+		} else if says := r.Values[record.SnapshotUnrecordedKey]; says != "" {
+			fmt.Fprintf(e.w.Stderr, "NOTE: %s: %s now stands as delivered-reachable in the snapshot; its write left this undone: %s\n", WaitVerb, agent, waitDeliverOneLine(says))
 		}
 	}
 }

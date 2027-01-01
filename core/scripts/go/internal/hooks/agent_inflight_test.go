@@ -320,3 +320,58 @@ func TestAgentFlightAdviceNamesTheCommand(t *testing.T) {
 		}
 	}
 }
+
+// A row that is set to delivered by the real writer. A check that could not judge the write is told as context, which
+// blocks nothing; a check that refuses it is feedback, which does; a teammate's end never answers.
+func TestAgentFlightNotJudged(t *testing.T) {
+	shared, _ := basetest.World(t, basetest.Installed())
+	basetest.Stub(t, "check held-stories", func(base.World, []string) base.Result { return base.Result{} })
+	basetest.Stub(t, "check artifact-budget", func(base.World, []string) base.Result {
+		return base.Result{Values: map[string]string{"tokens": "1", "budget": "100000", "ceiling": "200000", "bytes_per_token": "4"}}
+	})
+	cases := map[string]agentFlightCase{}
+	for _, c := range agentFlightCases() {
+		cases[c.name] = c
+	}
+	for _, name := range []string{"a row that is delivered now", "an end with its file"} {
+		for _, exit := range []int{0, 1, 2} {
+			c, asked := cases[name], 0
+			basetest.Stub(t, "check snapshot-conservation", func(w base.World, _ []string) base.Result {
+				asked++
+				_, _ = w.Stderr.Write([]byte("the check's own words\n"))
+				return base.Result{Exit: exit}
+			})
+			w := agentTestOwn(t, shared)
+			agentTestPlant(t, w.Root, agentFlightTree(), c.files)
+			got := agentFlightRun(w, c.payload(t, w.Root))
+			data, err := os.ReadFile(filepath.Join(w.Root, agentTestState+record.SnapshotName))
+			if err != nil || asked != 1 || strings.Contains(string(data), "| delivered-reachable |") != (exit != 1) {
+				t.Fatalf("%s, %d: %v, asked %d times\n%s", name, exit, err, asked, data)
+			}
+			told, launch := "the check's own words", c.event == ""
+			context, feedback := launch && exit == 2, launch && exit == 1
+			if strings.Contains(got.Context, told) != context || strings.Contains(got.Context, "NOT JUDGED by the conservation check (exit 2)") != context || (got.Context != "") != context ||
+				strings.Contains(got.Feedback, told) != feedback || (got.Feedback != "") != feedback || got.Message+got.Deny != "" {
+				t.Errorf("%s, %d: %+v", name, exit, got)
+			}
+			if !launch || exit == 0 {
+				continue
+			}
+			// As the harness is given it: context alone carries no decision, and the refusal blocks.
+			total := frameTotal{Event: evPost}
+			if context {
+				total.Context = []string{got.Context}
+			} else {
+				total.Feedback = []string{got.Feedback}
+			}
+			printed, _ := frameRender(total)
+			o := frameObjectOf(t, printed)
+			if _, decides := o["decision"]; decides == context {
+				t.Errorf("%d: a decision is given %v: %s", exit, decides, printed)
+			}
+			if spec := frameSpecificOf(o); context && (spec["additionalContext"] != got.Context || !strings.HasPrefix(got.Context, "The row was written")) {
+				t.Errorf("the context is given as %s", printed)
+			}
+		}
+	}
+}

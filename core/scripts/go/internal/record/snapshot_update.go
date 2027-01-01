@@ -422,18 +422,25 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 		r.errf("%sthe snapshot is unchanged, and the history beside it already holds the lines this call moved. Fix the cause and re-run the whole call: it appends them to the history again, a duplicate and never a loss.\n", snapshotSay)
 		return r.result(2)
 	}
+	var undone []string // what this write did not do, for a caller that drops what is printed here
 	// The snapshot stands whatever becomes of the row: a record of times never undoes or refuses a step.
 	if c, changed := stepChangeOf(was, final, w.Now()); changed {
 		at := filepath.Join(dir, StepChangesName)
 		if err := end.write(func() error { return ledgerAppend(w, at, stepChangeLine(c)) }); err != nil {
 			says := fmt.Sprintf("%sthe step change is NOT RECORDED in %s: %s; the snapshot was written", snapshotSay, base.ShownName(at), base.ShownName(err.Error()))
-			r.errf("%s\n", says)
-			r.values = map[string]string{SnapshotUnrecordedKey: says}
+			undone = append(undone, says)
 		}
 	}
 	if csExit != 0 {
-		r.errf("%s", csOut)
-		r.errf("%sNOT JUDGED by the conservation check (exit %d); %s was written without it.\n", snapshotSay, csExit, base.ShownName(r.snap))
+		if said := strings.TrimRight(csOut, "\n"); said != "" {
+			undone = append(undone, said)
+		}
+		undone = append(undone, fmt.Sprintf("%sNOT JUDGED by the conservation check (exit %d); %s was written without it.", snapshotSay, csExit, base.ShownName(r.snap)))
+	}
+	if len(undone) > 0 {
+		says := strings.Join(undone, "\n")
+		r.errf("%s\n", says)
+		r.values = map[string]string{SnapshotUnrecordedKey: says}
 	}
 	for _, l := range notes {
 		r.errf("%s\n", l)

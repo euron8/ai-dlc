@@ -146,3 +146,29 @@ func TestStepChangesParse(t *testing.T) {
 		t.Errorf("nothing: %+v %v", c, changed)
 	}
 }
+
+// Two things one write did not do, a step change with no row and a conservation check that could not judge, are both in
+// the value, with the check's own reason; a write that did all it should has none.
+func TestSnapshotUpdateSaysAllItDidNotDo(t *testing.T) {
+	f := snapshotUpdateWorld(t)
+	f.put(f.snap, snapshotTestDoc)
+	rec, real := StepChangesPath(f.w), f.w.FS
+	asked := 0
+	answer := func(run func(base.World, []string) base.Result) {
+		f.conservation = func(w base.World, args []string) base.Result { asked++; return run(w, args) }
+	}
+	step := func(to string) []string { return []string{"--set", snapshotPosKey, to, SnapshotSectionPosition} }
+	answer(snapshotStubSays(0, "ok"))
+	res, _, errOut := f.run(0, step("requirements.md")...)
+	if _, there := res.Values[SnapshotUnrecordedKey]; there || errOut != "" || asked != 1 {
+		t.Fatalf("all done: %q, stderr %q, the check asked %d times", res.Values, errOut, asked)
+	}
+	answer(snapshotStubSays(2, "git is not here"))
+	f.w.FS = snapshotFailFS{real, func(p string) bool { return p == rec }}
+	res, _, errOut = f.run(0, step("architecture.md")...)
+	lines := strings.Split(res.Values[SnapshotUnrecordedKey], "\n")
+	if len(lines) != 3 || !strings.Contains(lines[0], "the step change is NOT RECORDED in "+rec) || lines[1] != "git is not here" ||
+		!strings.Contains(lines[2], "NOT JUDGED by the conservation check (exit 2)") || res.Values[SnapshotUnrecordedKey]+"\n" != errOut || asked != 2 {
+		t.Errorf("both: %q, stderr %q, the check asked %d times", lines, errOut, asked)
+	}
+}

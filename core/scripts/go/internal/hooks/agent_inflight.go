@@ -69,6 +69,10 @@ func agentFlightLaunchRow(w base.World, p Payload) Answer {
 	}
 	res := agentFlightWrite(w, p, op...)
 	if res.Exit == 0 {
+		if says := res.Values[record.SnapshotUnrecordedKey]; says != "" {
+			// Context and not Feedback, which would block: the row is there, and nothing is to be done again.
+			return Answer{Context: "The row was written: do not write it again. What the write did not do:\n" + says}
+		}
 		return Answer{}
 	}
 	return Answer{Feedback: agentFlightAdvice(f, "`"+base.Command(record.SnapshotUpdateVerb, op[0])+"` was refused: "+agentFirstLines(string(res.PrintedErr)),
