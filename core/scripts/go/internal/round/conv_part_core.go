@@ -47,6 +47,8 @@ type convCore struct {
 	files   map[string]convRecordFile
 	records map[convRecordKey]convRecordAnswer
 	cites   map[convCiteKey]steer.CiteAnswer
+	placed  map[convFileKey]string // the one file that a word names (convFileOf); "" where it is not known
+	real    map[string]string      // a place as convMadeReal resolved it; "" where it cannot be
 }
 
 // convAfterMiss is an after-state failure of a record a pass followed: the part a finding about it holds, the

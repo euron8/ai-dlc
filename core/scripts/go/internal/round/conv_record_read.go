@@ -114,7 +114,7 @@ func (r *convRun) convRecordValid(rec string, idx int) (convRecordAnswer, error)
 	a, known := r.core.records[key]
 	if !known {
 		var err error
-		if a, err = r.convRecordAsk(rec, idx); err != nil {
+		if a, err = r.convRecordByFile(rec, idx); err != nil {
 			return a, err
 		}
 		if r.core.records == nil {

@@ -19,7 +19,7 @@ func (r *convRun) convPastSame(idx int) bool {
 // ConvWay words, and "" with ConvWayWrite and ConvWayAside.
 func (r *convRun) convPastWay(idx int) (way, rec string) {
 	next := r.passes[idx+1]
-	if r.convPastSame(idx) {
+	if r.convPastAlike(idx) {
 		return ConvWayAside, ""
 	}
 	rec, why := r.convBeside(idx)
@@ -54,7 +54,7 @@ func convNameable(rec string) bool {
 // says whose declaration is meant.
 func (r *convRun) convPastFix(idx int, whose string) string {
 	next := r.passes[idx+1].File
-	if r.convPastSame(idx) {
+	if r.convPastAlike(idx) {
 		return fmt.Sprintf("Fix: move %s out of %s/ into a subdirectory. It reviewed the bytes %s had reviewed, so no record can resolve that pass while it stands there.",
 			convBase(next), convDir(next), convBase(r.passes[idx].File))
 	}
