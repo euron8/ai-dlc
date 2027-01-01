@@ -66269,3 +66269,17 @@ Unchanged: a spawn row covers the seat file it names and no other spelling of it
 Step: pipeline
 
 verify: manual
+## BL-1628 — two smoke runs of a sprint write one capture file, and no seat is named for a read that comes before smoke
+
+**LANDED (v0.1609.0).** Batch 286, cluster SMOKENAME. Both items of the work list are built.
+
+**DEFECT.** Filed 2027-01-01 (batch 286, cluster SMOKENAME). Owner: `core/skills/ai-dlc/steps/deploy-validate.md`.
+
+Goal, one done condition: `deploy-validate.md` has every smoke run keep its capture under a path of its own and names who takes, and where is recorded, a read that a criterion requires between the freshness gate and smoke, and a project that filled its commands in gets both from the apply itself, with its commands kept and no conflict.
+
+1. BUILT. PC-S327-DEPLOY-VALIDATE-FIXED-SMOKE-CAPTURE-NAME: the smoke command writes `test-results/smoke-test-output.txt` on every run, so a second run overwrote the capture of the first, and a reading of an earlier roll could not be told from the latest. The smoke line is unchanged, for a project fills it in and the pull finds it by its exact words. A command after it copies the capture to `_bmad-output/implementation-artifacts/s<N>/smoke-test-output-rXXXXXX`, a name that `mktemp` makes, and prints that path, which is the one the gate log records.
+2. BUILT. PC-S327-DEPLOY-VALIDATE-COLD-READ-DISPATCH-UNNAMED: §3b and §4b dispatch their reads beside smoke, and nothing named who takes a read that a story's acceptance criterion requires after §2b and before smoke. The `ops` seat takes it, the lead holds smoke until it is recorded as `pre_smoke:` under `deferred_ac_discharge`, and it is taken again after a later roll.
+
+Step: deploy-validate
+
+verify: sh cd core/scripts/go || exit 9; out="$(go test -trimpath -count=1 -v -run "^TestSmokeCaptureFilledPull$" ./internal/update)" || exit 1; for t in SmokeCaptureFilledPull SmokeCaptureFilledPull/filled SmokeCaptureFilledPull/edited_outside; do case "$out" in *"--- PASS: Test$t "*) ;; *) exit 1 ;; esac; done
