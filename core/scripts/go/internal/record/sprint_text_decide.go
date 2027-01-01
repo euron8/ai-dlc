@@ -248,7 +248,7 @@ func sprintParsedFrozen(s *SprintSchema, raw []byte, at string) (SprintFile, err
 func sprintOrRefuse(f SprintFile, at string) (SprintFile, error) {
 	if f.Unanswered != nil {
 		err := sprintBroken("%s: %v", base.ShownName(at), f.Unanswered)
-		err.Unanswered = f.Unanswered
+		err.Unanswered, err.NulLine = f.Unanswered, f.NulLine
 		return SprintFile{}, err
 	}
 	return f, nil

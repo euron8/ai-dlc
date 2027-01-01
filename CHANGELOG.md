@@ -19,6 +19,17 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1602.0] - 2027-01-01
+
+### A damaged sprint line stops a dispatch also where another fault is read first (BL-1404)
+
+- **The check before an `Agent`, `Task`, `Skill` or `TaskCreate` call now denies in cases it let through with a message.** A NUL byte that leaves the sprint number of a sprint status file unread already denied the call when it was the only fault. It did not when the other status file could not be read or held a number too large to hold, in either order, or when the same file held such a number on a `sprint:` line below the damaged one: the other fault was reported, and a stopped review series did not stop the next dispatch. The refusal names each damaged file and the line. Its flow-log row is then `SPRINT_DAMAGED_DENIED`, where it was `ADVERSARIAL_STATE_UNADJUDICABLE`.
+- The lookup of the live review series answers `damaged` for these, where it answered `unresolved`.
+- The Stop check still records that the review series was not judged and tells the operator. The outcome in that row and in the message is `damaged` with the file and line, where it was `unresolved` with the other fault. The row's event name, `ADVERSARIAL_STATE_UNADJUDICABLE`, does not change. It raises no stop and sets no pause for this, before or after.
+- `ruling lookup` exits 2 as before, and its message names the damaged line instead of the other fault. A question that a standing ruling would hold is still not held: it goes through with the message that it was not judged, and only the reason in that message changes.
+- With no damaged line, every answer is as before, word for word: a file that cannot be read, or a number too large, is told and denies nothing. `sprint id` and every other reader that refuses a NUL byte answer as before, and so does every read of a commit. A Write or an Edit that repairs a status file is not blocked.
+- Not covered: in one file, a whole `sprint:` line with a number too large above a damaged one is still reported as too large, and where the schema of the status file cannot be read no damaged line is found. Both are told, and the call goes through.
+
 ## [0.1601.0] - 2027-01-01
 
 ### An owed reading ends when git does not return, and two refusals say what is true of them (BL-819, partial)

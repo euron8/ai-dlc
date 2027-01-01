@@ -2,7 +2,6 @@ package hooks
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -69,26 +68,26 @@ func TestSprintNulLineOtherCausesOnlyTell(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		seed func(t *testing.T, r *operAckRig)
+		says string // the cause, as the lead is told it; {VIEW} is the path of the implementation view
 	}{
 		{"no sprint key", func(t *testing.T, r *operAckRig) {
 			operAckPut(t, record.SprintViewPath(r.w.Root, record.SprintImplementation), "status: in_progress\n")
-		}},
+		}, "with no top-level `sprint:` key"},
 		{"views that disagree", func(t *testing.T, r *operAckRig) {
 			operAckPut(t, record.SprintViewPath(r.w.Root, record.SprintPlanning), "sprint: 8\nstatus: in_progress\n")
-		}},
-		{"a number too large", func(t *testing.T, r *operAckRig) { r.sprint("99999999999999999999") }},
+		}, "the two status files disagree"},
+		{"a number too large", func(t *testing.T, r *operAckRig) { r.sprint("99999999999999999999") }, "is too large to read"},
 		{"a view that cannot be read", func(t *testing.T, r *operAckRig) {
-			if err := os.Chmod(record.SprintViewPath(r.w.Root, record.SprintImplementation), 0); err != nil {
-				t.Fatal(err)
-			}
-		}},
+			r.w.FS = lifeFaultFS{FS: r.w.FS, at: record.SprintViewPath(r.w.Root, record.SprintImplementation), get: true}
+		}, "cannot read {VIEW}: permission denied"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := operConvergeRig(t)
 			c.seed(t, r)
 			a := r.call("Agent", "", operAckM{})
-			if a.Deny != "" || a.Context == "" || r.rows(record.OperKindUnadj) != 1 || r.rows(sprintNulLogKind) != 0 {
-				t.Errorf("deny %q, context %q:\n%s", a.Deny, a.Context, r.log())
+			says := strings.ReplaceAll(c.says, "{VIEW}", record.SprintViewPath(r.w.Root, record.SprintImplementation))
+			if a.Deny != "" || !strings.Contains(a.Context, says) || r.rows(record.OperKindUnadj) != 1 || r.rows(sprintNulLogKind) != 0 {
+				t.Errorf("want %q told: deny %q, context %q:\n%s", says, a.Deny, a.Context, r.log())
 			}
 		})
 	}
