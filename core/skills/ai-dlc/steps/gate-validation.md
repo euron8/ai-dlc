@@ -3679,11 +3679,18 @@ The deny text states, in this order:
    file: re-run once the fault is gone.
    Exit 2 also means one recorded command did not return within 30 minutes, the limit for one command: in
    any file in which an owed row is judged, and in a LIVING document in which no owed row is judged when it or a
-   command after it in that file reads an ai-dlc core file. The `REFUSED:` line names its file and line. The `OPEN` lines printed with it stand; every row after
+   command after it in that file reads an ai-dlc core file. The `REFUSED:` line names the command's file and line, or, when git did not answer, the directory it was asked in, and then the remedy is the one it prints. The `OPEN` lines printed with it stand; every row after
    it is unassessed. **Remedy: in that file, put a command that returns within the limit in the derived
    block and in every other copy of the command that the `REFUSED:` line names, and record the output, or
    remove them, and re-run.** Once every copy is changed or gone, an owed row judged by one of them reads `MOVED`, and a `REPOINTED` row that names the new block closes it. In `push-candidate-ledger.md`
-   no appended row clears it, no block is removed, and none is edited without the operator's word: do what the `REFUSED:` line says.
+   no row appended to that file clears it, no block is removed, and none is edited without the operator's word: do what the `REFUSED:` line says.
+
+   In a LIVING document none of whose commands reads an ai-dlc core file, a `REPOINTED` row for each owed row judged in it,
+   naming a block in another file, clears the limit's refusal too. The `REFUSED:` line says so where it holds.
+   This goes for `push-candidate-ledger.md` too: the row is appended to `owed-derivations.tsv`, never to the ledger.
+   Where what one of its commands reads cannot be told, the line names no second way and the row may not clear it: follow the
+   remedy above.
+
 3. An `UNASSESSED` row has a file the validator exited 2 on. **An UNRUN derivation anywhere in the same
    file makes every owed row in it UNASSESSED; run or remove that derivation.**
 4. **Owed work recorded in a sprint that has since finished turns INFO and STOPS BLOCKING.** An

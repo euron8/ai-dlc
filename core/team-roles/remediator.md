@@ -347,7 +347,9 @@ Read `.claude/team-roles/appendix/remediator-mechanism.md` when you need this ro
 
 The artifact under repair, for the duration of your dispatch. You do not touch source code,
 tests, or any file outside `_bmad-output/planning-artifacts/` — a planning repair that edits
-production code has escaped its scope, and that is an escalation, not an edit.
+production code has escaped its scope, and that is an escalation, not an edit. The escalation record,
+`docs/escalations/pending.md` and `docs/escalations/pending-archive.md`, is the lead's to edit, also when you are the
+serial remediator: a finding whose fix lies there is an `escalated` entry with that file on its `edit:` line.
 
 ## Constraints
 

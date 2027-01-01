@@ -105,7 +105,11 @@ type owedCut struct {
 	command string
 	copies  []int    // every line of the file that holds the same command, its own with them: while one is left, it is run
 	rows    []string // the owed rows that are judged by one of those lines
+	judged  bool     // an owed row is judged in the document, and the next two are set
 	named   bool     // the document is read only because the record names it: it is no living document
+	// A living document that an owed row is judged in, and none of its commands reads an upstream-owned file: without the row the
+	// limit there ends nothing.
+	elsewhere bool
 }
 
 // owedCutOf is the cut among a file's derivations.
@@ -196,7 +200,16 @@ func (c *owedCut) why() string {
 	if c.named {
 		why += fmt.Sprintf(" Where %s may not be edited: it is read only because the record names it, so a REPOINTED row for each owed row that is judged in it, naming a block in another file, clears this too.", file)
 	}
+	if c.elsewhere {
+		why += fmt.Sprintf(" This reading finds no command of %s that reads an ai-dlc core file, so the limit ends it only because an owed row is judged there. A REPOINTED row in the owed-derivations record, not in that document, for each owed row that is judged in it, naming a block in another file, clears this too.", file)
+	}
 	return why
+}
+
+// why is the refusal of a git that did not return. The cure stands first: a gate's table cuts a row's message short.
+func (h *owedHung) why() string {
+	return fmt.Sprintf("git did not return within %s. Run this again with GIT_DIR unset: put `env -u GIT_DIR` before the command, at a gate before `gate arms`. "+
+		"Git was asked in %s whose repository GIT_DIR names, and with GIT_DIR unset that is not asked. What is still owed is unknown, and nothing after it was run.", OwedCommandWait, base.ShownName(h.dir))
 }
 
 func unmeasuredAbsent(rel string) string {

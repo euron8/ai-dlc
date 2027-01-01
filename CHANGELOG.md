@@ -19,6 +19,18 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1601.0] - 2027-01-01
+
+### An owed reading ends when git does not return, and two refusals say what is true of them (BL-819, partial)
+
+- **`derivation owed` no longer waits for ever for git.** When `GIT_DIR` is set, git is asked whose repository it names before any recorded command runs, and on a resume those questions had no limit. Each now gets the 30 minutes of a recorded command. The first that does not return ends the reading, exit 2, and git is not asked again: `` REFUSED: git did not return within 30m0s. Run this again with GIT_DIR unset: put `env -u GIT_DIR` before the command, at a gate before `gate arms`. `` The line goes on with the directory git was asked in, and `gate-validation.md` and `route.md` say so. `OPEN` lines printed with it stand.
+- At the gate (Check 37) the same case was `UNASSESSED` and exit 1 for a file with an owed row, and is now `REFUSED` and exit 2; both fail the check. A row has the environment of the command that runs the gate, so the variable is unset there: `env -u GIT_DIR` before the whole `gate arms` command. For a broken derivation of a living document the exit was 2 already, in words that said git found no repository.
+- With `GIT_DIR` unset none of this is asked, as before. No other program's git calls change.
+- **The limit refusal of a living document names a second way out where there is one:** when the reader finds no command of the document that reads an ai-dlc core file, a `REPOINTED` row in the record for each owed row judged in it, naming a block in another file, clears it too. `push-candidate-ledger.md` is told so as well; there the row goes in `owed-derivations.tsv` too, and still no row appended to the ledger clears the limit. A document that reads core is told of the edit alone, as before. `gate-validation.md` says the same.
+- **The refusal at a failing gate** said that the hook does not read the snapshot at all. It now says that this arm takes nothing in the snapshot as a repair or an authorization. What it denies and what lifts it are as before.
+- `remediator.md` says at Ownership that `docs/escalations/pending.md` and `docs/escalations/pending-archive.md` are the lead's to edit, also when the remediator is the serial one: a finding whose fix lies there is an `escalated` entry.
+- The 30 minutes that `gate-validation.md` and `route.md` state for one owed command are now held to the program's own limit by a test.
+
 ## [0.1600.0] - 2027-01-01
 
 ### A sprint line with a damaged key stops a dispatch, and a gate judges a linked directory by where the link leads (BL-1404, BL-1365, partial)

@@ -72,6 +72,38 @@ type owedRun struct {
 	covered map[string]bool   // <file>:<line> an owed row already reported on
 	rep     OwedReport
 	cut     owedCut
+	hung    *owedHung
+	s       *starter // reads the words of a command that is not run; made at the first one
+	globs   []string // the core set, read with it
+}
+
+// owedHung is the git that did not return when it was asked whose repository GIT_DIR names; the zero value: none.
+type owedHung struct {
+	hit bool
+	dir string // where it was started
+}
+
+// owedOwnAsks is w for the reader, with OwedCommandWait for every start that has no limit of its own. Those are the questions
+// whose repository GIT_DIR names (base.OwnGitWorld): a recorded command and what is asked for it get theirs from the starter.
+// After one of them did not return none is started again: each would take the whole limit once more. It is noted here, for the
+// error base makes of it is text and can be another question's.
+func owedOwnAsks(w base.World, hung *owedHung) base.World {
+	run := w.Run
+	w.Run = func(c base.Cmd) base.Out {
+		if c.Timeout != 0 {
+			return run(c)
+		}
+		if hung.hit {
+			return base.Out{Exit: -1, Err: base.ErrTimeout}
+		}
+		c.Timeout = OwedCommandWait
+		out := run(c)
+		if errors.Is(out.Err, base.ErrTimeout) {
+			hung.hit, hung.dir = true, c.Dir
+		}
+		return out
+	}
+	return w
 }
 
 type owedRefusal struct{ why string }
@@ -86,6 +118,13 @@ func (r *owedRun) refuse(format string, a ...any) {
 func (r *owedRun) stopAtCut() {
 	if r.cut.hit() {
 		panic(owedRefusal{r.cut.why()})
+	}
+}
+
+// stopAtHung ends the reading when git did not return from the question whose repository GIT_DIR names.
+func (r *owedRun) stopAtHung() {
+	if r.hung.hit {
+		r.refuse("%s", r.hung.why())
 	}
 }
 
@@ -107,6 +146,7 @@ func (r *owedRun) check(rel string) Report {
 		return rep
 	}
 	rep := Run(r.w, Options{Targets: []string{r.root + "/" + rel}, Root: r.root, Deadline: r.o.Deadline, Wait: OwedCommandWait})
+	r.stopAtHung()
 	r.judged[rel] = rep
 	if !r.cut.hit() {
 		r.cut = owedCutOf(rel, rep.Derivations)
@@ -122,8 +162,10 @@ func (r *owedRun) resolve() {
 
 // OwedCheck reads the record and sweeps the living documents. Nothing is printed.
 func OwedCheck(w base.World, o OwedOptions) (rep OwedReport) {
+	hung := &owedHung{}
+	w = owedOwnAsks(w, hung)
 	root := rootOf(w, o.Root)
-	r := &owedRun{w: w, o: o, root: root, sc: &scoper{w: w, root: root}, judged: map[string]Report{}, covered: map[string]bool{}}
+	r := &owedRun{w: w, o: o, hung: hung, root: root, sc: &scoper{w: w, root: root}, judged: map[string]Report{}, covered: map[string]bool{}}
 	defer func() {
 		if p := recover(); p != nil {
 			ref, ours := p.(owedRefusal)
@@ -236,8 +278,11 @@ func (r *owedRun) judge(key, file string, line int, command string) string {
 		return "MOVED"
 	}
 	rep := r.check(file)
-	if r.cut.hit() && r.cut.file == file {
+	// Here, and not where the rows end: a row that cannot be placed ends the reading below with the cut's refusal.
+	if r.cut.hit() && r.cut.file == file && !r.cut.judged {
+		r.cut.judged = true
 		r.cut.named = r.sc.scope(file) != ScopeLiving
+		r.cut.elsewhere = !r.cut.named && r.clearedElsewhere()
 	}
 	if rep.Refused != "" {
 		r.refuse("%s could not be checked, so the row %s cannot be placed: %s", file, key, rep.Refused)
@@ -284,6 +329,49 @@ func (r *owedRun) judge(key, file string, line int, command string) string {
 	return ""
 }
 
+// clearedElsewhere says whether re-pointing the owed rows judged in the living document of the cut clears it: none of its
+// commands reads an upstream-owned file. The sweep still runs such a document, and its limit then ends nothing. Where
+// one command's operands cannot be told the answer is no.
+func (r *owedRun) clearedElsewhere() bool {
+	for _, d := range r.judged[r.cut.file].Derivations {
+		if core, why := r.readsUpstream(r.cut.file+":"+strconv.Itoa(d.Line), d.Command); core || why != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// readsUpstream says whether a living derivation reads an upstream-owned file, or why that is unknown. What it needs is asked
+// for at the first one.
+func (r *owedRun) readsUpstream(key, command string) (core bool, why string) {
+	if r.s == nil {
+		w := r.w
+		w.Root = r.root
+		globs, _, err := base.CoreGlobs(w)
+		if err != nil || len(globs) == 0 {
+			return false, fmt.Sprintf("the ai-dlc core set is unknown (%v), so whether a LIVING derivation reads an ai-dlc core file cannot be decided; it is never assumed consumer-owned.", err)
+		}
+		s := newStarter(r.w, r.root, r.o.Deadline)
+		if r.hung.hit {
+			return false, r.hung.why()
+		}
+		s.wait = OwedCommandWait
+		r.s, r.globs = s, globs
+	}
+	walks, unread := r.s.explain(command)
+	if unread != "" {
+		if file, line := splitKey(key); r.s.waited && !r.cut.hit() {
+			r.cut = owedCutAt(file, line, command, r.judged[file].Derivations)
+		}
+		return false, fmt.Sprintf("the operands of the LIVING derivation at %s are unknown: %s", key, unread)
+	}
+	words, forced := askedWords(segments(walks), func(rel string) bool {
+		st, err := r.w.FS.Lstat(r.root + "/" + rel)
+		return err == nil && st.IsLink
+	})
+	return forced || readsCore(words, r.root, r.globs, func(p string) bool { _, ok := base.IsCore(r.globs, p); return ok }), ""
+}
+
 // sweep reports each living document's broken derivation that reads an upstream-owned file. A living
 // document is edited in place and belongs to no sprint, so no row of a finished sprint excuses it; one
 // that reads only the project's own code is the project's to keep, and is not reported here.
@@ -315,37 +403,13 @@ func (r *owedRun) sweep() {
 	type candidate struct {
 		key, kind, command string
 	}
-	var (
-		cands  []candidate
-		s      *starter
-		globs  []string
-		isCore = func(p string) bool { _, ok := base.IsCore(globs, p); return ok }
-		isLink = func(rel string) bool {
-			st, err := r.w.FS.Lstat(r.root + "/" + rel)
-			return err == nil && st.IsLink
-		}
-	)
-	// core says whether a living derivation reads an upstream-owned file. What it needs is asked for at the first one.
+	var cands []candidate
 	core := func(key, command string) bool {
-		if s == nil {
-			w := r.w
-			w.Root = r.root
-			var err error
-			if globs, _, err = base.CoreGlobs(w); err != nil || len(globs) == 0 {
-				r.refuse("the ai-dlc core set is unknown (%v), so whether a LIVING derivation reads an ai-dlc core file cannot be decided; it is never assumed consumer-owned.", err)
-			}
-			s = newStarter(r.w, r.root, r.o.Deadline)
-			s.wait = OwedCommandWait
-		}
-		walks, why := s.explain(command)
+		is, why := r.readsUpstream(key, command)
 		if why != "" {
-			if file, line := splitKey(key); s.waited && !r.cut.hit() {
-				r.cut = owedCutAt(file, line, command, r.judged[file].Derivations)
-			}
-			r.refuse("the operands of the LIVING derivation at %s are unknown: %s", key, why)
+			r.refuse("%s", why)
 		}
-		words, forced := askedWords(segments(walks), isLink)
-		return forced || readsCore(words, r.root, globs, isCore)
+		return is
 	}
 	// flush prints the broken derivations found so far that read an upstream-owned file.
 	flush := func() {
