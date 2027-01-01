@@ -34,6 +34,7 @@ func TestSprintNulLineDeniesDispatch(t *testing.T) {
 		{"before the key word", "\x00sprint: 7\nstatus: in_progress\n", 1, false},
 		{"a zeroed file", strings.Repeat("\x00", 64), 1, false},
 		{"above an intact line", "sprint: 8\x00\nsprint: 7\nstatus: in_progress\n", 1, false},
+		{"before the key word, above an intact line", "\x00sprint: 8\nsprint: 7\nstatus: in_progress\n", 1, false},
 		// The line named is the status line: the refusal must not have it overwritten.
 		{"on the status line of a quoted sprint", "sprint: \"7\"\nstatus: done\x00\n", 2, false},
 		{"on the sprint line over a stopped series", sprintNulLineView, 1, true},

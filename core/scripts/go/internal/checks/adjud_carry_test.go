@@ -2,6 +2,7 @@ package checks
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -709,6 +710,195 @@ func TestAdjudSubjectOperands(t *testing.T) {
 	}
 }
 
+// adjudLinks makes the links of a tree, each given as its path and its text.
+func adjudLinks(a adjudTree, links ...string) {
+	a.t.Helper()
+	for i := 0; i < len(links); i += 2 {
+		if err := os.Symlink(links[i+1], a.w.Root+"/"+links[i]); err != nil {
+			a.t.Fatal(err)
+		}
+	}
+}
+
+// adjudOperandsOf is the files one derived command reads, in a project whose root is at.
+func adjudOperandsOf(a adjudTree, at, command string) string {
+	a.t.Helper()
+	a.put(at+"d.md", "```derived\n$ "+command+"\n1\n```\n")
+	w := a.w
+	w.Root = strings.TrimSuffix(w.Root+"/"+at, "/")
+	w.Cwd = w.Root
+	got, err := (&adjudSubject{w: w}).operands(map[string]bool{"d.md": true})
+	if err != nil {
+		a.t.Errorf("%s: %v", command, err)
+	}
+	return strings.Join(slices.Sorted(maps.Keys(got)), " ")
+}
+
+// A directory named through a link is walked by where the link leads: not into a pruned directory, and not when it
+// leads to the project or to a directory that holds it. Beside each stands p, a link to a plain directory.
+func TestAdjudSubjectOperandLinks(t *testing.T) {
+	a := newAdjudTree(t)
+	a.put("dep/node_modules/x", "x")
+	a.put("dep/node_modules/pkg/y", "y")
+	a.put("plain/x", "x")
+	adjudLinks(a, "l", "dep/node_modules", "l2", "dep/node_modules/pkg", "p", "plain", "node_modules", "plain", "root", ".", "up", "..")
+	for _, k := range [][2]string{
+		{"ls l p", "p/x"}, {"ls l2 p", "p/x"}, {"ls l/pkg p", "p/x"}, {"ls root p", "p/x"}, {"ls up p", "p/x"},
+		{"ls node_modules p", "p/x"}, // the link's own name is a pruned one
+		{"ls p", "p/x"}, {"cat l/x", "l/x"}, {"cat node_modules/x", "node_modules/x"},
+	} {
+		if got := adjudOperandsOf(a, "", k[0]); got != k[1] {
+			t.Errorf("%s: %q, want %q", k[0], got, k[1])
+		}
+	}
+	// The project lies below a node_modules itself: what is above its root is no reason to leave a file out, and
+	// neither is what is above a directory outside it.
+	a.put("far/node_modules/own/sub/a", "a")
+	a.put("far/node_modules/own/node_modules/b", "b")
+	a.put("far/node_modules/shared/data/c", "c")
+	adjudLinks(a, "far/node_modules/own/in", "sub", "far/node_modules/own/out", "../shared/data", "far/node_modules/own/l", "node_modules")
+	if got := adjudOperandsOf(a, "far/node_modules/own/", "ls sub in out l"); got != "in/a out/c sub/a" {
+		t.Errorf("a project below a node_modules: %q", got)
+	}
+}
+
+// An exclusion holds for a file by the path it is recorded by and by where that path leads, and a file it does not
+// name stays recorded by the path it was met by.
+func TestAdjudSubjectExcludeLinks(t *testing.T) {
+	a := newAdjudTree(t)
+	a.put(adjudMapAt, strings.Replace(adjudMapTxt, `"notes/run-{sprint}.md"`,
+		`"state/run/**", "state/snapshot.md", "state/cur.md", "named/**"`, 1))
+	a.put("state/run/x", "x")
+	a.put("state/snapshot.md", "s")
+	a.put("state/keep.md", "k")
+	a.put("plain/y", "y")
+	a.put("links/z", "z")
+	adjudLinks(a, "o", "state", "named", "plain", "other", "plain", "root", ".",
+		"state/cur.md", "../plain/y", "links/snap", "../state/snapshot.md", "links/kept", "../state/keep.md")
+	now := func(root, command string) (string, string) {
+		t.Helper()
+		a.put("core/skills/ai-dlc/"+manifestRootsName, `{"planning": ["notes/plan-{sprint}/**"`+root+`]}`)
+		a.put("notes/plan-4/a.md", "```derived\n$ "+command+"\n1\n```\n")
+		c, err := adjudOpen(a.w, "planning")
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := c.subject("4", false).now()
+		if err != nil {
+			t.Fatalf("%s: %v", command, err)
+		}
+		var files []string
+		for _, f := range n.files {
+			if !strings.HasPrefix(f.Path, "core/") && !strings.HasPrefix(f.Path, "notes/") {
+				files = append(files, f.Path)
+			}
+		}
+		return strings.Join(files, " "), n.combined
+	}
+	for _, k := range []struct{ root, command, want string }{
+		{"", "ls state", "state/keep.md"},
+		{"", "ls o", "o/keep.md"},
+		{"", "cat o/snapshot.md o/cur.md o/run/x o/keep.md", "o/keep.md"},
+		{"", "ls o/run other", "other/y"},
+		{"", "ls links", "links/kept links/z"},
+		{"", "cat links/snap links/z", "links/z"},
+		{"", "ls named other", "other/y"}, // the exclusion names the link
+		{"", "cat named/y other/y", "other/y"},
+		{`, "o/**"`, "true", "o/keep.md"},
+		{`, "o/snapshot.md", "o/keep.md"`, "true", "o/keep.md"},
+		{`, "root/o/**", "root/state/**"`, "true", "root/o/keep.md root/state/keep.md"},
+	} {
+		if got, _ := now(k.root, k.command); got != k.want {
+			t.Errorf("roots %q, %s: %q, want %q", k.root, k.command, got, k.want)
+		}
+	}
+	// A root that is a link to the project holds the excluded files below their own names.
+	if got, _ := now(`, "root/**"`, "true"); !strings.Contains(got, "root/state/keep.md") || strings.Contains(got, "root/state/run/x") ||
+		strings.Contains(got, "root/state/snapshot.md") {
+		t.Errorf("a root that leads to the project: %q", got)
+	}
+	_, first := now("", "ls o")
+	a.put("state/snapshot.md", "moved")
+	a.put("state/run/x", "moved")
+	if _, again := now("", "ls o"); again != first {
+		t.Error("an excluded file moves the hash")
+	}
+	a.put("state/keep.md", "moved")
+	if _, again := now("", "ls o"); again == first {
+		t.Error("a file that is not excluded does not move the hash")
+	}
+}
+
+// Where a link led when the roots were first listed says nothing once it is a directory of its own: derivations lists
+// them and runs the recorded commands before the files are hashed, and another process can write meanwhile.
+func TestAdjudSubjectLinkMoved(t *testing.T) {
+	a := newAdjudTree(t)
+	a.put(adjudMapAt, strings.Replace(adjudMapTxt, `"notes/run-{sprint}.md"`, `"state/snapshot.md"`, 1))
+	a.put("core/skills/ai-dlc/"+manifestRootsName, `{"planning": ["o/**"]}`)
+	a.put("state/snapshot.md", "s")
+	adjudLinks(a, "o", "state")
+	for _, moved := range []bool{false, true} {
+		c, err := adjudOpen(a.w, "planning")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := c.subject("4", false)
+		if files, err := s.rootFiles(); err != nil || !files["o/snapshot.md"] {
+			t.Fatalf("the roots: %v %v", files, err)
+		}
+		if moved {
+			a.drop(a.w.Root + "/o")
+			a.put("o/snapshot.md", "own")
+		}
+		now, err := s.now()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.ContainsFunc(now.files, func(f record.AdjudSubjectFile) bool { return f.Path == "o/snapshot.md" }); got != moved {
+			t.Errorf("the link moved %v: recorded %v", moved, got)
+		}
+	}
+}
+
+// The files hashed are those that are there when they are hashed, not those an earlier listing of the same subject
+// met: a file or a directory made since, or given another name, is in, and one that was removed is out.
+func TestAdjudSubjectListedAgain(t *testing.T) {
+	a := newAdjudTree(t)
+	a.put("core/skills/ai-dlc/"+manifestRootsName, `{"planning": ["r/**", "late/**"]}`)
+	for _, f := range []string{"r/stays", "r/old", "r/gone", "r/d/stays"} {
+		a.put(f, "x")
+	}
+	c, err := adjudOpen(a.w, "planning")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := c.subject("4", false)
+	if files, err := s.rootFiles(); err != nil || len(files) != 4 {
+		t.Fatalf("the roots: %v %v", files, err)
+	}
+	a.put("r/made", "x")
+	a.put("r/d/made", "x")
+	a.put("r/newdir/x", "x")
+	a.put("late/x", "x")
+	a.drop(a.w.Root + "/r/gone")
+	if err := os.Rename(a.w.Root+"/r/old", a.w.Root+"/r/renamed"); err != nil {
+		t.Fatal(err)
+	}
+	now, err := s.now()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range now.files {
+		if !strings.HasPrefix(f.Path, "core/") {
+			got = append(got, f.Path)
+		}
+	}
+	if want := "late/x r/d/made r/d/stays r/made r/newdir/x r/renamed r/stays"; strings.Join(got, " ") != want {
+		t.Errorf("the files: %q, want %q", got, want)
+	}
+}
+
 // Where the disk takes a name in any case, a file is excluded in any case too.
 func TestAdjudSubjectExcludeCase(t *testing.T) {
 	a := newAdjudTree(t)
@@ -723,6 +913,106 @@ func TestAdjudSubjectExcludeCase(t *testing.T) {
 	now, err := c.subject("4", true).now()
 	if err != nil || slices.ContainsFunc(now.files, func(f record.AdjudSubjectFile) bool { return f.Path == "notes/run-4.md" }) {
 		t.Errorf("the files: %v %v", now, err)
+	}
+}
+
+// Where the disk takes a name in any case, a link may spell where it leads in another case than the disk holds. The
+// file is excluded, and the pruned directory passed over, by the stored name. Beside each stands a link, spelled so
+// too, to a directory that is neither.
+func TestAdjudSubjectLinkCase(t *testing.T) {
+	a := newAdjudTree(t)
+	if same, err := a.w.FS.SameFile(a.w.Root+"/notes/run-4.md", a.w.Root+"/notes/RUN-4.md"); err != nil || !same {
+		t.Skip("SKIP exact-names: this disk tells names in another case apart")
+	}
+	a.put(adjudMapAt, strings.Replace(adjudMapTxt, `"notes/run-{sprint}.md"`, `"state/**"`, 1))
+	a.put("state/x", "x")
+	a.put("dep/node_modules/x", "x")
+	a.put("plain/y", "y")
+	adjudLinks(a, "o", "STATE", "l", "DEP/NODE_MODULES", "p", "PLAIN")
+	a.put("notes/plan-4/a.md", "```derived\n$ ls o p\n1\n```\n")
+	c, err := adjudOpen(a.w, "planning")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, err := c.subject("4", false).now()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	for _, f := range now.files {
+		if !strings.HasPrefix(f.Path, "core/") && !strings.HasPrefix(f.Path, "notes/") {
+			files = append(files, f.Path)
+		}
+	}
+	if got := strings.Join(files, " "); got != "p/y" {
+		t.Errorf("a link to an excluded directory: %q, want %q", got, "p/y")
+	}
+	if got := adjudOperandsOf(a, "", "ls l p"); got != "p/y" {
+		t.Errorf("a link to a pruned directory: %q, want %q", got, "p/y")
+	}
+}
+
+// Where the disk takes a name in any case, a link may spell the project, or a directory that holds it, in another
+// case than the disk holds, and so may the path the project is opened by. Neither is walked, and a directory below
+// the project is still judged by its place in it.
+func TestAdjudSubjectRootCase(t *testing.T) {
+	a := newAdjudTree(t)
+	if same, err := a.w.FS.SameFile(a.w.Root+"/notes/run-4.md", a.w.Root+"/notes/RUN-4.md"); err != nil || !same {
+		t.Skip("SKIP exact-names: this disk tells names in another case apart")
+	}
+	a.put("hold/proj/plain/y", "y")
+	a.put("hold/proj/node_modules/x", "x")
+	adjudLinks(a, "hold/proj/root", "../PROJ", "hold/proj/up", "../../HOLD",
+		"hold/proj/l", "../PROJ/node_modules", "hold/proj/p", "../PROJ/plain")
+	for _, at := range []string{"hold/proj/", "HOLD/PROJ/"} {
+		for _, k := range []string{"ls root p", "ls up p", "ls l p"} {
+			if got := adjudOperandsOf(a, at, k); got != "p/y" {
+				t.Errorf("the project opened as %s, %s: %q, want %q", at, k, got, "p/y")
+			}
+		}
+	}
+}
+
+// The text of a link may hold a byte that is not UTF-8, and the place it names is judged all the same: an exclusion
+// that names the place leaves the link out, and ? takes the byte as one character. No case here tells the byte from
+// U+FFFD. A link with the same byte to a place that no exclusion names stays in the subject. The place itself is not
+// there, as a disk may take no such name, so that link cannot be read, and it is named.
+func TestAdjudSubjectLinkBytes(t *testing.T) {
+	a := newAdjudTree(t)
+	a.put("core/skills/ai-dlc/"+manifestRootsName, `{"planning": ["r/**"]}`)
+	for _, f := range []string{"state/x", "plain/x", "r/a", "r/z"} {
+		a.put(f, "x")
+	}
+	for _, k := range []struct{ exclude, to, want string }{
+		{"state/**", "../state/b\xffd", "r/a r/z"},
+		{"state/b?d", "../state/b\xffd", "r/a r/z"}, // the byte is one character
+		{"state/**", "../plain/b\xffd", "CARRY-UNREADABLE: the subject file r/l cannot be read"},
+		{"state/b?d", "../plain/b\xffd", "CARRY-UNREADABLE: the subject file r/l cannot be read"},
+	} {
+		a.put(adjudMapAt, strings.Replace(adjudMapTxt, "notes/run-{sprint}.md", k.exclude, 1))
+		adjudLinks(a, "r/l", k.to)
+		if to, err := os.Readlink(a.w.Root + "/r/l"); err != nil || to != k.to {
+			t.Fatalf("the disk holds the link as %q, %v: the case is not made", to, err)
+		}
+		c, err := adjudOpen(a.w, "planning")
+		if err != nil {
+			t.Fatal(err)
+		}
+		now, err := c.subject("4", false).now()
+		var files []string
+		for _, f := range now.files {
+			if !strings.HasPrefix(f.Path, "core/") {
+				files = append(files, f.Path)
+			}
+		}
+		got := strings.Join(files, " ")
+		if err != nil {
+			got = err.Error()
+		}
+		if got != k.want && !(strings.HasPrefix(k.want, "CARRY-") && strings.HasPrefix(got, k.want)) {
+			t.Errorf("%s, a link to %q: %q, want %q", k.exclude, k.to, got, k.want)
+		}
+		a.drop(a.w.Root + "/r/l")
 	}
 }
 

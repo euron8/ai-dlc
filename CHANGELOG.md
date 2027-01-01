@@ -19,6 +19,17 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1600.0] - 2027-01-01
+
+### A sprint line with a damaged key stops a dispatch, and a gate judges a linked directory by where the link leads (BL-1404, BL-1365, partial)
+
+- **A damaged `sprint:` key is no longer passed over for an older line.** In a sprint status file, a `sprint:` line with a NUL byte before or inside the key word, above a whole `sprint:` line, now marks the file as damaged. The check before an `Agent`, `Task`, `Skill` or `TaskCreate` call denies and names the file and the line, where it judged by the older sprint. The lookup of the live review series answers `damaged`, and `ruling lookup` exits 2. History already committed is read as before. A NUL byte that overwrites a letter of the key is still not seen, and the older line is read.
+- **A linked directory in a `derived` command.** Where such a command names a link to a `.git` or `node_modules` directory of the project, to the project itself or to a directory that holds it, the files below it no longer enter the gate's subject record. A link to such a `.git` or `node_modules` outside the project is still walked.
+- **Run state reached through a link no longer enters the subject hash.** A `carry_exclude` member now holds for a file by the path it was met by, by its name in the directory that path's directory ends at, and by where the file itself ends, for the files a `derived` command names and for those under a read root. Before, `ls` of a link to a state directory put its run state in the hash, so a check could not be carried once that state moved. A file met only through a glob pattern is still judged by its typed name alone. A name that cannot be resolved or that lies outside the project is not tested, and neither is any other link in between: a file that only such a name would leave out stays in the hash, as before, and the check is judged again when that file changes. When a carry is planned, a link that another process moves, or a file it makes or renames, while the recorded commands run again is now read as it stands when the files are listed for the hash; a change after that listing, or to the declared read roots in that time, can still be missed.
+- No check is judged an extra time because of this. A subject record written before this release can differ for a check with such an operand, but the hash also covers `.claude/.ai-dlc-version`, so the version an update writes there already moves it: a check passed before the update answers `CARRY-SUBJECT-MOVED` and is judged afresh, as after any update.
+- The tests that the derivation check still owed are added, three of them; its answers do not change (BL-1410).
+- Three entries close with no change to a program: the slot pool's tuner, deleted in 0.1475.0 (BL-1385), the check for a setup value left blank at the finish of an update (BL-1396), and the push program (BL-1433).
+
 ## [0.1599.0] - 2027-01-01
 
 ### A file's name begins no line in more of what the `round` and `check` programs print (BL-1459)

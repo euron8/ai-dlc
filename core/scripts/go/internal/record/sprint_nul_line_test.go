@@ -8,8 +8,8 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
-// NulLine is set by a NUL byte that leaves the sprint unread: on a `sprint:` line at column 0 ahead of the first line
-// the schema reads, or anywhere in a file of which the schema reads no line.
+// NulLine is set by a NUL byte that leaves the sprint unread: on a line ahead of the first line the schema reads that
+// begins with `sprint:` once its NUL bytes are taken out, or anywhere in a file of which the schema reads no line.
 func TestSprintNulLine(t *testing.T) {
 	s := schemaOf(t)
 	const rest = "status: in_progress\n"
@@ -21,12 +21,17 @@ func TestSprintNulLine(t *testing.T) {
 		{"before the key word", "\x00sprint: 7\n" + rest, 1},
 		{"a zeroed file", "\x00\x00\x00\x00", 1},
 		{"above an intact line", "sprint: 8\x00\nsprint: 7\n" + rest, 1},
+		{"before the key word, above an intact line", "\x00sprint: 8\nsprint: 7\n" + rest, 1},
+		{"inside the key word, above an intact line", "spr\x00int: 8\nsprint: 7\n" + rest, 1},
+		{"before the key word of a quoted sprint, above an intact line", "\x00sprint: \"8\"\nsprint: 7\n" + rest, 1},
+		{"the line named is the damaged key's, not the first NUL's", "x: \x00\n\x00sprint: 8\nsprint: 7\n" + rest, 2},
 		{"the sprint line after another NUL", "x: \x00\nsprint: 7\x00\n", 2},
 		{"a lone carriage return ends a line", rest[:len(rest)-1] + "\rsprint: 7\x00\r", 2},
 		{"no key, a NUL on another line", "status: done\nx: \x00\n", 2},
 		{"no key, no NUL", "status: done\n", 0},
 		{"below an intact line", "sprint: 7\n" + rest + "x: \x00\n", 0},
 		{"above an intact line, on another key", "x: \x00\nsprint: 7\n" + rest, 0},
+		{"a longer key that ends in sprint, above an intact line", "last_sprint: 6\x00\nsprint: 7\n" + rest, 0},
 		{"in the comment of the sprint line", "sprint: 7 # \x00\n" + rest, 0},
 		{"a line the schema does not read, with no NUL", "sprint: \"7\"\n" + rest, 0},
 	} {

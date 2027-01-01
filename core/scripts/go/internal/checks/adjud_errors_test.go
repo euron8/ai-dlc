@@ -69,6 +69,30 @@ func TestAdjudErrorsOperands(t *testing.T) {
 	}
 }
 
+// A link through a directory that may be entered but not listed cannot be resolved. It is judged by the name it
+// was given, and its files are read as the system reads them: no error, and no file left out.
+func TestAdjudErrorsOperandUnresolved(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("SKIP root: every directory can be listed")
+	}
+	a := newAdjudTree(t)
+	a.put("priv/data/x", "x")
+	adjudLinks(a, "l", "priv/data")
+	if err := os.Chmod(a.w.Root+"/priv", 0o311); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(a.w.Root+"/priv", 0o755)
+	if got, err := base.PhysicalPath(a.w.FS, a.w.Cwd, a.w.Root+"/l"); err == nil {
+		t.Fatalf("the link resolves, to %s: the case is not made", got)
+	}
+	if got := adjudOperandsOf(a, "", "ls l"); got != "l/x" {
+		t.Errorf("a directory: %q", got)
+	}
+	if got := adjudOperandsOf(a, "", "cat l/x"); got != "l/x" {
+		t.Errorf("a file: %q", got)
+	}
+}
+
 // The files that decide how a check is judged: one that is not there is none, one that cannot be looked at stops.
 func TestAdjudErrorsSpec(t *testing.T) {
 	a := newAdjudTree(t)
