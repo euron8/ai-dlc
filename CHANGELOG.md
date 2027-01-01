@@ -19,6 +19,12 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1585.0] - 2026-12-31
+
+### The decision-history rules of BL-1397 item 8 are recorded as built and not shipped
+
+Nothing changes for a consumer. No program, step or file that an install ships is changed, and the decision history is read as in 0.1584.0. `docs/backlog.md` records, under BL-1397 item 8, what was built, what was measured and why it is not shipped.
+
 ## [0.1584.0] - 2026-12-31
 
 ### A worktree teammate is given the lead's engine by the party brief and by programs' messages, and a replay run in another tree is refused (BL-1621)
