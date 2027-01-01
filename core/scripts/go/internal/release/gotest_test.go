@@ -35,6 +35,12 @@ type goTestLab struct {
 	leave func(pkg string, c base.Cmd) // what the tests of a package leave when they end
 	goEnv base.Out                     // what `go env GOCACHE` answers, if a test sets it
 	cache func(env []string) base.Out  // what it answers else
+
+	ps     func() base.Out  // the table of processes; by default each go that runs holds 1 MiB
+	goes   map[string]int   // the process of each go that runs, which the lab names as base does
+	mute   bool             // it names none
+	deaf   bool             // a stop comes too late: the package ends by itself
+	halted map[string][]int // the packages that were told to stop, and the groups that came with it
 }
 
 const goTestGate = 4194001
@@ -89,8 +95,9 @@ func TestGoTestTellsWhereTheCacheIs(t *testing.T) {
 }
 
 func newGoTestLab(t *testing.T) *goTestLab {
-	l := &goTestLab{T: t, runs: map[string]chan int{}, step: func(int) {}, deps: func() base.Out { return base.Out{Exit: 1} }, leave: func(string, base.Cmd) {}, cache: goTestLabCache,
+	l := &goTestLab{T: t, runs: map[string]chan int{}, step: func(int) {}, deps: func() base.Out { return base.Out{Exit: 1} }, leave: func(string, base.Cmd) {}, cache: goTestLabCache, goes: map[string]int{}, halted: map[string][]int{},
 		tools: map[string]string{"go version": "go9", "git version": "git 1", "sw_vers -buildVersion": "1A", "uname -m": "x", "id -u": "501"}}
+	l.ps = func() base.Out { return l.table(nil) }
 	l.w, l.c = basetest.World(t)
 	l.c.SetEnv(leadHomeEnv, t.TempDir())
 	l.c.SetEnv("HOME", "/the/home")
@@ -122,6 +129,8 @@ func newGoTestLab(t *testing.T) *goTestLab {
 			return l.goEnv
 		case "go test":
 			return l.goTest(c)
+		case "/bin/ps -axo":
+			return l.ps()
 		}
 		return real(c)
 	}
@@ -144,17 +153,36 @@ func (l *goTestLab) goTest(c base.Cmd) base.Out {
 	l.argv, l.env = c.Argv, c.Env
 	l.runs[pkg] = end
 	l.most = max(l.most, len(l.runs))
+	l.goes[pkg] = 1000 * len(l.begun)
+	if !l.mute {
+		c.Started <- l.goes[pkg]
+	}
 	l.mu.Unlock()
-	exit := <-end
+	exit, stop := 0, c.Stop
+	for waits := true; waits; {
+		select {
+		case exit = <-end:
+			waits = false
+		case groups := <-stop:
+			l.mu.Lock()
+			l.halted[pkg] = groups
+			l.mu.Unlock()
+			exit, waits, stop = goTestHeld, l.deaf, nil
+		}
+	}
 	if exit == -1 {
 		return base.Out{Exit: -1, Err: errors.New("no such program")}
 	}
 	l.leave(pkg, c)
 	l.mu.Lock()
 	delete(l.runs, pkg)
+	delete(l.goes, pkg)
 	l.mu.Unlock()
-	if exit == goTestSilent {
+	switch exit {
+	case goTestSilent:
 		return l.silent(c)
+	case goTestHeld:
+		return base.Out{Exit: -1, Err: base.ErrStopped, Stdout: l.within()}
 	}
 	return base.Out{Exit: exit, Stdout: []byte(fmt.Sprintf("said by %s, exit %d\n", pkg, exit))}
 }
@@ -221,7 +249,7 @@ func TestGoTestRunsBesideAPush(t *testing.T) {
 		t.Errorf("the gate has not run all the time: %v %v", live, err)
 	}
 	for _, name := range l.asked {
-		if !strings.HasPrefix(name, "git ") && name != "go list" && name != "go test" && name != "go env" {
+		if !strings.HasPrefix(name, "git ") && name != "go list" && name != "go test" && name != "go env" && name != "/bin/ps -axo" {
 			t.Errorf("it started %s", name)
 		}
 	}

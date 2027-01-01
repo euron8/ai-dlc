@@ -127,9 +127,19 @@ type Cmd struct {
 	OwnGroup bool
 	// EndsOwn true: the command, or a child of it, ends commands of its own when it is signalled, as a test program does. When a signal ends this process
 	// what is left of the command's group gets time for that, until lateKill, also when the command itself has ended; without it the KILL comes
-	// after the grace, and at once when the command has ended. A Timeout or an Idle that passes stops it as any other. It is read for a command in a group of
-	// its own: OwnGroup makes sure of one.
+	// after the grace, and at once when the command has ended. A Timeout or an Idle that passes stops it as any other. At a Stop what is left of its group has the
+	// grace for that, also when the command itself has ended. It is read for a command in a group of its own: OwnGroup makes sure of one.
 	EndsOwn bool
+	// Started nil: none. Set, it gets the number of the command's process once the command has started: of the command itself, not of a
+	// group that may have another number. It is sent without waiting, so the channel has room for one.
+	Started chan<- int
+	// Stop nil: none. The first value on it stops the command as a Timeout does, TERM, the grace, then KILL, and Out.Err is ErrStopped. The value is
+	// further process groups, which get the same: those that the command's children made for themselves, which the command's own group does not hold. The
+	// sender vouches that each is the command's at that moment. One that is empty once is left alone from then on, and no number below 2 and not this
+	// process's own group is ever signalled. Each has the whole grace, also when the command has ended before. The sender does not wait, so the
+	// channel has room for one. A command that has ended is not stopped, and neither is one that a signal to this process is ending already. A
+	// closed channel stops nothing. With either field the command is in a group of its own.
+	Stop <-chan []int
 }
 
 // GroupSignals is Cmd.Group. A shell script is in the group of the commands it runs, so a command that signals its group
@@ -150,7 +160,7 @@ const (
 	GroupSharedINT
 )
 
-// Out is what a command left. Err: it could not be started, ErrTimeout or ErrIdle.
+// Out is what a command left. Err: it could not be started, ErrTimeout, ErrIdle or ErrStopped.
 type Out struct {
 	Stdout, Stderr []byte
 	Exit           int
@@ -166,6 +176,9 @@ var ErrTimeout = errors.New("command timed out")
 // ErrIdle is Out.Err for a command stopped because it wrote nothing for its Idle time and its Alive, if it
 // had one, did not say otherwise.
 var ErrIdle = errors.New("command wrote nothing for its idle time")
+
+// ErrStopped is Out.Err for a command stopped because its Stop said so.
+var ErrStopped = errors.New("command stopped by its caller")
 
 // Info is what Stat and Lstat say about a path.
 type Info struct {

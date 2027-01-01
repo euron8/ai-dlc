@@ -23,10 +23,15 @@ const (
 	mdutil     = "/usr/bin/mdutil"
 )
 
-// useMemory gives the tests of this run a volume in memory for their files. It is called once, when the plan stands. A verb that runs in a test
-// makes no volume and removes none.
+// useMemory has the memory that the tests hold read while they run (goTester.holds), and gives them a volume in memory for their files. It is
+// called once, when the plan stands. A verb that runs in a test makes no volume and removes none; it reads the memory as any other, and so does a
+// run whose volume cannot be made.
 func (t *goTester) useMemory() {
-	if len(t.queue) == 0 || testing.Testing() {
+	if len(t.queue) == 0 {
+		return
+	}
+	t.hold = t.holds
+	if testing.Testing() {
 		return
 	}
 	t.onMemory()

@@ -958,8 +958,8 @@ func (g *commandGroups) signal(sig syscall.Signal) {
 	}
 }
 
-// gone takes out the groups with nothing left in them, and returns them. It is for a command that has ended: before that it can
-// still make a group.
+// gone takes out the groups with nothing left in them, and returns them. It is for a command that has ended, which can no longer make a
+// group, and for the groups of a Stop, which are there already.
 func (g *commandGroups) gone() (gone []int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -971,6 +971,33 @@ func (g *commandGroups) gone() (gone []int) {
 		return true
 	})
 	return gone
+}
+
+// furtherGroups is those of a Stop's groups that may be signalled: not the command's own, which Run ends itself, and not this process's. Minus 1 is
+// every process there is, and minus 0 this process's group.
+func furtherGroups(also, commands []int, own int) []int {
+	return slices.DeleteFunc(slices.Clone(also), func(n int) bool { return n < 2 || n == own || slices.Contains(commands, n) })
+}
+
+// end sends the groups TERM, and KILL once over says so to what is left of them, whose numbers it returns. A group is taken out at the first look
+// that finds nothing in it, and there is one every groupLook, so no signal goes to a number that came to another group later. What that does not see
+// is a group that empties and whose number is given out again within one groupLook; the comment there says how long the system takes.
+//
+// These groups are in no list of Exits. A signal that ends this process meanwhile ends what the command left in its own groups, and not these.
+func (g *commandGroups) end(over <-chan time.Time) (killed []int) {
+	g.gone()
+	g.signal(syscall.SIGTERM)
+	for g.gone(); len(g.numbers()) > 0; g.gone() {
+		select {
+		case <-over:
+			g.gone()
+			killed = g.numbers()
+			g.signal(syscall.SIGKILL)
+			return killed
+		case <-time.After(groupLook):
+		}
+	}
+	return nil
 }
 
 // outputEnd is a command's output read until everything that holds it has closed it. The command itself is collected
@@ -2186,7 +2213,7 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 		// a limit needs such a group, for the limit ends the group, and so does one with OwnGroup, for a signal does: it gets no terminal,
 		// so its question fails at once.
 		apart := lentStream(cmd) == nil && hasTerminal()
-		if apart && e != nil && c.Timeout == 0 && c.Idle == 0 && !c.OwnGroup {
+		if apart && e != nil && c.Timeout == 0 && c.Idle == 0 && !c.OwnGroup && c.Stop == nil && c.Started == nil {
 			cmd.SysProcAttr = nil
 			return runShared(c, cmd, cwd, e, &out, &errb)
 		}
@@ -2282,6 +2309,12 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 		if err != nil {
 			return Out{Exit: -1, Err: shownPath(err)}
 		}
+		if c.Started != nil {
+			select {
+			case c.Started <- cmd.Process.Pid: // not pgid, which is the watcher's where there is one
+			default:
+			}
+		}
 		noteStart(c.Argv[0])
 		lent.lend(pgid) // after that step: a signal finds the group and ends it, whatever this waits for
 		var timeout, idle <-chan time.Time
@@ -2327,12 +2360,28 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 		if lent != nil {
 			dead = lent.dead
 		}
+		stop, others := c.Stop, (*commandGroups)(nil)
 		for ended := false; !ended && stopped == nil; {
 			select {
 			case werr = <-done:
 				ended = true
 			case <-timeout:
 				stopped = ErrTimeout
+			case also, sent := <-stop:
+				if !sent {
+					stop = nil
+					continue
+				}
+				if e != nil && e.stopped() {
+					continue // what the signal began goes on: a command with EndsOwn has until lateKill, not one grace
+				}
+				select { // select takes either of two that are ready: a command whose end is there was not stopped
+				case werr = <-done:
+					ended = true
+				default:
+					stopped = ErrStopped
+					others = &commandGroups{live: furtherGroups(also, groups.numbers(), syscall.Getpgrp())}
+				}
 			case <-dead:
 				dead = nil
 				if e == nil || !e.stopped() { // a signal to this process was given to both groups
@@ -2371,7 +2420,7 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 			}
 		}
 		if stopped != nil {
-			if lent != nil && stopped == ErrTimeout { // an Idle stop keeps its own answer
+			if lent != nil && stopped != ErrIdle { // an Idle stop keeps its own answer
 				lent.before = lent.beforeStop() // the TERM and KILL below reach the watcher too
 			}
 			ended := false
@@ -2389,7 +2438,25 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 			}
 			if !ended {
 				groups.signal(syscall.SIGTERM)
+				if others != nil {
+					// Beside the wait below, for their time does not hang on the command's end. They never join groups, whose numbers Exits
+					// waits for: one taken out there would stay listed.
+					othersEnded := make(chan struct{})
+					go func() {
+						others.end(time.After(termGrace()))
+						close(othersEnded)
+					}()
+					defer func() { <-othersEnded }()
+				}
+				begun := time.Now()
 				ended = within(termGrace())
+				if stopped == ErrStopped && c.EndsOwn {
+					// The command can die of TERM at once and leave in its group the program that ends what it started, as go leaves its test program.
+					// That program has the grace too. The numbers stay in groups: awaitGroup only looks.
+					for _, n := range groups.numbers() {
+						awaitGroup(n, termGrace()-time.Since(begun))
+					}
+				}
 			}
 			// The group, not only the command: a child it left must not outlive the stop.
 			groups.signal(syscall.SIGKILL)

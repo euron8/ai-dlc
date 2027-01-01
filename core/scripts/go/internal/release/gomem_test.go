@@ -79,8 +79,8 @@ func (l *goMemLab) command(who string, c base.Cmd) base.Out {
 	words := strings.Join(c.Argv, " ")
 	l.did = append(l.did, who+words)
 	limit := 30 * time.Second
-	if c.Argv[0] == "/bin/df" {
-		limit = 2 * time.Second // it holds up the start of packages
+	if c.Argv[0] == "/bin/df" || c.Argv[0] == "/bin/ps" {
+		limit = 2 * time.Second // each holds up the start of packages
 	}
 	if c.Timeout != limit || !c.OwnGroup || !slices.Equal(c.Env, []string{"LC_ALL=C"}) {
 		l.Errorf("%s: started with %+v", words, c)
@@ -125,6 +125,8 @@ func (l *goMemLab) command(who string, c base.Cmd) base.Out {
 			return base.Out{Exit: -1, Err: base.ErrTimeout}
 		}
 		return say(goMemDf("1024", l.at))
+	case words == "/bin/ps -axo pid=,ppid=,pgid=,rss=,lstart=":
+		return say(psLine(l.w.Pid, 1, l.w.Pid, 1))
 	case words == "/usr/bin/id -u":
 		return say(itoa(os.Getuid()) + "\n")
 	case words == "/usr/sbin/diskutil mount nobrowse -mountPoint "+l.at+" disk5s1":
