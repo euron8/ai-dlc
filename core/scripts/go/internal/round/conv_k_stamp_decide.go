@@ -20,9 +20,9 @@ const (
 	convKLoneRelease     = "0.952.0" // one cross reviewer reads every part
 )
 
-// convKCutoverRelease is the release from which every pass is opened by the pass-directory call. No install
-// holds one this high: until the constant names a release, a pass without the call is not judged.
-const convKCutoverRelease = "9999.0.0"
+// convKCutoverRelease is the release from which a missing map record is a finding: a pass invoked at or after the
+// first install of it, or of a later one, was to be opened by `part dir`, which writes the record.
+const convKCutoverRelease = "0.1593.0"
 
 // convKStampRow is one commit that wrote a version into the installed stamp: its committer time in UTC.
 type convKStampRow struct{ At, Version string }

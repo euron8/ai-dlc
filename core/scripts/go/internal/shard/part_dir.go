@@ -264,15 +264,9 @@ func partDirOpen(w base.World, a partDirAsk, s partDirSeries) *PartDocRefusal {
 		return bad
 	}
 	if s.spent(a.pass, facts) != "" {
-		next := a.pass + 1
-		for ; next <= partDirLast; next++ {
-			later, bad := partDirLook(w, s, paths, next)
-			if bad != nil {
-				return bad
-			}
-			if s.spent(next, later) == "" {
-				break
-			}
+		next, bad := partDirFree(w, s, paths, a.pass+1)
+		if bad != nil {
+			return bad
 		}
 		return s.refuse(a.pass, facts, next)
 	}
@@ -294,8 +288,9 @@ func partDirOpen(w base.World, a partDirAsk, s partDirSeries) *PartDocRefusal {
 			return partDocCannot("cannot write the era token into %s", s.as(dir))
 		}
 	}
-	// Several files have no one map. A directory is one only when the path as given reaches it.
-	if _, err := partDocPhysicalDir(w, a.path); a.slashed || err == nil {
+	// Several files have no one map. Only the disk says that the path is a directory: a slash at the end of a
+	// file's path, or of one that is not there, does not.
+	if _, err := partDocPhysicalDir(w, a.path); err == nil {
 		w.FS.Remove(dir + "/" + record.PartMapName)
 		return nil
 	}
@@ -303,6 +298,44 @@ func partDirOpen(w base.World, a partDirAsk, s partDirSeries) *PartDocRefusal {
 		return partDocCannot("cannot write the map record into %s", s.as(dir))
 	}
 	return nil
+}
+
+// partDirFree is the first pass from a number on that is not spent, partDirLast+1 when none is.
+func partDirFree(w base.World, s partDirSeries, paths []string, from int) (int, *PartDocRefusal) {
+	for ; from <= partDirLast; from++ {
+		facts, bad := partDirLook(w, s, paths, from)
+		if bad != nil {
+			return 0, bad
+		}
+		if s.spent(from, facts) == "" {
+			break
+		}
+	}
+	return from, nil
+}
+
+// PartDirNext is the first pass above a given one that PartDirVerb opens over an artifact. The verb refuses a spent
+// pass, so one with a merged record, a ledger row or content in its directory (partDirHolds) is passed over. A
+// directory that holds no more than an opening writes is free: Mkdir of osFS is os.MkdirAll and takes one that is
+// there.
+// artifact is absolute, and dir, with no link in it, the directory of the series' pass files and the one of the sprint
+// that PartDirAt answers for. An error is a record that could not be read.
+func PartDirNext(w base.World, artifact, dir string, after int) (int, error) {
+	name, _, bad := PartDirName(artifact)
+	if bad != nil {
+		return 0, bad
+	}
+	state, sprint := partDirOwnSprint(dir + "/.")
+	s := partDirSeries{state: state, sprint: sprint, name: name}
+	paths, bad := partDirLedger(w, s)
+	if bad != nil {
+		return 0, bad
+	}
+	next, bad := partDirFree(w, s, paths, after+1)
+	if bad != nil {
+		return 0, bad
+	}
+	return next, nil
 }
 
 // partDirLedger is the path of every row of the write ledger beside the state directory. A ledger that cannot

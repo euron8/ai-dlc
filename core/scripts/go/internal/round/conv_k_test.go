@@ -290,7 +290,7 @@ func TestConvKDocument(t *testing.T) {
 	}
 	p := pass(convKDay4)
 	r := s.want("no record", "k2!", p)
-	if !strings.Contains(r.failText, "pass opened without the pass-directory call") {
+	if !strings.Contains(r.failText, "no map record at "+s.w.Root+"/"+convKTestSprint+"/shards/prd-p1/.map, which `part dir` writes") {
 		t.Errorf("text %q", r.failText)
 	}
 	pass(convKDay3)
@@ -298,7 +298,7 @@ func TestConvKDocument(t *testing.T) {
 	pass(convKDay2)
 	s.want("no record, opened before", "K2 no-record", p)
 	pass("soon")
-	s.want("no record, no time", "K2 no-record", p)
+	s.want("no record, no time", "K2 undated", p)
 	pass(convKDay4, "shard_tool_use_ids: 1="+convKTestID)
 	s.want("no record, sectioned", "", p)
 
@@ -375,10 +375,6 @@ func TestConvKMixedSeries(t *testing.T) {
 	s.want("the last pass after the cutover", "k2!", p1, p2)
 	s.pass("prd-adversarial-p2.md", convKDay2, lines...)
 	s.want("the last pass before it", "K2 no-record", p1, p2)
-
-	u := convKTestScene(t, "0.1436.0", convKDay1)
-	u.put("papers/prd.md", "x\n")
-	u.want("no cutover installed", "K2 no-record", u.pass("prd-adversarial-p1.md", convKDay5, lines...))
 }
 
 func TestConvKCarryOver(t *testing.T) {
@@ -403,7 +399,9 @@ func TestConvKCarryOver(t *testing.T) {
 	s.mapOf("coe-p1", convKTestDoc(record.PartMapSerial, a))
 	s.want("pass 1 over one part", "", p1, p2)
 	s.mapOf("coe-p1", convKTestDoc(record.PartMapMapped, a))
-	s.want("pass 1 over parts", "k2!", p1, p2)
+	if r := s.want("pass 1 over parts", "k2!", p1, p2); !strings.Contains(r.failText, "Fix: review the document sectioned") {
+		t.Errorf("text %q", r.failText)
+	}
 	first("2026-01-01T00:00:00Z")
 	s.want("pass 1 over parts, whatever its date", "k2!", p1, p2)
 	s.mapOf("coe-p1", convKTestDoc(record.PartMapMapped, strings.Repeat("b", 64)))
@@ -580,7 +578,7 @@ func TestConvKWideManifest(t *testing.T) {
 	s.want("a part less", "k3!", p)
 }
 
-// The record is found where the pass-directory call writes it, for a document and for the subject.
+// The record is found where `part dir` writes it, for a document and for the subject.
 func TestConvKReadsWhatThePassDirectoryWrites(t *testing.T) {
 	basetest.Beside(t)
 	s := convKTestScene(t, "0.665.0", convKDay1, "9999.0.0", convKDay2)
@@ -684,17 +682,299 @@ func TestConvKOtherRecord(t *testing.T) {
 // What a finding on a carry-over pass asks for clears it, and another single review does not.
 func TestConvKCarryOverCleared(t *testing.T) {
 	basetest.Beside(t)
-	s := convKTestScene(t, "0.700.0", convKDay1, "9999.0.0", convKDay2)
-	doc := "artifact: " + s.put(convKTestSprint+"/carry-over-evaluation.md", "x\n")
-	p1, p2 := s.pass("coe-adversarial-p1.md", convKDay3, doc), s.pass("coe-adversarial-p2.md", convKDay4, doc)
-	r := s.want("no record", "k2!", p1, p2)
-	if !strings.Contains(r.failText, "Fix: review the document sectioned") {
-		t.Errorf("text %q", r.failText)
+	for _, c := range []struct{ name, text, right, wrong string }{
+		{"a serial document", "x\n", "", convKTestIDs("1 2 cross")},
+		{"a document of two parts", "## a\nx\n## b\ny\n", convKTestIDs("1 2 cross"), ""},
+	} {
+		s := convKTestScene(t, "0.700.0", convKDay1, "9999.0.0", convKDay2)
+		doc := "artifact: " + s.put(convKTestSprint+"/carry-over-evaluation.md", c.text)
+		pass := func(n, at, ids string) string {
+			return s.pass("coe-adversarial-p"+n+".md", at, doc, "artifact_sha: "+convSha([]byte(c.text)), ids)
+		}
+		p1, p2 := pass("1", convKDay3, ""), pass("2", convKDay4, "")
+		r := s.want(c.name+", no record", "k2!", p1, p2)
+		p3 := pass("3", convKDay5, "")
+		s.want(c.name+", one adversary again with no record", "k2!", p1, p2, p3)
+		if err := os.Remove(p3); err != nil {
+			t.Fatal(err)
+		}
+		if n := s.opens(c.name, r); n != "3" {
+			t.Errorf("%s: pass %s, want 3", c.name, n)
+		}
+		// Pass 4 stands on pass 3 only when pass 3 was reviewed as its record answers.
+		p4 := pass("4", convKDay5, "")
+		pass("3", convKDay5, c.wrong)
+		s.want(c.name+", not reviewed as the record answers", "k2!", p1, p2, p3, p4)
+		pass("3", convKDay5, c.right)
+		s.want(c.name+", reviewed as it answers, and a pass after it", "", p1, p2, p3, p4)
+		s.want(c.name+", reviewed as it answers", "", p1, p2, p3)
 	}
-	p3 := s.pass("coe-adversarial-p3.md", convKDay5, doc)
-	s.want("one adversary again", "k2!", p1, p2, p3)
-	s.pass("coe-adversarial-p3.md", convKDay5, doc, convKTestIDs("1 2 cross"))
-	s.want("sectioned", "", p1, p2, p3)
+}
+
+// opens runs the command a finding's fix prints, as it is printed, and gives the pass it opened: the command must be
+// taken and leave a map record.
+func (s *convKScene) opens(name string, r *convRun) string {
+	s.t.Helper()
+	_, line, _ := strings.Cut(r.failText, "open the next pass with `"+base.ProgramPath+" "+shard.PartDirVerb+" ")
+	line, _, _ = strings.Cut(line, "`")
+	words := strings.Split(line, " ")
+	res := base.Call(s.w, shard.PartDirVerb, words...)
+	dir := strings.TrimSuffix(string(res.Printed), "\n")
+	if res.Exit != 0 || len(words) < 2 {
+		s.t.Fatalf("%s: `%s` exits %d: %s\n%s", name, line, res.Exit, res.PrintedErr, r.failText)
+	}
+	if _, err := record.PartMapRead(s.w, dir); err != nil {
+		s.t.Errorf("%s: `%s` left no map record: %v", name, line, err)
+	}
+	if want := " and write it as pass " + words[1] + "."; !strings.Contains(r.failText, want) {
+		s.t.Errorf("%s: the fix opens pass %s and does not end%q: %s", name, words[1], want, r.failText)
+	}
+	return words[1]
+}
+
+// said is want, and what the arms said of what they did not judge.
+func (s *convKScene) said(name, want string, files ...string) string {
+	s.t.Helper()
+	var out strings.Builder
+	was := s.w.Stdout
+	s.w.Stdout = &out
+	s.want(name, want, files...)
+	s.w.Stdout = was
+	return out.String()
+}
+
+// A missing record is a finding from the release that owes it on, and not before.
+func TestConvKCutoverInstalled(t *testing.T) {
+	basetest.Beside(t)
+	for version, want := range map[string]string{"1.0.0": "k2!", "0.1590.0": "K2 no-record"} {
+		s := convKTestScene(t, "0.700.0", convKDay1, version, convKDay3)
+		s.put("papers/prd.md", "x\n")
+		s.want("installed "+version, want, s.pass("prd-adversarial-p1.md", convKDay4, "artifact: papers/prd.md"))
+	}
+}
+
+// The command a finding prints opens the next pass: the first after the last one that is not spent. The pass then
+// reviewed clears the finding.
+func TestConvKFixOpensTheNextPass(t *testing.T) {
+	basetest.Beside(t)
+	for _, doc := range []string{"papers/prd.md", convKTestSprint + "/prd.md"} {
+		s := convKTestScene(t, "0.700.0", convKDay1, "9999.0.0", convKDay2)
+		s.put(doc, "x\n")
+		lines := []string{"artifact: " + doc, "artifact_sha: " + convSha([]byte("x\n"))}
+		p1, p2 := s.pass("prd-adversarial-p1.md", convKDay3, lines...), s.pass("prd-adversarial-p2.md", convKDay4, lines...)
+		r := s.want(doc, "k2!", p1, p2)
+		if got := strings.Contains(r.failText, "prd.md 3 --sprint 7`"); got != strings.HasPrefix(doc, "papers/") {
+			t.Errorf("%s: --sprint is given: %v\n%s", doc, got, r.failText)
+		}
+		for _, want := range []string{"3", "3"} { // the second time its directory is there and holds the record alone
+			if got := s.opens(doc, s.want(doc, "k2!", p1, p2)); got != want {
+				t.Errorf("%s: pass %s, want %s", doc, got, want)
+			}
+		}
+		s.put(convKTestSprint+"/shards/prd-p3/shard-1.md", "x\n")
+		s.put(convKTestSprint+"/prd-adversarial-p4.md", "x\n")
+		if got := s.opens(doc, s.want(doc+", a pass dispatched and one merged", "k2!", p1, p2)); got != "5" {
+			t.Errorf("%s: pass %s, want 5", doc, got)
+		}
+		s.want(doc+", the next pass", "", p1, p2, s.pass("prd-adversarial-p5.md", convKDay5, lines...))
+	}
+
+	// Of passes under another name than the artifact's none counts as spent: the number goes by the last one.
+	s := convKTestSubjectScene(t, "0.952.0", convKDay1, "9999.0.0", convKDay3)
+	other := "artifact: papers/other.md"
+	x1, x2 := s.pass("x-adversarial-p1.md", convKDay4, other), s.pass("x-adversarial-p2.md", convKDay4, other)
+	if got := s.opens("another name", s.want("another name", "k2!", x1, x2)); got != "3" {
+		t.Errorf("another name: pass %s, want 3", got)
+	}
+	p := s.pass("requirements-adversarial-p1.md", convKDay4, "artifact: "+convKTestSprint+"/"+convKManifestName)
+	if got := s.opens("the subject", s.want("the subject", "k3!", p)); got != "2" {
+		t.Errorf("the subject: pass %s, want 2", got)
+	}
+}
+
+// A pass invoked at no time that can be read is said to be undated, and one invoked before the release to owe none.
+func TestConvKUndatedRecord(t *testing.T) {
+	basetest.Beside(t)
+	s := convKTestScene(t, "0.700.0", convKDay1, "9999.0.0", convKDay3)
+	s.put("papers/prd.md", "x\n")
+	for at, want := range map[string][2]string{
+		"2026-04-10T00:00:00.5Z": {"K2 undated", "is no ISO 8601 UTC time"}, "": {"K2 undated", "is no ISO 8601 UTC time"},
+		convKDay2: {"K2 no-record", "was not invoked after a release that owes it"},
+	} {
+		if out := s.said("invoked "+at, want[0], s.pass("prd-adversarial-p1.md", at, "artifact: papers/prd.md")); !strings.Contains(out, want[1]) {
+			t.Errorf("invoked %q: %s", at, out)
+		}
+	}
+}
+
+// One file of a directory, reviewed in a pass that was opened for the directory, has no record and owes none. Each
+// other state is one property away and is a finding.
+func TestConvKOpenedForTheDirectory(t *testing.T) {
+	basetest.Beside(t)
+	shards := convKTestSprint + "/shards/"
+	for _, c := range []struct{ name, doc, pass, opened, made, want string }{
+		{"opened for the directory", "stories/story-1.md", "stories", "stories", "", "K2 no-record"},
+		{"opened for nothing", "stories/story-1.md", "stories", "", "", "k2!"},
+		{"the file's own directory lost its record", "stories/story-1.md", "stories", "stories", "story-1-p1", "k2!"},
+		{"a file of its directory's name", "prd/prd.md", "prd", "", "prd-p1", "k2!"},
+		{"a file in no such directory", "other/story-1.md", "stories", "stories", "", "k2!"},
+		{"a path that leaves the directory again", "stories/../other/story-1.md", "stories", "stories", "", "k2!"},
+		{"opened for a file", "stories/story-1.md", "stories", "stories.md", "", "k2!"},
+	} {
+		s := convKTestScene(t, "0.700.0", convKDay1, "9999.0.0", convKDay3)
+		s.put(convKTestSprint+"/"+c.doc, "x\n")
+		s.put(convKTestSprint+"/stories/.keep", "")
+		s.put(convKTestSprint+"/stories.md", "x\n")
+		doc := s.w.Root + "/" + convKTestSprint + "/" + c.doc
+		if c.opened != "" {
+			if _, err := shard.PartDir(s.w, s.w.Root+"/"+convKTestSprint+"/"+c.opened, "1", "", false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if c.made != "" {
+			if err := s.w.FS.Mkdir(s.w.Root+"/"+shards+c.made, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out := s.said(c.name, c.want, s.pass(c.pass+"-adversarial-p1.md", convKDay4, "artifact: "+doc))
+		if c.want != "k2!" && (!strings.Contains(out, "opened for a directory that holds "+doc) || !strings.Contains(out, "part dir "+doc+" 1`")) {
+			t.Errorf("%s: %s", c.name, out)
+		}
+		if opened := s.w.Root + "/" + shards + "stories-p1"; c.want != "k2!" && os.Getuid() != 0 {
+			if err := os.Chmod(opened, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			s.want(c.name+", and whether it holds a record cannot be looked at", "stop", s.w.Root+"/"+convKTestSprint+"/"+c.pass+"-adversarial-p1.md")
+			if err := errors.Join(os.Chmod(opened, 0o755), os.Symlink("nowhere", opened+"/"+record.PartMapName)); err != nil {
+				t.Fatal(err)
+			}
+			s.want(c.name+", with a link to nothing for a record", "stop", s.w.Root+"/"+convKTestSprint+"/"+c.pass+"-adversarial-p1.md")
+		}
+	}
+}
+
+// An artifact whose name `part dir` refuses can have no record, and the answer gives that refusal.
+func TestConvKRefusedName(t *testing.T) {
+	basetest.Beside(t)
+	s := convKTestScene(t, "0.700.0", convKDay1, "9999.0.0", convKDay3)
+	for name, why := range map[string]string{
+		"third-party-login": "which is a repair, elicitation or party round", "x-adversarial": "which names the adversarial series", "third-login": "",
+		"auto-repair-plan": "which is a repair, elicitation or party round", "an-elicitation-guide": "which is a repair, elicitation or party round",
+	} {
+		doc, want := s.put("papers/"+name+".md", "x\n"), "K2 no-record"
+		if why == "" {
+			want = "k2!"
+		}
+		out := s.said(name, want, s.pass(name+"-adversarial-p1.md", convKDay4, "artifact: "+doc))
+		_, err := shard.PartDir(s.w, doc, "2", "7", false)
+		if (err != nil) != (why != "") || err != nil && (!strings.Contains(out, why) || !strings.Contains(out, err.(*shard.PartDocRefusal).Reason)) {
+			t.Errorf("%s: %v\n%s", name, err, out)
+		}
+		// Bytes that are no record: the command cannot write a sound one under a name it refuses.
+		if want = "K2 unreadable"; why == "" {
+			want = "k2!"
+		}
+		s.put(convKTestSprint+"/shards/"+name+"-p3/"+record.PartMapName, "no record\n")
+		out = s.said(name+", malformed", want, s.pass(name+"-adversarial-p3.md", convKDay4, "artifact: "+doc))
+		if why != "" && (!strings.Contains(out, "is malformed") || !strings.Contains(out, why)) {
+			t.Errorf("%s, malformed: %s", name, out)
+		}
+	}
+}
+
+// An artifact that lies in another sprint is opened in that sprint, where no record is read for this pass.
+func TestConvKOtherSprint(t *testing.T) {
+	basetest.Beside(t)
+	s := convKTestScene(t, "0.700.0", convKDay1, "9999.0.0", convKDay3)
+	six := strings.TrimSuffix(convKTestSprint, "7") + "6"
+	for doc, want := range map[string]string{six + "/prd.md": "K2 no-record", convKTestSprint + "/prd.md": "k2!", "papers/prd.md": "k2!"} {
+		at := s.put(doc, "x\n")
+		out := s.said(doc, want, s.pass("prd-adversarial-p1.md", convKDay4, "artifact: "+at))
+		if want != "k2!" && !strings.Contains(out, "opens a pass over "+at+" in "+s.w.Root+"/"+six+"/shards/prd-p1.") {
+			t.Errorf("%s: %s", doc, out)
+		}
+	}
+	// A path that goes through the other sprint and back leads here, and so does the command: what it opens clears the pass.
+	through := s.w.Root + "/" + six + "/../" + convKTestSprint[strings.LastIndex(convKTestSprint, "/")+1:] + "/prd.md"
+	lines := []string{"artifact: " + through, "artifact_sha: " + convSha([]byte("x\n"))}
+	p1 := s.pass("prd-adversarial-p1.md", convKDay4, lines...)
+	r := s.want("through the other sprint", "k2!", p1)
+	if got := s.opens("through the other sprint", r); got != "2" {
+		t.Errorf("through the other sprint: pass %s, want 2", got)
+	}
+	s.want("through the other sprint, the next pass", "", p1, s.pass("prd-adversarial-p2.md", convKDay5, lines...))
+
+	s.put("papers/prd.md", "x\n")
+	out := s.said("a pass in no sprint", "K2 no-record", s.put("papers/prd-adversarial-p1.md", convTestPass("artifact: prd.md", "invoked_at: "+convKDay4)))
+	if !strings.Contains(out, "lies in no sprint's directory") {
+		t.Errorf("a pass in no sprint: %s", out)
+	}
+}
+
+// The directory is the one the disk holds, by whatever name the artifact asks for it.
+func TestConvKOpenedForTheDirectoryOtherName(t *testing.T) {
+	basetest.Beside(t)
+	s := convKTestScene(t, "0.700.0", convKDay1, "9999.0.0", convKDay3)
+	dir := s.w.Root + "/" + convKTestSprint
+	s.put(convKTestSprint+"/stories/story-1.md", "x\n")
+	convOtherCase(t, dir+"/stories", dir+"/STORIES")
+	if _, err := shard.PartDir(s.w, dir+"/stories", "1", "", false); err != nil {
+		t.Fatal(err)
+	}
+	for asked, want := range map[string]string{"stories": "K2 no-record", "STORIES": "K2 no-record"} {
+		s.want(asked, want, s.pass("stories-adversarial-p1.md", convKDay4, "artifact: "+dir+"/"+asked+"/story-1.md"))
+	}
+}
+
+// An artifact line that names two files is no one document. The field ends a name at a space, so it can carry none
+// with a space in it: what follows the first name counts only when it is another file.
+func TestConvKTwoArtifacts(t *testing.T) {
+	basetest.Beside(t)
+	s := convKTestScene(t, "0.700.0", convKDay1, "9999.0.0", convKDay3)
+	s.put("papers/prd.md", "x\n")
+	s.put("papers/spec.md", "x\n")
+	s.put("papers/é.md", "x\n")
+	s.put("VERSION", "x\n")
+	for line, want := range map[string]string{
+		"papers/prd.md papers/é.md": "K2 ambiguous", "papers/prd.md é": "k2!", "papers/prd.md VERSION 3": "k2!",
+		"papers/prd.md \u00a0papers/spec.md": "k2!", "papers/prd.md\u00a0papers/spec.md": "K2 unreadable",
+		"papers/prd.md \vpapers/spec.md\r": "K2 ambiguous", "papers/prd.md\npapers/spec.md": "k2!",
+		"\fpapers/prd.md papers/é.md\nartifact: papers/spec.md": "K2 ambiguous", "papers/prd.md spec\x00.md": "k2!",
+		"papers/prd.md papers/spec.md": "K2 ambiguous", "papers/prd.md and\tpapers/spec.md": "K2 ambiguous",
+		"\fpapers/prd.md": "k2!", // a form feed before the name is cut as a space is: the line names its artifact
+		"papers/prd.md":   "k2!", "papers/prd.md # papers/spec.md": "k2!", "papers/prd.md papers/./prd.md": "k2!", "papers/prd.md papers/gone.md papers": "k2!",
+	} {
+		out := s.said(line, want, s.pass("prd-adversarial-p1.md", convKDay4, "artifact: "+line))
+		if want == "K2 ambiguous" && !strings.Contains(out, "names more than one file") {
+			t.Errorf("%s: %s", line, out)
+		}
+	}
+}
+
+// A document reviewed again, each pass opened by `part dir`, is quiet whatever its first pass found; without the last
+// pass's record it is a finding.
+func TestConvKDocumentReviewedAgain(t *testing.T) {
+	basetest.Beside(t)
+	s := convKTestScene(t, "0.700.0", convKDay1, "1.0.0", convKDay2)
+	doc := s.put(convKTestSprint+"/prd.md", "x\n")
+	lines := []string{"artifact: " + doc, "artifact_sha: " + convSha([]byte("x\n"))}
+	var dirs []string
+	open := func(n string) {
+		dir, err := shard.PartDir(s.w, doc, n, "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dirs = append(dirs, dir)
+	}
+	open("1")
+	p1 := s.put(convKTestSprint+"/prd-adversarial-p1.md", convTestPass(append(lines, "invoked_at: "+convKDay3, "verdict: "+convVerdictNotMet, "findings_critical: 1", "findings_major: 0")...))
+	open("2")
+	p2 := s.pass("prd-adversarial-p2.md", convKDay4, lines...)
+	s.want("both records there", "", p1, p2)
+	if err := os.Remove(dirs[1] + "/" + record.PartMapName); err != nil {
+		t.Fatal(err)
+	}
+	s.want("the last one's record gone", "k2!", p1, p2)
 }
 
 // The three arms date by the first install a shallow clone shows.

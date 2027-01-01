@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
 	"ai-dlc/internal/record"
 )
@@ -16,7 +17,6 @@ type partDirAsk struct {
 	artifact string // as given
 	path     string // the artifact, absolute, with no slash at the end
 	at       string // path with no link above its last name; looked up on the disk, not read here
-	slashed  bool   // it was given with a slash at the end: a directory
 	name     string // the series: the artifact's name without .md, two of them shortened
 	subject  bool   // the artifact is the requirements subject's manifest
 	sprint   string
@@ -41,36 +41,17 @@ func partDirRead(artifact, pass, sprint, cwd string) (a partDirAsk, bad *PartDoc
 	}
 	p := artifact
 	for len(p) > 1 && strings.HasSuffix(p, "/") {
-		p, a.slashed = p[:len(p)-1], true
+		p = p[:len(p)-1]
 	}
-	name := strings.TrimSuffix(p[strings.LastIndex(p, "/")+1:], ".md")
-	switch name {
-	case "requirements-subject":
-		name, a.subject = "requirements", true
-	case "carry-over-evaluation":
-		name = "coe"
+	if a.name, a.subject, bad = PartDirName(artifact); bad != nil {
+		return a, bad
 	}
-	switch {
-	case name == "" || name == "." || name == "..":
-		return a, partDocUsage("cannot derive an artifact name from '%s'", artifact)
-	case strings.HasSuffix(name, "-adversarial"):
-		return a, partDocCannot("'%s' derives the name '%s', which names the adversarial series and not an artifact; pass the artifact path", artifact, name)
-	case strings.Contains(name, "-repair") || strings.Contains(name, "-elicitation") || strings.Contains(name, "-party"):
-		return a, partDocCannot("'%s' derives the name '%s', which is a repair, elicitation or party round and not a review artifact; this mode creates review pass dirs only", artifact, name)
-	}
-	a.name = name
 	if !strings.HasPrefix(p, "/") {
 		p = strings.TrimSuffix(cwd, "/") + "/" + p
 	}
 	a.path = p
-	own := ""
-	if at := partDirSprintAt.FindStringIndex(p); at != nil && strings.Contains(p[at[1]:], "/") {
-		a.state = p[:at[0]]
-		_, rest, _ := strings.Cut(p, "/planning-artifacts/s")
-		if own, _, _ = strings.Cut(rest, "/"); !record.PartDigits(own) {
-			own = ""
-		}
-	}
+	state, own := partDirOwnSprint(p)
+	a.state = state
 	switch {
 	case own != "" && sprint != "" && sprint != own:
 		return a, partDocCannot("--sprint %s disagrees with the sprint s%s in '%s'", sprint, own, artifact)
@@ -82,6 +63,71 @@ func partDirRead(artifact, pass, sprint, cwd string) (a partDirAsk, bad *PartDoc
 		a.sprint = sprint
 	}
 	return a, nil
+}
+
+// PartDirName is the series PartDirVerb opens a pass of for an artifact's path, and whether the artifact is the
+// requirements subject's manifest. bad is the verb's refusal of a path whose name is no review artifact's.
+func PartDirName(artifact string) (name string, subject bool, bad *PartDocRefusal) {
+	p := strings.TrimRight(artifact, "/")
+	name = strings.TrimSuffix(p[strings.LastIndex(p, "/")+1:], ".md")
+	switch name {
+	case "requirements-subject":
+		name, subject = "requirements", true
+	case "carry-over-evaluation":
+		name = "coe"
+	}
+	switch {
+	case name == "" || name == "." || name == "..":
+		return "", false, partDocUsage("cannot derive an artifact name from '%s'", artifact)
+	case strings.HasSuffix(name, "-adversarial"):
+		return "", false, partDocCannot("'%s' derives the name '%s', which names the adversarial series and not an artifact; pass the artifact path", artifact, name)
+	case strings.Contains(name, "-repair") || strings.Contains(name, "-elicitation") || strings.Contains(name, "-party"):
+		return "", false, partDocCannot("'%s' derives the name '%s', which is a repair, elicitation or party round and not a review artifact; this mode creates review pass dirs only", artifact, name)
+	}
+	return name, subject, nil
+}
+
+// PartDirCall is the command that opens a pass over an artifact. artifact is absolute and dir the directory of the
+// series' pass files: its sprint is given when the artifact's own path names none.
+func PartDirCall(artifact, dir string, pass int) string {
+	words := []string{base.ShellWord(artifact), strconv.Itoa(pass)}
+	if _, own := partDirOwnSprint(artifact); own == "" {
+		_, sprint := partDirOwnSprint(dir + "/.")
+		if sprint == "" {
+			sprint = "<N>"
+		}
+		words = append(words, "--sprint", sprint)
+	}
+	return base.Command(PartDirVerb, words...)
+}
+
+// PartDirAt is the directory PartDirVerb opens for a pass over an artifact, as PartDirCall asks for it: in the sprint the
+// artifact's path names, else in the one of dir. Both paths are absolute with no link in them. "" when neither names
+// a sprint, or the verb refuses the artifact's name.
+func PartDirAt(artifact, dir string, pass int) string {
+	name, _, bad := PartDirName(artifact)
+	state, sprint := partDirOwnSprint(artifact)
+	if sprint == "" {
+		state, sprint = partDirOwnSprint(dir + "/.")
+	}
+	if bad != nil || sprint == "" {
+		return ""
+	}
+	return partDirSeries{state: state, sprint: sprint, name: name}.dir(pass)
+}
+
+// partDirOwnSprint is the state directory and the sprint an artifact's absolute path itself names, each "" when it
+// names none. A path that names its sprint takes no other, and one that names none needs --sprint.
+func partDirOwnSprint(p string) (state, sprint string) {
+	at := partDirSprintAt.FindStringIndex(p)
+	if at == nil || !strings.Contains(p[at[1]:], "/") {
+		return "", ""
+	}
+	_, rest, _ := strings.Cut(p, "/planning-artifacts/s")
+	if sprint, _, _ = strings.Cut(rest, "/"); !record.PartDigits(sprint) {
+		sprint = ""
+	}
+	return p[:at[0]], sprint
 }
 
 // owned refuses an artifact whose state directory is not the repository's own. parent holds that directory

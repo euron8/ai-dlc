@@ -65995,3 +65995,29 @@ Provenance: batch 286, Go unit T2, built on the design the operator signed 2026-
 
 verify: sh cd core/scripts/go || exit 9; out="$(go test -trimpath -count=1 -v -run "^(TestMergeGate3Empty|TestSuiteSeamRecord|TestShippedQARoleHoldsTheRunSentinel)" ./internal/round ./internal/state ./internal/jointest)" || exit 1; for t in MergeGate3EmptyRecord MergeGate3EmptyLeftover SuiteSeamRecordTyped SuiteSeamRecordStart SuiteSeamRecordCannot SuiteSeamRecordAsksAgain ShippedQARoleHoldsTheRunSentinel; do case "$out" in *"--- PASS: Test$t "*) ;; *) exit 1 ;; esac; done
 
+## BL-1623 — a review pass opened without a map record is never a finding
+
+**LANDED (v0.1593.0).** Batch 286, cluster MAPOWED. Items 1 to 5 are built.
+
+Arms K2 and K3 of `round converge` (gate Check 24) set the last pass of a review series against the map record that `part dir` writes when it opens the pass. A missing record was to be a finding from the release that `convKCutoverRelease` names, and the constant named 9999.0.0, which no project installs. So every such pass read NOT JUDGED and the gate went on.
+
+1. BUILT. The constant names this release. A last pass invoked after it was installed, with no map record, is a finding. Its fix is the command that opens the next pass, filled in: the resolved directory and the name as the pass gives it, the first pass number that is free, and `--sprint` where the path names none.
+2. BUILT. A missing record that `part dir` could not have left, or that the pass did not owe, stays NOT JUDGED with its reason: a name the command refuses, a pass it would open in another directory than the one the arm reads, one file of a directory the pass was opened for, an `artifact:` line that names two files, a pass whose `invoked_at` cannot be read. A later word of the line counts as a file when it holds a slash or ends in `.md` and leads to another file. A non-ASCII space does not part two names: such a line names one file that is not there, and answers `unreadable`.
+3. BUILT. A carry-over evaluation's later pass stands on the first pass of its series that has a map record and was reviewed as the record answers, pass 1 before the others.
+4. BUILT. `part dir` on a file's path with a slash at the end writes the map record, as it does without it.
+5. BUILT. `_gate-procedures.md` commits the pass directory with its `.map`, for each round and for the pass that closes a series.
+
+Limits:
+- A pass invoked before this release was installed is not judged, whatever its directory holds (`TestConvKCutoverInstalled`, and the rows "no record, opened before" of `TestConvKDocument` and "the last pass before it" of `TestConvKMixedSeries`). A pass opened after the install whose directory was not committed is a finding in a fresh clone; the printed command is the way out.
+- One wide story opened through `stories/` and read by one adversary is not judged: an opening for a directory leaves no record of the file.
+- `part dir <path>/plan`, without `.md`, records that nothing could be read there, and the pass stays NOT JUDGED.
+- The command prints the resolved directory because `part dir` takes the sprint from the path as text. Only a path that goes through another sprint and back, such as `s6/../s7/prd.md`, is told apart by it.
+- The gate-time Check 24 review, whose pass runs after step 6 of `stories-test-strategy.md`, was read and not driven. The closing sentence on committing the pass covers it by its text.
+
+Done when a last pass invoked after this release with no map record fails Check 24, and the command the finding prints opens the pass that clears it.
+
+Step: pipeline
+
+Provenance: batch 286, found by reading the code of `round converge`; it comes from the code, not from a consumer's candidate. Id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go || exit 9; out="$(go test -trimpath -count=1 -v -run "^(TestConvKCutoverInstalled|TestConvKFixOpensTheNextPass|TestConvKCarryOverCleared|TestConvKOpenedForTheDirectory|TestPartDirSlash)$" ./internal/round ./internal/shard)" || exit 1; for t in ConvKCutoverInstalled ConvKFixOpensTheNextPass ConvKCarryOverCleared ConvKOpenedForTheDirectory PartDirSlash; do case "$out" in *"--- PASS: Test$t "*) ;; *) exit 1 ;; esac; done
