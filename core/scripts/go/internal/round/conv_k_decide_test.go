@@ -36,7 +36,7 @@ func TestConvKAtLeast(t *testing.T) {
 		{"0.1000.0", "0.663.0", true}, {"1.0.0", "0.663.0", true}, {"0.0663.0", "0.663.0", true},
 		{"0.663", "0.663.0", true}, {"0.663", "0.663.1", false}, {"0.663.0-rc1", "0.663.0", true},
 		{"é.663.0", "0.663.0", true}, {"0.é663.0", "0.663.0", false}, {"main", "0.663.0", false},
-		{"0.1436.0", convKCutoverRelease, false}, {"9998.99999.99999", convKCutoverRelease, false}, {"9999.0.0", convKCutoverRelease, true},
+		{"0.1436.0", "1.0.0", false}, {"9998.99999.99999", "1.0.0", true}, {"9999.0.0", "1.0.0", true},
 	} {
 		if got := convKAtLeast(c.v, c.rel); got != c.want {
 			t.Errorf("%s against %s: %v", c.v, c.rel, got)
@@ -249,5 +249,46 @@ func TestConvKSmallReaders(t *testing.T) {
 	got := convKListed([]byte("file: SPEC a/b c.md \n  file:\tprd  d.md\nfile: lone\nFile: x y\nxfile: x y\nfile:\u00a0x y\n"))
 	if want := []string{"a/b c.md", "d.md"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("listed %q", got)
+	}
+}
+
+func TestConvKForDirectory(t *testing.T) {
+	for _, c := range []struct {
+		above, pass, series string
+		want                bool
+	}{
+		{"/r/s7/stories", "/r/s7/stories-adversarial-p1.md", "stories", true},
+		{"/r/s7/stories/epic", "stories-adversarial-p12.md", "stories", true},
+		{"/r/s7/stories-2", "stories-adversarial-p1.md", "stories", false},
+		{"/r/s7/Stories", "stories-adversarial-p1.md", "stories", false},
+		{"/r/s7/stories", "stories-repair-p1.md", "stories-repair-p1.md", false},
+		{"/r/s7", "-adversarial-p1.md", "", false},
+	} {
+		if series, ok := convKForDirectory(c.above, c.pass); series != c.series || ok != c.want {
+			t.Errorf("%s by %s: %q %v", c.above, c.pass, series, ok)
+		}
+	}
+}
+
+// The words of an artifact line: a line whose first name is empty is passed over whole, and every byte that ends a word
+// is one that is cut before the next, so the words end. A line is read up to a NUL.
+func TestConvKArtifactWords(t *testing.T) {
+	for line, want := range map[string]string{
+		"a.md b.md": "a.md|b.md", " \ta.md\v\fb.md\r": "a.md|b.md", "a.md # b.md": "a.md|#|b.md", "\n": "c.md", "\fa.md b.md": "a.md|b.md", "a.md \fb.md": "a.md|b.md",
+		"a.md\u00a0b.md": "a.md\u00a0b.md", "a.md \xff b.md\x00c": "a.md|\xff|b.md", "é.md É.md": "é.md|É.md", "a.md\nb.md": "a.md",
+	} {
+		if got := strings.Join(convKArtifactWords([]byte(convTestPass("artifact: "+line, "artifact: c.md"))), "|"); got != want {
+			t.Errorf("%q: %q, want %q", line, got, want)
+		}
+	}
+	for b := range 256 {
+		if s := string([]byte{byte(b)}); (convKToken(s) == "") != (base.TrimLeftSpaceC(s) == "") {
+			t.Errorf("byte %#x ends a word and is not cut, or is cut and ends none", b)
+		}
+	}
+	for words, want := range map[string]string{"a.md b.md": "b.md", "a.md x/y": "x/y", "a.md VERSION 3": "", "a.md b.md # c.md": "b.md", "# a.md": "", "a.md": "", "a.md É.md b.MD": "É.md"} {
+		if got := strings.Join(convKOtherArtifacts(strings.Split(words, " ")), "|"); got != want {
+			t.Errorf("%q: %q, want %q", words, got, want)
+		}
 	}
 }

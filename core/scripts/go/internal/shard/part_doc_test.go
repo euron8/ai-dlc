@@ -498,8 +498,10 @@ func TestPartDirDocumentMap(t *testing.T) {
 			t.Errorf("%s: %d %s", p, r.Exit, dir)
 		}
 	}
-	if r, dir := open(plan+"/none/", "1"); r.Exit != 0 || partDocExists(w, dir+"/.map") {
-		t.Errorf("a slash at the end: %d", r.Exit)
+	// A slash over nothing names no directory: the record says that nothing was there.
+	r, dir = open(plan+"/none/", "1")
+	if m := partDirMapOf(t, w, dir); r.Exit != 0 || m.Answer != "unread" || !strings.Contains(m.Reason, "no document at") {
+		t.Errorf("a slash at the end: %d %+v", r.Exit, m)
 	}
 	partDocUnreadable(t, prd)
 	r, dir = open(prd, "7")

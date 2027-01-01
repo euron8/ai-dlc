@@ -37,7 +37,7 @@ func TestConvOtherCase(t *testing.T) {
 		p := s.pass("prd-adversarial-p1.md", convKDay4, "artifact: "+artifact, "artifact_sha: SPEC="+old+" prd="+old)
 		for _, pass := range []string{p, up(p)} {
 			r := convTestOpen(t, s.w, convModeFull, pass)
-			if res := r.convArmK3(); res != nil || convSceneArms(r.findings) != "k3" || !strings.Contains(r.failText, "pass-directory call") {
+			if res := r.convArmK3(); res != nil || convSceneArms(r.findings) != "k3" || !strings.Contains(r.failText, "no map record at ") {
 				t.Errorf("K3, %s, %s: %+v %+v", name, pass, res, r.findings)
 			}
 			r = convTestOpen(t, s.w, convModeFull, pass)
@@ -74,7 +74,7 @@ func TestConvOtherCase(t *testing.T) {
 	}
 	p := s.pass("prd-adversarial-p1.md", convKDay4, "artifact: "+manifest, "artifact_sha: SPEC="+old+" prd="+old)
 	r = convTestOpen(t, s.w, convModeFull, p)
-	if res := r.convArmK3(); res != nil || convSceneArms(r.findings) != "k3" || !strings.Contains(r.failText, "pass-directory call") {
+	if res := r.convArmK3(); res != nil || convSceneArms(r.findings) != "k3" || !strings.Contains(r.failText, "no map record at ") {
 		t.Errorf("K3, the subject stored in the other case: %+v %+v", res, r.findings)
 	}
 

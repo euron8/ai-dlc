@@ -19,6 +19,18 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1593.0] - 2026-12-31
+
+### A review pass opened without its map record now fails Check 24, and the finding prints the command that clears it (BL-1623)
+
+- **Check 24 can now fail where it went on.** Arms K2 and K3 of `round converge` give a finding and exit 1 for a review series whose last pass was invoked after this release was installed and has no map record. Before, they printed NOT JUDGED and exited 0. To clear it, run the `part dir` command the finding prints, review the artifact again, and write it as the pass number the finding names. A pass invoked before the install is not judged, as before.
+- The gate steps now commit the directory `part dir` printed, with its `.map`, in each round's commit, and commit the pass that closes a series before the gate that reads it. A pass opened after this release was installed whose directory was not committed gives the finding in a fresh clone, for instance when the lead still works from the step text it read before the pull; the printed command is the way out.
+- These stay NOT JUDGED, each with its reason: an artifact whose name `part dir` refuses; a pass that `part dir` would open in another directory than the one the check reads; one file reviewed in a pass that was opened for its directory; an `artifact:` line that names more than one file; a pass whose `invoked_at` cannot be read, which is now said to be undated.
+- A malformed map record that `part dir` could not replace, because it refuses the artifact's name or opens the pass elsewhere, is now NOT JUDGED. Before, it was a finding that no command could clear.
+- A carry-over evaluation's later pass now stands on the first pass of its series that has a map record and was reviewed as the record answers, pass 1 before the others. Before, only pass 1 counted, and the fix for a missing record ordered a sectioned review that a document of one part cannot have.
+- `part dir` on a file's path with a slash at the end now writes the map record, as it does without the slash. So does a path to nothing, whose record says that nothing could be read. A directory still gets none.
+- An `artifact:` line whose name follows a form feed, a vertical tab or a carriage return now names that file; before, the line was passed over, so the pass was refused for not saying what it reviewed, or a later `artifact:` line was read in its place.
+
 ## [0.1592.0] - 2026-12-31
 
 ### A serial reviewer and a serial QA are told when to mark their file, and the lead how to brief and join them (BL-1624)

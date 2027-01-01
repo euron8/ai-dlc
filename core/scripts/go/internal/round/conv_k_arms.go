@@ -15,9 +15,6 @@ import (
 
 func (r *convRun) convKLast() convPass { return r.passes[len(r.passes)-1] }
 
-// convKReopen clears a pass whose directory holds no sound map record.
-const convKReopen = "open the next pass with `" + base.ProgramPath + " " + shard.PartDirVerb + " <artifact> <M>`, which writes the record, review the artifact again and write it as the next pass number."
-
 // convArmTwice: the last pass gives no key two values, neither in one provenance block nor in two that differ. An
 // earlier pass that does is named and refuses nothing: to correct it can move a count that the pass after it was
 // judged by.
@@ -145,7 +142,7 @@ func (r *convRun) convArmK2() *base.Result {
 	case doc == "":
 		return nil
 	}
-	rec, ok, fault := r.convKMap("K2", p.File, name, p.File, p.At, ConvBlockField(p.Data, "artifact_sha"), doc, record.PartMapDocument, convKReopen)
+	rec, ok, fault := r.convKMap("K2", p.File, name, p.File, p.Data, doc, record.PartMapDocument, convKReview)
 	if !ok || rec.Answer != record.PartMapMapped {
 		return fault
 	}
@@ -157,37 +154,52 @@ func (r *convRun) convArmK2() *base.Result {
 }
 
 // convKFirstOfCarryOver judges a carry-over evaluation's pass 2 or later without shard ids. One adversary writes
-// it, and that stands when pass 1 was sectioned or its document had one part. A later pass has no directory of
-// its own, so pass 1's map record, sha and time are the ones read.
+// it, and that stands when pass 1 was sectioned, or when a pass of the series, pass 1 before the others, has a map
+// record and was reviewed as it answers. When none does, pass 1 gives the answer.
 func (r *convRun) convKFirstOfCarryOver(p convPass, name string) *base.Result {
 	const opened = "coe-adversarial-p1" + ".md"
 	first := convDir(p.File) + "/" + opened
 	who := name + ", written by one adversary, stands on its series' pass 1 (" + opened + ")"
 	_, err := r.w.FS.Lstat(first)
-	if mergePathGone(err) {
-		r.unjudge("K2", convWhyNoRecord, who+", which is not on disk.")
-		return nil
-	}
+	gone := mergePathGone(err)
 	var opening convRecordFile
 	if err == nil {
 		opening, err = r.convFile(first)
 	}
-	if err != nil {
+	if err != nil && !gone {
 		return r.convHFault("arm K2: %s, which cannot be read: %v", who, err)
+	}
+	stands := "NOTE (K2): " + name + " is a carry-over evaluation's pass 2 or later, which one adversary writes; it owes no shard_tool_use_ids."
+	var passes []convPass
+	if opening.There {
+		if convKHasIDs(ConvBlockField(opening.Data, "shard_tool_use_ids")) {
+			r.say("%s", stands)
+			return nil
+		}
+		passes = append(passes, convPass{File: first, Data: opening.Data})
+	}
+	for _, later := range r.passes {
+		if convKCarryOverLater(convBase(later.File)) {
+			passes = append(passes, later)
+		}
+	}
+	for _, on := range passes {
+		if is, fault := r.convKAsRecorded(on.File, on.Data); fault != nil {
+			return fault
+		} else if is {
+			r.say("%s %s was reviewed as its map record answers.", stands, convBase(on.File))
+			return nil
+		}
+	}
+	if gone {
+		r.unjudge("K2", convWhyNoRecord, who+", which is not on disk.")
+		return nil
 	}
 	if !opening.There {
 		r.unjudge("K2", convWhyUnreadable, who+", which is no plain file.")
 		return nil
 	}
-	data := opening.Data
-	stands := func() {
-		r.say("NOTE (K2): %s is a carry-over evaluation's pass 2 or later, which one adversary writes; it owes no shard_tool_use_ids.", name)
-	}
-	if convKHasIDs(ConvBlockField(data, "shard_tool_use_ids")) {
-		stands()
-		return nil
-	}
-	token := convKFirstArtifact(data)
+	token := convKFirstArtifact(opening.Data)
 	doc, err := convKFind(r.w, first, token, false)
 	if err != nil {
 		return r.convHFault("arm K2: the artifact of %s cannot be looked at: %v", opened, err)
@@ -196,16 +208,13 @@ func (r *convRun) convKFirstOfCarryOver(p convPass, name string) *base.Result {
 		r.unjudge("K2", convWhyUnreadable, who+", whose artifact '"+token+"' resolves to no file.")
 		return nil
 	}
-	sectioned := "review the document sectioned, join the shards with `" + base.Command(MergeAdversarialVerb, "--document", base.ShellWord(doc), "<shard-dir>") + "` and write the next pass number."
-	rec, ok, fault := r.convKMap("K2", p.File, who, first, ConvBlockField(data, "invoked_at"), ConvBlockField(data, "artifact_sha"), doc, record.PartMapDocument, sectioned)
+	join := "`" + base.Command(MergeAdversarialVerb, "--document", base.ShellWord(doc), "<shard-dir>") + "`"
+	review := "review the document as that record answers, a serial one by one adversary and a mapped one in sections whose shards " + join + " joins,"
+	rec, ok, fault := r.convKMap("K2", p.File, who, first, opening.Data, doc, record.PartMapDocument, review)
 	if !ok {
 		return fault
 	}
-	if rec.Answer != record.PartMapMapped {
-		stands()
-		return nil
-	}
-	r.fail("K2", p.File, who+", which carries no shard_tool_use_ids although its document had "+convItoa(len(rec.Rows))+" parts when it was opened. Fix: "+sectioned)
+	r.fail("K2", p.File, who+", which carries no shard_tool_use_ids although its document had "+convItoa(len(rec.Rows))+" parts when it was opened. Fix: review the document sectioned, join the shards with "+join+" and write the next pass number.")
 	return nil
 }
 
@@ -261,7 +270,7 @@ func (r *convRun) convArmK3() *base.Result {
 	if !is {
 		return r.convKOffSubject(p, name, token, file, manifest, release)
 	}
-	rec, ok, fault := r.convKMap("K3", p.File, name, p.File, p.At, ConvBlockField(p.Data, "artifact_sha"), manifest, record.PartMapSubject, convKReopen)
+	rec, ok, fault := r.convKMap("K3", p.File, name, p.File, p.Data, manifest, record.PartMapSubject, convKReview)
 	if !ok {
 		return fault
 	}

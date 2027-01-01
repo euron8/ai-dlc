@@ -1,6 +1,7 @@
 package round
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -229,18 +230,69 @@ func convKCarryOverLater(name string) bool {
 	return m != nil && convNumAtLeast(m[1], 2)
 }
 
-// convKFirstArtifact is the first artifact a pass's block names, passing over lines that name none.
-func convKFirstArtifact(data []byte) string {
+// convKArtifactWords is the words of the first line that names what a pass reviewed, passing over lines that name
+// none. The first is the artifact: a name ends at a space, so what follows is another name or a remark.
+func convKArtifactWords(data []byte) []string {
 	scan := prov.BlockScan()
 	for _, l := range mergeAdvLines(data) {
 		place := scan.Next(l)
-		if v, ok := strings.CutPrefix(l, "artifact:"); ok && place == prov.Inside {
-			if v = convKToken(strings.TrimLeft(v, " \t")); v != "" {
-				return v
-			}
+		v, ok := strings.CutPrefix(l, "artifact:")
+		if !ok || place != prov.Inside {
+			continue
+		}
+		var words []string
+		v = base.TrimLeftSpaceC(v)
+		for word := convKToken(v); word != ""; word = convKToken(v) {
+			words = append(words, word)
+			v = base.TrimLeftSpaceC(v[len(word):])
+		}
+		if len(words) > 0 {
+			return words
 		}
 	}
+	return nil
+}
+
+// convKFirstArtifact is the first artifact a pass's block names.
+func convKFirstArtifact(data []byte) string {
+	if words := convKArtifactWords(data); len(words) > 0 {
+		return words[0]
+	}
 	return ""
+}
+
+// convKOtherArtifacts is the words behind the first that are written as a document's path, up to a comment. A word
+// without a slash that does not end in .md is a remark, also where a file has that name.
+func convKOtherArtifacts(words []string) []string {
+	var paths []string
+	for i, word := range words {
+		if word[0] == '#' {
+			break
+		}
+		if i > 0 && (strings.Contains(word, "/") || strings.HasSuffix(word, ".md")) {
+			paths = append(paths, word)
+		}
+	}
+	return paths
+}
+
+// convKForDirectory says whether a pass may have been opened for a directory that holds its artifact: above, the
+// artifact's own directory with no link and no dots in it, is or lies below one of the name of the pass file's series.
+func convKForDirectory(above, pass string) (series string, ok bool) {
+	series, _, ok = strings.Cut(convBase(pass), "-adversarial-p")
+	return series, ok && series != "" && slices.Contains(strings.Split(above, "/"), series)
+}
+
+// convKReviewedAs says whether a pass over a document was reviewed as its map record answers: a serial document by one
+// adversary, a mapped one in shards. ids is the pass's shard_tool_use_ids.
+func convKReviewedAs(answer, ids string) bool {
+	switch answer {
+	case record.PartMapSerial:
+		return !convKHasIDs(ids)
+	case record.PartMapMapped:
+		return convKHasIDs(ids)
+	}
+	return false
 }
 
 // convKListed is the paths a subject manifest's `file:` lines give, from the project root, wherever they stand.

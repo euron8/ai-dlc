@@ -3,7 +3,9 @@ package shard
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -547,5 +549,38 @@ func TestPartSubjInsideUnresolved(t *testing.T) {
 	os.Chmod(top+"/Shut", 0o111)
 	if partSubjInside(w, root+"/docs", root+"/docs") {
 		t.Error("the root cannot be resolved, and a directory was taken as inside it")
+	}
+}
+
+// A slash at the end of the path says nothing of what is there: a file and a path to nothing get the record they get
+// without it, and a directory gets none either way.
+func TestPartDirSlash(t *testing.T) {
+	w, _ := basetest.World(t)
+	plan := filepath.Dir(partDirInState(w.Root))
+	partDocWrite(t, plan+"/file.md", partDocThree)
+	partDocWrite(t, plan+"/stories/one.md", partDocThree)
+	for name, want := range map[string]string{"file.md": record.PartMapMapped, "gone.md": record.PartMapUnread, "stories": ""} {
+		var got [2]record.PartMapRecord
+		for i, slash := range []string{"", "/"} {
+			pass := strconv.Itoa(i + 1)
+			dir := plan + "/shards/" + strings.TrimSuffix(name, ".md") + "-p" + pass
+			r, out, errb := partDocVerb(w, PartDirVerb, plan+"/"+name+slash, pass)
+			if r.Exit != 0 || out != dir+"\n" || !partDocExists(w, dir) {
+				t.Fatalf("%s%s: %d %q %s", name, slash, r.Exit, out, errb)
+			}
+			if there := partDocExists(w, dir+"/"+record.PartMapName); there != (want != "") {
+				t.Errorf("%s%s: a record is there: %v", name, slash, there)
+			} else if there {
+				rec, err := record.PartMapRead(w, dir)
+				if err != nil || rec.Answer != want || rec.Files[0].Path != plan+"/"+name {
+					t.Errorf("%s%s: %+v %v", name, slash, rec, err)
+				}
+				rec.Pass = 0
+				got[i] = rec
+			}
+		}
+		if !reflect.DeepEqual(got[0], got[1]) {
+			t.Errorf("%s: %+v without the slash, %+v with it", name, got[0], got[1])
+		}
 	}
 }

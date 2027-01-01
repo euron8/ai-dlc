@@ -42,8 +42,32 @@ func TestPartDirRead(t *testing.T) {
 		if bad != nil || a.name != c.name || a.sprint != c.inSprint || a.state != c.state {
 			t.Errorf("%s: %+v %v", c.artifact, a, bad)
 		}
-		if a.slashed != strings.HasSuffix(c.artifact, "/") || a.subject != (c.name == "requirements") {
+		if strings.HasSuffix(a.path, "/") || a.subject != (c.name == "requirements") {
 			t.Errorf("%s: %+v", c.artifact, a)
+		}
+	}
+}
+
+// The command is quoted for a shell, and gives the sprint only for an artifact whose path names none.
+func TestPartDirCall(t *testing.T) {
+	for _, c := range []struct{ artifact, dir, want, at string }{
+		{"/r/a b/prd.md", "/r/st/planning-artifacts/s7", "'/r/a b/prd.md' 3 --sprint 7", "s7/shards/prd-p3"},
+		{"/r/st/planning-artifacts/s7/prd.md", "/r/st/planning-artifacts/s7", "/r/st/planning-artifacts/s7/prd.md 3", "s7/shards/prd-p3"},
+		{"/r/st/planning-artifacts/s6/prd.md", "/r/st/planning-artifacts/s7", "/r/st/planning-artifacts/s6/prd.md 3", "s6/shards/prd-p3"},
+		{"/r/st/planning-artifacts/prd.md", "/r/st/planning-artifacts/s7", "/r/st/planning-artifacts/prd.md 3 --sprint 7", "s7/shards/prd-p3"},
+		{"/r/carry-over-evaluation.md", "/r/st/planning-artifacts/s7", "/r/carry-over-evaluation.md 3 --sprint 7", "s7/shards/coe-p3"},
+		{"/r/requirements-subject.md", "/r/st/planning-artifacts/s7", "/r/requirements-subject.md 3 --sprint 7", "s7/shards/requirements-p3"},
+		{"/r/x-party.md", "/r/st/planning-artifacts/s7", "/r/x-party.md 3 --sprint 7", ""},
+		{"/r/prd.md", "/r/papers", "/r/prd.md 3 --sprint <N>", ""},
+	} {
+		if c.at != "" {
+			c.at = "/r/st/planning-artifacts/" + c.at
+		}
+		if got := PartDirAt(c.artifact, c.dir, 3); got != c.at {
+			t.Errorf("%s opens %q, want %q", c.artifact, got, c.at)
+		}
+		if got := PartDirCall(c.artifact, c.dir, 3); got != "scripts/ai-dlc/go/ai-dlc part dir "+c.want {
+			t.Errorf("%s: %s", c.artifact, got)
 		}
 	}
 }
