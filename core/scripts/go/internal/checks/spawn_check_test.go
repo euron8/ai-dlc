@@ -222,6 +222,20 @@ func TestSpawnRecorded(t *testing.T) {
 	named := entry("S7 a", "OVERRIDDEN", "T1 d2 dev")
 	try("a repeated name", named, 1, SpawnOutcomeFindings, append(rows, rows[1])...)
 	try("a name that is the role", named, 1, SpawnOutcomeFindings, rows[0], `{"name":"dev","role":"dev","tier_pinned":"opus"}`)
+	// A heading is printed as its row's last field. One that holds a line end is quoted, so that it ends no row and
+	// starts none; one that holds quotes and a backslash alone is printed as it stands.
+	for _, c := range []struct{ label, head, shown string }{
+		{"a heading with a line end in it", "S7 GATE: a\rb", `"S7 GATE: a\rb"`},
+		{"a heading with none", `S7 GATE: "a"\rb`, `S7 GATE: "a"\rb`},
+	} {
+		w, out := spawnWorld(t, rows...)
+		spawnPut(t, w, "esc.md", entry(c.head, "OVERRIDDEN", "T1, and d2."))
+		got := Spawn(w, append(append([]string{}, spawnTestArgs...), "--escalations", "esc.md"))
+		spawnWant(t, c.label, got, 1, SpawnOutcomeRecorded, "violations", "2")
+		if want := "\nVIOLATION\tT1\tcite\t" + c.shown + "\nVIOLATION\td2\tcite\t" + c.shown + "\n"; !strings.Contains(out.Stdout(), want) || strings.Contains(out.Stdout(), "\r") {
+			t.Errorf("%s: Stdout %q, want %q in it and no raw line end", c.label, out.Stdout(), want)
+		}
+	}
 }
 
 func TestSpawnPasses(t *testing.T) {

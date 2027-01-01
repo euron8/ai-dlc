@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"strconv"
@@ -78,7 +79,7 @@ func SeatsOwed(w base.World, args []string) base.Result {
 	var refusals, passed []string
 	files, reason := 0, ""
 	for _, s := range skips {
-		fmt.Fprintf(w.Stdout, "%s: NOTE not owed: %s\n", OwedVerb, s.text)
+		owedSay(w.Stdout, OwedVerb+": NOTE not owed: ", s.text)
 		reason = s.reason
 	}
 	for _, r := range rounds {
@@ -87,7 +88,7 @@ func SeatsOwed(w base.World, args []string) base.Result {
 		case res != nil:
 			return *res
 		case preAdoption != "":
-			fmt.Fprintf(w.Stdout, "%s: NOTE not judged: the party round '%s': %s\n", OwedVerb, r.Word, preAdoption)
+			owedSay(w.Stdout, OwedVerb+": NOTE not judged: the party round '", r.Word, "': ", preAdoption)
 			reason = OwedSkipPreAdoption
 		case len(bad) > 0:
 			refusals = append(refusals, bad...)
@@ -106,23 +107,34 @@ func SeatsOwed(w base.World, args []string) base.Result {
 	if files == 0 {
 		return owedSkip(w, reason, "no party round of the step "+step+" is judged in sprint "+sprint)
 	}
-	fmt.Fprintf(w.Stdout, "%s: PASS every owed seat file of sprint %s is there and finished: %s\n", OwedVerb, sprint, strings.Join(passed, ", "))
+	owedSay(w.Stdout, OwedVerb+": PASS every owed seat file of sprint ", sprint, " is there and finished: ", strings.Join(passed, ", "))
 	return base.Result{Values: map[string]string{"examined": strconv.Itoa(files)}}
 }
 
+// owedSay is the one write of this verb. head is text the program owns, printed as it is; a path never goes into it.
+// Each value is a name or a path from outside the program and is quoted when it would not print on one line. The line
+// end is the writer's, so no caller can forget it either.
+func owedSay(out io.Writer, head string, values ...string) {
+	line := head
+	for _, v := range values {
+		line += base.ShownLine(v)
+	}
+	fmt.Fprintf(out, "%s\n", line)
+}
+
 func owedCannot(w base.World, why string) base.Result {
-	fmt.Fprintf(w.Stderr, "%s: %s\n", OwedVerb, why)
+	owedSay(w.Stderr, OwedVerb+": ", why)
 	return base.Result{Exit: 2}
 }
 
 // owedRefuse names something to fix.
 func owedRefuse(w base.World, why string) base.Result {
-	fmt.Fprintf(w.Stderr, "%s: %s\n", OwedVerb, why)
+	owedSay(w.Stderr, OwedVerb+": ", why)
 	return base.Result{Exit: 1}
 }
 
 func owedSkip(w base.World, reason, why string) base.Result {
-	fmt.Fprintf(w.Stdout, "%s: SKIP %s -- %s\n", OwedVerb, reason, why)
+	owedSay(w.Stdout, OwedVerb+": SKIP ", reason, " -- ", why)
 	return base.Result{Status: "SKIP", Reason: reason}
 }
 
@@ -233,7 +245,7 @@ func (o *owedRun) judge(step OwedStep) (files int, refusals []string, preAdoptio
 				return cannot(fault)
 			}
 			in.Unread = true
-			fmt.Fprintf(o.w.Stdout, "%s: NOTE the party round '%s': the story files could not be read and were not compared: %s\n", OwedVerb, step.Word, fault)
+			owedSay(o.w.Stdout, OwedVerb+": NOTE the party round '", step.Word, "': the story files could not be read and were not compared: ", fault)
 		}
 	}
 	files, refusals, note := owedSeatsJudge(in)
@@ -249,7 +261,7 @@ func (o *owedRun) judge(step OwedStep) (files int, refusals []string, preAdoptio
 		}
 	}
 	if note != "" {
-		fmt.Fprintf(o.w.Stdout, "%s: NOTE the party round '%s': %s\n", OwedVerb, step.Word, note)
+		owedSay(o.w.Stdout, OwedVerb+": NOTE the party round '", step.Word, "': ", note)
 	}
 	if len(in.Whole) > 0 && len(in.Parts) == 0 {
 		bad, res := o.roundRecord(step)
@@ -274,7 +286,7 @@ func (o *owedRun) coverage(in owedRound) (refusals []string, note string, record
 		return cannot(joinSeatUnread("cover record "+path, err))
 	}
 	if !there {
-		fmt.Fprintf(o.w.Stdout, "%s: NOTE the party round '%s': no cover record stands, so its coverage was not judged\n", OwedVerb, in.Step.Word)
+		owedSay(o.w.Stdout, OwedVerb+": NOTE the party round '", in.Step.Word, "': no cover record stands, so its coverage was not judged")
 		return nil, "", false, nil
 	}
 	names, why := coverParse(data)

@@ -70,7 +70,7 @@ func briefPartyRecord(w base.World, in briefPartyIn, subjectDir string) *briefNo
 		err = plan.put(w)
 	}
 	if err != nil {
-		return briefCannot("the cover record of the round was not written: %v. Repair what that names, then run this again; no brief was written", err)
+		return briefCannot("the cover record of the round was not written: %v. Repair what that names, then run this again; no brief was written", base.ShownName(err.Error()))
 	}
 	return nil
 }

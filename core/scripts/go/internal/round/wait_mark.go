@@ -112,7 +112,7 @@ func waitMarkRun(w base.World, args []string) base.Result {
 		return j.refused(waitMarkNo(2, waitMarkCauseStopped, "the program was told to stop before '%s' was written; mark it again.", base.ShownName(words.File)))
 	}
 	if err := w.FS.WriteFile(words.File, out, 0o644); err != nil {
-		return j.refused(waitMarkNo(2, waitMarkCauseFile, "cannot replace %s: %v.", base.ShownName(words.File), err))
+		return j.refused(waitMarkNo(2, waitMarkCauseFile, "cannot replace %s: %s.", base.ShownName(words.File), waitDeliverOneLine(err.Error())))
 	}
 	coverErr := cover.put(w)
 	if coverErr != nil {
@@ -191,10 +191,15 @@ func (j *waitMarkJob) check() *waitMarkRefusal {
 	}
 	phys, asked, err := base.PhysicalPathAsked(w.FS, w.Cwd, m.File)
 	if err != nil {
-		return waitMarkNo(2, waitMarkCauseFile, "'%s' cannot be placed: %v.", base.ShownName(m.File), err)
+		return waitMarkNo(2, waitMarkCauseFile, "'%s' cannot be placed: %s.", base.ShownName(m.File), waitDeliverOneLine(err.Error()))
 	}
-	if waitIndex(m.File+j.path+phys, "\n") >= 0 {
-		return waitMarkNo(2, waitMarkCauseUsage, "the path %q holds a line end; name the file and its directories without one.", base.ShownName(m.File))
+	// The marker this writes into the file is read back by every wait and by the gate, so a path that ends a line
+	// is refused and not quoted: a quote would print on one line and still leave the marker unreadable. Every
+	// character that ends a line is refused, not only a line feed, and a tab alone ends no line and passes.
+	for _, spelled := range []string{m.File, j.path, phys} {
+		if waitMarkEndsLine(spelled) {
+			return waitMarkNo(2, waitMarkCauseUsage, "the path '%s' holds a line end or another control character, or is not UTF-8; name the file and its directories without one.", base.ShownName(spelled))
+		}
 	}
 	if asked != phys && (waitMarkJudged(j.path) || waitMarkJudged(asked) || waitMarkJudged(phys)) {
 		same, err := j.rowAsAsked(asked, phys)
@@ -642,7 +647,7 @@ func (j *waitMarkJob) checkShard() *waitMarkRefusal {
 	r := MergeAdvCheckShard(j.quiet(&out), m.File, provisional, m.Findings)
 	switch {
 	case r.Exit == 0 && r.Status == "SKIP":
-		fmt.Fprintf(j.w.Stderr, "NOTE: %s: the merge's own check did not check '%s' (%s); the merge checks it.\n", j.verb, base.ShownName(m.File), r.Values["skip"])
+		fmt.Fprintf(j.w.Stderr, "NOTE: %s: the merge's own check did not check '%s' (%s); the merge checks it.\n", j.verb, base.ShownName(m.File), waitDeliverOneLine(r.Values["skip"]))
 	case r.Exit == 0:
 		for _, l := range waitMarkLines(out.Bytes()) {
 			if waitHasPrefix(l, "WARN:") || waitHasPrefix(l, "NOTE:") {
@@ -737,7 +742,7 @@ func (j *waitMarkJob) checkout(phys string) *waitMarkRefusal {
 		}
 	}
 	if err != nil {
-		return waitMarkNo(2, waitMarkCauseEnv, "the main checkout's state directory %s cannot be looked at: %v. Repair that, then mark again.", base.ShownName(state), err)
+		return waitMarkNo(2, waitMarkCauseEnv, "the main checkout's state directory %s cannot be looked at: %s. Repair that, then mark again.", base.ShownName(state), waitDeliverOneLine(err.Error()))
 	}
 	j.main = waitDirName(state)
 	return nil
@@ -803,7 +808,7 @@ func (j *waitMarkJob) rehearse(out []byte) *waitMarkRefusal {
 	w, name := j.w, base.ShownName(j.words.File)
 	at, err := base.PhysicalPath(w.FS, w.Cwd, j.words.File)
 	if err != nil {
-		return waitMarkNo(2, waitMarkCauseFile, "'%s' cannot be placed: %v.", name, err)
+		return waitMarkNo(2, waitMarkCauseFile, "'%s' cannot be placed: %s.", name, waitDeliverOneLine(err.Error()))
 	}
 	w.FS = base.FSOver(waitMarkAhead{FS: j.w.FS, cwd: w.Cwd, data: map[string][]byte{at: out}}, j.w.FS)
 	if _, missed, why := j.recordAll(w, out); why != "" {

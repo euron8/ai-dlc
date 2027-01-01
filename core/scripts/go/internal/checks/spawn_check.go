@@ -130,7 +130,7 @@ func Spawn(w base.World, args []string) base.Result {
 	for _, v := range r.Violations {
 		res.Findings = append(res.Findings, base.Finding{Rule: "spawn-" + v.Class, Path: opts.Ledger, Line: in.Rows[v.Row].Line, Text: v.Text})
 		if in.Entries != nil {
-			fmt.Fprintf(w.Stdout, "VIOLATION\t%s\t%s\t%s\n", base.ShownName(v.Key), v.Class, v.Header)
+			fmt.Fprintf(w.Stdout, "VIOLATION\t%s\t%s\t%s\n", base.ShownName(v.Key), v.Class, base.ShownLine(v.Header))
 		}
 	}
 	switch outcome {

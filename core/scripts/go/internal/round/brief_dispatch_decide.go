@@ -284,14 +284,23 @@ func briefDispatchDecide(a briefDispatchAsk) (briefDispatched, *briefNo) {
 	if wide && !briefShardWide(a.Shard) {
 		return briefDispatched{}, briefRefuse(BriefRefusedShard, "--shard takes letters, digits and _ . / - and blank, none (<word>), or <i>/<N> <key> or cross/<K> <key> (digits-only ordinals; a key with no tab, line break or double blank, not starting or ending with a blank)")
 	}
+	if waitMarkEndsLine(a.Shard) {
+		return briefDispatched{}, briefRefuse(BriefRefusedShard, "--shard %s holds a control character, a line end or bytes that are not UTF-8, and the mark that closes the deliverable refuses such a field", base.ShownName(a.Shard))
+	}
 	if briefHasSpace(a.Deliverable) || strings.ContainsAny(a.Deliverable, "`|") {
 		return briefDispatched{}, briefRefuse(BriefRefusedDeliverable, "--deliverable must be one path of UTF-8 text with no blank, backtick or pipe")
+	}
+	if waitMarkEndsLine(a.Deliverable) {
+		return briefDispatched{}, briefRefuse(BriefRefusedDeliverable, "--deliverable %s holds a control character, and the mark that closes it refuses such a path", base.ShownName(a.Deliverable))
 	}
 	if got, ok := record.BriefDeliverable([]byte(record.BriefDeliverableKey + " " + a.Deliverable + "\n")); !ok || got != a.Deliverable {
 		return briefDispatched{}, briefRefuse(BriefRefusedDeliverable, "--deliverable '%s' is not a path the dispatch guard reads (needs a / or a dotted extension)", base.ShownName(a.Deliverable))
 	}
 	if briefHasSpace(a.Plan) {
 		return briefDispatched{}, briefCannot("--plan is one path of UTF-8 text with no blank")
+	}
+	if waitMarkEndsLine(a.Plan) {
+		return briefDispatched{}, briefCannot("--plan %s holds a control character, and the line it is written on is read back", base.ShownName(a.Plan))
 	}
 	name := a.Role + "-" + a.Step + briefShardTag(a.Shard, checked, wide) + ".md"
 	if strings.IndexByte(name, '/') >= 0 {

@@ -371,7 +371,7 @@ func CloseAuditBackfill(w base.World, args []string) base.Result {
 	}
 	out := base.Result{Values: map[string]string{"examined": strconv.Itoa(judged)}}
 	if len(findings) > 0 {
-		io.WriteString(w.Stderr, verb+": the one commit that may go straight to "+base.ShownName(trunk)+" changes "+strings.Join(allowed, ", ")+" and nothing else, under a subject like:\n    "+schema.BackfillExample+"\n  Everything else reaches "+base.ShownName(trunk)+" through a pull request.\n")
+		io.WriteString(w.Stderr, verb+": the one commit that may go straight to "+base.ShownName(trunk)+" changes "+base.ShownName(strings.Join(allowed, ", "))+" and nothing else, under a subject like:\n    "+base.ShownName(schema.BackfillExample)+"\n  Everything else reaches "+base.ShownName(trunk)+" through a pull request.\n")
 		out.Exit, out.Findings = 1, findings
 		return out
 	}

@@ -98,7 +98,12 @@ func waitDispatchResolve(w base.World, ids []string, common *string) (rows []wai
 				WaitDispatchFlag, id, row.ToolUse, base.ShownName(strings.Join(agents, ", agent-")), WaitDispatchFlag)
 		}
 		if row.Agent == "" && len(agents) == 1 {
-			row.Agent = agents[0]
+			// An id that ends a line would begin a line wherever this verb names the dispatch, so the dispatch is
+			// left without a teammate rather than followed into one. The test is base.ShownName and not
+			// waitLiveIDOK, which would also drop an id holding a `.` that this program takes today.
+			if base.ShownName(agents[0]) == agents[0] {
+				row.Agent = agents[0]
+			}
 		}
 		if row.Agent != "" {
 			row.Transcript = record.TranscriptSubagentPath(r.lead, row.Agent)
