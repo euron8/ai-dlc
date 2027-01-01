@@ -62,16 +62,15 @@ for your findings, and (d) a shared context block. You MUST:
    a convergence review, the sub-skill's own name when you ran one; Reading its
    SKILL.md and following it is running it, and counts as invoking it. Naming a
    skill you did not invoke is a forged provenance block, except where your brief
-   tells you to report that skill's file as missing. `tool_use_id` is the
-   dispatch that spawned you.
-   **A shard writes `tool_use_id: NOT_ACCESSIBLE`, never an id it was told or guessed.**
-   You cannot know your own dispatch id, and the merge derives each shard's id from the
+   tells you to report that skill's file as missing.
+   **Sharded or not, you write `tool_use_id: NOT_ACCESSIBLE`, never an id you were told or guessed.**
+   You cannot know your own dispatch id. The merge derives each shard's id from the
    harness records of who wrote the shard file, so write your shard with Write or Edit,
    never Bash: a Bash-written shard has no harness record and the merge refuses it, and a
    shard amended through Bash after a Write (`printf >>`, `sed -i`, a script's open) no longer
-   matches its content seal and the merge refuses that too. An
-   UNSHARDED pass still writes the id of the dispatch that spawned you, and Check 24 checks
-   that value for shape only.
+   matches its content seal and the merge refuses that too. For an
+   UNSHARDED pass the lead takes the id from your dispatch's row in the spawn ledger where a
+   stamp needs one, and Check 24 checks the value for shape only.
 3. **Write findings to the canonical output path (as a shard: your shard path) and return ONLY that path.**
    **Do NOT run worktree-isolated, and write directly in the primary tree.** This binds the DISPATCH: the lead MUST NOT pass `isolation:
    "worktree"` when spawning this role.
@@ -318,7 +317,7 @@ last write.
 <!-- SKILL_INVOCATION_PROVENANCE v1
 skill: ai-dlc-adversary-review              # the evaluation that ACTUALLY RAN. Naming one you did not invoke is a forged block.
 invoked_at: <ISO 8601 UTC, to the second>   # Check 24 orders the pass series on this. Ambiguity here reorders the cycle.
-tool_use_id: <NOT_ACCESSIBLE as a shard; unsharded, the toolu_... id of the Skill call or Agent dispatch that spawned you> # a SHARD writes the literal NOT_ACCESSIBLE, never an id it was told or guessed: it cannot know its own dispatch id, and the merge derives each shard's id from the harness records and refuses a real-shaped id that differs. An UNSHARDED pass writes the id of the Skill/Agent call that ran this evaluation. CHECKED FOR SHAPE ONLY — nothing verifies it against a transcript, so it is not proof the evaluation ran.
+tool_use_id: <NOT_ACCESSIBLE as a dispatched adversary, sharded or not; a lead that made the call itself, that call's toolu_... id> # a dispatched ADVERSARY, sharded or not, writes the literal NOT_ACCESSIBLE, never an id it was told or guessed: it cannot know its own dispatch id. The merge derives each shard's id from the harness records and refuses a real-shaped id that differs. A LEAD that made the Skill/Agent call itself writes that call's id. CHECKED FOR SHAPE ONLY — nothing verifies it against a transcript, so it is not proof the evaluation ran.
 mode: subagent                              # never solo.
 lead_role: <the step file that invoked or dispatched the evaluation> # which step owns this pass.
 artifact: <path of the artifact you reviewed> # what this pass reviewed.

@@ -775,9 +775,11 @@ other file.
 
    It reads the TERMINAL convergence pass (the single source of truth), copies
    every batch-invariant field verbatim, computes each story's `artifact_sha`,
-   and writes a schema-conformant block — idempotently. If the terminal pass
-   could not self-report its Agent-dispatch `tool_use_id` (the placeholder from
-   the self-introspection defect), recover it from the session transcript and
+   and writes a schema-conformant block — idempotently. An unsharded terminal pass
+   carries `tool_use_id: NOT_ACCESSIBLE`, which the stamp refuses. Take the id from the
+   `tool_use_id` of that adversary's row in `_bmad-output/spawn-ledger.jsonl`, the row
+   whose `tool_use_id` is the `toolUseId` in `agent-<agentId>.meta.json`
+   (`_gate-procedures.md`, "Bounded-join beat"), or from the session transcript, and
    pass `--tool-use-id <toolu_...>`; the writer backfills the terminal pass too,
    so it is corrected once at the source. You author nothing; the gate's
    `provenance stamp --check` re-derives the same block and fails on any drift.
@@ -920,7 +922,7 @@ highest-numbered `_bmad-output/planning-artifacts/s<N>/stories-adversarial-p*.md
 
 **Spec-join check, the last check of this step's story work.** Lint the spine before every run of this check, a re-run after a repair included: `uv run .claude/skills/bmad-architecture/scripts/lint_spine.py --workspace _bmad-output/planning-artifacts/s<N>/architecture-spine/ -o _bmad-output/planning-artifacts/s<N>/architecture-spine-lint.json`. It must exit 0. Then run `scripts/ai-dlc/go/ai-dlc gate verdict check spec-join --spec <spec-folder> --prd <prd> --story <each story file> --spine _bmad-output/planning-artifacts/s<N>/architecture-spine/ARCHITECTURE-SPINE.md --spine-lint _bmad-output/planning-artifacts/s<N>/architecture-spine-lint.json --locked-requirements <this sprint's locked-requirements.md>` (one `--story` per story the sprint carries; `--locked-requirements` whenever the sprint has that file); the required result is a `PASS` line and exit 0, and a sprint below the Check 28 floor makes neither run. Check 30 runs the same command at the gate.
 
-**Story provenance stamp, the last write to the sprint's stories in this step.** After the spec-join check, the lead runs `scripts/ai-dlc/go/ai-dlc provenance stamp --series <this-sprint's-stories-adversarial-pass-prefix> <story-file>...`, the command of §4, over the same story list: a folded bug-fix story is left out. Then, for each folded bug-fix story, it runs `scripts/ai-dlc/go/ai-dlc provenance stamp --terminal _bmad-output/planning-artifacts/s<N>/bug-fix-oneshot-<slug>.md --profile bug-story-provenance <story-file>`, the write form of gate-validation's bug-fix story check. The required result of each command is exit 0.
+**Story provenance stamp, the last write to the sprint's stories in this step.** After the spec-join check, the lead runs `scripts/ai-dlc/go/ai-dlc provenance stamp --series <this-sprint's-stories-adversarial-pass-prefix> <story-file>...`, the command of §4, with its `--tool-use-id` where the terminal pass still carries `NOT_ACCESSIBLE`, over the same story list: a folded bug-fix story is left out. Then, for each folded bug-fix story, it runs `scripts/ai-dlc/go/ai-dlc provenance stamp --terminal _bmad-output/planning-artifacts/s<N>/bug-fix-oneshot-<slug>.md --profile bug-story-provenance <story-file>`, the write form of gate-validation's bug-fix story check. The required result of each command is exit 0.
 
 ### 6. Commit Planning Artifacts
 

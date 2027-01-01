@@ -2,6 +2,7 @@ package round
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -52,10 +53,6 @@ func mergeAdvRepairDerive(w base.World, a mergeAdvRepairAsk) (mergeAdvRepairOut,
 	prev := MergeAdvFindings(data, "stories", "")
 	sha, _ := prev.Field("artifact_sha")
 	before := mergeAdvRepairPairs(sha)
-	if len(before) == 1 && before[0].Stem == "-" {
-		artifact, _ := prev.Field("artifact")
-		in.Word = mergeAdvRepairWord(artifact)
-	}
 	if len(a.Pairs) == 0 {
 		lack("%s names no artifact_sha;", a.Name)
 	}
@@ -83,9 +80,44 @@ func mergeAdvRepairDerive(w base.World, a mergeAdvRepairAsk) (mergeAdvRepairOut,
 	if in.Before, err = texts(predName, before, mergeAdvRepairStored(w, a.SprintDir)); err != nil {
 		return mergeAdvRepairOut{}, err
 	}
+	if len(before) == 1 && before[0].Stem == "-" && len(in.Missing) == 0 && !slices.ContainsFunc(a.Pairs, func(p mergeAdvDerivePair) bool { return p.Stem == "-" }) {
+		in.Bare.Artifact, _ = prev.Field("artifact")
+		if in.Bare.Named, err = mergeAdvRepairNamed(w, a, before[0].Sha); err != nil {
+			return mergeAdvRepairOut{}, err
+		}
+	}
 	out := mergeAdvRepairDecide(in)
 	out.SnapsOnly = out.State == mergeAdvRepairPending && recordsRead
 	return out, nil
+}
+
+// mergeAdvRepairNamed is the stems that the other passes of a series, the later ones too, pair with a sha. The pass asked
+// about is left out: it is not on disk yet when it is merged, and is when it is derived again. A pass that is gone by now
+// names nothing; one that cannot be read is an error.
+func mergeAdvRepairNamed(w base.World, a mergeAdvRepairAsk, sha string) (stems []string, err error) {
+	series, err := mergeAdvDeriveSeriesOf(w, a.SprintDir, a.Artifact)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range series {
+		if p.K == a.Pass {
+			continue
+		}
+		data, err := w.FS.ReadFile(a.SprintDir + "/" + p.Name)
+		if mergePathGone(err) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s cannot be read: %w", p.Name, err)
+		}
+		list, _ := MergeAdvFindings(data, "stories", "").Field("artifact_sha")
+		for _, pair := range mergeAdvRepairPairs(list) {
+			if pair.Sha == sha && pair.Stem != "-" {
+				stems = append(stems, pair.Stem)
+			}
+		}
+	}
+	return stems, nil
 }
 
 // mergeAdvRepairGet gives the bytes kept under a sha; ok is false when there are none.

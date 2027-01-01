@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
@@ -153,6 +154,13 @@ func TestMergeAdvRepairNotes(t *testing.T) {
 		n[0] != "NOTE: every MAJOR of this pass counts blocking: the repair rewrote more than 15% of S1=40%" {
 		t.Error(n)
 	}
+	unknown := mergeAdvRepairOut{State: mergeAdvRepairDerived, Unknown: true}
+	if n := mergeAdvRepairNotes(unknown, false); len(n) != 1 || !strings.Contains(n[0], "(it has no `artifact:` value). Repair these MAJORs and run the next pass") {
+		t.Error(n)
+	}
+	if n := mergeAdvRepairNotes(unknown, true); len(n) != 0 {
+		t.Error(n)
+	}
 }
 
 // Must-not 9, 16, on real files in both layouts: a first pass, a derived one, a pending one, and nothing
@@ -262,36 +270,37 @@ func TestMergeAdvRepairBare(t *testing.T) {
 		lines       string
 		held, heldL string
 		rows        int // the rows of the last story of now
+		unknown     bool
 	}{
-		{"rewritten", "S1", []mergeAdvRepairText{{"S0", []string{"another"}}, {"S1", changed(90, "vwxyz")}}, "S1=90%", "S1=90%", "S1=90%", "S1=90%", 2},
-		{"at the ceiling of words", "S1", []mergeAdvRepairText{{"S1", changed(15, "vwxyz")}}, "", "", "", "", 2},
-		{"over that of words alone", "S1", []mergeAdvRepairText{{"S1", changed(16, "vwxyz")}}, "S1=16%", "", "", "", 2},
-		{"no story has the name", "S9", []mergeAdvRepairText{{"S1", changed(90, "vwxyz")}}, "", "", "", "", 1},
+		{"rewritten", "S1", []mergeAdvRepairText{{"S0", []string{"another"}}, {"S1", changed(90, "vwxyz")}}, "S1=90%", "S1=90%", "S1=90%", "S1=90%", 2, false},
+		{"at the ceiling of words", "S1", []mergeAdvRepairText{{"S1", changed(15, "vwxyz")}}, "", "", "", "", 2, false},
+		{"over that of words alone", "S1", []mergeAdvRepairText{{"S1", changed(16, "vwxyz")}}, "S1=16%", "", "", "", 2, false},
+		{"no story has the name", "S9", []mergeAdvRepairText{{"S1", changed(90, "vwxyz")}}, "", "", "", "", 1, true},
 		// This row turned round: it held that the name does not fit. On a disk that ignores case the pass before writes
 		// such a name for the file it did review, and its MAJORs were then taken off.
-		{"the name in another case", "s1", []mergeAdvRepairText{{"S1", changed(90, "vwxyz")}}, "S1=90%", "S1=90%", "S1=90%", "S1=90%", 2},
-		{"a name that differs in more than case", "s1b", []mergeAdvRepairText{{"S1", changed(90, "vwxyz")}}, "", "", "", "", 1},
-		{"a letter outside ASCII that folds to it", "\u017f1", []mergeAdvRepairText{{"S1", changed(90, "vwxyz")}}, "", "", "", "", 1},
-		{"two stories, one named exactly", "S1", []mergeAdvRepairText{{"s1", changed(85, "vwxyz")}, {"S1", changed(90, "vwxyz")}}, "S1=90%", "S1=90%", "S1=90%", "S1=90%", 2},
-		{"two stories, neither named exactly", "sA", []mergeAdvRepairText{{"SA", changed(85, "vwxyz")}, {"Sa", changed(90, "vwxyz")}}, "SA=85% Sa=90%", "SA=85% Sa=90%", "SA=85% Sa=90%", "SA=85% Sa=90%", 2},
-		{"no name", "", []mergeAdvRepairText{{"", changed(90, "vwxyz")}}, "", "", "", "", 1},
-		{"a story before it takes the text", "S1", []mergeAdvRepairText{sorted, {"S1", changed(90, "vwxyz")}}, "A0=60% S1=90%", "A0=60% S1=90%", "S1=90%", "S1=90%", 2},
-		{"that story alone", "S9", []mergeAdvRepairText{sorted, {"S1", changed(0, "")}}, "A0=60%", "A0=60%", "", "", 1},
-		{"a document", "arch", []mergeAdvRepairText{{"-", changed(90, "vwxyz")}}, "-=90%", "-=90%", "", "", 1},
-		{"a document named by its own sign", "-", []mergeAdvRepairText{{"-", changed(90, "vwxyz")}}, "-=90%", "-=90%", "", "", 1},
+		{"the name in another case", "s1", []mergeAdvRepairText{{"S1", changed(90, "vwxyz")}}, "S1=90%", "S1=90%", "S1=90%", "S1=90%", 2, false},
+		{"a name that differs in more than case", "s1b", []mergeAdvRepairText{{"S1", changed(90, "vwxyz")}}, "", "", "", "", 1, true},
+		{"a letter outside ASCII that folds to it", "\u017f1", []mergeAdvRepairText{{"S1", changed(90, "vwxyz")}}, "", "", "", "", 1, true},
+		{"two stories, one named exactly", "S1", []mergeAdvRepairText{{"s1", changed(85, "vwxyz")}, {"S1", changed(90, "vwxyz")}}, "S1=90%", "S1=90%", "S1=90%", "S1=90%", 2, false},
+		{"two stories, neither named exactly", "sA", []mergeAdvRepairText{{"SA", changed(85, "vwxyz")}, {"Sa", changed(90, "vwxyz")}}, "SA=85% Sa=90%", "SA=85% Sa=90%", "SA=85% Sa=90%", "SA=85% Sa=90%", 2, false},
+		{"no name", "", []mergeAdvRepairText{{"", changed(90, "vwxyz")}}, "", "", "", "", 1, true},
+		{"a story before it takes the text", "S1", []mergeAdvRepairText{sorted, {"S1", changed(90, "vwxyz")}}, "A0=60% S1=90%", "A0=60% S1=90%", "S1=90%", "S1=90%", 2, false},
+		{"that story alone", "S9", []mergeAdvRepairText{sorted, {"S1", changed(0, "")}}, "A0=60%", "A0=60%", "", "", 1, false},
+		{"a document", "arch", []mergeAdvRepairText{{"-", changed(90, "vwxyz")}}, "-=90%", "-=90%", "", "", 1, false},
+		{"a document named by its own sign", "-", []mergeAdvRepairText{{"-", changed(90, "vwxyz")}}, "-=90%", "-=90%", "", "", 1, false},
 	} {
 		for _, m := range []string{mergeAdvRepairWords, mergeAdvRepairLines} {
 			over, held := c.words, c.held
 			if m == mergeAdvRepairLines {
 				over, held = c.lines, c.heldL
 			}
-			in := mergeAdvRepairIn{Pass: p, Name: "x", Measure: m, Now: c.now, Before: []mergeAdvRepairText{{"-", old}}, Word: c.word}
+			in := mergeAdvRepairIn{Pass: p, Name: "x", Measure: m, Now: c.now, Before: []mergeAdvRepairText{{"-", old}}, Bare: mergeAdvRepairBare{Artifact: c.word + ".md"}}
 			out := mergeAdvRepairDecide(in)
 			last := "H\t" + c.now[len(c.now)-1].Stem + "\t"
-			if n := strings.Count("\n"+strings.Join(out.Rows, "\n"), "\n"+last); out.Over != over || out.Held != held || n != c.rows || (out.Old != nil) != (held != "") {
-				t.Errorf("%s by %s: over %q, want %q; held %q, want %q; %d rows, want %d", c.name, m, out.Over, over, out.Held, held, n, c.rows)
+			if n := strings.Count("\n"+strings.Join(out.Rows, "\n"), "\n"+last); out.Over != over || out.Held != held || n != c.rows || out.Unknown != c.unknown || (out.Old != nil) != (held != "" || c.unknown) {
+				t.Errorf("%s by %s: over %q, want %q; held %q, want %q; %d rows, want %d; unknown %v", c.name, m, out.Over, over, out.Held, held, n, c.rows, out.Unknown)
 			}
-			in.Word = ""
+			in.Bare.Off = true
 			if was := mergeAdvRepairDecide(in); out.Old != nil && (out.Old.Over != was.Over || fmt.Sprint(out.Old.Keys) != fmt.Sprint(was.Keys) || out.Old.Introduced != was.Introduced) {
 				t.Errorf("%s by %s: the answer without the rule is %+v, want %+v", c.name, m, *out.Old, was)
 			}
@@ -299,8 +308,9 @@ func TestMergeAdvRepairBare(t *testing.T) {
 	}
 	for artifact, want := range map[string]string{"a/b/story-1.md": "story-1", "story-1.md": "story-1", " a/story-1.md\tand more": "story-1", "a/stories/": "", "a/stories": "stories",
 		"a/my story.md": "my", "": "", "a/story-1.md.md": "story-1.md", "a/S1.MD": "S1", "md": "md"} {
-		if got := mergeAdvRepairWord(artifact); got != want {
-			t.Errorf("%q gives %q, want %q", artifact, got, want)
+		got, file := mergeAdvRepairWord(artifact)
+		if md := strings.Contains(base.LowerASCII(convFirstWord(strings.Trim(artifact, " "))), ".md"); got != want || file != md {
+			t.Errorf("%q gives %q and %v, want %q", artifact, got, file, want)
 		}
 	}
 }

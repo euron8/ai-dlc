@@ -16,7 +16,7 @@ type convRiKind int
 const (
 	convRiAgrees  convRiKind = iota // both are the derivation's
 	convRiFewer                     // it declares some of the derived keys, or none, and as many as it says
-	convRiOld                       // it declares what the derivation gave before a story was held to a bare sha (mergeAdvRepairOut.Old)
+	convRiOld                       // it declares what the derivation gave before the rules for a bare sha (mergeAdvRepairOut.Old)
 	convRiDiffers                   // neither
 )
 
@@ -75,8 +75,12 @@ func convRiNote(kind convRiKind, name, digits, keys, read string, got mergeAdvRe
 		if read == digits {
 			count = "The declared count stands"
 		}
-		return fmt.Sprintf("NOTE (R): %s. They differ because the pass before it names one file by a bare sha, and %s was merged before such a story was held to the ceiling of %d%%: %s. %s. Nothing has to be done to the pass file, and it must not be edited. Another full pass may still be run.",
-			convRiSaid(name, digits, keys, got), name, got.CeilingPct, got.Held, count)
+		since := fmt.Sprintf("such a story was held to the ceiling of %d%%: %s", got.CeilingPct, got.Held)
+		if got.Unknown {
+			since = "a pass was given no discount where no story of it is known to be that file"
+		}
+		return fmt.Sprintf("NOTE (R): %s. They differ because the pass before it names one file by a bare sha, and %s was merged before %s. %s. Nothing has to be done to the pass file, and it must not be edited. Another full pass may still be run.",
+			convRiSaid(name, digits, keys, got), name, since, count)
 	}
 	if read == digits {
 		count = "The lower count stands for blocking"

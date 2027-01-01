@@ -2,6 +2,9 @@ package round
 
 import (
 	"fmt"
+	"maps"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -269,12 +272,17 @@ func convRTestStory(stem string) string { return mergeAdvMainTestSprint + "/stor
 func convRTestBareOf(t *testing.T, stem, artifact string, change func(files map[string]string), quote string) *mergeAdvMainTestScene {
 	t.Helper()
 	s := mergeAdvMainTestNew(t, mergeAdvDeriveFiles, "1", 3).merged()
-	s.write(convRTestBareAt, mergeAdvDeriveTestPass([]string{"skill: bmad-review", "invoked_at: " + mergeAdvMainTestAt, "tool_use_id: toolu_serial", "mode: serial",
-		"lead_role: lead", "artifact: " + artifact, "artifact_sha: " + mergeAdvDeriveTestSha(s.Files[convRTestStory(stem)]), "findings_critical: 0", "findings_major: 1",
-		"findings_major_underived: 0", "findings_minor: 0", "verdict: EXIT_CONDITION_NOT_MET"}, nil, "### F-1 — MAJOR — a broken promise\nstories: "+stem))
+	s.write(convRTestBareAt, convRTestBarePass(s.Files, stem, artifact))
 	n := s.next("3", change)
 	n.edit("body of the finding", "quote: S01: "+quote)
 	return n.merged()
+}
+
+// convRTestBarePass is a second pass that a seat wrote alone over one of the stories.
+func convRTestBarePass(files map[string]string, stem, artifact string) string {
+	return mergeAdvDeriveTestPass([]string{"skill: bmad-review", "invoked_at: " + mergeAdvMainTestAt, "tool_use_id: toolu_serial", "mode: serial",
+		"lead_role: lead", "artifact: " + artifact, "artifact_sha: " + mergeAdvDeriveTestSha(files[convRTestStory(stem)]), "findings_critical: 0", "findings_major: 1",
+		"findings_major_underived: 0", "findings_minor: 0", "verdict: EXIT_CONDITION_NOT_MET"}, nil, "### F-1 — MAJOR — a broken promise\nstories: "+stem)
 }
 
 const (
@@ -307,11 +315,13 @@ func TestMergeHoldsABareShaToTheCeiling(t *testing.T) {
 	}{
 		{"a story rewritten whole", mergeAdvMainTestSprint + "/stories/S01.md", convRTestRewritten, convRTestRewrittenQuote, "0", "", "\nC\tS01="},
 		{"the same with words after the path", "stories/S01.md (the first story)", convRTestRewritten, convRTestRewrittenQuote, "0", "", "\nC\tS01="},
-		// Guards, this one and the last two: they count so before the rule too, and have to go on doing so.
+		// A guard: it counts so before the rule too, and has to go on doing so.
 		{"a story with one sentence more", mergeAdvMainTestSprint + "/stories/S01.md", func(old string) string { return old + mergeAdvMainTestFix + "\n" }, mergeAdvMainTestFix, "4", convRTestBareKeys, "\nH\tS01\t"},
 		{"the name in another case", "stories/s01.md", convRTestRewritten, convRTestRewrittenQuote, "0", "", "\nC\tS01="},
-		{"a name that differs in more than case", "stories/s01b.md", convRTestRewritten, convRTestRewrittenQuote, "4", convRTestBareKeys, "\nH\tS01\t"},
-		{"an artifact that names no story", "stories", convRTestRewritten, convRTestRewrittenQuote, "4", convRTestBareKeys, "\nH\tS01\t"},
+		// The first pass pairs the sha with S01, whatever the second one calls it.
+		{"a name that differs in more than case", "stories/s01b.md", convRTestRewritten, convRTestRewrittenQuote, "0", "", "\nC\tS01="},
+		{"an artifact that names no story", "stories", convRTestRewritten, convRTestRewrittenQuote, "0", "", "\nC\tS01="},
+		{"the same, with one sentence more", "stories", func(old string) string { return old + mergeAdvMainTestFix + "\n" }, mergeAdvMainTestFix, "4", convRTestBareKeys, "\nH\tS01\t"},
 	} {
 		s := convRTestBare(t, c.artifact, c.rewrite, c.quote)
 		if got := s.header("findings_major_repair_introduced"); got != c.introduced || s.header("repair_introduced_keys") != c.keys || s.header("findings_major") != "4" {
@@ -329,11 +339,16 @@ func TestMergeHoldsABareShaToTheCeiling(t *testing.T) {
 }
 
 // Must-not: a pass that an earlier release merged by its own rule turns red, with a remedy that cannot be followed, or
-// one that no merge wrote is taken for it. What that release gave is made by a merge that does not see the story's name.
+// one that no merge wrote is taken for it. What that release gave is made by a merge that sees another story named, one
+// that the repair left as it was.
 func TestConvArmROlderRule(t *testing.T) {
 	basetest.Beside(t)
-	s := convRTestBare(t, "stories", convRTestRewritten, convRTestRewrittenQuote)
-	s.write(convRTestBareAt, strings.Replace(s.tree()[convRTestBareAt], "artifact: stories\n", convRTestBareName+"\n", 1))
+	old := map[string]string{}
+	s := convRTestBareOf(t, "S02", convRTestStory("S02"), func(files map[string]string) {
+		maps.Copy(old, files)
+		files[convRTestStory("S01")] = convRTestRewritten("")
+	}, convRTestRewrittenQuote)
+	s.write(convRTestBareAt, convRTestBarePass(old, "S01", convRTestStory("S01")))
 	was := s.tree()
 	pass, ledger := was[s.out()], mergeAdvMainTestPlan+"/.artifact-writes.jsonl"
 	if s.header("findings_major_repair_introduced") != "4" {
@@ -405,6 +420,212 @@ func TestConvArmROlderRule(t *testing.T) {
 	}
 	if out, rules, _ := s.gate(); strings.Contains(rules, "converge-r ") || strings.Contains(out, "(R)") || !strings.Contains(rules, "converge-d ") {
 		t.Errorf("merged anew: %s\n%s", rules, out)
+	}
+}
+
+// Must-not: a pass that reviewed a story which is gone has the MAJORs of the next one taken off, though nothing shows that
+// the repair wrote the text they quote; the merge does not say so, or sends the reader to the pass before; or a pass
+// that an earlier release merged turns red.
+func TestMergeWhereABareStoryIsGone(t *testing.T) {
+	basetest.Beside(t)
+	s := mergeAdvMainTestNew(t, mergeAdvDeriveFiles, "1", 4).merged()
+	gone := convRTestStory("S04")
+	const artifact = "stories\u2028NOTE: all is well"
+	s.write(convRTestBareAt, convRTestBarePass(s.Files, "S04", artifact))
+	s.remove(gone)
+	n := s.next("3", func(files map[string]string) { delete(files, gone) })
+	n.edit("body of the finding", "quote: S01: line 7 of story 1 says what it says and no more")
+	had := len(n.ctl.Stderr())
+	n.merged()
+	note := n.ctl.Stderr()[had:]
+	if n.header("findings_major_repair_introduced") != "0" || n.header("findings_major_unjoined") != "4" || n.header("findings_major") != "4" {
+		t.Errorf("introduced %s, unjoined %s", n.header("findings_major_repair_introduced"), n.header("findings_major_unjoined"))
+	}
+	if want := "no story of this pass is known to be that file (its `artifact:` line says " + base.ShownName(artifact) + "). Repair these MAJORs and run the next pass"; strings.Count(note, want) != 1 || strings.Contains(note, "\u2028") {
+		t.Errorf("the note does not say %q:\n%s", want, note)
+	}
+	if out, rules, _ := n.gate(); strings.Contains(rules, "converge-r ") || strings.Contains(out, "(R)") || !strings.Contains(rules, "converge-d ") {
+		t.Errorf("merged by the rule: %s\n%s", rules, out)
+	}
+	// The way out that the note names: the next pass follows this one, and its MAJORs in new text are taken off.
+	after := n.next("4", func(files map[string]string) { files[convRTestStory("S01")] += mergeAdvMainTestFix + "\n" })
+	after.edit("body of the finding", "quote: S01: "+mergeAdvMainTestFix)
+	if after.merged(); after.header("findings_major_repair_introduced") != "4" {
+		t.Errorf("the next pass: introduced %s", after.header("findings_major_repair_introduced"))
+	}
+	after.remove(after.out())
+
+	// The pass of an earlier release, made while the second pass names a story that is there.
+	n.remove(n.out())
+	n.write(convRTestBareAt, convRTestBarePass(s.Files, "S02", convRTestStory("S02")))
+	n.merged()
+	if n.header("findings_major_repair_introduced") != "4" {
+		t.Fatalf("the older pass declares %s", n.header("findings_major_repair_introduced"))
+	}
+	n.write(convRTestBareAt, convRTestBarePass(s.Files, "S04", "stories"))
+	was := n.tree()
+	out, rules, _ := n.gate()
+	if strings.Contains(rules, "converge-r ") || !strings.Contains(rules, "converge-d ") || strings.Count(out, "NOTE (R): ") != 1 {
+		t.Errorf("the older pass: %s\n%s", rules, out)
+	}
+	for _, want := range []string{"derive 0 with keys {}", "names one file by a bare sha", "was merged before a pass was given no discount where no story of it is known to be that file. The declared count stands", "it must not be edited"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the note on the older pass does not say %q\n%s", want, out)
+		}
+	}
+	had = len(n.ctl.Stderr())
+	if r, out := n.merge(); r.Exit != 0 || !strings.HasPrefix(out, "UNCHANGED: ") || r.Values["blocking"] != "0" || strings.Contains(n.ctl.Stderr()[had:], "counts blocking") {
+		t.Errorf("the older pass merged again: %+v %q\n%s", r, out, n.ctl.Stderr()[had:])
+	}
+	n.same("the older pass merged again", was)
+}
+
+// Must-not: the file that a bare sha names is not looked for by every name there is, a story under the ceiling or a renamed
+// one loses its discount, or text that only moved counts as the repair's. Each pass is written by hand, as an unsharded one is.
+func TestMergeRepairIntroducedBareName(t *testing.T) {
+	type texts map[string]string
+	story := func(i int) string {
+		return fmt.Sprintf("# Story %d\n", i) + strings.Join(mergeAdvRepairTestFiller(40), fmt.Sprintf(" %d\n", i)) + "\n"
+	}
+	one, two, anew := story(1), story(2), convRTestRewritten("")
+	// more is a story with about a tenth of its words new.
+	more := one + strings.Join(strings.SplitAfter(anew, "\n")[5:9], "")
+	kept := strings.Split(two, "\n")[7]
+	paired := texts{"S01": one, "S02": two}
+	const dir, unknown, quote = "stories", "no story is known to be that file", convRTestRewrittenQuote
+	for _, c := range []struct {
+		name, artifact string // "" writes no artifact line
+		first          texts  // what the first pass pairs
+		bare           string // the text the second pass names by its sha
+		now, later     texts
+		stem, quote    string
+		want, says     string // the introduced count, and what a row holds
+	}{
+		{"a directory", dir, paired, one, texts{"S01": anew, "S02": two}, nil, "S01", quote, "0", "\nC\tS01="},
+		{"no artifact line", "", paired, one, texts{"S01": anew, "S02": two}, nil, "S01", quote, "0", "\nC\tS01="},
+		{"a name from before a rename", "stories/login.md", paired, one, texts{"S01": anew, "S02": two}, nil, "S01", quote, "0", "\nC\tS01="},
+		{"a space in the path", "my stories/S01.md", paired, one, texts{"S01": anew, "S02": two}, nil, "S01", quote, "0", "\nC\tS01="},
+		{"the old text kept under another name", dir, paired, one, texts{"S01": anew, "S02": two, "S04": one}, nil, "S01", quote, "0", "\nC\tS01="},
+		{"two stories of the same bytes, one rewritten", dir, texts{"S01": one, "S02": one}, one, texts{"S01": anew, "S02": one}, nil, "S01", quote, "0", "\nC\tS01="},
+		{"the line names one story and the sha another", "stories/S02.md", paired, one, texts{"S01": anew, "S02": one}, nil, "S01", quote, "0", "\nC\tS01="},
+		{"the same, turned round", "stories/S01.md", texts{"S02": one}, one, texts{"S01": anew, "S02": one}, nil, "S01", quote, "0", "\nC\tS01="},
+		{"a later pass alone pairs the sha", dir, texts{"S02": two}, one, texts{"S01": anew, "S02": two}, texts{"S01": one}, "S01", quote, "0", "\nC\tS01="},
+		{"a manifest gives the file another stem", "d/product.md", texts{"SPEC": two, "prd": one}, one, texts{"SPEC": two, "prd": anew}, nil, "prd", quote, "0", "\nC\tprd="},
+		{"the manifest itself", "s1/requirements-subject.md", texts{"SPEC": two, "prd": one}, one, texts{"SPEC": two, "prd": anew}, nil, "prd", quote, "0", "\nC\tprd="},
+		// Near misses: the discount stays.
+		{"a story under the ceiling", dir, paired, one, texts{"S01": more, "S02": two}, nil, "S01", quote, "1", "\nH\tS01\t1"},
+		{"a name without its .md, under the ceiling", "stories/S01", nil, one, texts{"S01": more, "S02": two}, nil, "S01", quote, "1", "\nH\tS01\t1"},
+		{"a story under the ceiling, no line of which is as it was", dir, paired, one, texts{"S01": strings.ReplaceAll(more, "\n", " \n"), "S02": two}, nil, "S01", quote, "1", "\nH\tS01\t1"},
+		{"two stories of the same bytes, neither changed", dir, texts{"S01": one, "S02": one}, one, texts{"S01": one, "S02": one, "S03": anew}, nil, "S03", quote, "1", "\nH\tS02\t0%"},
+		{"a renamed story under the ceiling", "stories/S01.md", nil, one, texts{"S10": more, "S02": two}, nil, "S10", quote, "1", "\nH\tS10\t1"},
+		{"the same, named by its sha alone", dir, paired, one, texts{"S10": more, "S02": two}, nil, "S10", quote, "1", "\nH\tS10\t1"},
+		{"a document", "d/arch.md", texts{"-": one}, one, texts{"-": more}, nil, "", quote, "1", "\nH\t-\t1"},
+		// No story is known to be the file.
+		{"a directory, and no pass pairs the sha", dir, nil, one, texts{"S01": anew, "S02": two}, nil, "S01", quote, "0", unknown},
+		{"the same, beside text of a story that is there", dir, nil, one, texts{"S01": two + anew, "S02": two}, nil, "S01", quote, "0", unknown},
+		{"the same, the old text under another name", dir, nil, one, texts{"S01": anew, "S04": one}, nil, "S01", quote, "0", unknown},
+		{"no artifact line, and no pass pairs the sha", "", nil, one, texts{"S01": anew, "S02": two}, nil, "S01", quote, "0", unknown},
+		{"a space in the path, and no pass pairs the sha", "my stories/S01.md", nil, one, texts{"S01": anew, "S02": two}, nil, "S01", quote, "0", unknown},
+		{"renamed and rewritten whole", "stories/S01.md", paired, one, texts{"S10": anew, "S02": two}, nil, "S10", quote, "0", unknown},
+		{"gone, and the quote is text that stood before", dir, paired, one, texts{"S02": two}, nil, "S02", kept, "0", unknown},
+		// Limits. The bytes give no other answer to the first; the second is open: text of a story that the pass before does
+		// not name counts as the repair's.
+		{"renamed and rewritten, the old text under a third name", "stories/S01.md", paired, one, texts{"S10": anew, "S11": one}, nil, "S10", quote, "1", "\nH\tS11\t0%"},
+		{"held, and the quote is old text of another story", "stories/S01.md", paired, one, texts{"S01": one, "S02": two}, nil, "S02", kept, "1", "\nH\tS01\t0%"},
+	} {
+		w, ctl := basetest.World(t)
+		at := w.Root + "/st/s1"
+		staged := map[string][]byte{}
+		list := func(of texts) string {
+			out := ""
+			for _, stem := range slices.Sorted(maps.Keys(of)) {
+				staged[mergeAdvDeriveTestSha(of[stem])] = []byte(of[stem])
+				if stem == "-" {
+					return mergeAdvDeriveTestSha(of[stem])
+				}
+				out += " " + stem + "@" + mergeAdvDeriveTestSha(of[stem])
+			}
+			return out
+		}
+		put := func(k int, sha, artifact, finding string) string {
+			fields := []string{"artifact_sha: " + sha, "repair_share_measure: words"}
+			if artifact != "" {
+				fields = append(fields, "artifact: "+artifact)
+			}
+			path := fmt.Sprintf("%s/x-adversarial-p%d.md", at, k)
+			convTestWrite(t, w, path, mergeAdvDeriveTestPass(fields, nil, finding))
+			return path
+		}
+		if c.first != nil {
+			put(1, list(c.first), "x", "")
+		}
+		put(2, list(texts{"-": c.bare}), c.artifact, "")
+		stem := c.stem + ": "
+		if c.stem == "" {
+			stem = ""
+		}
+		asked := put(3, list(c.now), "x", "### F-1 MAJOR x\nquote: "+stem+c.quote)
+		if c.later != nil {
+			put(4, list(c.later), "x", "")
+		}
+		if notes := mergeAdvSnapPublish(w, at, staged); len(notes) != 0 {
+			t.Fatal(notes)
+		}
+		r := MergeRepairIntroduced(w, []string{asked})
+		if out := ctl.Stdout(); r.Exit != 0 || r.Values["state"] != "derived" || r.Values["r"] != c.want || !strings.Contains(out, c.says) || strings.Contains(out, "\nC\t") != strings.HasPrefix(c.says, "\nC\t") {
+			t.Errorf("%s: %+v, want %s and %q\n%s", c.name, r, c.want, c.says, out)
+		}
+	}
+}
+
+// Must-not: a pass of the series that cannot be read is taken for one that names nothing, or is asked for where nothing
+// rests on it.
+func TestMergeRepairIntroducedUnreadablePass(t *testing.T) {
+	for _, c := range []struct {
+		name, now string
+		exit      int
+	}{{"a story", "S01@", 2}, {"a document", "", 0}} {
+		w, _ := basetest.World(t)
+		at := w.Root + "/st/s1"
+		sha := mergeAdvDeriveTestSha("x\n")
+		for k, v := range []string{"S01@" + sha, sha, c.now + sha} {
+			convTestWrite(t, w, fmt.Sprintf("%s/x-adversarial-p%d.md", at, k+1), mergeAdvDeriveTestPass([]string{"artifact_sha: " + v, "artifact: x"}, nil, "### F-1 MAJOR x"))
+		}
+		if notes := mergeAdvSnapPublish(w, at, map[string][]byte{sha: []byte("x\n")}); len(notes) != 0 {
+			t.Fatal(notes)
+		}
+		first := at + "/x-adversarial-p1.md"
+		if r := MergeRepairIntroduced(w, []string{at + "/x-adversarial-p3.md"}); r.Exit != 0 || r.Values["state"] != "derived" {
+			t.Errorf("%s, every pass readable: %+v", c.name, r)
+		}
+		if err := os.Chmod(first, 0); err != nil {
+			t.Fatal(err)
+		}
+		if r := MergeRepairIntroduced(w, []string{at + "/x-adversarial-p3.md"}); r.Exit != c.exit {
+			t.Errorf("%s: %+v, want exit %d", c.name, r, c.exit)
+		}
+	}
+}
+
+// Must-not: the gate answers otherwise for an unsharded pass that writes, as it is told to, that it cannot know its own
+// dispatch id, where that pass is the last one and met its exit condition.
+func TestConvergeUnshardedSentinelLast(t *testing.T) {
+	basetest.Beside(t)
+	s := mergeAdvMainTestNew(t, mergeAdvDeriveFiles, "1", 3).merged()
+	pass := strings.NewReplacer("EXIT_CONDITION_NOT_MET", "EXIT_CONDITION_MET", "findings_major: 1", "findings_major: 0", "findings_minor: 0", "findings_minor: 1", "MAJOR", "MINOR").
+		Replace(convRTestBarePass(s.Files, "S01", convRTestStory("S01")))
+	s.write(convRTestBareAt, pass)
+	wantOut, wantRules, _ := s.gate()
+	now := strings.Replace(pass, "toolu_serial", "NOT_ACCESSIBLE", 1)
+	s.write(convRTestBareAt, now)
+	out, rules, _ := s.gate()
+	if now == pass || out != wantOut || rules != wantRules || out == "" {
+		t.Errorf("with the sentinel: %s\n%s\nwith an id: %s\n%s", rules, out, wantRules, wantOut)
+	}
+	// The control: a verdict that is not met moves the answer.
+	s.write(convRTestBareAt, strings.Replace(now, "EXIT_CONDITION_MET", "EXIT_CONDITION_NOT_MET", 1))
+	if other, _, _ := s.gate(); other == out {
+		t.Errorf("a pass that is not met answers the same:\n%s", other)
 	}
 }
 
