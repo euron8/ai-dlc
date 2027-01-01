@@ -64,7 +64,7 @@ func lifeStopReason(a lifeStopArm, s lifeStopSaid) string {
 func lifeSeriesReason(s lifeStopSaid) string {
 	f, pass := s.Facts.Series, lifeBase(s.Facts.Series.Pass)
 	of := " " + operAckSeries(f.Series) // without it converge-state can judge no series and exit 0, as if nothing had stopped
-	again, only := "", "The record's after-state is the only thing wrong with it. "
+	again, only := "", "What the fix above names is the only thing wrong with it. "
 	if f.Again != "" {
 		only = ""
 		why := "Something the rule reads could not be read"
@@ -88,8 +88,8 @@ func lifeSeriesReason(s lifeStopSaid) string {
 	}
 	if f.State == lifeSeriesUnfilled {
 		return "RULE 8 -- A RESOLUTION RECORD IS NOT FILLED IN (" + f.State + " at `" + pass + "`).\n\n" + again + f.Said + "\n\n" + only +
-			"NO OPERATOR DECISION IS OWED: the pipeline is not paused for it, do not escalate it, and do not write " +
-			"a second record. Every dispatch is denied until the record is filled in. Fill it in, confirm that " + lifeRun(steer.VerbRoundConvergeState+of) +
+			"NO OPERATOR DECISION IS OWED for filling the fields: the pipeline is not paused for it, do not escalate it, and do not write " +
+			"a second record; " + round.ConvKindChosen + ". Every dispatch is denied until the record is filled in. Fill it in, confirm that " + lifeRun(steer.VerbRoundConvergeState+of) +
 			" no longer answers " + f.State + " for this series, and continue."
 	}
 	what := f.Said

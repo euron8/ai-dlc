@@ -2,6 +2,7 @@ package round
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -21,10 +22,14 @@ func (r *convRun) convMade(one convRelease) (why, fix string) {
 			return "", ""
 		case one.A.Odd:
 			return convMadeRefused(one.Rec, one.A.Why)
-		case f.Kind == "REVERT_REPAIR" || convMadePending(f):
+		case f.Kind == "REVERT_REPAIR" && pass.Sha == "" && len(convCutPairs(f.RawBefore)) == 0:
+			return convMadeNoBefore(convBase(pass.File))
+		case convMadePending(f):
 			return "", ""
 		case one.A.After:
 			return strings.TrimPrefix(strings.TrimSuffix(one.A.Short, "."), convBase(one.Rec)+": "), ""
+		case f.Kind == "REVERT_REPAIR" && f.ShaAfter != "" && f.ShaAfter == f.ShaBefore:
+			return convMadeSame(r.passes, one.At, f.ShaBefore, f.ShaAfter)
 		}
 		return r.convMadeDisk(f, pass)
 	}
@@ -35,7 +40,7 @@ func (r *convRun) convMade(one convRelease) (why, fix string) {
 		return convMadeRefused(one.Rec, one.A.Why)
 	}
 	next := r.passes[one.At+1]
-	why = convMadeEarlier(f, pass, next)
+	why = convMadeEarlier(f, pass, next, r.convMadeReads(f, one.At))
 	if why != "" || next.Sha == "" || !convMadeCounts(f) {
 		return why, ""
 	}
@@ -57,17 +62,25 @@ func convMadeCounts(f convRecordFacts) bool { return f.Kind == "CUT_SCOPE" && !c
 
 // convMadeDisk holds a record for the last pass against the files on disk.
 func (r *convRun) convMadeDisk(f convRecordFacts, pass convPass) (why, fix string) {
-	in := convMadeIn{Pass: convBase(pass.File), Reviewed: convCutPairs(ConvBlockField(pass.Data, "artifact_sha")), After: convCutPairs(f.RawAfter),
-		Disk: map[string]convMadeFile{}, Cut: convMadeCounts(f)}
-	if len(in.Reviewed) == 0 {
-		in.Reviewed = convCutPairs(f.RawBefore)
+	reviewed, revert := convCutPairs(ConvBlockField(pass.Data, "artifact_sha")), f.Kind == "REVERT_REPAIR"
+	if len(reviewed) == 0 {
+		reviewed = convCutPairs(f.RawBefore)
 	}
-	for _, list := range [][]mergeAdvDerivePair{in.After, in.Reviewed} {
-		for _, p := range list {
-			if _, known := in.Disk[p.Stem]; !known {
-				in.Disk[p.Stem] = r.convMadeRead(pass, f, p.Stem)
-			}
+	in := convMadeIn{Pass: convBase(pass.File), Cut: convMadeCounts(f), Revert: revert}
+	for _, p := range reviewed {
+		in.Reviewed = append(in.Reviewed, convMadePair{p.Stem, p.Sha, r.convMadeRead(pass, f, p.Stem)})
+	}
+	for _, p := range convCutPairs(f.RawAfter) {
+		file := convMadeFile{}
+		if revert && p.Stem == "-" {
+			file = r.convMadeBack(pass, f)
+		} else {
+			file = r.convMadeRead(pass, f, p.Stem)
 		}
+		in.After = append(in.After, convMadePair{p.Stem, p.Sha, file})
+	}
+	if revert && convMadeStill(in.Reviewed, in.After) {
+		return convMadeSame(r.passes, r.convLast(), f.ShaBefore, f.ShaAfter)
 	}
 	if in.Cut {
 		var err error
@@ -91,11 +104,54 @@ func (r *convRun) convMadeRead(pass convPass, f convRecordFacts, stem string) co
 	if at == "" {
 		return r.convMadeListed(pass, f, stem)
 	}
+	return r.convMadeAt(at)
+}
+
+// convMadeAt is the file at a path. At is that path with no link in it and each name as its directory holds it, so two names of one file
+// give one. A path that cannot be resolved leaves it "", and the stems decide; the file itself is read all the same.
+func (r *convRun) convMadeAt(at string) convMadeFile {
 	file, err := r.convFile(at)
 	if err != nil {
 		return convMadeFile{Bad: err.Error()}
 	}
-	return convMadeFile{There: file.There, Sha: convSha(file.Data), Size: len(file.Data)}
+	return convMadeFile{At: r.convMadeReal(at), There: file.There, Sha: convSha(file.Data), Size: len(file.Data)}
+}
+
+// convMadeBack is the file that a bare artifact_sha_after of a revert stands for: the one the `artifact:` of an earlier pass that reviewed
+// that sha names. Two such passes that name two files are refused. Where none names a file that is there it is looked for as any other,
+// and Guess is set; it is set too where the path of one of them cannot be resolved.
+func (r *convRun) convMadeBack(pass convPass, f convRecordFacts) convMadeFile {
+	var found convMadeFile
+	guess := false
+	for i := r.convLast() - 1; i >= 0; i-- {
+		p := r.passes[i]
+		if p.Sha == "" || p.Sha != f.ShaAfter {
+			continue
+		}
+		at, err := r.convCutPlace(p, "-")
+		if err != nil {
+			return convMadeFile{Bad: err.Error()}
+		}
+		if at == "" {
+			continue
+		}
+		file := r.convMadeAt(at)
+		switch {
+		case file.Bad != "":
+			return file
+		case file.At == "":
+			guess = true
+			continue
+		case found.At != "" && found.At != file.At:
+			return convMadeFile{Bad: "the earlier passes that reviewed that sha name two files, " + base.ShownName(found.At) + " and " + base.ShownName(file.At), Fix: convMadeTwoFiles}
+		}
+		found = file
+	}
+	if found.At == "" {
+		found, guess = r.convMadeRead(pass, f, "-"), true
+	}
+	found.Guess = guess
+	return found
 }
 
 // convMadeListed says of a file that is nowhere whether it could be looked for: a stem of a requirements subject is only where the
@@ -156,8 +212,8 @@ func (r *convRun) convMadePlace(pass convPass, f convRecordFacts, stem string) (
 
 // convMadeBytes is how many bytes a pass reviewed: counted where this checkout still holds every file of it, else what the record says.
 func (r *convRun) convMadeBytes(pass convPass, said string) (string, error) {
-	pairs, total := convCutPairs(ConvBlockField(pass.Data, "artifact_sha")), 0
-	for _, p := range pairs {
+	pairs := r.convMadeOwn(pass)
+	for i, p := range pairs {
 		data, ok, err := r.convCutBytes(pass, p.Stem, p.Sha)
 		if err != nil {
 			return "", fmt.Errorf("the bytes %s reviewed cannot be read: %w", base.ShownName(convBase(pass.File)), err)
@@ -165,10 +221,95 @@ func (r *convRun) convMadeBytes(pass convPass, said string) (string, error) {
 		if !ok {
 			return said, nil
 		}
-		total += len(data)
+		pairs[i].File.Size = len(data)
 	}
 	if len(pairs) == 0 {
 		return said, nil
 	}
-	return convItoa(total), nil
+	return convItoa(convMadeSize(pairs)), nil
+}
+
+// convMadeReads compares what the pass after the one at idx read with the record, with the resolved pass and with those before it.
+func (r *convRun) convMadeReads(f convRecordFacts, idx int) (read convMadeNext) {
+	pass, next := r.passes[idx], r.passes[idx+1]
+	if next.Sha == "" {
+		return read
+	}
+	read.Before = r.convMadeMatch(pass, next) || next.Sha == f.ShaBefore
+	after := func() []convMadePair {
+		var out []convMadePair
+		for _, p := range convCutPairs(f.RawAfter) {
+			file := convMadeFile{}
+			if at, _, err := r.convMadePlace(pass, f, p.Stem); err == nil {
+				file.At = r.convMadeReal(at)
+			}
+			out = append(out, convMadePair{p.Stem, p.Sha, file})
+		}
+		return out
+	}
+	for i := idx - 1; i >= 0; i-- {
+		p := r.passes[i]
+		if p.Sha == "" {
+			continue
+		}
+		if read.Back == "" && r.convMadeMatch(p, next) {
+			read.Back = p.Sha
+		}
+		if f.Kind == "REVERT_REPAIR" && p.Sha == f.ShaAfter {
+			after = func() []convMadePair { return r.convMadeOwn(p) } // the record repeats that pass's sha, so it means that pass's file
+		}
+	}
+	read.After = r.convMadeSays(f.ShaAfter, next, after)
+	return read
+}
+
+// convMadeMatch says whether two passes reviewed the same bytes, in whichever form each writes them.
+func (r *convRun) convMadeMatch(a, b convPass) bool {
+	return r.convMadeSays(a.Sha, b, func() []convMadePair { return r.convMadeOwn(a) })
+}
+
+// convMadeSays says whether a pass reviewed what sha says. Two equal texts do. Else the files are asked, where the shas are the same ones,
+// for the same bytes may be written as a bare sha and as a list; a file that cannot be found or resolved matches nothing but its own stem.
+func (r *convRun) convMadeSays(sha string, next convPass, files func() []convMadePair) bool {
+	if sha == next.Sha {
+		return true
+	}
+	shas := func(list []mergeAdvDerivePair) map[string]bool {
+		out := map[string]bool{}
+		for _, p := range list {
+			out[p.Sha] = true
+		}
+		return out
+	}
+	// A word that is no whole sha256 says that more was reviewed than can be compared.
+	one, other := convCutPairs(sha), convCutPairs(next.Sha)
+	if len(one) == 0 || len(one) != len(base.FieldsAwk(sha)) || len(other) != len(base.FieldsAwk(next.Sha)) || !maps.Equal(shas(one), shas(other)) {
+		return false
+	}
+	return convMadeAlike(files(), r.convMadeOwn(next))
+}
+
+// convMadeOwn is the list a pass writes, each sha with the file the pass itself names for it.
+func (r *convRun) convMadeOwn(p convPass) []convMadePair {
+	var out []convMadePair
+	for _, one := range convCutPairs(ConvBlockField(p.Data, "artifact_sha")) {
+		file := convMadeFile{}
+		if at, _, err := r.convMadePlace(p, convRecordFacts{}, one.Stem); err == nil {
+			file.At = r.convMadeReal(at)
+		}
+		out = append(out, convMadePair{one.Stem, one.Sha, file})
+	}
+	return out
+}
+
+// convMadeReal is a place with no link in it and each name as its directory holds it; "" for none, and for one that cannot be resolved.
+func (r *convRun) convMadeReal(at string) string {
+	if at == "" {
+		return ""
+	}
+	real, err := base.PhysicalPath(r.w.FS, r.w.Cwd, at)
+	if err != nil {
+		return ""
+	}
+	return real
 }

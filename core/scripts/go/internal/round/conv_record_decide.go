@@ -181,7 +181,11 @@ func convRecordKind(f convRecordFacts, passes []convPass, idx int, cut string, a
 		if f.shaPending() || convReviewedBefore(passes, idx, f.ShaAfter) {
 			return ""
 		}
-		return fmt.Sprintf("it declares REVERT_REPAIR and artifact_sha_after=%s is the sha of no pass before %s. Fix: restore the bytes an earlier pass reviewed and write that pass's artifact_sha.", convOr(f.ShaAfter, "<none>"), convBase(passes[idx].File))
+		fix := "restore the bytes an earlier pass reviewed and write that pass's artifact_sha"
+		if idx == len(passes)-1 {
+			fix = convMadeRevert
+		}
+		return fmt.Sprintf("it declares REVERT_REPAIR and artifact_sha_after=%s is the sha of no pass before %s. Fix: %s.", convOr(f.ShaAfter, "<none>"), convBase(passes[idx].File), fix)
 	case "CHANGE_APPROACH", "RESTART_CYCLE":
 		switch {
 		case !f.moved():
@@ -324,27 +328,30 @@ type convAfterIn struct {
 	Next     string // the pass after it, when it declares this record and carries an artifact sha; else ""
 	NextDir  string
 	NextSha  string
-	Reviewed bool // a pass before the resolved one reviewed NextSha
+	Read     convMadeNext // what that pass read
 }
 
 // convAfterJudge says what is wrong with a record's after fields and the one instruction that lifts it; both ""
-// when nothing is. The word PENDING stands for a repair not made yet: on CHANGE_APPROACH and CUT_SCOPE, for the
-// last pass, and never at the gate.
+// when nothing is. The word PENDING stands for a repair not made yet: on CHANGE_APPROACH, CUT_SCOPE and
+// REVERT_REPAIR, for the last pass, and never at the gate.
 func convAfterJudge(in convAfterIn) (bad, fix string) {
 	f := in.F
 	var bads, fixes []string
-	marker := false
+	marker, now := false, in.NextSha
+	if f.Kind == "REVERT_REPAIR" && in.Read.Back != "" {
+		now = in.Read.Back // the form convRecordKind takes
+	}
 	for _, one := range []struct{ name, value, want string }{
-		{"artifact_sha_after", f.RawAfter, convOr(in.NextSha, "the sha256 of the repaired artifact on disk (shasum -a 256)")},
+		{"artifact_sha_after", f.RawAfter, convOr(now, "the sha256 of the repaired artifact on disk (shasum -a 256)")},
 		{"artifact_bytes_after", f.RawBytesAfter, "the byte count of the repaired artifact on disk (wc -c)"},
 	} {
-		open := f.Kind == "CHANGE_APPROACH" || f.Kind == "CUT_SCOPE"
+		open := convTakesPending(f.Kind)
 		switch {
 		case !strings.HasPrefix(one.value, convPending):
 			continue
 		case one.value != convPending:
 			marker = true
-			bads = append(bads, fmt.Sprintf("%s reads '%s', and the only unfilled value is the word PENDING alone, on CHANGE_APPROACH and CUT_SCOPE", one.name, one.value))
+			bads = append(bads, fmt.Sprintf("%s reads '%s', and the only unfilled value is the word PENDING alone, on CHANGE_APPROACH, CUT_SCOPE and REVERT_REPAIR", one.name, one.value))
 		case !open:
 			bads = append(bads, fmt.Sprintf("%s reads PENDING, which %s does not take", one.name, f.Kind))
 		case !in.Full && in.Last:
@@ -354,9 +361,10 @@ func convAfterJudge(in convAfterIn) (bad, fix string) {
 		}
 		fixes = append(fixes, "write "+one.name+": "+one.want)
 	}
-	if len(bads) == 0 && in.Next != "" && f.ShaAfter != in.NextSha {
+	// Unchanged bytes that the record writes in another form than that pass are no change.
+	if len(bads) == 0 && in.Next != "" && (!in.Read.After || in.Read.Before && f.ShaAfter != in.NextSha) {
 		bads = append(bads, fmt.Sprintf("artifact_sha_after is %s, and %s declares this record and reviewed %s", convOr(f.ShaAfter, "<none>"), in.Next, in.NextSha))
-		fixes = append(fixes, "write artifact_sha_after: "+in.NextSha)
+		fixes = append(fixes, "write artifact_sha_after: "+now)
 	}
 	if len(bads) == 0 {
 		return "", ""
@@ -373,16 +381,18 @@ func convAfterJudge(in convAfterIn) (bad, fix string) {
 			restore = revert
 		}
 		switch {
-		case in.NextSha == f.ShaBefore:
+		case in.Read.Before:
 			bad = fmt.Sprintf("%s declares this record and reviewed %s, which is its artifact_sha_before: that pass read the unrepaired bytes", in.Next, in.NextSha)
 			fix = aside + ", repair the artifact, fill the after fields from disk, then " + again
 			if f.Kind == "REVERT_REPAIR" {
 				fix = aside + ", " + restore + ", then " + again
 			}
-		case f.Kind == "REVERT_REPAIR" && !in.Reviewed:
+		case f.Kind == "REVERT_REPAIR" && in.Read.Back == "":
 			bad = fmt.Sprintf("%s declares this record and reviewed %s, which no pass before %s reviewed: that pass did not read the reverted bytes", in.Next, in.NextSha, in.Resolved)
 			fix = aside + ", " + restore + ", then " + again
 		}
+	case f.Kind == "REVERT_REPAIR" && in.Last && !in.Full:
+		fix = convMadeRevert
 	case f.Kind == "REVERT_REPAIR":
 		fix = revert
 	case !in.Last:

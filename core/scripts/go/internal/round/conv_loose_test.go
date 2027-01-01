@@ -216,7 +216,7 @@ func TestConvUnfilledOddName(t *testing.T) {
 	for _, odd := range []string{"x\u2028y", "x\u0085y"} {
 		s := convSceneNew(t)
 		s.pass(1, convVerdictDivergent, 2, 0, "b")
-		s.put(s.dir+"/"+odd+"-resolution-p1.md", convSceneRecord("REVERT_REPAIR", 1, "b", "", "artifact_sha_after: PENDING"))
+		s.put(s.dir+"/"+odd+"-resolution-p1.md", convSceneRecord("REOPEN_AFTER_MET", 1, "b", "", "artifact_sha_after: PENDING"))
 		os.RemoveAll(s.talk)
 		r := s.want(odd, "UNFILLED")
 		if out := s.c.Stdout(); strings.Contains(out, odd) || strings.Count(out, "\t") != 2 || !strings.Contains(r.Values[ConvValueFix], odd) {
@@ -327,7 +327,7 @@ func TestConvLooseRecord(t *testing.T) {
 		"a cut whose bytes are past number": {"CUT_SCOPE", []string{"artifact_bytes_after: 99999999999999999999"}, false, true, []string{"did not shrink"}},
 		"a cut that grew":                   {"CUT_SCOPE", []string{"artifact_bytes_after: 901"}, false, false, []string{"did not shrink"}},
 		"that, with no count before":        {"CUT_SCOPE", []string{"artifact_bytes_before:", "artifact_bytes_after: 99999999999999999999"}, false, false, []string{"did not shrink"}},
-		"unfilled, and options like digits": {"REVERT_REPAIR", []string{"artifact_sha_after: PENDING", "options_presented: 1, 1"}, false, true, []string{"does not take. Fix: ", " And it declares options_presented=1, 1"}},
+		"unfilled, and options like digits": {"REOPEN_AFTER_MET", []string{"artifact_sha_after: PENDING", "options_presented: 1, 1"}, false, true, []string{"does not take. Fix: ", " And it declares options_presented=1, 1"}},
 	} {
 		s.rec(c.kind, 2, "b", "c", c.more...)
 		r := convTestOpen(t, s.w, convModeState, s.args()...)

@@ -201,7 +201,7 @@ func TestConvArmsCapReopenCeiling(t *testing.T) {
 	}
 	ps := []convPass{{Verdict: met, Sha: "a"}, {Verdict: met, Sha: "b"}, {Verdict: open, Sha: "c"}, {Verdict: met, Sha: "d"}, {Verdict: open, Sha: "d"},
 		{Verdict: met}, {Verdict: met, Sha: "e"}, {Verdict: met}, {Verdict: met, Sha: "f"}}
-	if got := fmt.Sprint(convReopens(ps)); got != "[0 1]" {
+	if got := fmt.Sprint(convReopens(ps, func(a, b convPass) bool { return a.Sha == b.Sha })); got != "[0 1]" {
 		t.Errorf("re-opens %v", got)
 	}
 	for _, c := range []struct {

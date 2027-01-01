@@ -248,19 +248,19 @@ func convCapped(p convPass) bool {
 
 // convReopens lists the passes the next pass re-opened: the pass closed the series and the next one reviewed
 // other bytes. A pass with no artifact sha cannot be compared and is not listed.
-func convReopens(passes []convPass) []int {
+func convReopens(passes []convPass, same func(a, b convPass) bool) []int {
 	var out []int
 	for i := 0; i+1 < len(passes); i++ {
-		if convReopenPair(passes[i], passes[i+1]) {
+		if convReopenPair(passes[i], passes[i+1], same) {
 			out = append(out, i)
 		}
 	}
 	return out
 }
 
-// convReopenPair says whether a closed the series and b, the pass after it, reviewed other bytes.
-func convReopenPair(a, b convPass) bool {
-	return a.Verdict == convVerdictMet && a.Sha != "" && b.Sha != "" && a.Sha != b.Sha
+// convReopenPair says whether a closed the series and b, the pass after it, reviewed other bytes, which same says by the file.
+func convReopenPair(a, b convPass, same func(a, b convPass) bool) bool {
+	return a.Verdict == convVerdictMet && a.Sha != "" && b.Sha != "" && !same(a, b)
 }
 
 // convUnchecked says whether a resolution kind is one no bytes can check.

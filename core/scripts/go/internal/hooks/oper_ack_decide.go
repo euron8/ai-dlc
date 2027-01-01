@@ -469,7 +469,7 @@ func operConvergeNoSeries(live round.ConvLive) base.Result {
 // operConvergeOf reads the rule's answer.
 func operConvergeOf(series string, res base.Result) operConvergeSeen {
 	s := operConvergeSeen{Series: base.ShownName(series), Exit: res.Exit,
-		State: res.Values[round.ConvValueState], Fix: base.ShownName(res.Values[round.ConvValueFix]),
+		State: res.Values[round.ConvValueState], Fix: operAckKinds(base.ShownName(res.Values[round.ConvValueFix]), base.ShownName(series)),
 		Outcome: res.Values[round.ConvValueOutcome], Unverifiable: res.Values[round.ConvValueUnverifiable] != "",
 		Unread: operConvergeUnread(res)}
 	pass, past := operConvergeAt(res)
@@ -536,9 +536,9 @@ func operAckRule8(f operAckFacts, v *operAckVerdict) {
 			if pass == "" {
 				pass = "<a pass the rule did not name>"
 			}
-			v.Deny = operAckFill(operAckStopText, "{UNREAD}", unread, "{STATE}", word, "{TOOL}", f.Tool, "{PLANNING}", f.Planning,
+			v.Deny = operAckKinds(operAckFill(operAckStopText, "{UNREAD}", unread, "{STATE}", word, "{TOOL}", f.Tool, "{PLANNING}", f.Planning,
 				"{WHAT}", operAckFill(what, "{PASS}", pass, "{STATE}", word, "{CONFIRM}", operAckConfirm(c.Series)), "{PASS}", pass,
-				"{PROCEED}", operAckProceed(c.Series, c.Pass))
+				"{PROCEED}", operAckProceed(c.Series, c.Pass)), c.Series)
 		}
 		if c.Unread {
 			why = "found with something unread: " + c.Why
@@ -644,6 +644,11 @@ func operAckConfirm(series string) string {
 	return shcmdProgram + " " + round.ConvergeStateVerb + " " + operAckSeries(series)
 }
 
+// operAckKinds writes the command that lists the kinds, which the rule names by its verb alone, as it is typed for a series.
+func operAckKinds(text, series string) string {
+	return strings.ReplaceAll(text, "`"+round.ConvergeKindsVerb+"`", "`"+shcmdProgram+" "+round.ConvergeKindsVerb+" "+operAckSeries(series)+"`")
+}
+
 // operAckProceed is the command that records the proceed on a stopped series, as each block that asks for it prints it. series is the
 // series' path, which stands in the sprint's directory, and pass its last pass. What the block cannot know stays in angle brackets.
 func operAckProceed(series, pass string) string {
@@ -709,7 +714,7 @@ var operConvergeStops = map[string]string{
 	round.ConvStateDivergent: `~{PASS}~ stamps ~verdict: DIVERGENT_HARD_BLOCK~ -- it found CRITICALs in scope a previous pass had ALREADY cleared. Those are defects the REPAIR injected. The next pass finds the next wave.`,
 	round.ConvStateReopened:  `This series had CLOSED with ~EXIT_CONDITION_MET~, and a pass after that ` + operConvergeReopened,
 	round.ConvStateStalled:   `The cycle has held a blocking MAJOR count above ~MAJOR_EXIT_CEILING~, at no more than ~CRITICAL_EXIT_CEILING~ CRITICAL, without reducing it across more than ~STALL_THRESHOLD~ consecutive passes (through ~{PASS}~). It is neither converging nor diverging -- it is STALLED. Each repair rewrites the prose around a claim nobody verified; the next pass falsifies the rewrite with one more counterexample.`,
-	round.ConvStateCeiling:   `This series has taken the sanctioned resolution exit more times than ~RESOLUTION_CEILING~ allows without converging (through ~{PASS}~), and its newest record does not count. Either it declares an UNANCHORED kind -- ~CHANGE_APPROACH~ or ~RESTART_CYCLE~, which no byte-level predicate can check -- or the change it records is NOT THERE: the files it says the artifact became are not the ones on disk, or cannot be found or read -- or the record is refused as it is written. ~{CONFIRM}~ prints which of these it is, and the fix, on its I line. The cycle is not being stopped too late; it is being RELEASED too cheaply. Another record of either unanchored kind does NOT lift this: re-adjudicate to ~CUT_SCOPE~ (the artifact shrinks, or scope_delta quotes a removed span of reviewed bytes this checkout still holds) or ~REVERT_REPAIR~ (~artifact_sha_after~ must match bytes an earlier pass notarized). A cut that was not made does not count: it counts once the artifact on disk is what the record says, or while both after fields read PENDING, which lets the cut be dispatched. Where the record is there already and only its change is not, mend it as the I line says and write no second one.`,
+	round.ConvStateCeiling:   `This series has taken the sanctioned resolution exit more times than ~RESOLUTION_CEILING~ allows without converging (through ~{PASS}~), and its newest record does not count. Either it declares an UNANCHORED kind -- ~CHANGE_APPROACH~ or ~RESTART_CYCLE~, which no byte-level predicate can check -- or the change it records is NOT THERE: the files it says the artifact became are not the ones on disk, or cannot be found or read -- or the record is refused as it is written. ~{CONFIRM}~ prints which of these it is, and the fix, on its I line. The cycle is not being stopped too late; it is being RELEASED too cheaply. Another record of either unanchored kind does NOT lift this: re-adjudicate to ~CUT_SCOPE~ (the artifact shrinks, or scope_delta quotes a removed span of reviewed bytes this checkout still holds) or ~REVERT_REPAIR~ (~artifact_sha_after~ must match bytes an earlier pass notarized). A cut or a revert that was not made does not count: it counts once the artifact on disk is what the record says, or while both after fields read PENDING, which lets the cut or the restore be dispatched. Where the record is there already and only its change is not, mend it as the I line says and write no second one.`,
 	round.ConvStateCapped:    `The series is CAPPED at p3: ~{PASS}~ is pass 3 or later and does not stamp ~EXIT_CONDITION_MET~. A series is bounded at p3; another repair-and-review pass is not the remedy. Adjudicate on a timed DECISION PENDING block (step 2 below), write ~s<N>/<artifact>-resolution-p<M>.md~ resolving the capped pass (~CUT_SCOPE~, ~REVERT_REPAIR~, or ~CHANGE_APPROACH~ for a ruled repair-once-more, which ~RESOLUTION_CEILING~ counts), and have the next pass declare it in ~resolves_divergence:~.`,
 }
 
@@ -925,9 +930,11 @@ THE EXIT:  STOP -> ADJUDICATE -> RESOLVE -> VERIFY
    Once the record is written, and before dispatching the repair, clear the pause flag, as its
    own Bash call that must exit 0:
    {CLEAR}
-   For CHANGE_APPROACH and CUT_SCOPE, artifact_sha_after and artifact_bytes_after may read
-   the literal PENDING while the repair runs. Fill both from disk BEFORE dispatching the
-   verification pass; no other kind accepts PENDING.
+   For CHANGE_APPROACH, CUT_SCOPE and REVERT_REPAIR, artifact_sha_after and
+   artifact_bytes_after may read the literal PENDING while the repair or the restore runs; a
+   REVERT_REPAIR filled in before its restore is held. Fill both from disk BEFORE dispatching
+   the verification pass; no other kind accepts PENDING.
+   `+round.ConvRevertStill+`.
    (FREEZE is deliberately NOT on the list. A hard block means CRITICALs rose in text that
    is ALREADY frozen -- freezing it again removes nothing, and no gate can pass over it.)
 4. VERIFY. Dispatch ONE pass on the resolved artifact, as the NEXT PASS NUMBER IN THIS SAME
@@ -942,8 +949,9 @@ const operAckUnfilledText = `AI/DLC Rule 8: A RESOLUTION RECORD IS NOT FILLED IN
 
 {UNREAD}{FIX}
 
-The record's after-state is the only thing wrong with it. NO OPERATOR
-DECISION IS OWED: do not escalate this and do not write a second record. Make the fix above
+What the fix above names is the only thing wrong with it. NO OPERATOR DECISION IS OWED for filling
+the fields: do not escalate that, and do not write a second record;
+` + round.ConvKindChosen + `. Make the fix above
 (editing the record is allowed, paused or not), confirm that
 ~{CONFIRM}~ no longer
 answers UNFILLED, and retry.

@@ -72,8 +72,8 @@ func (r *convRun) convJudgeAll() error {
 	return nil
 }
 
-// convTerminal looks for a record that resolves the last pass: a sound one, and a sound CUT_SCOPE must also have been made.
-// Why a record is refused, or why its cut does not count, is said once when its `resolves:` names that pass, whatever
+// convTerminal looks for a record that resolves the last pass: a sound one, and a sound CUT_SCOPE or REVERT_REPAIR must
+// also have been made. Why a record is refused, or why its change does not count, is said once when its `resolves:` names that pass, whatever
 // refuses it. One that resolves another pass says nothing here. A record unusable by its path is a finding of the arm that asks.
 func (r *convRun) convTerminal(arm string) error {
 	c, last := &r.core, r.convLast()
@@ -92,10 +92,10 @@ func (r *convRun) convTerminal(arm string) error {
 		}
 		if a.OK {
 			c.Sound = true
-			if a.Kind == "CUT_SCOPE" {
+			if a.Kind == "CUT_SCOPE" || a.Kind == "REVERT_REPAIR" {
 				if why, fix := r.convMade(convRelease{Rec: rec, At: last, A: a}); why != "" {
 					pass := convBase(r.passes[last].File)
-					note := fmt.Sprintf("%s declares CUT_SCOPE for %s, which does not count: %s. Fix: %s.", rec, pass, strings.TrimSuffix(why, "."), convOr(fix, convMadeFix(a.Kind, pass, "", pass)))
+					note := fmt.Sprintf("%s declares %s for %s, which does not count: %s. Fix: %s.", rec, a.Kind, pass, strings.TrimSuffix(why, "."), convOr(fix, convMadeFix(a.Kind, pass, "", pass)))
 					if !c.noted[note] {
 						r.convNote(note)
 						r.say("NOTE (RESOLUTION): %s", note)
@@ -343,6 +343,15 @@ func (r *convRun) convCeiling() {
 		}
 	}
 	c.ReleaseTop, c.ReleaseRec = one.At, one.Rec
+	if over && why == "" && !one.A.After && !convUnchecked(one.A.Kind) && one.At < r.convLast() && r.passes[one.At+1].Sha == "" {
+		// The note moves no answer: a pass without the field is correct older data.
+		note := fmt.Sprintf("%s, the release for %s that decides the ceiling, was not compared with what %s reviewed: that pass names no `artifact_sha`, and none is owed for it.",
+			one.Rec, convBase(r.passes[one.At].File), convBase(r.passes[one.At+1].File))
+		if !c.noted[note] {
+			r.convNote(note)
+			r.say("NOTE (RESOLUTION): %s", note)
+		}
+	}
 	switch kind := one.A.Kind; {
 	case !over:
 	case convUnchecked(kind):
@@ -361,7 +370,7 @@ func (r *convRun) convCeiling() {
 }
 
 func (r *convRun) convReopened() error {
-	for _, i := range convReopens(r.passes) {
+	for _, i := range convReopens(r.passes, r.convMadeMatch) {
 		closed, next := r.passes[i], r.passes[i+1]
 		declared, why, err := r.convWalked(i)
 		if err != nil {

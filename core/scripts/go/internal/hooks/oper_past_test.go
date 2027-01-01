@@ -202,7 +202,7 @@ func operPastUnmade(t *testing.T, r *operAckRig, rec, pass string) {
 	t.Helper()
 	texts := operPastTexts(r)
 	for who, text := range texts {
-		for _, want := range []string{"(" + round.ConvStateCeiling, "or the change it records is NOT THERE", "A cut that was not made does not count", pass} {
+		for _, want := range []string{"(" + round.ConvStateCeiling, "or the change it records is NOT THERE", "A cut or a revert that was not made does not count", "which lets the cut or the restore be dispatched", pass} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s does not say %q: %s", who, want, text)
 			}
@@ -232,6 +232,123 @@ func operPastUnmade(t *testing.T, r *operAckRig, rec, pass string) {
 		t.Errorf("a cut to come is held: %s", a.Deny)
 	}
 	operAckPut(t, rec, string(data))
+}
+
+// A revert filled in before its restore is held with a fix that says PENDING first; followed as printed, it lets the restore go, and
+// the verification pass once the files are back.
+func TestPrintedRevertBeforeRestore(t *testing.T) {
+	r := operConvergeRig(t)
+	r.pass(1, operOpenPass, "1", "0")
+	r.pass(2, "DIVERGENT_HARD_BLOCK", "2", "0")
+	r.say(operAckTyped, operAckRouted, `{"type":"user","timestamp":"2026-05-01T09:30:10Z","message":{"role":"user","content":"`+operPastWords+`"}}`)
+	const first = "what the first pass reviewed\n"
+	sha, art := seal.Sha([]byte(first)), filepath.Join(r.w.Root, "docs", "plan.md")
+	operPastSwap(t, r.planning("s7", "x-adversarial-p1.md"), strings.Repeat("1", 64), sha)
+	operAckPut(t, art, "what the second pass reviewed\n")
+	rec := r.planning("s7", "x-resolution-p2.md")
+	filled := operPastRecord(2, "REVERT_REPAIR", "\nartifact_sha_after: "+strings.Repeat("3", 64), "\nartifact: docs/plan.md\nartifact_sha_after: "+sha)
+	operAckPut(t, rec, filled)
+	deny := r.call("Agent", "", nil).Deny
+	for _, want := range []string{"(" + round.ConvStateUnfilled + ")", "declares REVERT_REPAIR for x-adversarial-p2.md, which does not count", "Fix: write PENDING alone in both after fields and dispatch the restore", "which also removes a file only where the resolved pass reviewed it and the earlier pass did not", "If a file still differs once the restore and the commands the step runs after it are done, resolve it again in that record as a kind other than REVERT_REPAIR"} {
+		if !strings.Contains(deny, want) {
+			t.Errorf("the dispatch check does not say %q: %q", want, deny)
+		}
+	}
+	operAckPut(t, rec, strings.NewReplacer("artifact_sha_after: "+sha, "artifact_sha_after: PENDING", "artifact_bytes_after: 800", "artifact_bytes_after: PENDING").Replace(filled))
+	if a := r.call("Agent", "", nil); a.Deny != "" {
+		t.Errorf("a restore to come is held: %s", a.Deny)
+	}
+	operAckPut(t, art, first)
+	operAckPut(t, rec, filled)
+	if a := r.call("Agent", "", nil); a.Deny != "" {
+		t.Errorf("restored, and the dispatch is held: %s", a.Deny)
+	}
+
+	// A command of the step writes the restored file again. The last way out of the fix, followed as printed, ends in RESOLVED.
+	const again, less = first + "what the step adds to it\n", "what is left\n"
+	operAckPut(t, art, again)
+	deny = r.call("Agent", "", nil).Deny
+	if !strings.Contains(deny, "("+round.ConvStateUnfilled+")") || !strings.Contains(deny, "done, resolve it again in that record as a kind other than REVERT_REPAIR that `"+shcmdProgram+" "+round.ConvergeKindsVerb+" --series ") || !strings.Contains(deny, "as RUNNABLE, with PENDING alone in both after fields") {
+		t.Fatalf("written again, and the dispatch check says %q", deny)
+	}
+	confirm := printedTicked(t, deny, shcmdProgram+" "+round.ConvergeStateVerb)
+	printedAnswers(t, r.w, strings.Replace(confirm, round.ConvergeStateVerb, round.ConvergeKindsVerb, 1), 0, "KIND CUT_SCOPE RUNNABLE")
+	cut := strings.Replace(filled, "resolution: REVERT_REPAIR", "resolution: CUT_SCOPE", 1)
+	operAckPut(t, rec, strings.NewReplacer("artifact_sha_after: "+sha, "artifact_sha_after: PENDING", "artifact_bytes_after: 800", "artifact_bytes_after: PENDING").Replace(cut))
+	printedAnswers(t, r.w, confirm, 0, round.ConvStateResolved)
+	if a := r.call("Agent", "", nil); a.Deny != "" {
+		t.Errorf("a cut to come is held: %s", a.Deny)
+	}
+	operAckPut(t, art, less)
+	operAckPut(t, rec, strings.NewReplacer("artifact_sha_after: "+sha, "artifact_sha_after: "+seal.Sha([]byte(less)), "artifact_bytes_after: 800", "artifact_bytes_after: "+strconv.Itoa(len(less))).Replace(cut))
+	printedAnswers(t, r.w, confirm, 0, round.ConvStateResolved)
+	if a := r.call("Agent", "", nil); a.Deny != "" {
+		t.Errorf("cut, and the dispatch is held: %s", a.Deny)
+	}
+}
+
+// The denial of a hard block that offers a restore says what to do when a command of the step writes the restored file again, also after
+// that has happened. Two denials that offer no restore do not say it: that of a cut that was not made, and that of the same stop when a
+// later pass ran past it, which does name the kind.
+func TestPrintedRevertStill(t *testing.T) {
+	const still = "If a file still differs once the restore and the commands the step runs after it are done, resolve it again in that record as a kind other than REVERT_REPAIR"
+	r := operConvergeRig(t)
+	r.pass(1, operOpenPass, "1", "0")
+	r.pass(2, "DIVERGENT_HARD_BLOCK", "2", "0")
+	r.say(operAckTyped, operAckRouted, `{"type":"user","timestamp":"2026-05-01T09:30:10Z","message":{"role":"user","content":"`+operPastWords+`"}}`)
+	holds := func(name, offers string, want int) {
+		t.Helper()
+		deny := r.call("Agent", "", nil).Deny
+		if !strings.Contains(deny, "HAS STOPPED ("+round.ConvStateDivergent+")") || !strings.Contains(deny, offers) || strings.Count(deny, still) != want {
+			t.Errorf("%s: the sentence %d times, want %d: %s", name, strings.Count(deny, still), want, deny)
+		}
+	}
+	const restore = "REVERT_REPAIR    put the artifact back to a state an earlier pass actually reviewed"
+	holds("no record", restore, 1)
+	printedAnswers(t, r.w, printedTicked(t, r.call("Agent", "", nil).Deny, shcmdProgram+" "+round.ConvergeKindsVerb), 0, "KIND CUT_SCOPE RUNNABLE")
+	rec := r.planning("s7", "x-resolution-p2.md")
+	operAckPut(t, rec, operPastRecord(2, "REVERT_REPAIR")) // filled from a disk that holds what no pass reviewed
+	holds("restored and written again", restore, 1)
+	operAckPut(t, filepath.Join(r.w.Root, "docs", "plan.md"), "what the second pass reviewed\n")
+	operAckPut(t, rec, operPastRecord(2, "CUT_SCOPE", "\nscope_delta: ", "\nartifact: docs/plan.md\nscope_delta: "))
+	if deny := r.call("Agent", "", nil).Deny; !strings.Contains(deny, "IS NOT FILLED IN ("+round.ConvStateUnfilled+")") || !strings.Contains(deny, "dispatch the cut the record authorizes") || strings.Contains(deny, still[:len("If a file still differs")]) {
+		t.Errorf("a cut that was not made: %s", deny)
+	}
+	if err := os.Remove(rec); err != nil {
+		t.Fatal(err)
+	}
+	r.pass(3, operOpenPass, "1", "0")
+	holds("a later pass ran past it", "REVERT_REPAIR\n   where `x-adversarial-p3.md` reviewed bytes an earlier pass had reviewed", 0)
+}
+
+// Where the only fix of an unfilled record is another kind, both checks say whose choice that is, and that nothing is owed or escalated
+// for filling the fields alone. A pass that cannot be judged as written is no record, and its text says neither.
+func TestPrintedKindChosen(t *testing.T) {
+	const chosen = "a changed kind is the operator's choice and is settled first: that same record then cites either a new timed decision, under a new id, that recommends that kind, or operator words that name it"
+	r := operConvergeRig(t)
+	r.pass(1, operOpenPass, "1", "0")
+	r.pass(2, "DIVERGENT_HARD_BLOCK", "2", "0")
+	r.say(operAckTyped, operAckRouted, `{"type":"user","timestamp":"2026-05-01T09:30:10Z","message":{"role":"user","content":"`+operPastWords+`"}}`)
+	operPastSwap(t, r.planning("s7", "x-adversarial-p1.md"), strings.Repeat("1", 64), strings.Repeat("2", 64))
+	rec := r.planning("s7", "x-resolution-p2.md")
+	operAckPut(t, rec, operPastRecord(2, "REVERT_REPAIR", "\nartifact_sha_after: "+strings.Repeat("3", 64), "\nartifact_sha_after: "+strings.Repeat("2", 64)))
+	texts := operPastTexts(r)
+	for who, text := range texts {
+		if strings.Count(text, chosen) != 2 || !strings.Contains(text, "reviewed the same bytes as x-adversarial-p2.md. Fix: resolve it again in that record as a kind other than REVERT_REPAIR") ||
+			!strings.Contains(strings.ReplaceAll(text, "\n", " "), "NO OPERATOR DECISION IS OWED for filling the fields: ") || strings.Contains(text, "do not escalate this") || !strings.Contains(text, "a second record") {
+			t.Errorf("%s: %s", who, text)
+		}
+		printedAnswers(t, r.w, printedTicked(t, text, shcmdProgram+" "+round.ConvergeKindsVerb), 0, "KIND CUT_SCOPE RUNNABLE")
+	}
+	if err := os.Remove(rec); err != nil {
+		t.Fatal(err)
+	}
+	operPastSwap(t, r.planning("s7", "x-adversarial-p2.md"), "findings_major: 0", "findings_major: 010")
+	for who, text := range operPastTexts(r) {
+		if !strings.Contains(text, "CANNOT BE JUDGED AS WRITTEN") || strings.Contains(text, chosen) || strings.Contains(text, "NO OPERATOR DECISION") {
+			t.Errorf("%s, a pass not judged: %s", who, text)
+		}
+	}
 }
 
 // operPastTexts is what the dispatch check and the Stop check say of a series.
