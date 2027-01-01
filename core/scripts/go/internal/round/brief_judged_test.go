@@ -161,14 +161,16 @@ func TestBriefMessagesPrintNoLineOfAnOddName(t *testing.T) {
 		{"a field with no key", func(t *testing.T, w base.World) base.Result {
 			return BriefDispatch(w, []string{"--role", "r", "--step", "s", "--mark-step", "m", "--deliverable", "o/r.md", "--out", tBriefRounds("d"), "--field", "x" + forged})
 		}, strconv.Quote("x" + forged)},
-		{"a shard key", func(t *testing.T, w base.World) base.Result {
-			return BriefDispatch(w, []string{"--role", "r", "--step", "s", "--mark-step", "m", "--deliverable", "o/r.md", "--out", tBriefRounds("d"), "--shard", "1/2 ;" + odd})
-		}, strconv.Quote("1/2 ;" + odd)},
 		{"a findings directory", func(t *testing.T, w base.World) base.Result {
 			_, _, _, args := tBriefRepair(t, w)
 			tWaitPut(t, w, odd+"/9.txt", "x#F-1\n")
 			return BriefRepair(w, tBriefSet(args, "--findings-dir", odd))
 		}, strconv.Quote(odd)},
+		{"a findings directory with a tab in its name", func(t *testing.T, w base.World) base.Result {
+			_, _, _, args := tBriefRepair(t, w)
+			tWaitPut(t, w, "a\tb/9.txt", "x#F-1\n")
+			return BriefRepair(w, tBriefSet(args, "--findings-dir", "a\tb"))
+		}, strconv.Quote("a\tb")},
 		{"a cross token with no owner", func(t *testing.T, w base.World) base.Result {
 			rd, _, _, args := tBriefRepair(t, w)
 			plan := tBriefPlan(t, w, rd, "LANE-ARTIFACT: x --pass 1")

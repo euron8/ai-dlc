@@ -19,6 +19,23 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1599.0] - 2027-01-01
+
+### A file's name begins no line in more of what the `round` and `check` programs print (BL-1459)
+
+- Below, an odd name or text is one that holds a line end, another control character or bytes that are not UTF-8; a tab alone is not odd where a line says so. A quoted one is printed as Go quotes a string, on one line. What names nothing odd is printed as before, and every exit code is as before but where a line says it moved.
+- `round mark` now refuses a file whose path is odd, exit 2, with nothing written: `the path '<path>' holds a line end or another control character, or is not UTF-8; name the file and its directories without one`. The path it names is the odd one: the file's as given, or the place it is in when the directory the caller stands in or a link leads there. Before, it refused a line feed alone and named the file as given. A tab passes.
+- `round mark` now refuses a marker field that holds any control character but a tab, or a character that ends a line, exit 2: `a marker field is empty or carries a character that ends a line`. Before, it refused a line feed and a carriage return alone, as `a marker field is empty or carries a line break`, and sealed the others into the file. A field that holds a NUL byte or bytes that are not UTF-8 is refused in the words it was.
+- Four refusals of `round mark` give the system's reason on one line: a file that cannot be replaced, a file that cannot be placed, when it is checked and when the write is rehearsed, and a main checkout's state directory that cannot be looked at. So does its `NOTE:` that the merge's own check did not check the file. A line end or a tab in the reason is shown as a space, and a reason that is still odd is quoted.
+- `round brief adversary`, `repair`, `cross`, `single` and `party` now refuse an odd path among those they name from the project's root (the directories, documents and role files of the round, and `single`'s deliverable and subjects), and `dispatch` an odd `--out`, exit 2: `the path <path> ends a line, and every program that reads this brief takes a path by splitting the line it stands on, so this one cannot be read back. Rename the directory or file it names, then run this again`. Before, an argument that held a line feed or a carriage return was refused already, in words that are unchanged; one that came in by a link or by the directory the caller stood in was written into the brief, and so was one that held another line end, another control character or bytes that are not UTF-8. A tab passes.
+- `round brief dispatch` now refuses every control character in a `--deliverable` or a `--plan`, where it refused the blank ones alone, and in a `--shard` key, where it refused a tab, a line feed and a carriage return alone; in the key also any other line end and bytes that are not UTF-8: exit 1 for the deliverable and the key, exit 2 for the plan. Before, it wrote them into the brief, and `round mark`, run as the brief said, would now have refused the deliverable and the key. `round brief single` refuses such a deliverable as an odd path.
+- `round brief party` quotes an odd reason when the cover record of the round was not written.
+- `round seats-owed` quotes each odd name and text in its `PASS`, `SKIP` and `NOTE` lines and in its refusals. A tab passes.
+- The two `SEAT-ROWS: SKIP` lines of the join that name the installed rulebook or the project's root quote an odd path.
+- `round wait --dispatch` and `round wait-status --dispatch` no longer follow a teammate whose agent id, read from the name of its meta file, is odd: the dispatch is answered as one whose teammate cannot be told. Before, the id was followed and could be printed over two lines, for instance in the warning on a serial repair record whose brief asks for a seat's mark. An id with a `.` in it is followed as before.
+- `check spawn-ledger --escalations` quotes an odd heading in its `VIOLATION` rows.
+- The refusal of `check audit-backfill` quotes the paths and the example that it takes from the anchors schema when they are odd.
+
 ## [0.1598.0] - 2027-01-01
 
 ### A snapshot write says what it did not do, and an owed derivation that never returns ends the reading with its cure (BL-819, BL-1187, partial)

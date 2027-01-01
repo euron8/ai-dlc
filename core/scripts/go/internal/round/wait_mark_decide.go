@@ -88,11 +88,15 @@ func waitMarkParse(args []string) (m waitMarkWords, why string) {
 		if waitMarkCheckNeeds(word) > 0 {
 			return m, word + " goes before the file, with its value(s); after the file it would be sealed into the marker."
 		}
-		if word == "" || waitIndex(word, "\r") >= 0 || waitIndex(word, "\n") >= 0 {
-			return m, "a marker field is empty or carries a line break."
-		}
+		// Asked first: the refusal below takes these bytes too, and would call them a line end.
 		if !waitPlain([]byte(word)) {
 			return m, "a marker field is no text: it holds a NUL byte or bytes that are not UTF-8."
+		}
+		// The marker field is sealed into the file and read back by every wait, so a character that ends a line is
+		// refused and not quoted. Every one is refused, not only a carriage return or a line feed, and a tab alone
+		// ends no line and passes.
+		if word == "" || waitMarkEndsLine(word) {
+			return m, "a marker field is empty or carries a character that ends a line."
 		}
 	}
 	if m.Repair {
@@ -410,3 +414,8 @@ func waitMarkJudged(path string) bool {
 	k := waitMarkKinds(path)
 	return k[0] || k[1] || k[2] || k[3]
 }
+
+// waitMarkEndsLine is the one judge of a text that is written on a line and read back from it: whether the text
+// holds a line end or another control character, or is not UTF-8. A tab alone ends no line. The mark asks it of its
+// path and its fields, and the brief verbs of the paths and the shard key they write into a brief.
+func waitMarkEndsLine(text string) bool { return base.ShownLine(text) != text }

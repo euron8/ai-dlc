@@ -33,18 +33,31 @@ func briefPlaceOf(w base.World) (briefPlace, *briefNo) {
 // given by a caller who stands in the project root, is shown as given. A relative one given from anywhere
 // else is shown from the project root (the place a brief's reader takes it from), or whole when it leaves
 // the project. file: the path names a file, so its last name is kept as given.
+//
+// A path that ends a line is refused, not quoted. Every line this is written into is read back by another
+// program, which takes the path by splitting the line on a line end, so a quoted path would print on one line
+// and still be broken where it lands.
 func (p briefPlace) shown(arg string, file bool) (string, *briefNo) {
 	if strings.HasPrefix(arg, "/") || p.atRoot {
-		return arg, nil
+		return briefPathOne(arg)
 	}
 	phys, err := p.asked(arg, file)
 	if err != nil {
 		return "", briefCannot("cannot resolve %s from %s: %v", base.ShownName(arg), base.ShownName(p.w.Cwd), err)
 	}
 	if rel, ok := strings.CutPrefix(phys, p.root+"/"); ok {
-		return rel, nil
+		return briefPathOne(rel)
 	}
-	return phys, nil
+	return briefPathOne(phys)
+}
+
+// briefPathOne is a path as shown answers with it: one the brief's reader takes back by splitting the line it
+// stands on, so a path that ends a line is refused and named. A tab alone ends no line and passes.
+func briefPathOne(path string) (string, *briefNo) {
+	if waitMarkEndsLine(path) {
+		return "", briefCannot("the path %s ends a line, and every program that reads this brief takes a path by splitting the line it stands on, so this one cannot be read back. Rename the directory or file it names, then run this again", base.ShownName(path))
+	}
+	return path, nil
 }
 
 // asked is a path with no link in it and every name as it was asked for, so a path that reaches a place by

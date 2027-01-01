@@ -505,13 +505,13 @@ func joinSeatUnfinished(cited []string, files []joinSeatMark) []string {
 // The lines a check that judges no round, or skips one, answers with.
 
 func joinSeatSkipRulebook(path string) string {
-	return "SEAT-ROWS: SKIP -- the installed " + path + " does not carry the sharded seat-record sentence, so sharded party seats are not joined to spawn-ledger rows under this rulebook"
+	return "SEAT-ROWS: SKIP -- the installed " + base.ShownName(path) + " does not carry the sharded seat-record sentence, so sharded party seats are not joined to spawn-ledger rows under this rulebook"
 }
 
 func joinSeatSkipInstall(root string, shallow bool) string {
-	why := "no commit of " + root + " introduces the seat-record sentence into the tracked installed rulebook"
+	why := "no commit of " + base.ShownName(root) + " introduces the seat-record sentence into the tracked installed rulebook"
 	if shallow {
-		why = root + " is a shallow clone, whose boundary commit git log -S reads as the install"
+		why = base.ShownName(root) + " is a shallow clone, whose boundary commit git log -S reads as the install"
 	}
 	return "SEAT-ROWS: SKIP install-date-unreadable -- " + why + ", so no round can be told from a legacy one"
 }

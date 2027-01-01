@@ -416,6 +416,19 @@ func TestWaitMarkRealAdversaryShard(t *testing.T) {
 		}
 	}
 
+	// a story directory stands where a story file should, so the check compares nothing and says why: a line end
+	// in the directory's name is shown as a space, a reason that still ends a line is quoted, and a plain one stands
+	for _, tc := range []struct{ name, story, open, shown string }{
+		{"a story directory with a line end in its name", "c\r\u2028.md", `("`, `c \u2028.md`},
+		{"a story directory with a plain name", `c "d".md`, "(", `c "d".md`},
+	} {
+		w, c := world()
+		file := tWaitPut(t, w, dir+"/2.md", sound)
+		tWaitPut(t, w, tWaitPlanning("s9/stories/"+tc.story+"/x"), "x")
+		tWaitRealMark(t, tc.name, w, c, WaitSeatToken, args(file, "2", "1"),
+			tWaitRealWant{notes: 1, says: tc.open + "story file " + w.Root + "/" + tWaitPlanning("s9/stories/"+tc.shown) + " is unreadable"})
+	}
+
 	// a fault: the check's own read of the shard fails, after the mark has read it
 	w, c := world()
 	file := tWaitPut(t, w, dir+"/2.md", noMode)

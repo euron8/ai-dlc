@@ -773,6 +773,31 @@ func TestCloseAuditBackfillVerb(t *testing.T) {
 			t.Errorf("%s: exit %d with Stdout %q", k.name, res.Exit, res.Printed)
 		}
 	}
+	// The refusal names the schema's paths and its example. Each that holds a line end is quoted; the plain schema's
+	// are printed as they stand. The plain schema comes last and is what the rows below it read.
+	schemaPath, err := record.CloseAnchorsSchemaPath(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []struct{ name, schema, paths, example string }{
+		{"a schema with a line end in a path and in the example",
+			strings.NewReplacer(`"paths": ["`, `"paths": ["out/anch\rors.md", "`, `"subject_example": "chore(s9): `, `"subject_example": "chore(s9):\r`).Replace(closeAnchorsTestSchema),
+			`"out/anch\rors.md, out/anchors.md"`, `"chore(s9):\rbackfill audit-anchor SHA after retro PR #8 merge"`},
+		{"the plain schema", closeAnchorsTestSchema, "out/anchors.md", licensed},
+	} {
+		closeTestPut(t, schemaPath, k.schema)
+		c.SetStdin([]byte(line(carries, "refs/heads/main", ordinary)))
+		res := closeCallOwn(w, CloseAuditBackfill)
+		said := string(res.PrintedErr)
+		if res.Exit != 1 || len(res.Findings) != 1 || strings.Contains(said, "\r") {
+			t.Errorf("%s: exit %d, findings %v, Stderr %q", k.name, res.Exit, res.Findings, said)
+		}
+		for _, want := range []string{" changes " + k.paths + " and nothing else, ", " under a subject like:\n    " + k.example + "\n"} {
+			if !strings.Contains(said, want) {
+				t.Errorf("%s: Stderr %q, want %q in it", k.name, said, want)
+			}
+		}
+	}
 	// The trunk's name comes from the environment.
 	c.SetEnv("AI_DLC_TRUNK", "trunk")
 	c.SetStdin([]byte(line(alone, "refs/heads/main", carries)))
