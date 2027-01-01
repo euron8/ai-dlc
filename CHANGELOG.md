@@ -19,6 +19,19 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1586.0] - 2026-12-31
+
+### `check trunk-commits` and `decision pre-act` take the box's suite queue (BL-1426)
+
+- With `AI_DLC_SUITE_ADMISSION_PROBE` declared, `check trunk-commits` queues each validator line of the project's own, for each commit, waits in its own process, and runs the line with the box's suite lock held, with `AI_DLC_SUITE_ADMITTED=1` set and the probe variable unset.
+- What a child of such a queued line writes after the line has ended is read for a short grace only, where before it was read until the child closed its output.
+- A line the queue does not admit ends the audit with exit 2, the outcome `not-admitted`, the watermark unchanged and no escalation entry, and the message names the line that was not run and why.
+- `check trunk-audit`, and the gate's row for Check 36, answer that case with exit 2 and a verdict that says admission was refused, that it is no finding about a commit and that the gate is to be run again, in place of the setup-error text.
+- With the probe declared, `decision pre-act` given an act after `--` makes one try at the lock and one run of the probe, and when not admitted answers `TIMED-NOT-ADMITTED` with exit 1, writes nothing and leaves the decision unspent.
+- With a probe error or a lock that cannot be made, that call is exit 2 with nothing written.
+- An admitted act runs only after the whole check has been made again under the lock, with `AI_DLC_SUITE_ADMITTED=1` set.
+- With `AI_DLC_SUITE_ADMITTED` already set, a project validator line of `check trunk-commits` runs at once with the probe variable unset.
+
 ## [0.1585.0] - 2026-12-31
 
 ### The decision-history rules of BL-1397 item 8 are recorded as built and not shipped

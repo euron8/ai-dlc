@@ -104,6 +104,12 @@ forbidden. Exit 2 is a setup error (no genesis, unreadable contract) —
 fix the invocation and re-run; it is NOT a clean result.
 Gate Check 36 re-runs this audit at the planning gate and reads only that re-run.
 
+When `AI_DLC_SUITE_ADMISSION_PROBE` is declared, run this audit in the
+background: each validator line of the project's own waits its turn in the
+box's suite queue. A line the queue did not admit is also exit 2. Nothing is
+recorded for it and it is no finding about a commit: run the audit again,
+after fixing the named cause when one is named.
+
 **Backlog health check.** Before per-item evaluation, count OPEN
 items and flag any older than 10 sprints. When OPEN count exceeds 15,
 prioritize triage as a sprint deliverable.

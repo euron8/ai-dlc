@@ -14,6 +14,14 @@ const closeTrunkNotApplicable = "not-applicable"
 
 const closeTrunkCarryOver = "carry-over"
 
+// closeTrunkNotAdmitted is the outcome of an audit that the box's suite queue did not let run one of the
+// project's own lines. With it go why, and what gets the line run.
+const (
+	closeTrunkNotAdmitted  = "not-admitted"
+	closeTrunkRefusalValue = "refusal"
+	closeTrunkRemedyValue  = "remedy"
+)
+
 // closeTrunkRounds is how many times one audit goes on past an authorized commit.
 const closeTrunkRounds = 200
 
@@ -235,4 +243,18 @@ func closeTrunkShow(text string, max int, prefixes ...string) []string {
 		}
 	}
 	return out
+}
+
+// closeTrunkUnqueued is text without the lines the suite queue wrote of itself, and text whole when it has no other.
+func closeTrunkUnqueued(text string) string {
+	var own []string
+	for _, l := range record.CloseTextLines(text) {
+		if !strings.HasPrefix(l, record.SuiteLineTag) {
+			own = append(own, l)
+		}
+	}
+	if len(own) == 0 {
+		return text
+	}
+	return strings.Join(own, "\n") + "\n"
 }

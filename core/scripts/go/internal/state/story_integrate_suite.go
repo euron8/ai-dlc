@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
 
 // unfinished has an earlier run's summary say that the suite has not finished, when this run ends before it comes
@@ -48,7 +49,7 @@ func (r *storyIntegrateRun) suite() error {
 		return fmt.Errorf("the suite's summary cannot be written: %w", err)
 	}
 	r.opened.Store(true)
-	probe := sessionProbeDeclared(r.w)
+	probe := record.SuiteProbeDeclared(r.w)
 	if probe == "" {
 		return r.runSuite(nil)
 	}
