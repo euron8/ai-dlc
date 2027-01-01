@@ -176,7 +176,7 @@ live wait over a teammate that has not delivered.
 **A teammate's markdown result file is closed by `round mark` and joined `--complete`.** Every brief naming one as its deliverable ends with TWO lines, rendered here and copied, never retyped:
 `Deliverable: <file>` at line start, then `<lead engine>/go/ai-dlc round mark <file> <step> <role> <shard> findings=<n>`. `<lead engine>` is the lead checkout's `scripts/ai-dlc` path the brief carries for a worktree-isolated
 teammate. In a worktree `scripts/ai-dlc` is that worktree's engine, not the lead's: a teammate in a worktree whose brief gives no `<lead engine>` path stops and tells the lead to add the `<lead engine>:` line and nothing else. In the primary tree `scripts/ai-dlc` is the lead's engine. That brief also carries `<deliverable>`, the absolute path of the file inside the teammate's OWN worktree and never under its `_bmad-output/planning-artifacts/`;
-`<file>` is that path, and the beat watches it. `<shard>` is `none` for a non-shard dispatch. A non-review file passes `findings=0` with `<role>` its role (`dev`, `ops`, `qa`): only the shard merges
+`<file>` is that path, and the beat watches it. `<shard>` is the file's name without `.md` for a review shard, `none` when the dispatch was given no `--shard` or `none (<word>)`, and otherwise the `--shard` it was given. A non-review file passes `findings=0` with `<role>` its role (`dev`, `ops`, `qa`): only the shard merges
 check `findings=` against parsed findings, and `round join` and `seal check` read term 3 as a role. Out of scope: JSON and JSONL (the adjudicator's `.verdict.json`,
 `gate-adjudication/*.part-*.jsonl`), analyst artifacts, and repair records — the remediator's, which keep `--complete-repair`, and the ops repair record.
 

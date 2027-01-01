@@ -19,6 +19,19 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1592.0] - 2026-12-31
+
+### A serial reviewer and a serial QA are told when to mark their file, and the lead how to brief and join them (BL-1624)
+
+No program changes: no answer, exit code or printed text moves. What changes is what a project's serial seats (`shard: 1/1`) and its lead are told to do.
+
+- `code-reviewer.md` and `qa.md` give the order in which a serial file is closed: the advisor call, the final rewrite with the `advisor:` and `reviewed-sha:` lines, `round merge check-serial` until it prints SERIAL-OK, then the brief's `round mark` line, whose mark is the file's last line. The reviewer makes the review commit after the mark. Before, neither text said when to mark. A finished file that was never marked ends a `--complete` join as `NON-DELIVERY`, one marked and then fixed reads `UNFINISHED`, and one marked too early joins as `DELIVERED` while the check refuses it.
+- Both say that a later change goes above the mark line, and that `check-serial` and then the same `round mark` call are run again. A seat that the lead sends back, and whose brief carries a `round mark` line, first deletes its file's `seat-complete:` line and keeps the rest.
+- Both say that a seat whose brief carries no `round mark` line does not mark and lands the file in one write, for the plain join takes any write that is not empty as the delivery. The reviewer then drafts at `<file>.draft`. QA drafts its serial validation there with or without that line, so that the file the lead created empty stays empty until the final rewrite.
+- `implementation.md` gives the lead the `round brief dispatch` command for a serial seat at gate 1 and at gate 2, with the role that is actually dispatched. It says that the seat's spawn-ledger row decides the join at gate 1 as it does at gate 2, and that the seat, never the lead, corrects and marks the file.
+- `_gate-procedures.md` says which shard word the brief's `round mark` line carries: the `--shard` the dispatch was given, the file's name for a review shard, or `none` when it was given no `--shard` or `none (<word>)`. It said `none` for every dispatch that is no shard, and the line for a serial seat carries `1/1 <story-index>`.
+- Still open: `round mark` itself does not run the check on a serial file, as it does on a shard. And no step says how the lead joins a serial seat it has sent back: a plain join under the original dispatch id takes the old file until the correction is written, as it did before.
+
 ## [0.1591.0] - 2026-12-31
 
 ### A revert that was never made no longer resolves the stop of a review series, and takes `PENDING` while it is to come (BL-1622, partial)

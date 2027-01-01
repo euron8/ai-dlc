@@ -4148,3 +4148,46 @@ Older than cluster HARDBLOCK. The exit that cluster prints for a `CEILING` a lat
 Step: pipeline
 
 verify: manual
+
+## BL-1624 — a serial reviewer or QA is not told when to mark its file, and the mark checks nothing there
+
+**PARTIAL (v0.1592.0).** batch 286, cluster SERIALMARK. Items 1 to 3 are built, as text. Items 4 and 5 are open.
+
+**DEFECT.** Filed 2026-12-31 (batch 286, cluster SERIALMARK). Owner: `core/team-roles/code-reviewer.md`, `core/team-roles/qa.md`, `core/skills/ai-dlc/steps/implementation.md` and `core/scripts/go/internal/round/wait_mark.go`.
+
+Goal, one done condition: a serial review or validation file (`shard: 1/1`) that `round merge check-serial` refuses is not sealed by `round mark`, and its seat and the lead are told when it is marked and how it is joined.
+
+The defect, on c7ab8424a:
+
+- Both role texts told a serial seat to run `round merge check-serial` and fix its file until SERIAL-OK, and neither they nor the step said when to run `round mark`. The seat had that line only from its brief, where `briefDispatchDecide` (`brief_dispatch_decide.go`) writes "When the deliverable is written, run", which a seat can read as before the fix loop.
+- `round mark` runs the merge's check on a shard path only (`waitMarkJob.check` in `wait_mark.go`, by `waitReviewGate` and `waitMarkShardFile`). A serial file is sealed without it. The mark appends `seat-complete: <step> <seat> <shard> sha=<hex> findings=<n>`, whose `sha=` is the SHA-256 of every line above it (`waitMarkWritten` in `wait_mark_decide.go`).
+- Only gate 2 said that a serial seat's join goes by its spawn-ledger row. At gate 1 the lead could take the file for a shard file and join `--complete` on a row that reads `bare`.
+
+Measured by the cluster's reader on an installed project:
+
+- A finished file that its seat never marked, joined `--complete`: `UNFINISHED <file> -- present, last non-blank line is not seat-complete:`, exit 0 on the first beats, then exit 1 with `NON-DELIVERY <file> -- after 2 beats`. Rule 29 answers a non-delivery with a re-dispatch, and one made here discards the findings of a finished file. A file last written before the join armed reads `WAITING` instead (`waitDeliverOnTime` in `wait_deliver_decide.go`).
+- A file marked before its check passed joins as `DELIVERED` while `check-serial` still refuses it. `DELIVERED` means finished, not valid.
+- A file marked and then edited in the `check-serial` fix loop: `UNFINISHED`, and `its seat-complete: line carries sha= but the file changed after it was marked`. Marking it again delivers it. A change appended below the mark and marked again leaves two `seat-complete:` lines: `check-serial` passes the file, for a `seat-complete:` line does not match the pattern its verdict reader looks for, and the join reads the last non-blank line.
+- OPEN (item 5), on the lead's side, and standing before this release. Run on c7ab8424a by the cluster's reader, not reproduced by the writer of this entry. On the plain join, a lead that sends a serial seat back and joins again under the original dispatch id takes the old file as `DELIVERED` until the seat has written its correction. Over one file `F` that nobody edited (the same mtime and md5 before the first join and after the last), exit 0 each time:
+  - `round wait --reset --dispatch cr1 F`, the original id: `DELIVERED F`, `BEAT COMPLETE -- all 1 delivered. Consume them.`
+  - `round wait --reset F`: `WAITING F -- beat 1/2 ...`, and the note "F already had content when this join armed (0m old). It is not taken: nothing shows that a file older than the join is THIS dispatch's answer."
+  - the first call again, to rule out the order: `DELIVERED F`.
+  - `round wait --dispatch cr1 F`, without `--reset`: `DELIVERED F`.
+  - the contrast, `round wait --reset --dispatch cr2 F`, a new dispatch: `WAITING F -- beat 1/2 ...`.
+  The first two calls differ only in `--dispatch`, and that alone changes the answer: it gives the join the time of the original dispatch (`waitJoinSince` in `wait_deliver_decide.go`). Dropping `--dispatch` is not a clean fix: the join then counts from the moment it starts, so it would also pass over a correction the seat had finished before the lead joined. The plain join does not read the mark. Under `--complete` the same call, `--reset --dispatch <original id>`, answers `DELIVERED` while the old mark stands and `UNFINISHED` once the seat has deleted it, so there the window ends at the seat's first act. Two forms of the `--complete` join waited with the old mark standing, both exit 0: a new dispatch joined on its new id, and `round wait --complete --reset --since <time of the message>` without `--dispatch`; with `--dispatch` added the second is `REFUSED`, exit 2, for its `--since` falls after the earliest dispatch the call joins. No step says which the lead uses. The files the join goes through are the same on c7ab8424a and on this release's base — `wait_deliver.go`, `wait_deliver_decide.go`, `wait_beat.go`, `wait_mark.go`, `wait_mark_decide.go`, `wait_key_decide.go`, `wait_names.go`, `wait_status.go` and `brief_dispatch_decide.go` — so the reading carries.
+- The plain join delivers a file that holds one of three findings (`DELIVERED`, exit 0). The dispatch guard writes `"mark":null` for a brief with no mark line, which the query in `_gate-procedures.md` reads as `bare`.
+- An empty file that is touched gets the same two extra beats under `--complete` as the `--progress-path` flag of 0.1588.0 gives on the plain join, and after them `implementation.md` (the code review join after exit 1) has the lead look whether the seat still works, for an `absent` path too and for a serial QA by name, and begin its wait again with `--reset`, once for each seat and pass. Touched after every beat, under `--complete --dispatch <id>` with 5-second beats and a maximum of 2: `PROGRESS ... (grant 1/2)`, then `(grant 2/2)`, exit 0, and on the last call `NON-DELIVERY <file> -- absent after 2 beats.`, exit 1. The control, empty and untouched: the same `NON-DELIVERY` line, exit 1, on call 3. Measured by the cluster's reader, not reproduced by the writer of this entry.
+
+Work list:
+
+1. Built. Both role texts give the order: the advisor call, the final rewrite with the `advisor:` and `reviewed-sha:` lines, `check-serial` until SERIAL-OK, the mark as the last line and, for the reviewer, the review commit. They say how a file is marked again after an edit, that a seat sent back whose brief has a `round mark` line deletes its `seat-complete:` line first, and that a seat whose brief has no `round mark` line lands the file in one write. A serial validation is drafted beside its file in either case, so the file stays empty until the final rewrite; a review is drafted there when its brief has no such line.
+2. Built. `implementation.md` gives the `round brief dispatch` command for a serial seat of either gate, and says that the row decides the join at gate 1 too.
+3. Built. `implementation.md` says that a refused or re-sent serial seat corrects, checks and marks its own file, and that the lead does not.
+4. OPEN. `round mark` runs no check on a serial path. The cost of not having it: a shard defends itself, for a mark is refused while the merge's check refuses the shard, and a serial file rests on its seat keeping the order. A seat that marks early can seal a file the check refuses, the join hands it over as `DELIVERED`, and the lead learns of it only when it runs `check-serial` or the gate reads the file, which costs one more round of the seat.
+5. OPEN. No step says how the lead joins a serial seat it has sent back. On the plain join under the original dispatch id it takes the old file as `DELIVERED` until the seat has written its correction; the rows are above.
+
+Not run: no sprint was taken through a serial gate 1 or gate 2 with the new text.
+
+Step: implementation
+
+verify: manual
