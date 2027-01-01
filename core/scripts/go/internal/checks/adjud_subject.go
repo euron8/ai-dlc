@@ -33,6 +33,12 @@ type adjudSubject struct {
 	names  map[string][]string
 	rootsQ *[]string
 	nowQ   *adjudSubjectNow
+	// real holds, for a file recorded by a path through a link, its other names from the project's root: below
+	// the resolved directory it was met in, and with no link at all. An exclusion that names any of them leaves
+	// the file out; the file stays recorded, and hashed, under the path it was met by.
+	// A chain of links is resolved whole: any middle name other than these is not tested, and an exclusion that
+	// names only such a one does not hold.
+	real map[string][]string
 }
 
 // adjudSubjectNow is the files with their hashes, and the one hash over all of them.
@@ -178,8 +184,64 @@ func adjudUnder(dir, name string) string {
 	return dir + "/" + name
 }
 
-// walk adds every file below a directory. A link to a directory is not followed.
-func (s *adjudSubject) walk(rel string, into map[string]bool) error {
+// resolved is where a path of the project leads once no link is in it, from the project's root: "." for the root
+// itself, "" for a place outside the project, whose names say nothing about the project's own. whole says that
+// the place is the root or a directory above it.
+//
+// A path that cannot be resolved reads as "" too, and the name it would have given is not tested; the other
+// names of the file are (add). That is no lost refusal: base.PhysicalPath refuses a path through a directory of
+// the project that may be entered but not listed, and a link through one leads to files that can be read. A name
+// not tested can only leave a file in, and a file more only makes a subject move (adjudWords); what cannot be
+// read the walk and the hash refuse.
+func (s *adjudSubject) resolved(rel string) (real string, whole bool) {
+	root, err := base.PhysicalPath(s.w.FS, s.w.Cwd, s.w.Root)
+	if err != nil {
+		return "", false
+	}
+	phys, err := base.PhysicalPath(s.w.FS, s.w.Cwd, s.abs(rel))
+	if err != nil {
+		return "", false
+	}
+	if phys == root {
+		return ".", true
+	}
+	if below, ok := strings.CutPrefix(phys, strings.TrimRight(root, "/")+"/"); ok {
+		return below, false
+	}
+	return "", strings.HasPrefix(root, strings.TrimRight(phys, "/")+"/")
+}
+
+// add records a file by the path it was met by. dir is its directory as resolved gives it; link says that the
+// last name may be a link.
+func (s *adjudSubject) add(rel, dir string, link bool, into map[string]bool) {
+	into[rel] = true
+	var other []string
+	if dir != "" {
+		other = append(other, strings.TrimPrefix(dir+"/"+rel[strings.LastIndexByte(rel, '/')+1:], "./"))
+	}
+	if link {
+		real, _ := s.resolved(rel)
+		other = append(other, real)
+	}
+	other = slices.DeleteFunc(other, func(p string) bool { return p == "" || p == rel })
+	if len(other) == 0 {
+		return
+	}
+	if s.real == nil {
+		s.real = map[string][]string{}
+	}
+	s.real[rel] = other
+}
+
+// addNamed records a file that was named, not met in a walk.
+func (s *adjudSubject) addNamed(rel string, into map[string]bool) {
+	dir, _ := s.resolved(rel[:strings.LastIndexByte(rel, '/')+1])
+	s.add(rel, dir, true, into)
+}
+
+// walk adds every file below a directory; real is the directory as resolved gives it. A link to a directory is
+// not followed, so what is below real is where each file is.
+func (s *adjudSubject) walk(rel, real string, into map[string]bool) error {
 	names, err := s.list(rel)
 	if err != nil {
 		return err
@@ -196,7 +258,11 @@ func (s *adjudSubject) walk(rel string, into map[string]bool) error {
 		switch {
 		case st.IsDir && adjudPruned(n):
 		case st.IsDir:
-			if err := s.walk(p, into); err != nil {
+			below := real
+			if real != "" {
+				below = strings.TrimPrefix(real+"/"+n, "./")
+			}
+			if err := s.walk(p, below, into); err != nil {
 				return err
 			}
 		default:
@@ -205,7 +271,7 @@ func (s *adjudSubject) walk(rel string, into map[string]bool) error {
 					continue
 				}
 			}
-			into[p] = true // a link that cannot be followed is a file here, and hash refuses it
+			s.add(p, real, st.IsLink, into) // a link that cannot be followed is a file here, and hash refuses it
 		}
 	}
 	return nil
@@ -250,7 +316,7 @@ func (s *adjudSubject) expand(template string, into map[string]bool) error {
 	if err != nil || t.slash || t.dot {
 		return err
 	}
-	if !t.tree {
+	if !t.tree && slices.ContainsFunc(t.parts, adjudMagic) {
 		return s.glob("", t.parts, into)
 	}
 	top, err := s.spelled(t.parts)
@@ -258,10 +324,17 @@ func (s *adjudSubject) expand(template string, into map[string]bool) error {
 		return err
 	}
 	rel := strings.Join(top, "/")
-	if is, err := s.isDir(rel); err != nil || !is {
+	st, err := s.stat(rel)
+	if err != nil {
 		return err
 	}
-	return s.walk(rel, into)
+	if t.tree && st.IsDir {
+		real, _ := s.resolved(rel)
+		return s.walk(rel, real, into)
+	} else if !t.tree && st.IsRegular {
+		s.addNamed(rel, into)
+	}
+	return nil
 }
 
 // rootFiles is every file under the gate's read roots.
@@ -337,11 +410,18 @@ func (s *adjudSubject) operands(files map[string]bool) (map[string]bool, error) 
 			}
 			rel := strings.Join(parts, "/")
 			if st.IsRegular {
-				out[rel] = true
-			} else if !slices.ContainsFunc(parts, adjudPruned) {
-				if err := s.walk(rel, out); err != nil {
-					return nil, err
-				}
+				s.addNamed(rel, out)
+				continue
+			}
+			real, whole := s.resolved(rel)
+			if whole {
+				continue // a link to the project itself, or to a directory that holds it
+			}
+			if slices.ContainsFunc(parts, adjudPruned) || slices.ContainsFunc(strings.Split(real, "/"), adjudPruned) {
+				continue
+			}
+			if err := s.walk(rel, real, out); err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -387,6 +467,12 @@ func (s *adjudSubject) now() (adjudSubjectNow, error) {
 	if s.nowQ != nil {
 		return *s.nowQ, nil
 	}
+	// What an earlier listing of the roots left: another process can write while derivations runs its commands. A
+	// carry plan asks for the derivations first and then for this; the check of a planned carry asks for this
+	// first, on a subject of its own, and refuses a hash that is not the planned one. The roots read from the
+	// declarations, s.rootsQ, are kept across the two. What is written while this runs can still be missed.
+	s.real = nil
+	s.names = nil
 	files, err := s.rootFiles()
 	if err != nil {
 		return adjudSubjectNow{}, err
@@ -407,7 +493,8 @@ func (s *adjudSubject) now() (adjudSubjectNow, error) {
 			return adjudSubjectNow{}, err
 		}
 		for f := range files {
-			if adjudExcludes(t, strings.Split(f, "/")) {
+			excluded := func(p string) bool { return adjudExcludes(t, strings.Split(p, "/")) }
+			if excluded(f) || slices.ContainsFunc(s.real[f], excluded) {
 				delete(files, f)
 			}
 		}

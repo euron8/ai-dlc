@@ -301,9 +301,13 @@ func sprintParseBytes(s *SprintSchema, raw []byte) SprintFile {
 	return f
 }
 
-// sprintNulLine is the line, from 1, of the NUL byte that leaves the sprint unread; 0 for none. It is a `sprint:` line
-// at column 0 that holds one and stands before the first line the schema reads, or, when the schema reads no line, the
-// first NUL byte of the file. A NUL byte beside a `sprint:` line that is read leaves the number as it is.
+// sprintNulLine is the line, from 1, of the NUL byte that leaves the sprint unread; 0 for none. It is a line that holds
+// one, begins with `sprint:` once its NUL bytes are taken out, and stands before the first line the schema reads, or,
+// when the schema reads no line, the first NUL byte of the file. A NUL byte beside a `sprint:` line that is read leaves
+// the number as it is.
+//
+// A NUL byte that stands in the place of a letter of the key is not seen here: without it the line begins with another
+// word.
 func sprintNulLine(s *SprintSchema, lines []string) int {
 	first := 0
 	for i, ln := range lines {
@@ -313,7 +317,7 @@ func sprintNulLine(s *SprintSchema, lines []string) int {
 		if strings.IndexByte(ln, 0) < 0 {
 			continue
 		}
-		if strings.HasPrefix(ln, "sprint:") {
+		if strings.HasPrefix(decNulless(ln), "sprint:") {
 			return i + 1
 		}
 		if first == 0 {

@@ -66051,3 +66051,101 @@ Step: pipeline
 Provenance: batch 286; it comes from the code and the batch's watch records, not from a consumer's candidate. Id allocated by lead ai-dlc-manager.
 
 verify: sh cd core/scripts/go || exit 9; out="$(go test -trimpath -count=1 -v -run "^(TestStopEndsTheNamedGroups|TestStopLeavesTimeToEndItsOwn|TestStopLetsAnEmptyGroupGo|TestGoTestStopsAPackageOverItsMemory|TestGoGateStopsAPackageOverItsMemory|TestGoHoldNext)$" ./internal/base ./internal/release)" || exit 1; for t in StopEndsTheNamedGroups StopLeavesTimeToEndItsOwn StopLetsAnEmptyGroupGo GoTestStopsAPackageOverItsMemory GoGateStopsAPackageOverItsMemory GoHoldNext; do case "$out" in *"--- PASS: Test$t "*) ;; *) exit 1 ;; esac; done
+## BL-1385 — the slot pool gives up slots while the box has processors to spare
+
+**DEFECT.** Filed 2026-12-24 (batch 286), on an operator question. Owner: `core/scripts/slot-pool.sh` (`sp_tick`, `sp_free`, `sp_ticks`).
+
+Goal, one done condition: the tuner lowers the pool only when the box had less than one whole processor unused, on average, since the reading before; read from the pool's log on real runs, each DOWN line that carries the last field ends in a figure below 1.0, or in `-` on a box where the figure cannot be read. A line without that field was written by a run of an older library and does not count.
+
+What was wrong: one loop of about a sixth of a second decided for 30 seconds. It says that a processor was short at that instant, not that the box was full. How often it lowered the total with processors unused is not on record: eight box readings within 30 s of a tuner reading (01:33 to 03:20 EST Dec 24) all agreed with it, `waited` at 0 to 7 percent idle and `clear` at 11 to 23, and eight are too few for a rate. The log held no figure to judge a reading by.
+
+Work list:
+
+1. BUILT. `sp_free` compares the box's unused processor time with the count of the interval before. With one processor or more unused a `waited` reads `free` and acts as `clear`. Unused time never lowers the total. A `waited` with no count before it leaves the total. The loop decides alone without python3 on macOS, where the counters stand still, under a processor quota, and where the list of allowed processors leaves out one that is on.
+2. BUILT. Every reading leaves a line in `log`, with the processors unused, one that moves nothing included.
+3. DROPPED with its subject, not taken: the pool and the only writer of its log are deleted. As filed: OPEN. The reading that closes this: one day of the log on real runs after the release, against the done condition.
+
+Rejected, with the reason: load average above the processor count (a one-minute average; at 30 to 35 on 30 processors the box was still a median 12 percent idle); several loops and a majority (settles at the same total, because half the readings waiting stays the balance point); scheduler delay of the pool's live processes (sees about 3 percent of the workers' processor time); system time per process start (no natural zero, so it needs an earlier reading to compare with).
+
+Residual: it does not see disk, memory or contention inside the kernel, and it cannot say whether more slots finish more work. A quota set on a control group above the run's own is not read.
+
+**PARTIAL (v0.1398.0).** Batch 286, cluster SATPROBE. Items 1 and 2 are built; item 3 is open.
+
+**LANDED (v0.1600.0).** Batch 286, cluster LASTTHREE, text only. Closed as subject deleted, not as met. `core/scripts/slot-pool.sh`, its tuner (`sp_tick`, `sp_free`, `sp_ticks`) and the only writer of its log were deleted in v0.1475.0 (2a7713047). No tuner replaced it: the push program runs a fixed number of tests at once. Item 3's reading was not taken and can no longer be. Whether the done condition held while the pool existed is not on record.
+
+Result, items 1 and 2: cells `unused` and `box` of `core/fixtures/slot-pool`; which cell fails on which mutant is in the commit message. Not run: Linux, whose counters were read from stand-in files only.
+
+Related: BL-1376 (the tuner).
+
+Provenance: batch 286, cluster SATPROBE; id allocated by lead ai-dlc-99.
+
+verify: manual
+## BL-1396 — a core file restored at finish can be stamped with a setup value still blank
+
+**DEFECT.** Filed 2026-12-24 (batch 286, STATEFILTER). Owner: `core/skills/ai-dlc-update/reconcile/post-write-gates.sh` (the `--leftover-tokens` check) and the `--finish` checks of `apply.sh` beside it.
+
+**PARTIAL (v0.1563.0).** Batch 286, SETUPSTAMP. `pull finish` withholds the stamp while a line of a file that setup fills in is still the release's line with its token, with a `finish-token-unfilled` row that names the file, line and token. It looks at every finish, not only at a restored file. Item 2 is met by the finish for the step files, and the verb `apply leftover-tokens` keeps the role files. Items 3, 4 and 5 are built; 4 and 5 are Go rows, the shell fixture being gone. Item 1: from this repository alone, a whole-file token scan of the shipped step files would report the prose `{deploy_command}` lines after the sites are filled, and an unfilled install reports the site lines; this was read from the shipped text, and no install was run. Owed: the measurement on a consumer clone, which was not taken in this batch. Limits: a line reworded around a token is not caught, and a token outside the sites of a step file is not looked for. `pull deliver` of an already stamped project does not look.
+
+**LANDED (v0.1600.0).** Batch 286, cluster LASTTHREE, text only; the code is v0.1563.0's. The done condition is met and is driven by a test in the tree, `TestApplyFinishSitedFiles` (`core/scripts/go/internal/update/apply_finish_test.go:532` "func TestApplyFinishSitedFiles"). Its subtest "raw, then filled" lays every sited file unfilled and requires the finish to withhold the stamp, with a `finish-token-unfilled` row that names the file, its line and the token; then it fills every site and requires `ApplyFinished` with exactly the rows `consistent` and `restamp`. Two near-misses stand in the same test: one site left alone names only that site, and a brace that is no setup token still stamps. Item 1's reading of an installed tree is under item 1. Its consumer half, which the paragraph above calls owed, is struck: it was to be measured before building, what was built does not use that scan, and it is not taken. The limits above stand.
+
+Goal: an update does not stamp a project while a restored core file still has a setup value blank.
+
+What is wrong. `pull.sh finish` withholds the stamp when a declared core file is missing, and the file's row gives a command that writes the release's copy. For a file that setup fills in, that copy has its setup `{token}`s unfilled. The row says to fill them, and nothing in the finish checks that it was done.
+
+- The two role files, `team-roles/dev.md` and `team-roles/qa.md`: the row names the existing check, `post-write-gates.sh --leftover-tokens`, which scans `.claude/team-roles/` only. The operator has to run it.
+- The two step files, `steps/deploy-validate.md` and `steps/implementation.md`: no script checks for an unfilled token. A restored copy with a blank value is stamped if the operator does not fill it.
+
+Before the release that built BL-1386, a missing file of either kind that the update had not changed was stamped with no row at all.
+
+Work list:
+
+1. READ on an installed tree; the consumer half is struck. `install.sh` fills no setup token, so a fresh install holds all five sites unfilled, and the shipping scan, `apply leftover-tokens`, reads only `.claude/team-roles`; run over copies of the two step files it flags 6 lines, 3 of them sites and 3 of them prose mentions of `{deploy_command}` (`deploy-validate.md:72`, `:97` and `:117`), and with the sites filled it still flags those 3, while over the role files it flags the 2 sites and nothing once they are filled. The fill was made by hand, not by `/ai-dlc-setup`; whether a real setup replaces the prose mentions too is not established. The finish does not use this whole-file scan: it uses `applyUnfilled` (`core/scripts/go/internal/update/apply_finish_decide.go:170` "func applyUnfilled"), which passes over the prose. As filed: Before building, measure what a leftover-token scan over the setup-sited step files reports wrongly, on a tree built by `scripts/install.sh` and on a `file://` clone of the reference consumer.
+2. Extend the leftover-token check to the setup-sited step files. Take the membership from the code's own set, `setup_sited_paths`. That name no longer exists; the live set is `ClassifySited()` (`core/scripts/go/internal/update/classify_sites_decide.go:53` "func ClassifySited").
+3. Have the finish withhold the stamp while a restored setup-sited file holds an unfilled token.
+4. Add a case to the fixture that owns the script, with an offender and near-misses: a filled file stamps, and a `{...}` that is not a setup token is not flagged.
+5. Add a case to the fixture that owns the finish check, `core/fixtures/apply-legacy-script-path`, that forces the listing of the declared files to fail and requires the `finish-declared-unverified` row with the stamp withheld. Today no fixture names that row, and the routes that return it rest on proofs made once by hand.
+
+Done condition (one): with a setup-sited core file restored from the release's copy and one setup token unfilled, `pull.sh finish` withholds the stamp and names the file and the token; with every token filled it stamps.
+
+Related: BL-1386, whose finish row gives the command.
+
+Step: n/a
+
+Provenance: batch 286, cluster STATEFILTER, owner ai-dlc-b4; id allocated by the lead.
+
+verify: sh cd core/scripts/go || exit 9; out="$(go test -trimpath -count=1 -v -run "^TestApplyFinishSitedFiles$" ./internal/update)" || exit 1; for t in ApplyFinishSitedFiles ApplyFinishSitedFiles/raw,_then_filled; do case "$out" in *"--- PASS: Test$t "*) ;; *) exit 1 ;; esac; done
+
+## BL-1433 — the push program (the rules a push runs, the project's own tests, the record of how the push ended), in Go
+
+**PARTIAL (v0.1463.0).** Batch 286, Go unit P1. Items 1 to 12 are built. The entry stays open until item 13 is done, `verify: manual`.
+
+**LANDED (v0.1600.0).** Batch 286, cluster LASTTHREE, text only. The done condition is met: a push of a project with AI/DLC installed is judged by `ai-dlc-push`, started by the prepared hook file, and no line of the old `core/git-hooks/pre-push` runs. Item 13, for which the paragraph above kept the entry open, is done: its cutover is built (BL-1478, v0.1475.0). The time a real push takes with every test run and the rules one after another is no part of the done condition. It stays unrecorded: no reading of it exists, here, under item 13 or in BL-1276, which was dropped and left that cost with item 13.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/push/`, `core/scripts/go/internal/base/shipped_tests.go` with its data file, `core/git-hooks/pre-push` and `core/scripts/go/internal/jointest/push_hook_test.go`.
+
+Goal, one done condition: a push of a project with AI/DLC installed is judged by `ai-dlc-push`, started by the prepared hook file, and no line of today's `core/git-hooks/pre-push` runs.
+
+Work list:
+
+1. BUILT. The table of rules by layout (`push.Rows`): eleven rows in an installed project, six in the distribution, each with its arguments and the reasons for which its SKIP passes. Git's ref lines go to the backfill rule alone. They are read from the end of the line, as the shell hook reads them; a line that cannot be read is no delete, and every rule runs. A push that only deletes ends after that rule, with its answer and no record.
+2. BUILT. The rules run one after another over buffers, each inside a recover; a red one stops no other, nor the tests, nor the record. Each prints its title, its text and findings, and PASS, SKIP or FAIL, in the two line shapes the update engine reads.
+3. BUILT. The mid-pull guard: while `.claude/.ai-dlc-applying` is there, or it cannot be told, the rules over the tree run and the test step fails. Its text names `ai-dlc-update pull finish`, a verb unit U7 owns; the words are fixed text here.
+4. BUILT. The project's own tests: width, the depth guard for a push started by a test, the stop for a test that makes no progress (no output and no change under its temporary directory), one verdict asked of every test listed, the failure log with 20 dated copies, and the environment a test is given. Leftovers are named and not run, and their drivability findings are left out (`base.ShippedTestNames`, 256 names derived from history; the data file says how).
+5. BUILT. The record: one line through `record.PrepushAppend`, in an installed project only; the kind is read from what happened and never from an exit number. It is written after the last line is printed and the push's temporary directory is removed, so a program ended while it prints has recorded nothing and the hook file's line is the only one. The program answers 0 or 1.
+6. BUILT. The prepared hook file, and join tests that push for real to a bare remote: refused by a failing test, from a linked worktree, with no program, and with source that does not compile, each leaving one BLOCKED line the record's reader takes for the commit; the file started by a stand-in that answers 0, 1, 2, 126, 129, 130, 137, 141 and 143, and with its own output closed; and the file sourced by a project's own hook, red, green, and with the output closed after that hook has printed something.
+7. BUILT. `check audit-backfill` is unit C4's function (`checks.CloseAuditBackfill`).
+8. BUILT. `check compact-window` and `check reattach-budget` are unit C5's (`checks.Window`, `checks.Reattach`).
+9. BUILT. `check layer-entries`, `rule-files`, `artifact-paths`, `write-format`, `hook-registration` and `drivability` are unit C6's functions of package `checks`.
+10. BUILT. The BLOCKED line names `ai-dlc session handoff-blocked`, unit T2's verb, by the constant that registers it.
+11. BUILT. The join test's green arm: a project the installer made, with the cutover's hook file and settings in place, is pushed for real, passes every rule and its own test, and has one GREEN line; the delete of that branch goes through and records nothing. The rows' arguments and skip reasons are those the functions take and give.
+12. DONE in package base, BL-1458: a program whose output nobody reads any more (`git push 2>&1 | head`) is ended by the broken-pipe signal, exit 141. The push is refused and the hook file records BLOCKED, whatever the program would have answered; the program first stops the test then running with its child and removes the push's temporary directory. The hook file keeps 141 among the exits it records.
+13. The cutover, which puts the prepared file at `core/git-hooks/pre-push` with its executable bit, together with the one hook file and the settings that register it: BUILT by BL-1478 (0.1475.0). NOT RECORDED HERE: the time a real push takes with every test run and the rules one after another.
+
+Limits: the pipeline runs on these since 0.1475.0 (BL-1478). A test that is stopped takes its process group with it; a process it had put in a group of its own is not stopped, where the shell hook looked for those too. A test that wrote a file in its temporary directory and then hangs is stopped after two waits, not one. The wait is ten minutes of clock time; the shell hook counted its looks, so a loaded machine stretched it. A test's output beyond its last 4 MiB is not kept, and nothing of a last line longer than that. Not carried over from the shell hook, by the lead's rulings on the unit: the skip of a test whose inputs did not change, the verdict store, the box-wide slot pool, the longest-first order and the durations record, the sandboxed run of a test with an `inputs.decl`, and the syntax check of a project's scripts.
+
+Step: n/a
+
+Provenance: batch 286, Go unit P1, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go || exit 9; out="$(go test -trimpath -count=1 -v -run "^TestPushHookWithTheProgram$" ./internal/jointest)" || exit 1; for t in PushHookWithTheProgram; do case "$out" in *"--- PASS: Test$t "*) ;; *) exit 1 ;; esac; done
+
