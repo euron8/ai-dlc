@@ -22,26 +22,41 @@ func sprintTops(views []sprintViewFile) []sprintViewTop {
 // SprintNext is the sprint a new pipeline uses in a tree; see sprintNextDecide. A refusal is a *SprintError
 // with Exit 1 and the outcome word.
 func SprintNext(w base.World, tree string) (int, error) {
-	return sprintNextBy(w, tree, sprintParsed)
-}
-
-// SprintNextNulAsText is SprintNext with a NUL byte in a view read as text. It is for the picker of the live review series
-// and the ruling lookup, which each arm a refusal by the number: with no number, what they deny would be let through.
-// A NUL byte that leaves the sprint unread (SprintFile.NulLine) is refused all the same, as SprintOutcomeNulAtSprint.
-func SprintNextNulAsText(w base.World, tree string) (int, error) {
-	return sprintNextBy(w, tree, sprintParsedNulAsText)
-}
-
-func sprintNextBy(w base.World, tree string, parsed sprintReader) (int, error) {
 	s, err := SprintLoadSchema(w)
 	if err != nil {
 		return 0, err
 	}
-	views, err := sprintViewsBy(w, s, tree, parsed)
+	views, err := sprintViewsOf(w, s, tree)
 	if err != nil {
 		return 0, err
 	}
-	n, outcome, refusal := sprintNextDecide(sprintTops(views))
+	return sprintNextOf(sprintTops(views))
+}
+
+// SprintNextNulAsText is SprintNext with a NUL byte in a view read as text. It is for the picker of the live review series
+// and the ruling lookup, which each arm a refusal by the number: with no number, what they deny would be let through.
+// A NUL byte that leaves the sprint unread (SprintFile.NulLine) is refused all the same, as SprintOutcomeNulAtSprint, also
+// where another view, or a later line of the same one, gives no answer for another cause. Where no view is damaged so,
+// the first such cause is the error.
+func SprintNextNulAsText(w base.World, tree string) (int, error) {
+	s, err := SprintLoadSchema(w)
+	if err != nil {
+		return 0, err
+	}
+	views, err := sprintTopsNulAsText(w, s, tree)
+	if err != nil {
+		// Nothing but the damaged line is asked of what was read: a whole view beside one that gives no answer decides no
+		// number, and no view that could be read is not a new project.
+		if text := sprintNulText(views); text != "" {
+			return 0, sprintRefused(SprintOutcomeNulAtSprint, "%s", text)
+		}
+		return 0, err
+	}
+	return sprintNextOf(views)
+}
+
+func sprintNextOf(views []sprintViewTop) (int, error) {
+	n, outcome, refusal := sprintNextDecide(views)
 	if refusal != "" {
 		return 0, sprintRefused(outcome, "%s", refusal)
 	}

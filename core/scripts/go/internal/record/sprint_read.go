@@ -20,6 +20,8 @@ type SprintError struct {
 	Msg     string
 	// For a status file that answers nothing, why, without the file's name.
 	Unanswered error
+	// SprintFile.NulLine of that file, 0 for none. It can be set where Unanswered names another cause.
+	NulLine int
 }
 
 func (e *SprintError) Error() string { return e.Msg }
@@ -351,21 +353,39 @@ type sprintViewFile struct {
 }
 
 func sprintViewsOf(w base.World, s *SprintSchema, tree string) ([]sprintViewFile, error) {
-	return sprintViewsBy(w, s, tree, sprintParsed)
-}
-
-func sprintViewsBy(w base.World, s *SprintSchema, tree string, parsed sprintReader) ([]sprintViewFile, error) {
 	var out []sprintViewFile
 	for _, v := range SprintViews {
-		f, found, err := sprintReadBy(w, s, SprintViewPath(tree, v), parsed)
+		p := SprintViewPath(tree, v)
+		f, found, err := sprintReadPath(w, s, p)
 		if err != nil {
 			return nil, err
 		}
 		if found {
-			out = append(out, sprintViewFile{View: v, Path: SprintViewPath(tree, v), File: f})
+			out = append(out, sprintViewFile{View: v, Path: p, File: f})
 		}
 	}
 	return out, nil
+}
+
+// sprintTopsNulAsText reads every view of a tree that is there, in view order, with a NUL byte read as text. It goes on
+// past a view that gives no answer and returns the first such error beside the views: of those, only the line a NUL byte
+// leaves unread may then be asked for, because a view is missing among them or stands there with nothing but that line.
+func sprintTopsNulAsText(w base.World, s *SprintSchema, tree string) (views []sprintViewTop, first error) {
+	for _, v := range SprintViews {
+		p := SprintViewPath(tree, v)
+		f, found, err := sprintReadBy(w, s, p, sprintParsedNulAsText)
+		if err != nil && first == nil {
+			first = err
+		}
+		var se *SprintError
+		switch {
+		case found:
+			views = append(views, sprintTops([]sprintViewFile{{View: v, Path: p, File: f}})...)
+		case errors.As(err, &se) && se.NulLine > 0:
+			views = append(views, sprintViewTop{View: v, Path: p, NulLine: se.NulLine})
+		}
+	}
+	return views, first
 }
 
 // SprintFrozen reads the freeze of a closed sprint under one view: the slot, then the old spelling.
