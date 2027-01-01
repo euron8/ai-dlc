@@ -19,6 +19,18 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1608.0] - 2027-01-01
+
+### A party round of ten or more parts passes its gate under the seat file names its briefs gave (BL-1627)
+
+For every project that runs a planning, story or sprint-review gate over a sharded party round. `round brief party` names the seat files of such a round `sprint-review-pm-01.md` and so on, and `round seats-owed` (gate row 20a) looked for `sprint-review-pm-1.md`.
+
+- **A complete round of ten or more parts passes.** It was refused with parts 1 to 9 of every seat called missing. A part is now its seat and its ordinal as a number, and is judged by the file it stands as. A round whose files stand with bare ordinals (`-1.md`) passes as before, and so does one whose parts are spelled differently from each other.
+- **A missing part is named as its brief names it:** `-07.md` in a round of twelve parts, `-007.md` in one of a hundred. Under ten parts the name is `-7.md`, as before.
+- **Two files for one part are refused.** Where `sprint-review-pm-07.md` and `sprint-review-pm-7.md` both stand, the gate exits 1 with one finding for each such part. It names both files and says what to do: commit the findings into one, delete the other, and `round mark` the kept file. Before, a round with every bare name there passed and the second file was not looked at.
+- **After the pull** a round that waits at this gate needs no new run: no seat file is renamed and no row of the spawn ledger is rewritten. The gate passes once every seat file is finished and its row names its story.
+- Not changed: a part numbered 0 or above the number of parts is refused, a cross file is known by its whole name, and a spawn row covers only the seat file it names, in `round seats-owed` and in `round join`.
+
 ## [0.1607.0] - 2027-01-01
 
 ### A `carry_exclude` member spelled with U+FFFD no longer hides a stray-byte file, and a quoted word keeps its bytes (BL-1365, partial)

@@ -261,6 +261,10 @@ func TestJoinSeatScan(t *testing.T) {
 		{"a file's own row, not role-bound", "p-tea-1.md", "p-tea-1.md", []joinSeatRow{unbound}, "p@150|miss p-tea-1.md tea 1/K|"},
 		{"a file's own row, no readable stamp", "p-tea-1.md", "p-tea-1.md", []joinSeatRow{undated(m("p-tea-1.md", "tea", 0))},
 			"p@-|miss p-tea-1.md tea 1/K|"},
+		{"a row that spells the ordinal otherwise", "p-tea-1.md", "p-tea-1.md", []joinSeatRow{m("p-tea-01.md", "tea", 150)}, "p@-|miss p-tea-1.md tea 1/K|"},
+		{"rows of another seat, ordinal and step, and of the name without its end", "p-tea-1.md", "p-tea-1.md",
+			[]joinSeatRow{m("p-dev-1.md", "dev", 150), m("p-tea-2.md", "tea", 150), m("q-tea-1.md", "tea", 150), m("p-tea-1", "tea", 150)},
+			"p@-|miss p-tea-1.md tea 1/K|"},
 		{"one of a file's rows covers", "p-tea-1.md", "p-tea-1.md", []joinSeatRow{m("p-tea-1.md", "dev", 150), m("p-tea-1.md", "tea", 140)}, "p@150|"},
 	} {
 		rounds, found := joinSeatScan(joinSeatFiles(strings.Split(c.names, " "), strings.Split(c.cited, " ")), c.rows, 100)

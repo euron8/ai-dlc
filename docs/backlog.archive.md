@@ -66248,3 +66248,24 @@ Provenance: batch 286, operator question at the 0.1409.0 push ("why does the lea
 
 verify: manual
 
+## BL-1627 — `round seats-owed` calls parts 1 to 9 missing in a party round of ten or more parts
+
+**LANDED (v0.1608.0).** Batch 286, cluster SEATPAD; id allocated by lead ai-dlc-manager.
+
+**DEFECT.** Filed 2027-01-01 (batch 286, cluster SEATPAD), from the push candidate PC-S327-ROUND-SEATS-PADDED-ORDINAL-NAMING. Owner: `core/scripts/go/internal/round/owed_decide.go` (`owedSeatsJudge`).
+
+Goal, one done condition: `round seats-owed` passes a complete party round of ten or more parts whose seat files have the names `round brief party` gave them, with no seat file renamed and no spawn-ledger row rewritten.
+
+The defect, on b094d1db3: the map verbs print an ordinal with as many digits as the number of parts, and `round brief party` puts it into the seat file's name as it stands, so a round of twelve parts has `sprint-review-pm-01.md`. `owedSeatsJudge` looked for `sprint-review-pm-1.md`, and gate row 20a refused the round for parts 1 to 9 of every seat.
+
+Work list:
+
+1. Built. A part is its seat and its ordinal as a number, and is judged by the file it stands as, with or without leading zeros.
+2. Built. A missing part is named as the round's brief names it: the ordinal has as many digits as the number of parts.
+3. Built. Two files that stand for one part of one seat are refused, one finding for each such part, naming the files and what to do.
+
+Unchanged: a spawn row covers the seat file it names and no other spelling of it, here and in `round join`, for the dispatch guard writes the row from the brief's own file name. Held by `owed_ordinal_test.go`, whose seat files are named by `BriefParty`, and by two rows of `TestJoinSeatScan`.
+
+Step: pipeline
+
+verify: manual

@@ -1,6 +1,7 @@
 package round
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -298,6 +299,27 @@ func owedSeatsJudge(r owedRound) (owed int, refusals []string, note string) {
 		note = owedNote(r)
 	}
 	if len(r.Parts) > 0 {
+		// The files each part stands as, by its seat and its ordinal as a number: `-01.md` and `-1.md` are one part. A
+		// cross file, and a name without `.md`, is known by its whole name alone.
+		standing := map[string][]string{}
+		partOf := func(name string) string {
+			_, seat, ord, ok := JoinSeatParse(name)
+			if !ok || ord == "cross" || !strings.HasSuffix(name, ".md") {
+				return ""
+			}
+			return seat + "|" + ord
+		}
+		for _, n := range r.Parts {
+			if part := partOf(n); part != "" {
+				standing[part] = append(standing[part], n)
+			}
+		}
+		for _, n := range r.Parts {
+			if names := standing[partOf(n)]; len(names) > 1 && names[0] == n {
+				_, seat, ord, _ := JoinSeatParse(n)
+				refuse("seat files " + strings.Join(names, " and ") + " in " + r.Dir + " all stand for part " + ord + " of seat " + seat + "; one seat file stands for one part: commit the findings into one of them, delete the other, and `round mark` the kept file")
+			}
+		}
 		var k int
 		if r.Step.Axis == OwedFiles {
 			// The sprint's count of story files is used only where no record of the round states one.
@@ -326,7 +348,13 @@ func owedSeatsJudge(r owedRound) (owed int, refusals []string, note string) {
 		}
 		for _, seat := range r.Step.Seats {
 			for i := 1; i <= k; i++ {
-				want = append(want, member{r.Step.Word + "-" + seat + "-" + strconv.Itoa(i) + ".md", seat, ""})
+				// A part that stands is judged by its file's own name. A missing one is named as the round's brief names it:
+				// the ordinal has as many digits as the number of parts.
+				name := fmt.Sprintf("%s-%s-%0*d.md", r.Step.Word, seat, len(strconv.Itoa(k)), i)
+				if names := standing[partOf(name)]; len(names) > 0 {
+					name = names[0]
+				}
+				want = append(want, member{name, seat, ""})
 			}
 			want = append(want, member{r.Step.Word + "-" + seat + "-cross.md", seat, ""})
 		}
