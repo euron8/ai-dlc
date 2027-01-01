@@ -130,8 +130,20 @@ func closeTrunkAuditWith(w base.World, args []string, calls closeTrunkCalls) bas
 	}
 
 	switch {
+	case exit == 2 && res.Values["outcome"] == closeTrunkNotAdmitted:
+		// The first line on the error output, which is the one a gate row gives as its reason: nothing goes before it.
+		again := "Run the gate again"
+		if r := res.Values[closeTrunkRemedyValue]; r != "Run it again" {
+			again = "Fix what is named and run the gate again"
+		}
+		out := base.Refuse(w, "verdict  : FAIL -- admission refused, no finding about a commit. %s. %s", again, base.ShownName(res.Values[closeTrunkRefusalValue]))
+		out.Values = counts.values(closeTrunkNotAdmitted, failed, by)
+		return out
 	case exit == 2:
-		for _, l := range closeTrunkShow(string(res.PrintedErr), 5, "") {
+		// The queue's own lines, one for each busy slice, are left out where any other line is there: they would fill
+		// the excerpt and stand in the gate's row where the cause belongs.
+		said := closeTrunkUnqueued(string(res.PrintedErr))
+		for _, l := range closeTrunkShow(said, 5, "") {
 			fmt.Fprintf(w.Stderr, "  | %s\n", l)
 		}
 		if o := closeGit(w, w.Root, "rev-parse", "--is-shallow-repository"); closeTrunkOK(o) && closeTrunkLine(o) == "true" {

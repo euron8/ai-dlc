@@ -8,13 +8,17 @@ import (
 	"time"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
+
+// checks and record import neither this package nor each other's queue: they ask it through record's seam.
+func init() { record.SuiteQueued = sessionQueued }
 
 // SessionProbe asks the project's admission probe whether a suite may run now. Values: outcome, admit or
 // no-probe (exit 0) or refused (exit 1); an error of the probe is exit 2 with probe_exit. It prints nothing
 // and takes neither the lock nor a ticket.
 func SessionProbe(w base.World) base.Result {
-	probe := w.Env("AI_DLC_SUITE_ADMISSION_PROBE")
+	probe := w.Env(record.SuiteProbeEnv)
 	if probe == "" {
 		return base.Result{Values: map[string]string{sessionOutcome: "no-probe"}}
 	}
@@ -48,15 +52,72 @@ type sessionAdmission struct {
 	// waits: the caller cannot be run again, so a slice that ends without admission is followed by another one
 	// in this process.
 	waits bool
+	// noEntry: the caller has no sprint, so six refused slices print no escalation entry and record none.
+	noEntry bool
+	why     string // the last refusal of this call, for a caller that gives its own text
 }
 
-// sessionProbeDeclared is the probe a run has to queue behind: "" with none declared, and "" inside a suite
-// that an admitted run started, which would else find the box's lock held by its own parent.
-func sessionProbeDeclared(w base.World) string {
-	if w.Env(sessionAdmittedEnv) != "" {
-		return ""
+// sessionQueued is record.SuiteQueued.
+func sessionQueued(w base.World, verb string, wait bool, run func()) record.SuiteAnswer {
+	s := &sessionAdmission{w: w, probe: record.SuiteProbeDeclared(w), verb: verb, waits: wait, noEntry: true}
+	cannot := func() record.SuiteAnswer { return record.SuiteAnswer{Outcome: record.SuiteCannot, Reason: s.why} }
+	if err := s.dirs(); err != nil {
+		s.why = base.ShownName(err.Error())
+		return cannot()
 	}
-	return w.Env("AI_DLC_SUITE_ADMISSION_PROBE")
+	if !wait {
+		return s.try(run)
+	}
+	slice, poll, why := s.pacing()
+	if why != "" {
+		s.why = why
+		return cannot()
+	}
+	ran := false
+	res := s.queue(slice, poll, func() base.Result {
+		ran = true
+		run()
+		return base.Result{}
+	})
+	switch {
+	case ran:
+		return record.SuiteAnswer{Outcome: record.SuiteRan}
+	case res.Values[sessionOutcome] == "escalate":
+		return record.SuiteAnswer{Outcome: record.SuiteRefused, Reason: fmt.Sprintf("the admission probe refused %d slices", SessionMaxRefusals)}
+	}
+	return cannot()
+}
+
+// try is one look at the box: one try at the lock and one run of the probe. It writes no ticket, no count and no
+// escalation, and prints nothing. An admission clears the box's open escalation, as every admission does.
+func (s *sessionAdmission) try(run func()) record.SuiteAnswer {
+	answer := func(o record.SuiteOutcome, why string) record.SuiteAnswer {
+		return record.SuiteAnswer{Outcome: o, Reason: why}
+	}
+	w := s.w
+	if err := w.FS.Mkdir(s.state, 0o755); err != nil {
+		return answer(record.SuiteCannot, base.ShownName(err.Error()))
+	}
+	unlock, held := s.lockBox()
+	if held != nil {
+		if err := s.lockable(); err != nil {
+			return answer(record.SuiteCannot, "the box's suite lock cannot be taken: "+base.ShownName(err.Error()))
+		}
+		return answer(record.SuiteRefused, "the box's suite lock is not free ("+base.ShownName(held.Error())+")")
+	}
+	defer unlock()
+	switch res := SessionProbe(w); res.Exit {
+	case 0:
+		if err := s.clearEscalation(); err != nil {
+			return answer(record.SuiteCannot, "the box's open escalation could not be cleared: "+base.ShownName(err.Error()))
+		}
+		run()
+		return answer(record.SuiteRan, "")
+	case 1:
+		return answer(record.SuiteRefused, "the admission probe refuses")
+	default:
+		return answer(record.SuiteCannot, "PROBE-ERROR rc="+res.Values["probe_exit"])
+	}
 }
 
 // pacing reads how long a slice lasts and how long a call sleeps between two looks.
@@ -74,6 +135,7 @@ func (s *sessionAdmission) line(format string, a ...any) {
 }
 
 func (s *sessionAdmission) refuse(format string, a ...any) base.Result {
+	s.why = fmt.Sprintf(format, storyShown(a)...)
 	return sessionCannot(s.w, sessionAdmitTag+format, a...)
 }
 
@@ -97,7 +159,7 @@ func SessionAdmit(w base.World, args []string) base.Result {
 		fmt.Fprintf(w.Stderr, "%s: %s\n", SessionAdmitVerb, base.ShownName(why))
 		return base.Usage(w, SessionAdmitVerb)
 	}
-	s := &sessionAdmission{w: w, a: a, probe: sessionProbeDeclared(w), verb: SessionAdmitVerb}
+	s := &sessionAdmission{w: w, a: a, probe: record.SuiteProbeDeclared(w), verb: SessionAdmitVerb}
 	if s.probe != "" || a.Capture != "" {
 		if err := s.dirs(); err != nil {
 			return s.refuse("%v", err)
@@ -178,6 +240,11 @@ func (s *sessionAdmission) captureReady() error {
 	return nil
 }
 
+// lockBox takes the box's one suite lock, without waiting.
+func (s *sessionAdmission) lockBox() (unlock func(), held error) {
+	return s.w.Lock(base.LockSpec{Dir: s.state + "/lock"})
+}
+
 // lockable is nil when this process can make a directory where the box's lock goes. When it cannot, waiting
 // for another suite to end would never give it the lock.
 func (s *sessionAdmission) lockable() error {
@@ -223,7 +290,7 @@ func (s *sessionAdmission) queue(slice, poll time.Duration, run func() base.Resu
 			var unlock func()
 			// The lock is taken without waiting and held across the probe and the suite. It is free while this
 			// call sleeps.
-			if unlock, held = w.Lock(base.LockSpec{Dir: s.state + "/lock"}); held != nil {
+			if unlock, held = s.lockBox(); held != nil {
 				if err := s.lockable(); err != nil {
 					return s.refuse("the box's suite lock cannot be taken: %v; the suite was not run", err)
 				}
@@ -280,10 +347,14 @@ func (s *sessionAdmission) openRecord() string { return s.state + "/escalation-o
 
 // admitted clears what refusals left: this ticket's count, and the box's one open escalation.
 func (s *sessionAdmission) admitted() error {
-	fs := s.w.FS
-	if err := fs.Remove(s.ticketPath()); err != nil {
+	if err := s.w.FS.Remove(s.ticketPath()); err != nil {
 		return err
 	}
+	return s.clearEscalation()
+}
+
+func (s *sessionAdmission) clearEscalation() error {
+	fs := s.w.FS
 	// Taken away under another name first, so that a record another call is opening is never half removed.
 	gone := s.openRecord() + ".cleared." + strconv.Itoa(s.w.Pid)
 	if err := fs.Rename(s.openRecord(), gone); err != nil {
@@ -308,6 +379,12 @@ func (s *sessionAdmission) admitted() error {
 // The lead appends it: a seat may not write that file.
 func (s *sessionAdmission) escalate() base.Result {
 	w := s.w
+	if s.noEntry {
+		if err := w.FS.Remove(s.ticketPath()); err != nil {
+			return s.refuse("the ticket's count could not be removed: %v", err)
+		}
+		return s.answer(1, "escalate")
+	}
 	if s.a.Sprint == "" && s.waits {
 		return s.refuse("ESCALATE ticket=%s: the admission probe refused %d slices and the entry header needs a sprint number, --sprint <N>; the suite was not run", s.a.Ticket, SessionMaxRefusals)
 	}

@@ -160,10 +160,24 @@ func CloseTrunkCommits(w base.World, args []string) base.Result {
 	for _, sha := range shas {
 		stop, err := closeTrunkOne(w, tree, tax.Classes, sha, &tally)
 		if err != nil {
-			if !tree.close(w) {
-				return die("%s: %s -- and the temporary directory %s could not be taken away; remove it by hand.", sha, base.ShownName(err.Error()), base.ShownName(tree.dir))
+			gone := tree.close(w)
+			said := base.ShownName(err.Error())
+			var refused closeTrunkRefused
+			if errors.As(err, &refused) {
+				// Not a finding and not a setup error: nothing was judged, and the watermark stays where it was.
+				said += ". The audit stopped there, nothing was recorded and the watermark is unchanged. " + refused.remedy() + "."
 			}
-			return die("%s: %s", sha, base.ShownName(err.Error()))
+			var res base.Result
+			if gone {
+				res = die("%s: %s", sha, said)
+			} else {
+				res = die("%s: %s -- and the temporary directory %s could not be taken away; remove it by hand.", sha, said, base.ShownName(tree.dir))
+			}
+			if refused.line != "" {
+				res.Values = map[string]string{"outcome": closeTrunkNotAdmitted,
+					closeTrunkRefusalValue: base.ShownName(refused.Error()), closeTrunkRemedyValue: refused.remedy()}
+			}
+			return res
 		}
 		if stop {
 			break
@@ -265,9 +279,33 @@ func closeTrunkChange(w base.World, sha string) (paths, added []string, err erro
 	return record.CloseTextLines(string(names.Stdout)), closeTrunkAdded(string(diff.Stdout)), nil
 }
 
+// closeTrunkRefused is a project's line the box's suite queue did not admit, so that it was not run.
+type closeTrunkRefused struct {
+	line string
+	ans  record.SuiteAnswer
+}
+
+func (e closeTrunkRefused) Error() string {
+	return fmt.Sprintf("%s, so the line '%s' was not run", e.ans.Reason, e.line)
+}
+
+// remedy is what gets the line run.
+func (e closeTrunkRefused) remedy() string {
+	if e.ans.Outcome == record.SuiteRefused {
+		return "Run it again"
+	}
+	return "Fix what is named and run it again"
+}
+
 // closeTrunkTheirs runs one of the project's own lines in the commit's tree. Its input is empty: a line that
-// reads its input cannot take the lines after it, and one that leaves a process is read until that has closed its
-// output. Both streams are read as one, so the first line is the first written. An error is a line that could not be run at all.
+// reads its input cannot take the lines after it. Both streams are read as one, so the first line is the first
+// written. An error is a line that could not be run at all.
+//
+// With an admission probe declared each line waits its turn in the box's suite queue, in this process, and runs
+// with the lock held, marked as admitted and with no probe of its own: an engine that does not know the mark
+// would else wait for its parent's lock. What a child it left writes after it has ended is then read for a short
+// grace only, so that the child cannot hold the lock. With none declared a line that leaves a process is read until
+// that has closed its output.
 func closeTrunkTheirs(w base.World, tree, line string) (why string, err error) {
 	if f := closeTrunkFile(line); f != "" {
 		look := &closeLook{w: w}
@@ -278,8 +316,23 @@ func closeTrunkTheirs(w base.World, tree, line string) (why string, err error) {
 		}
 	}
 	var said bytes.Buffer
-	o := w.Run(base.Cmd{Argv: []string{"bash", "-c", line}, Dir: tree, Stdin: []byte{}, ToOutputEnd: true, Stdout: &said, Stderr: &said, Group: base.GroupSharedINT,
-		Unset: append([]string{closeTrunkRootName}, closeGitUnset...)})
+	cmd := base.Cmd{Argv: []string{"bash", "-c", line}, Dir: tree, Stdin: []byte{}, ToOutputEnd: true, Stdout: &said, Stderr: &said, Group: base.GroupSharedINT,
+		Unset: append([]string{closeTrunkRootName}, closeGitUnset...)}
+	if w.Env(record.SuiteAdmittedEnv) != "" {
+		cmd.Unset = append(cmd.Unset, record.SuiteProbeEnv)
+	}
+	var o base.Out
+	if record.SuiteProbeDeclared(w) == "" {
+		o = w.Run(cmd)
+	} else {
+		cmd.ToOutputEnd, cmd.Outlast = false, true
+		cmd.Env = []string{record.SuiteAdmittedEnv + "=1"}
+		cmd.Unset = append(cmd.Unset, record.SuiteProbeEnv)
+		ans := record.SuiteQueued(w, CloseTrunkCommitsVerb, true, func() { o = w.Run(cmd) })
+		if ans.Outcome != record.SuiteRan {
+			return "", closeTrunkRefused{line, ans}
+		}
+	}
 	if o.Err != nil {
 		return "", fmt.Errorf("%s could not be run: %v", line, o.Err)
 	}

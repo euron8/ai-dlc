@@ -334,21 +334,62 @@ func (r *decRun) actSpentLine(e DecEntry) string {
 // runs when standard output is one. Then an act that dies of INT, QUIT or HUP, and a quit key or a hangup whatever the
 // act does with it, ends this verb with 128 plus the number once the act has ended: the entry has its check and no result.
 // So does, on a terminal or not, a signal the act sends to its own process group; INT only when the act dies of it.
+//
+// With an admission probe declared, every act given after "--" runs with the box's suite lock held or not at all:
+// one try at the lock and one run of the probe. Not admitted is exit 1 with nothing written.
 func DecPreAct(w base.World, args []string) base.Result {
 	r, a, res, done := decStart(w, DecPreActVerb, args)
 	if done {
 		return res
 	}
+	if res, ok := r.preActAsk(a); !ok {
+		return res
+	}
+	if a.cmd == "" || SuiteProbeDeclared(w) == "" {
+		return r.preActRun(a, nil)
+	}
+	// One try, with no wait: a background call reads as a performed act in the transcript scan, and a foreground
+	// wait can miss a typed reply. Under the lock the whole check is made again, on the files as they then stand.
+	ans := SuiteQueued(w, DecPreActVerb, false, func() {
+		again, b, early, done := decStart(w, DecPreActVerb, args)
+		if done {
+			res = early
+			return
+		}
+		if early, ok := again.preActAsk(b); !ok {
+			res = early
+			return
+		}
+		res = again.preActRun(b, []string{SuiteAdmittedEnv + "=1"})
+	})
+	switch ans.Outcome {
+	case SuiteRan:
+		return res
+	case SuiteRefused:
+		return decRefuse("TIMED-NOT-ADMITTED " + r.id + " was not run: " + ans.Reason + ". Nothing was recorded and the decision is not spent; run it again.").result(w)
+	}
+	return base.Refuse(w, "%s: the act was not run and nothing was recorded: %s", DecPreActVerb, base.ShownName(ans.Reason))
+}
+
+// preActAsk loads the entry and makes the whole check. ok is false when res is already the answer.
+func (r *decRun) preActAsk(a decArgs) (res base.Result, ok bool) {
 	r.closed = true
 	if ans, ok := r.load(); !ok {
-		return ans.result(w)
+		return ans.result(r.w), false
 	}
 	if ans, usage, ok := r.preActCheck(a); !ok {
 		if usage != "" {
-			return decUsage(w, DecPreActVerb, usage)
+			return decUsage(r.w, DecPreActVerb, usage), false
 		}
-		return ans.result(w)
+		return ans.result(r.w), false
 	}
+	return base.Result{}, true
+}
+
+// preActRun records the check, runs the act and records its result. env marks an act that runs with the box's
+// suite lock held.
+func (r *decRun) preActRun(a decArgs, env []string) base.Result {
+	w := r.w
 	check := "**Act check:** " + decNowISO(w) + " MATCH"
 	if a.cmd != "" {
 		check += " " + a.cmd
@@ -375,7 +416,8 @@ func DecPreAct(w base.World, args []string) base.Result {
 		return base.Result{Values: values}
 	}
 	// The streams themselves, not a copy: a process the act leaves running keeps them, and the call does not wait for it.
-	out := w.Run(base.Cmd{Argv: []string{"bash", "-c", a.cmd}, Stdout: w.Stdout, Stderr: w.Stderr, Group: base.GroupShared})
+	out := w.Run(base.Cmd{Argv: []string{"bash", "-c", a.cmd}, Stdout: w.Stdout, Stderr: w.Stderr, Group: base.GroupShared,
+		Env: env, Outlast: env != nil})
 	rc := out.Exit
 	if out.Err != nil {
 		fmt.Fprintln(w.Stderr, DecPreActVerb+": the act could not be started: "+base.ShownName(out.Err.Error()))

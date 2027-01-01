@@ -170,6 +170,8 @@ SKILL.md Rule 32 touchpoint G1 applies here, before the script arms run.
 `scripts/ai-dlc/go/ai-dlc gate arms --gate <gate-id> --sprint <N> --step <the invoking step file's basename> --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>`
 (`<gate-id>` is the gate type, and `bug-investigation` at the bug-investigation gate, whose gate type is `implementation`; add `--series <path-prefix of the step's adversarial pass series>` for Check 24, which the planning and story gates refuse to run without, once per series Check 24 reads at this gate (each runs as its own invocation of the arm, and any FAIL fails the row), and `--story <story file>` once per story to name fewer than the sprint's stories). It runs the script arm of every check the gate's table in the program declares (a check's EFFECTIVE class at this gate is `adjudication_by_gate[<gate_type>]` when the entry carries it, else `adjudication`, and `scripts/ai-dlc/go/ai-dlc gate check-table` holds the table to that class); a check of class `llm` at this gate is listed `PENDING` and no command runs for it. It prints one `GATE-RESULT <check-id> <PASS|FAIL|SKIP|PENDING> examined=<n or -> evidence=<path:line> <message>` line per check. A `FAIL` there is a **Gate Failure** now (a command that examined nothing is printed as `FAIL`, or as `SKIP` with `reason=<word>` where its row allows that; `examined=-` on a `PASS` means the command gives no count), while no adjudicator is running: the run exits 1, prints a `REMEDY` line per FAIL, mints no nonce and writes no OPEN marker. Exit 0 means it minted `gate_nonce` (`<gate_type>-<UTC>`), wrote the adjudicator worklist `_bmad-output/gate-adjudication/<gate_nonce>.worklist`, recorded one ledger row per script arm and judgment check (judgment rows `PENDING`; no row for 26 or a lead check) and, last, opened the checkpoint as `scripts/ai-dlc/go/ai-dlc record checkpoint open` does; its `ADJUDICATE <worklist> nonce=<n>` line names both. The lead then decides this dispatch's `gate_series_id` (below) and dispatches the adjudicator against the worklist.
 
+When `AI_DLC_SUITE_ADMISSION_PROBE` is declared, run the `gate arms` call in the background: its trunk audit (Check 36) waits its turn in the box's suite queue.
+
 **At a `sprint-review` gate**, before dispatching the adjudicator, run
 `scripts/ai-dlc/go/ai-dlc review verdicts` over every review file the sprint's stories and the
 sprint adversary cite (Check 1; `--gate 1` for a code-review file, `--gate 2` for a QA file, and a
@@ -3582,6 +3584,14 @@ without moving.
   HARD_BLOCK naming each `FAIL` sha.
 - Exit 2 — the audit could not run (no genesis, no contract), or no snapshot
   variant. The gate FAILS: a setup error is not a clean result.
+
+When `AI_DLC_SUITE_ADMISSION_PROBE` is declared, run this check in the
+background: each validator line of the project's own waits its turn in the
+box's suite queue. A line the queue did not admit is exit 2 with the outcome
+`not-admitted`. The gate FAILS, and the verdict says that admission was
+refused, which is no finding about a commit: run the gate again, after fixing
+the named cause when it is a probe error, an unusable lock or a bad pacing
+variable.
 
 **The exit from a finding is the operator's.** The audit stops at the first
 finding and the watermark holds before it, so a fix-forward commit cannot clear

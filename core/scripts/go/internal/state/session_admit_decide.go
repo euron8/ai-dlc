@@ -9,6 +9,7 @@ import (
 
 	"ai-dlc/internal/base"
 	regexp "ai-dlc/internal/base/lazyre"
+	"ai-dlc/internal/record"
 )
 
 const (
@@ -17,9 +18,9 @@ const (
 	// sessionProbeLimit bounds one run of the project's probe, which runs under the box's one suite lock.
 	sessionProbeLimit = 480 * time.Second
 	sessionTailLines  = 40
-	sessionAdmitTag   = "SUITE-ADMISSION: "
+	sessionAdmitTag   = record.SuiteLineTag
 	// sessionAdmittedEnv is set on the suite of an admitted run, and on nothing else by this package.
-	sessionAdmittedEnv = "AI_DLC_SUITE_ADMITTED"
+	sessionAdmittedEnv = record.SuiteAdmittedEnv
 )
 
 // sessionAdmitArgs is the verb's arguments.
