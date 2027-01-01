@@ -17,6 +17,8 @@ import (
 var (
 	backlogTextPartialRe = regexp.MustCompile(`^(<br>)?\*\*PARTIAL`)
 	backlogTextManualRe  = regexp.MustCompile(`^manual([^A-Za-z0-9_]|$)`)
+	// The close line of a release with no number yet. It takes no `<br>`: a stamp numbers no status line after one.
+	backlogTextUnnumberedRe = regexp.MustCompile(`^\*\*LANDED \(v` + regexp.QuoteMeta(backlogPlaceholder) + `\)\.\*\*`)
 	// The two readings of a verified sha, of a document as it is now and as it was: no sha a push adds goes
 	// unjudged.
 	backlogTextShaRe    = regexp.MustCompile(`^(<br>)?\*\*LANDED \(v([^,]*), verified ([0-9a-f]{7,})([^0-9a-f]|$)`)
@@ -25,14 +27,16 @@ var (
 
 // backlogTextSpan is what the span of one entry holds.
 type backlogTextSpan struct {
-	Entry     backlogEntry
-	Partial   int    // the first unfenced line opening with the partial mark, -1 for none
-	Landed    int    // the first line opening with the close mark, fenced or not, -1 for none
-	Release   string // the first unfenced close line that names a version by number, "" for none
-	Verify    int    // the first `verify:` line, fenced or not, -1 for none
-	VerifyVal string // its text
-	Asked     string // the text of the first `verify:` line that has any
-	AskedAt   int
+	Entry   backlogEntry
+	Partial int    // the first unfenced line opening with the partial mark, -1 for none
+	Landed  int    // the first line opening with the close mark, fenced or not, -1 for none
+	Release string // the first unfenced close line that names a version by number, "" for none
+	// Unnumbered: the first unfenced close line of the entry's own lines is exactly the placeholder's.
+	Unnumbered bool
+	Verify     int    // the first `verify:` line, fenced or not, -1 for none
+	VerifyVal  string // its text
+	Asked      string // the text of the first `verify:` line that has any
+	AskedAt    int
 }
 
 // backlogTextSpans reads the span of every entry of a ledger.
@@ -43,6 +47,12 @@ func backlogTextSpans(d backlogDoc) []backlogTextSpan {
 		end := len(d.Lines)
 		if n+1 < len(d.Entries) {
 			end = d.Entries[n+1].Start
+		}
+		for i := e.Start + 1; i < e.End; i++ {
+			if !d.Info[i].InFence && backlogLandedAny.MatchString(d.Lines[i]) {
+				s.Unnumbered = backlogTextUnnumberedRe.MatchString(d.Lines[i])
+				break
+			}
 		}
 		for i := e.Start + 1; i < end; i++ {
 			l := d.Lines[i]
@@ -98,15 +108,24 @@ func backlogTextOpenReceipts(spans []backlogTextSpan) (texts []string, at []back
 	return texts, at
 }
 
-// backlogTextWaiting says whether a close line is `**LANDED (v<version>).**` for a version at or above the
-// tree's: the entry is closing.
+// backlogTextWaiting says whether a close line is `**LANDED (v<version>).**` for a version by number at or above
+// the tree's. backlogTextClosing reads the line with the placeholder.
 func backlogTextWaiting(line, version string) bool {
 	m := backlogShalessRe.FindStringSubmatch(line)
 	return m != nil && !backlogVersionAbove(version, m[2])
 }
 
-// backlogTextPartials is rule R12: an entry with a partial line keeps `verify: manual`, unless its close line
-// waits for a version at or above the tree's. It returns the findings, the count of entries with a partial
+// backlogTextClosing says whether the entry closes with the release being made: its close line waits for a version
+// at or above the tree's, or it is the placeholder's and no close line by number stands in the entry or its span.
+func backlogTextClosing(s backlogTextSpan, version string) bool {
+	if backlogTextWaiting(s.Release, version) && backlogTextWaiting(s.Entry.Landed, version) {
+		return true
+	}
+	return s.Unnumbered && s.Entry.State == backlogPending && s.Release == ""
+}
+
+// backlogTextPartials is rule R12: an entry with a partial line keeps `verify: manual`, unless it is closing
+// (backlogTextClosing). It returns the findings, the count of entries with a partial
 // line, and how many of those are closing.
 func backlogTextPartials(spans []backlogTextSpan, version, path string) (out []base.Finding, partial, closing int) {
 	for _, s := range spans {
@@ -114,7 +133,7 @@ func backlogTextPartials(spans []backlogTextSpan, version, path string) (out []b
 			continue
 		}
 		partial++
-		if backlogTextWaiting(s.Release, version) && backlogTextWaiting(s.Entry.Landed, version) {
+		if backlogTextClosing(s, version) {
 			closing++
 			continue
 		}

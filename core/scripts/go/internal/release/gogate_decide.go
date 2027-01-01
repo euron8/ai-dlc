@@ -57,6 +57,13 @@ type goGateReading struct {
 // goGateShare is what one reading of the box says, in percent of its processors.
 type goGateShare struct{ User, System, Idle int }
 
+// goGateTaken is a reading that iostat printed. It is a type beside goGateShare and the error because goGateWatch has three
+// answers to tell apart: a reading of the whole ten seconds, one that was cut short, and a failure.
+type goGateTaken struct {
+	goGateShare
+	cut bool // a disk came or went, which ends iostat's wait at once: the shares are of less than ten seconds
+}
+
 // goGateLoad is all the readings of one gate. They hold everything that ran on the box, not the tests alone.
 type goGateLoad struct {
 	Readings int     `json:"readings"`
@@ -80,16 +87,17 @@ type goGateWhole struct {
 	Wall     float64     `json:"wall"`     // from the first package's start to the last one's end
 	User     float64     `json:"user"`     // the packages' sum, as is System
 	System   float64     `json:"system"`
-	Load     *goGateLoad `json:"load"`                 // null: no reading
-	Failed   int         `json:"failed_readings"`      // how many could not be taken, and are not in Load
-	Ended    bool        `json:"readings_ended_early"` // none was taken after goGateFails failures in a row, though tests still ran
+	Load     *goGateLoad `json:"load"`                   // null: no reading of the whole ten seconds
+	Failed   int         `json:"failed_readings"`        // how many could not be taken, and are not in Load
+	Cut      int         `json:"cut_readings,omitempty"` // how many were cut short, and are not in Load either; left out for none
+	Ended    bool        `json:"readings_ended_early"`   // none was taken after goGateFails failures in a row, though tests still ran
 	Box      goGateBox   `json:"box"`
 }
 
 // goGateWholeOf sums up the packages of gate w that ran. None: the sums are 0, and there is no reading of the box.
 func goGateWholeOf(w goGateWhole, now []goGateReading, wall time.Duration, read goGateBoxRead) goGateWhole {
 	box := read.all
-	w.Packages, w.Wall, w.Failed, w.Ended = len(now), wall.Seconds(), read.failed, read.ended
+	w.Packages, w.Wall, w.Failed, w.Cut, w.Ended = len(now), wall.Seconds(), read.failed, read.cut, read.ended
 	for _, r := range now {
 		w.User, w.System = w.User+r.User, w.System+r.System
 	}
@@ -108,9 +116,11 @@ func goGateWholeOf(w goGateWhole, now []goGateReading, wall time.Duration, read 
 	return w
 }
 
-// goGateBoxRead is the readings that were taken, and of those that failed the count and the first reason.
+// goGateBoxRead is the readings of the whole ten seconds, the count of those cut short, and of those that failed the count and the
+// first reason.
 type goGateBoxRead struct {
 	all    []goGateShare
+	cut    int
 	failed int
 	first  error
 	ended  bool // goGateFails failed in a row before the tests were over
@@ -120,13 +130,17 @@ type goGateBoxRead struct {
 const goGateFails = 3
 
 // goGateWatch takes one reading after another until over is closed; the one that runs then is the last. It can
-// lie mostly after the tests, so it is left out where there is another.
-func goGateWatch(over <-chan struct{}, look func() (goGateShare, error)) (b goGateBoxRead) {
+// lie mostly after the tests, so it is left out where there is another. One that was cut short is counted and not weighed, and
+// is no failure: failures before and after it are not in a row.
+func goGateWatch(over <-chan struct{}, look func() (goGateTaken, error)) (b goGateBoxRead) {
 	for row := 0; row < goGateFails; {
 		s, err := look()
-		if err == nil {
-			b.all, row = append(b.all, s), 0
-		} else {
+		switch {
+		case err == nil && s.cut:
+			b.cut, row = b.cut+1, 0
+		case err == nil:
+			b.all, row = append(b.all, s.goGateShare), 0
+		default:
 			b.failed, row = b.failed+1, row+1
 			if b.first == nil {
 				b.first = err
@@ -134,7 +148,7 @@ func goGateWatch(over <-chan struct{}, look func() (goGateShare, error)) (b goGa
 		}
 		select {
 		case <-over:
-			if err == nil && len(b.all) > 1 {
+			if err == nil && !s.cut && len(b.all) > 1 {
 				b.all = b.all[:len(b.all)-1]
 			}
 			return b
@@ -272,12 +286,18 @@ func goGateSays(now, before []goGateReading, whole goGateWhole, box goGateBoxRea
 		total = fmt.Sprintf("the packages that passed took %+.1f s of user and %+.1f s of system time against the last gate in which the same ones passed", u, s)
 	}
 	load := fmt.Sprintf("no box reading: %v", box.first)
+	if box.failed == 0 {
+		load = fmt.Sprintf("no box reading: each of the %d was cut short by a disk that came or went", box.cut)
+	}
 	if l := whole.Load; l != nil {
 		load = fmt.Sprintf("the box during the tests, %d reading(s) of 10 s: %.0f%% idle on average, %d%% at the lowest, %d of them under %d%%; %.0f%% user, %.0f%% system",
 			l.Readings, l.Idle, l.Lowest, l.Full, goGateFull, l.User, l.System)
 		if box.failed > 0 {
 			load += fmt.Sprintf("; %d more failed, the first: %v", box.failed, box.first)
 		}
+	}
+	if box.cut > 0 && (whole.Load != nil || box.failed > 0) {
+		load += fmt.Sprintf("; %d more cut short by a disk that came or went", box.cut)
 	}
 	if whole.Ended {
 		load += "; no more were taken after three failures in a row"
@@ -295,17 +315,23 @@ func goGateSays(now, before []goGateReading, whole goGateWhole, box goGateBoxRea
 	}
 }
 
-// The columns of the processors are three wide each, with no space between them where one is 100.
-var goGateIostatText = regexp.MustCompile(`^ *cpu +load average\n us sy id [ 0-9a-z]+\n[ 0-9.]+\n([ 0-9]{2}[0-9])([ 0-9]{2}[0-9])([ 0-9]{2}[0-9]) [ 0-9.]+\n$`)
+// goGateIostatHead is the two header lines of iostat.
+const goGateIostatHead = ` *cpu +load average\n us sy id [ 0-9a-z]+\n`
 
-// goGateIostat reads what `iostat -n 0 -w 10 -c 2` prints. Its first row is the average since the box started, its second the ten seconds.
-func goGateIostat(text []byte) (s goGateShare, err error) {
+// The header a second time, whole and directly before the second row, is what iostat prints when a disk came or went. The columns
+// of the processors are three wide each, with no space between them where one is 100.
+var goGateIostatText = regexp.MustCompile(`^` + goGateIostatHead + `[ 0-9.]+\n(` + goGateIostatHead + `)?([ 0-9]{2}[0-9])([ 0-9]{2}[0-9])([ 0-9]{2}[0-9]) [ 0-9.]+\n$`)
+
+// goGateIostat reads what `iostat -n 0 -w 10 -c 2` prints. Its first row is the average since the box started, its second the ten
+// seconds, or what there was of them when the reading was cut short.
+func goGateIostat(text []byte) (s goGateTaken, err error) {
 	m := goGateIostatText.FindSubmatch(text)
 	if m == nil {
 		return s, fmt.Errorf("iostat: not understood: %q", text)
 	}
+	s.cut = len(m[1]) > 0
 	for i, to := range []*int{&s.User, &s.System, &s.Idle} {
-		if *to, err = strconv.Atoi(strings.TrimLeft(string(m[1+i]), " ")); err != nil {
+		if *to, err = strconv.Atoi(strings.TrimLeft(string(m[2+i]), " ")); err != nil {
 			return s, fmt.Errorf("iostat: not understood: %q", text)
 		}
 	}

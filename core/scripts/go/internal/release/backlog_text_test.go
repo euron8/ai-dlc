@@ -121,33 +121,45 @@ func TestBacklogTextAnchorRead(t *testing.T) {
 }
 
 // backlogTextPartialCases are ledgers at version 1.5.0 and the entries rule R12 names.
-var backlogTextPartialCases = []struct{ name, ledger, want string }{
-	{"manual", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify: manual"), ""},
-	{"manual with a reason", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify: manual -- why"), ""},
-	{"manual and a full stop", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify: manual."), ""},
-	{"manual and a carriage return", pre + entry("1", "**PARTIAL (v1.5.0).** half\r\nverify: manual\r"), ""},
-	{"manual after a tab", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify:\tmanual"), ""},
-	{"manual after a no-break space", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify:\u00a0manual"), "BL-1"},
-	{"longer word", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify: manually"), "BL-1"},
-	{"capital", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify: Manual"), "BL-1"},
-	{"sh", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify: sh true") + entry("2", "verify: sh true"), "BL-1"},
-	{"has", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify: has VERSION \"1.5\""), "BL-1"},
-	{"no receipt", pre + entry("1", "**PARTIAL (v1.5.0).** half"), "BL-1"},
-	{"partial with no version", pre + entry("1", "**PARTIAL.** half\nverify: sh true"), "BL-1"},
-	{"partial in lower case", pre + entry("1", "**Partial (v1.5.0).** half\nverify: sh true"), ""},
-	{"partial mid-line", pre + entry("1", "it is **PARTIAL (v1.5.0).**\nverify: sh true"), ""},
-	{"partial after a break", pre + entry("1", "<br>**PARTIAL (v1.5.0).**\nverify: sh true"), "BL-1"},
-	{"partial in a fence", pre + entry("1", "```\n**PARTIAL (v1.5.0).**\n```\nverify: sh true"), ""},
-	{"partial in a section after the entry", pre + entry("1", "verify: sh true") + "## Notes\n**PARTIAL (v1.5.0).**\n", "BL-1"},
-	{"closing at the tree's version", pre + entry("1", "**LANDED (v1.5.0).**\n**PARTIAL (v1.4.0).**\nverify: sh true"), ""},
-	{"closing above the tree's version", pre + entry("1", "**PARTIAL (v1.4.0).**\nverify: sh true\n**LANDED (v1.10.0).**"), ""},
-	{"landed below the tree's version", pre + entry("1", "**LANDED (v1.4.9).**\n**PARTIAL (v1.5.0).**\nverify: sh true"), "BL-1"},
-	{"landed with a sha", pre + entry("1", "**LANDED (v1.6.0, verified abcdef1).**\n**PARTIAL (v1.5.0).**\nverify: sh true"), "BL-1"},
-	{"landed placeholder", pre + entry("1", "**LANDED (v"+backlogPlaceholder+").**\n**PARTIAL (v1.5.0).**\nverify: sh true"), "BL-1"},
-	{"closing line in a fence", pre + entry("1", "```\n**LANDED (v1.6.0).**\n```\n**PARTIAL (v1.5.0).**\nverify: sh true"), "BL-1"},
-	{"closing line in a section", pre + entry("1", "**PARTIAL (v1.5.0).**\nverify: sh true") + "## Notes\n**LANDED (v1.6.0).**\n", "BL-1"},
-	{"fenced manual before sh", pre + entry("1", "**PARTIAL (v1.5.0).**\n```\nverify: manual\n```\nverify: sh true"), "BL-1"},
-	{"fenced sh before manual", pre + entry("1", "**PARTIAL (v1.5.0).**\n```\nverify: sh true\n```\nverify: manual"), "BL-1"},
+var backlogTextPartialCases = []struct {
+	name, ledger, want string
+	closing            int
+}{
+	{"manual", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify: manual"), "", 0},
+	{"manual with a reason", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify: manual -- why"), "", 0},
+	{"manual and a full stop", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify: manual."), "", 0},
+	{"manual and a carriage return", pre + entry("1", "**PARTIAL (v1.5.0).** half\r\nverify: manual\r"), "", 0},
+	{"manual after a tab", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify:\tmanual"), "", 0},
+	{"manual after a no-break space", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify:\u00a0manual"), "BL-1", 0},
+	{"longer word", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify: manually"), "BL-1", 0},
+	{"capital", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify: Manual"), "BL-1", 0},
+	{"sh", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify: sh true") + entry("2", "verify: sh true"), "BL-1", 0},
+	{"has", pre + entry("1", "**PARTIAL (v1.5.0).** half\nverify: has VERSION \"1.5\""), "BL-1", 0},
+	{"no receipt", pre + entry("1", "**PARTIAL (v1.5.0).** half"), "BL-1", 0},
+	{"partial with no version", pre + entry("1", "**PARTIAL.** half\nverify: sh true"), "BL-1", 0},
+	{"partial in lower case", pre + entry("1", "**Partial (v1.5.0).** half\nverify: sh true"), "", 0},
+	{"partial mid-line", pre + entry("1", "it is **PARTIAL (v1.5.0).**\nverify: sh true"), "", 0},
+	{"partial after a break", pre + entry("1", "<br>**PARTIAL (v1.5.0).**\nverify: sh true"), "BL-1", 0},
+	{"partial in a fence", pre + entry("1", "```\n**PARTIAL (v1.5.0).**\n```\nverify: sh true"), "", 0},
+	{"partial in a section after the entry", pre + entry("1", "verify: sh true") + "## Notes\n**PARTIAL (v1.5.0).**\n", "BL-1", 0},
+	{"closing at the tree's version", pre + entry("1", "**LANDED (v1.5.0).**\n**PARTIAL (v1.4.0).**\nverify: sh true"), "", 1},
+	{"closing above the tree's version", pre + entry("1", "**PARTIAL (v1.4.0).**\nverify: sh true\n**LANDED (v1.10.0).**"), "", 1},
+	{"landed below the tree's version", pre + entry("1", "**LANDED (v1.4.9).**\n**PARTIAL (v1.5.0).**\nverify: sh true"), "BL-1", 0},
+	{"landed with a sha", pre + entry("1", "**LANDED (v1.6.0, verified abcdef1).**\n**PARTIAL (v1.5.0).**\nverify: sh true"), "BL-1", 0},
+	{"landed placeholder", pre + entry("1", "**LANDED (v"+backlogPlaceholder+").**\n**PARTIAL (v1.5.0).**\nverify: sh true"), "", 1},
+	{"closing line in a fence", pre + entry("1", "```\n**LANDED (v1.6.0).**\n```\n**PARTIAL (v1.5.0).**\nverify: sh true"), "BL-1", 0},
+	{"closing line in a section", pre + entry("1", "**PARTIAL (v1.5.0).**\nverify: sh true") + "## Notes\n**LANDED (v1.6.0).**\n", "BL-1", 0},
+	{"fenced manual before sh", pre + entry("1", "**PARTIAL (v1.5.0).**\n```\nverify: manual\n```\nverify: sh true"), "BL-1", 0},
+	{"fenced sh before manual", pre + entry("1", "**PARTIAL (v1.5.0).**\n```\nverify: sh true\n```\nverify: manual"), "BL-1", 0},
+	{"placeholder, then a number", pre + entry("1", "**LANDED (v"+backlogPlaceholder+").**\n**LANDED (v1.4.9).**\n**PARTIAL (v1.4.0).**\nverify: sh true"), "BL-1", 0},
+	{"number, then a placeholder", pre + entry("1", "**LANDED (v1.4.9).**\n**LANDED (v"+backlogPlaceholder+").**\n**PARTIAL (v1.4.0).**\nverify: sh true"), "BL-1", 0},
+	{"placeholder and more, then a placeholder", pre + entry("1", "**LANDED (v"+backlogPlaceholder+"; batch 1).**\n**LANDED (v"+backlogPlaceholder+").**\n**PARTIAL (v1.4.0).**\nverify: sh true"), "BL-1", 0},
+	{"word for a version, then a placeholder", pre + entry("1", "**LANDED (vnext).**\n**LANDED (v"+backlogPlaceholder+").**\n**PARTIAL (v1.4.0).**\nverify: sh true"), "BL-1", 0},
+	{"placeholder, and a number in a section", pre + entry("1", "**LANDED (v"+backlogPlaceholder+").**\n**PARTIAL (v1.4.0).**\nverify: sh true") + "## Notes\n**LANDED (v1.6.0).**\n", "BL-1", 0},
+	{"placeholder after a break", pre + entry("1", "<br>**LANDED (v"+backlogPlaceholder+").**\n**PARTIAL (v1.4.0).**\nverify: sh true"), "BL-1", 0},
+	{"placeholder below a fence that the entry's heading ends", pre + entry("0", "```\nopen") + entry("1", "**LANDED (v"+backlogPlaceholder+").**\n**PARTIAL (v1.4.0).**\nverify: sh true"), "BL-1", 0},
+	{"placeholder in a fence, then a placeholder and more", pre + entry("1", "```\n**LANDED (v"+backlogPlaceholder+").**\n```\n**LANDED (v"+backlogPlaceholder+"; x).**\n**PARTIAL (v1.4.0).**\nverify: sh true"), "BL-1", 0},
+	{"two placeholders", pre + entry("1", "**LANDED (v"+backlogPlaceholder+").**\n**LANDED (v"+backlogPlaceholder+").**\n**PARTIAL (v1.4.0).**\nverify: sh true"), "", 1},
 }
 
 func backlogTextLabels(fs []base.Finding) string {
@@ -160,9 +172,9 @@ func backlogTextLabels(fs []base.Finding) string {
 
 func TestBacklogTextPartials(t *testing.T) {
 	for _, c := range backlogTextPartialCases {
-		got, _, _ := backlogTextPartials(backlogTextSpans(backlogParse([]byte(c.ledger), "1.5.0")), "1.5.0", "L")
-		if backlogTextLabels(got) != c.want {
-			t.Errorf("%s: %+v, want %q", c.name, got, c.want)
+		got, _, closing := backlogTextPartials(backlogTextSpans(backlogParse([]byte(c.ledger), "1.5.0")), "1.5.0", "L")
+		if backlogTextLabels(got) != c.want || closing != c.closing {
+			t.Errorf("%s: %+v, %d closing, want %q, %d closing", c.name, got, closing, c.want, c.closing)
 		}
 	}
 }

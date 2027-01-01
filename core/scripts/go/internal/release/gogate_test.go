@@ -102,19 +102,37 @@ the packages that passed took +2.0 s of user and -2.0 s of system time against t
 // gateIostat is what iostat printed on a box with 10 processors' share for users, 31 for the system and 58 idle in its ten seconds.
 const gateIostat = "      cpu    load average\n us sy id   1m   5m   15m\n 14 33 52  20.24 29.07 36.77\n 10 31 58  20.24 29.07 36.77\n"
 
+// gateIostatCut is what iostat printed in a push when it gave its header a second time.
+const gateIostatCut = "      cpu    load average\n us sy id   1m   5m   15m\n 15 31 55  4.24 9.27 11.19\n      cpu    load average\n us sy id   1m   5m   15m\n  7  6 88  4.38 9.21 11.16\n"
+
 func TestGoGateIostat(t *testing.T) {
 	t.Parallel()
 	head, _, _ := strings.Cut(gateIostat, " 10 31")
-	for text, want := range map[string]goGateShare{
-		gateIostat:                              {10, 31, 58},
-		head + "  0100  0 120.24 29.07 36.77\n": {0, 100, 0},
-		head + "  0  0100  0.24 0.07 0.77\n":    {0, 0, 100},
+	pair := strings.Join(strings.SplitAfter(gateIostat, "\n")[:2], "")
+	first, last := strings.TrimPrefix(head, pair), " 10 31 58  20.24 29.07 36.77\n"
+	line, _, _ := strings.Cut(pair, " us")
+	for text, want := range map[string]goGateTaken{
+		gateIostat:                                  {goGateShare{10, 31, 58}, false},
+		head + "  0100  0 120.24 29.07 36.77\n":     {goGateShare{0, 100, 0}, false},
+		head + "  0  0100  0.24 0.07 0.77\n":        {goGateShare{0, 0, 100}, false},
+		gateIostatCut:                               {goGateShare{7, 6, 88}, true},
+		head + pair + "  0  0100  0.24 0.07 0.77\n": {goGateShare{0, 0, 100}, true},
 	} {
 		if got, err := goGateIostat([]byte(text)); err != nil || got != want {
 			t.Errorf("%q: %v, %v", text, got, err)
 		}
 	}
-	for _, bad := range []string{"", head, strings.TrimSuffix(gateIostat, "\n"), gateIostat + " 10 31 58  20.24 29.07 36.77\n", head + " 10 1 1 58  20.24 29.07 36.77\n",
+	for _, bad := range []string{
+		head + pair + pair + last,      // three headers
+		head + line + last,             // half of one
+		head + pair[len(line):] + last, // its other half
+		pair + pair + first + last,     // two before the first row
+		head + pair,                    // no second row
+		gateIostatCut + last,           // a third row
+		head + "          disk0       cpu    load average\n    KB/t  tps  MB/s  us sy id   1m   5m   15m\n" + last,
+		strings.Replace(gateIostatCut, "  7  6 88", " \x007  6 88", 1), // a NUL
+		strings.Replace(gateIostatCut, "  7  6 88", " \xff7  6 88", 1), // a byte that is not UTF-8
+		"", head, strings.TrimSuffix(gateIostat, "\n"), gateIostat + " 10 31 58  20.24 29.07 36.77\n", head + " 10 1 1 58  20.24 29.07 36.77\n",
 		"          disk0       cpu    load average\n    KB/t  tps  MB/s  us sy id   1m   5m   15m\n 1 1 1 14 33 52  1 1 1\n 1 1 1 14 33 52  1 1 1\n"} {
 		if got, err := goGateIostat([]byte(bad)); err == nil {
 			t.Errorf("%q was read as %v", bad, got)
@@ -123,11 +141,11 @@ func TestGoGateIostat(t *testing.T) {
 }
 
 // Readings follow one another until the tests are over. One that fails is left out; three in a row
-// end the readings. The one that runs when the tests end is left out where there is another.
+// end the readings. The one that runs when the tests end is left out where there is another. One that is cut short is counted alone.
 func TestGoGateWatch(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		looks string // g: a reading, x: one that fails; the tests end during the last
+		looks string // g: a reading, x: one that fails, c: one cut short, 90 and more idle; the tests end during the last
 		want  string
 		says  string
 	}{
@@ -137,10 +155,16 @@ func TestGoGateWatch(t *testing.T) {
 		"the third failure is the last": {"gxxx", "gxxx", "0% system; 3 more failed, the first: look 1"},
 		"some fail":                     {"gxxgxxg", "gxxgxxg", "2 reading(s) of 10 s: 2% idle on average, 0% at the lowest, 2 of them under 10%; 0% user, 0% system; 4 more failed, the first: look 1"},
 		"three failures in a row":       {"gxxxg", "gxxx", "1 reading(s) of 10 s: 0% idle on average, 0% at the lowest, 1 of them under 10%; 0% user, 0% system; 3 more failed, the first: look 1; no more were taken after three failures in a row"},
+		"a cut one is not weighed":      {"gcgg", "gcgg", "2 reading(s) of 10 s: 1% idle on average, 0% at the lowest, 2 of them under 10%; 0% user, 0% system; 1 more cut short by a disk that came or went"},
+		"the last one was cut short":    {"ggc", "ggc", "2 reading(s) of 10 s: 0% idle on average, 0% at the lowest, 2 of them under 10%; 0% user, 0% system; 1 more cut short by a disk that came or went"},
+		"three cut short in a row":      {"gcccg", "gcccg", "1 reading(s) of 10 s: 0% idle on average, 0% at the lowest, 1 of them under 10%; 0% user, 0% system; 3 more cut short by a disk that came or went"},
+		"a cut one between failures":    {"gxxcxxg", "gxxcxxg", "0% system; 4 more failed, the first: look 1; 1 more cut short by a disk that came or went"},
+		"every one cut short":           {"cccc", "cccc", "no box reading: each of the 4 was cut short by a disk that came or went"},
+		"none but failed and cut ones":  {"cxc", "cxc", "no box reading: look 1; 2 more cut short by a disk that came or went"},
 		"none":                          {"xxxg", "xxx", "no box reading: look 0; no more were taken after three failures in a row"},
 	} {
 		over, did := make(chan struct{}), ""
-		got := goGateWatch(over, func() (goGateShare, error) {
+		got := goGateWatch(over, func() (goGateTaken, error) {
 			n := len(did)
 			if n >= len(c.looks) {
 				panic(name + ": a reading after the tests")
@@ -149,16 +173,34 @@ func TestGoGateWatch(t *testing.T) {
 			if len(did) == len(c.looks) {
 				close(over)
 			}
-			if c.looks[n] == 'x' {
-				return goGateShare{}, fmt.Errorf("look %d", n)
+			switch c.looks[n] {
+			case 'x':
+				return goGateTaken{}, fmt.Errorf("look %d", n)
+			case 'c':
+				return goGateTaken{goGateShare{Idle: 90 + n}, true}, nil
 			}
-			return goGateShare{Idle: n}, nil
+			return goGateTaken{goGateShare{Idle: n}, false}, nil
 		})
 		now := []goGateReading{gateRead("1", "./a", 0, 1, 1, 1)}
-		whole := goGateWholeOf(goGateWhole{}, now, 0, got)
+		whole := goGateWholeOf(goGateWhole{Gate: "1"}, now, 0, got)
+		line, err := json.Marshal(whole)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cut := ""
+		if n := strings.Count(did, "c"); n > 0 {
+			cut = fmt.Sprintf(`,"cut_readings":%d`, n)
+		}
+		dark := strings.HasPrefix(c.says, "no box reading")
+		if !strings.Contains(string(line), fmt.Sprintf(`"failed_readings":%d%s,"readings_ended_early":`, strings.Count(did, "x"), cut)) || strings.Contains(string(line), `"load":null`) != dark {
+			t.Errorf("%s: the record holds %s", name, line)
+		}
+		if all, bad := goGateReadings(line); len(all) != 0 || bad != 0 {
+			t.Errorf("%s: read as %v, %d bad line(s): %s", name, all, bad, line)
+		}
 		says := goGateSays(now, nil, whole, got)
-		if whole.Failed != strings.Count(did, "x") || whole.Ended != strings.Contains(c.says, "no more") {
-			t.Errorf("%s: the line of the gate: %+v", name, whole)
+		if whole.Failed != strings.Count(did, "x") || got.cut != strings.Count(did, "c") || whole.Ended != strings.Contains(c.says, "no more") {
+			t.Errorf("%s: %d cut short, the line of the gate: %+v", name, got.cut, whole)
 		}
 		if did != c.want || !strings.HasSuffix(says[1], c.says) || says[2] != "how many processors the tests kept busy is not known" {
 			t.Errorf("%s: %s, it says %q", name, did, says[1:3])
@@ -405,6 +447,8 @@ func TestGoGateFaults(t *testing.T) {
 		"a test does not start": {set: func(l *goGateLab) { l.step = func(int) { l.end("./a", -1) } }, exit: 2, starts: 1,
 			says: []string{"no such program"}},
 		"iostat is not understood": {set: func(l *goGateLab) { l.iostat.Stdout = []byte("cpu\n") }, starts: 2, says: []string{"no box reading: iostat: not understood: ", "2 package(s) passed, 0 failed"}, kept: 2},
+		"iostat is cut short every time": {set: func(l *goGateLab) { l.iostat.Stdout = []byte(gateIostatCut) }, starts: 2,
+			says: []string{"no box reading: each of the ", " was cut short by a disk that came or went\n", "2 package(s) passed, 0 failed"}, kept: 2},
 		"iostat does not start": {set: func(l *goGateLab) { l.iostat = base.Out{Exit: -1, Err: errors.New("no such program")} }, starts: 2,
 			says: []string{"no box reading: iostat: exit -1, no such program", "2 package(s) passed, 0 failed"}, kept: 2},
 		"iostat fails":            {set: func(l *goGateLab) { l.iostat.Exit = 1 }, starts: 2, says: []string{"no box reading: iostat: exit 1, "}, kept: 2},

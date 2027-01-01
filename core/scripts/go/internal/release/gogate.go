@@ -91,10 +91,10 @@ type goGate struct {
 func (g *goGate) file() string { return g.Common + "/" + goGateFile }
 
 // look is one reading of the whole box, of ten seconds. A signal to the verb ends iostat with it: base has recorded its group.
-func (g *goGate) look() (goGateShare, error) {
+func (g *goGate) look() (goGateTaken, error) {
 	out := g.W.Run(base.Cmd{Argv: []string{"iostat", "-n", "0", "-w", "10", "-c", "2"}, Env: []string{"LC_ALL=C"}, Timeout: goGateRead, OwnGroup: true})
 	if out.Err != nil || out.Exit != 0 {
-		return goGateShare{}, fmt.Errorf("iostat: exit %d, %v", out.Exit, out.Err)
+		return goGateTaken{}, fmt.Errorf("iostat: exit %d, %v", out.Exit, out.Err)
 	}
 	return goGateIostat(out.Stdout)
 }
