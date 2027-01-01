@@ -165,7 +165,7 @@ func (r *convRun) convRecordAsk(rec string, idx int) (convRecordAnswer, error) {
 		if !in.Last {
 			if next := r.passes[idx+1]; next.Sha != "" && convBase(next.Resolves) == convBase(rec) {
 				in.Next, in.NextDir, in.NextSha = convBase(next.File), convDir(next.File), next.Sha
-				in.Reviewed = convReviewedBefore(r.passes, idx, next.Sha)
+				in.Read = r.convMadeReads(f, idx)
 			}
 		}
 		if bad, fix := convAfterJudge(in); bad != "" {

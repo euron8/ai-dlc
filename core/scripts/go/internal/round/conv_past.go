@@ -98,7 +98,7 @@ func (r *convRun) convBeside(idx int) (rec, why string) {
 func (r *convRun) convLifted(idx int) (bool, error) {
 	c, p := &r.core, r.passes[idx]
 	capped := c.Era.State == ConvEraBound && convCapped(p)
-	if p.Verdict != convVerdictDivergent && !c.Diverged[idx] && !capped && !convReopenPair(p, r.passes[idx+1]) {
+	if p.Verdict != convVerdictDivergent && !c.Diverged[idx] && !capped && !convReopenPair(p, r.passes[idx+1], r.convMadeMatch) {
 		return false, nil
 	}
 	counted := c.Unbounded

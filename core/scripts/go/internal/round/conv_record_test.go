@@ -112,6 +112,14 @@ func TestConvRecordKind(t *testing.T) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
+	// The way out of a revert to bytes no earlier pass reviewed: PENDING is taken for the last pass alone.
+	nowhere := convRecordOf("REVERT_REPAIR", "artifact_sha_after: "+convSceneSha("e"))
+	if got := convRecordKind(nowhere, ps[:2], 1, "", false); !strings.Contains(got, "Fix: "+convMadeRevert) {
+		t.Errorf("for the last pass: %q", got)
+	}
+	if got := convRecordKind(nowhere, append(ps[:2:2], ps[1]), 1, "", false); !strings.Contains(got, "Fix: restore the bytes an earlier pass reviewed") || strings.Contains(got, "PENDING") {
+		t.Errorf("for an earlier pass: %q", got)
+	}
 }
 
 func TestConvRecordMenu(t *testing.T) {
@@ -148,11 +156,12 @@ func TestConvRecordAfter(t *testing.T) {
 	both := []string{"artifact_sha_after: PENDING", "artifact_bytes_after: PENDING"}
 	last := convAfterIn{Resolved: "x-p2.md", Last: true}
 	walked := convAfterIn{Resolved: "x-p2.md"}
-	next := convAfterIn{Resolved: "x-p2.md", Next: "x-p3.md", NextDir: "d", NextSha: c64}
+	next := convAfterIn{Resolved: "x-p2.md", Next: "x-p3.md", NextDir: "d", NextSha: c64, Read: convMadeNext{After: true}}
 	full := last
 	full.Full = true
 	other, back, seen := next, next, next
-	other.NextSha, back.NextSha, seen.NextSha, seen.Reviewed = d64, convSceneSha("b"), convSceneSha("a"), true
+	other.NextSha, back.NextSha, seen.NextSha = d64, convSceneSha("b"), "x="+convSceneSha("a")
+	other.Read, back.Read, seen.Read = convMadeNext{}, convMadeNext{Before: true}, convMadeNext{Back: convSceneSha("a")}
 	for _, c := range []struct {
 		name     string
 		in       convAfterIn
@@ -166,7 +175,10 @@ func TestConvRecordAfter(t *testing.T) {
 		{"one field unfilled at the gate", full, convRecordOf("CHANGE_APPROACH", both[1]), "artifact_bytes_after still reads PENDING", "wc -c"},
 		{"unfilled under a pass", walked, convRecordOf("CHANGE_APPROACH", both...), "still reads PENDING", "write artifact_sha_after"},
 		{"words beside it", last, convRecordOf("CHANGE_APPROACH", "artifact_sha_after: PENDING, soon"), "reads 'PENDING, soon'", "write PENDING alone"},
-		{"a revert unfilled", last, convRecordOf("REVERT_REPAIR", both...), "which REVERT_REPAIR does not take", "restore the bytes of the earlier pass"},
+		{"a revert unfilled", last, convRecordOf("REVERT_REPAIR", both...), "", ""},
+		{"a revert unfilled at the gate", full, convRecordOf("REVERT_REPAIR", both...), "still reads PENDING; artifact_bytes_after still reads PENDING", "restore the bytes of the earlier pass"},
+		{"a revert unfilled under a pass", walked, convRecordOf("REVERT_REPAIR", both...), "still reads PENDING", "restore the bytes of the earlier pass"},
+		{"words beside it, on a revert", last, convRecordOf("REVERT_REPAIR", "artifact_sha_after: PENDING, soon"), "on CHANGE_APPROACH, CUT_SCOPE and REVERT_REPAIR", "write PENDING alone in both after fields and dispatch the restore"},
 		{"a restart unfilled", last, convRecordOf("RESTART_CYCLE", both...), "which RESTART_CYCLE does not take", "move this series' pass files"},
 		{"a re-open unfilled", last, convRecordOf("REOPEN_AFTER_MET", both...), "which REOPEN_AFTER_MET does not take", "do not write a second record"},
 		{"what the next pass read", next, convRecordOf("CHANGE_APPROACH"), "", ""},

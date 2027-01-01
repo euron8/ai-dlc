@@ -204,6 +204,8 @@ var typedJoin = map[string][]string{
 	"operAckConfirm shcmdProgram":         {"TestPrintedPauseCommands"},
 	"operAckPauseDeny shcmdProgram":       {"TestPrintedPauseCommands", "TestPrintedPauseCommands"},
 	"operAckRule8 shcmdProgram":           {"TestPrintedPauseCommands", "TestPrintedPauseCommands"},
+	"operAckKinds bare ConvergeKindsVerb": {"is the verb alone as the rule writes it, which the typed command replaces"},
+	"operAckKinds shcmdProgram":           {"TestPrintedRevertStill"},
 	"operAckStopText shcmdProgram":        {"TestPrintedPauseCommands"},
 	"operConvergePastSaid shcmdProgram":   {"TestPrintedPastStopCommands"},
 	"operConvergePastSaid operAckProceed": {"TestPrintedPastCeiling"},

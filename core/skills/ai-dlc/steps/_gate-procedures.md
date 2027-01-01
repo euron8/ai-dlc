@@ -1057,8 +1057,11 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    `scripts/ai-dlc/go/ai-dlc provenance stamp --strip <the series' story files>`, a folded bug-fix story left
    out: the next pass's dispatch runs both too, and they must find nothing left to write.
 
-   **A `CHANGE_APPROACH` or `CUT_SCOPE` record is written BEFORE its repair, with its after fields
-   `PENDING`.** Follow this order:
+   **After a restore for a `REVERT_REPAIR` record of the stories series**, take each `--letters` value from the restored story's own
+   `## Strategy Test IDs` table: its count of rows for that criterion.
+
+   **A `CHANGE_APPROACH`, `CUT_SCOPE` or `REVERT_REPAIR` record is written BEFORE its repair or restore, with its after
+   fields `PENDING`.** Follow this order:
    1. Write the record with the literal `PENDING`, alone, as the whole value of
       `artifact_sha_after` and of `artifact_bytes_after`. Fill every other field. No other kind
       accepts `PENDING`.
@@ -1066,7 +1069,7 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
       record authorizes.
    3. When the repair is done, replace both `PENDING` values with the sha256 and the byte count of
       the files on disk, in the form the record's `artifact_sha_before` and `artifact_bytes_before`
-      use.
+      use. For a `REVERT_REPAIR`, write instead the earlier pass's whole `artifact_sha`, in the form that pass has it.
    4. Confirm that no `PENDING` is left in the record, and that
       `scripts/ai-dlc/go/ai-dlc round converge-state --series <the series prefix> --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>`
       answers `RESOLVED`. It answers `RESOLVED` on a `PENDING` record too, so check both.
@@ -1097,9 +1100,8 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
    was not made. Every counted record stays counted.
    - For the last pass, every file `artifact_sha_after` names is on disk with that sha256, no file the
      pass reviewed is left out while it is still there, and at least one file differs from what the pass reviewed. A
-     `CUT_SCOPE` shown by its byte counts also has fewer bytes on disk than the pass reviewed. `REVERT_REPAIR` for the
-     last pass is not held against the disk.
-   - For an earlier pass, of any kind, `artifact_sha_after` is the `artifact_sha` of the pass right after it, whether that
+     `CUT_SCOPE` shown by its byte counts also has fewer bytes on disk than the pass reviewed.
+   - For an earlier pass, of any kind, `artifact_sha_after` is the `artifact_sha` of the pass right after it, in either form, whether that
      pass declares the record or not. For a kind other than `REVERT_REPAIR` that pass also reviewed other bytes than the
      resolved one, and for a `CUT_SCOPE` shown by its byte counts fewer. A next pass that names no sha is not compared.
    - A file that cannot be found or read counts as not made. A listed story is looked for in the sprint's
@@ -1111,17 +1113,28 @@ only the REPAIR; its brief carries how it decides that. The cross shard reviews 
      out of `artifact_sha_after` a reviewed file which is still on disk and still holds the quoted span, or one whose
      `timed_decision:` another record may already cite. Make the fix the stop prints.
 
-   **`PENDING` lifts this stop before the change is made.** On a `CHANGE_APPROACH` or `CUT_SCOPE` record for the
-   last pass it says that the repair is still to come, so a `CUT_SCOPE` record with `PENDING` in its after fields lets the
-   cut be dispatched. A filled value is held against the disk, as above. A `CHANGE_APPROACH` past the ceiling stays
+   **`PENDING` lifts this stop before the change is made.** On a `CHANGE_APPROACH`, `CUT_SCOPE` or `REVERT_REPAIR` record for
+   the last pass it says that the repair is still to come, so a `CUT_SCOPE` or `REVERT_REPAIR` record with `PENDING` in its after
+   fields lets the cut or the restore be dispatched. A filled value is held against the disk, as above. A `CHANGE_APPROACH` past the ceiling stays
    stopped, filled in or not.
 
-   **A `CUT_SCOPE` record for the last pass must be MADE at every release, the first one too.** Wherever a sound one would
-   resolve an F, C, E or M stop, it is held against the disk as above. When the cut was not made the stop stands:
-   `round converge-state` answers `UNFILLED` (exit 1) with the fix, and every dispatch is denied until the record matches the
-   disk or the cut is made. `PENDING` alone in both after fields still lifts the stop before the cut. Where a reviewed file is
+   **A `CUT_SCOPE` or `REVERT_REPAIR` record for the last pass must be MADE at every release, the first one too.** Wherever a sound one would
+   resolve an F, C, E or M stop, it is held against the disk as above. When the cut or the revert was not made the stop stands:
+   `round converge-state` answers `UNFILLED` (exit 1) with the fix, or `CEILING` (exit 1) past the ceiling while the last pass is not
+   `EXIT_CONDITION_MET`, and every dispatch is denied until the record matches the disk or the change is made. `PENDING` alone in both after fields still lifts the stop before the change. Where a reviewed file is
    gone and the stories directory cannot be resolved, the record does not count, and the fix, past the first release too,
    is to make that directory readable.
+
+   **A `REVERT_REPAIR` record goes back to a pass that reviewed OTHER bytes than the one it resolves.** One that names the
+   same bytes does not count, for restoring them changes nothing. Make the fix the stop prints: go back to the pass it
+   names, or resolve it again in that record as another kind.
+
+   **A restore puts back every file the earlier pass reviewed, and removes a file only where the resolved pass reviewed it and the
+   earlier pass did not.** A file neither pass reviewed stays as it is, such as a folded bug-fix story or a story made since. Then
+   write the earlier pass's whole `artifact_sha` as `artifact_sha_after`, and the byte count of the files it names as
+   `artifact_bytes_after`.
+   If a file still differs once the restore and the commands the step runs after it are done, resolve it again in that record as
+   another kind, as the stop prints.
 
    **`EXIT_CONDITION_MET` IS A FREEZE POINT, AND THE CYCLE IS ORDERED.** Rule 8's intensity
    arrow is a sequence — Party Mode → Advanced Elicitation → Adversarial Review — so

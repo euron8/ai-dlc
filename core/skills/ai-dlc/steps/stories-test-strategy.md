@@ -728,6 +728,8 @@ sprint's stories — its passes use the **Adversarial review dispatch** and
   `## Strategy Test IDs` table. After the bind and before the pass, the lead runs
   `scripts/ai-dlc/go/ai-dlc provenance stamp --strip <the series' story files>`, a folded bug-fix story left
   out, as in the stamp.
+- **strategy values after a restore:** after a restore for a `REVERT_REPAIR` record, take each `--letters` value from the restored story's own
+  `## Strategy Test IDs` table: its count of rows for that criterion.
 - **adversarial focus:** missing acceptance criteria, untestable criteria, scope
   creep, missing NFRs, and over-engineering (Rule 26: ACs demanding mechanism no
   locked requirement needs — propose removals).

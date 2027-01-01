@@ -196,3 +196,38 @@ func TestConvDeclaredRepair(t *testing.T) {
 		}
 	}
 }
+
+// A declaration added to a merged pass after a closing one lifts a stop only where that pass read other bytes. The same bytes in another
+// form are no re-open, so that it excuses no repair record.
+func TestConvDeclaredForms(t *testing.T) {
+	basetest.Beside(t)
+	const line = "resolves_divergence: x-resolution-p2.md"
+	for _, c := range []struct {
+		name, text string
+		owed       bool
+	}{{"other bytes", convFormWas, false}, {"the same bytes in another form", convFormOne, true}} {
+		s, rel, at := convFormScene(t)
+		s.approves(2)
+		s.put(at("7-1-a.md"), c.text)
+		art, before, after := "artifact: "+rel+"/7-1-a.md", convSha([]byte(convFormOne)), "7-1-a@"+convSha([]byte(c.text))
+		s.pass(1, convVerdictNotMet, 1, 0, "a")
+		s.pass(2, convVerdictMet, 0, 3, "", art, "artifact_sha: "+before)
+		s.pass(3, convVerdictNotMet, 0, 2, "", "shard_tool_use_ids: 01=toolu_x", art, "artifact_sha: "+after)
+		data, err := os.ReadFile(s.passAt(3))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := seal.Record(s.w, s.w.Root+"/"+record.OutputName, mergeAdvOutProgram, seal.Sha(data), s.passAt(3)); err != nil || got.Status != seal.RecordAppended {
+			t.Fatalf("row: %+v %v", got, err)
+		}
+		s.put(s.passAt(3), strings.Replace(string(data), "verdict: ", line+"\nverdict: ", 1))
+		s.rec("REOPEN_AFTER_MET", 2, "a", "b", art, "artifact_sha_before: "+before, "artifact_sha_after: "+after)
+		owed := false
+		for _, f := range s.full().Findings {
+			owed = owed || f.Rule == "converge-h" && f.Path == s.passAt(2)
+		}
+		if owed != c.owed {
+			t.Errorf("%s: the repair record is owed: %v, want %v\n%s", c.name, owed, c.owed, s.c.Stderr())
+		}
+	}
+}

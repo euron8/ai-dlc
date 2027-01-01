@@ -19,6 +19,33 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1591.0] - 2026-12-31
+
+### A revert that was never made no longer resolves the stop of a review series, and takes `PENDING` while it is to come (BL-1622, partial)
+
+For every project that runs a review series: a `REVERT_REPAIR` record for the last pass is held against the files on disk, as a `CUT_SCOPE` record is.
+
+- **Not made, at the first release:** a `REVERT_REPAIR` for the last pass that was not made no longer resolves an F, C, E or M stop (a hard block, a rise in CRITICALs, a stall or the cap). `round converge-state` answers `UNFILLED` (exit 1) where it answered `RESOLVED`, or `CONVERGED` where that pass met its exit with a rise still standing, and every dispatch is denied.
+- **Over the ceiling** it answers `CEILING`, where it answered `RESOLVED`, unless the last pass is `EXIT_CONDITION_MET`.
+- **`REVERT_REPAIR` takes `PENDING`** alone in its after fields for the last pass, and the restore can then be dispatched. The full gate still refuses it, and it is refused in a record that a later pass followed.
+- **A record filled in before its restore** is mended by writing `PENDING` in both after fields. No operator decision is owed and no second record is written.
+- **The fix for a revert names the restore, not a cut:** write `PENDING`, dispatch the restore, which also removes a file only where the resolved pass reviewed it and the earlier pass did not, then write that pass's whole `artifact_sha` and the byte count. Where a file still differs once the restore and the commands the step runs after it are done, the fix is another kind, and the denial of every stop that offers a restore says so too. After a restore of stories, each `--letters` value of the strategy bind is taken from the restored story's own table. The Rule 8 texts and `_gate-procedures.md` say the same.
+- **A revert to the same bytes:** one that goes back to an earlier pass which reviewed the same bytes as the resolved pass does not count, for restoring them changes nothing. Its fix names the newest earlier pass that reviewed other bytes, with its `artifact_sha`, or another kind; where no earlier pass reviewed other bytes it names another kind alone.
+- **One file in two forms:** a pass may write one file as a bare sha256 or under its stem in a list, and the forms of two passes may differ. Three answers now go by the file, with every link resolved, and by the text where a path cannot be resolved:
+  - A change recorded for the last pass, a cut or a revert, that was made stands, where a cut answered `UNFILLED` or `CEILING`.
+  - A cut of stories that was made stands too where the stems in `artifact_sha_after` carry the ending `.md` and those of the pass do not. It answered `UNFILLED` or `CEILING`. Where nothing was cut it still does.
+  - A next pass that read what the record says is taken in either form. It answered `UNFILLED`, and the way out it printed led back to the same answer. Past the ceiling, where that pass does not declare the record, it answered `CEILING`.
+  - A next pass that read the unchanged bytes shows no change, whichever form it writes. Past the ceiling a `REOPEN_AFTER_MET` record for an earlier pass whose change was not made answers `CEILING`, where it counted as made when the forms differed. So does a `CUT_SCOPE` record there, where the bytes of the two passes cannot be read back.
+  - A cut recorded for the last pass does not count where nothing changed and only the writing differs: the record names one story twice, or the pass gives one story two shas. It answered `RESOLVED`, and answers `UNFILLED`, or `CEILING` past the ceiling.
+  - A pass after a closing one that read the same bytes in the other form is no re-open. It answered `REOPENED`. Where no file can be found for the two, it still does. A declaration added to that merged pass then excuses no repair record either, for there is no stop that it lifts.
+  - A bare sha256 in capital letters is the same sha in small ones. The two were taken as different.
+- **What a revert's fix offers to remove:** nothing, where no earlier pass's `artifact:` shows which file it reviewed, or two of them name two files. The fix then says to restore the file that `artifact:` names, or to take another kind.
+- **A revert that says nowhere which bytes it starts from** (the last pass names no `artifact_sha` and the record no `artifact_sha_before`) answers `UNFILLED`, where it answered `RESOLVED`, and `CEILING` past the ceiling. The fix says to write `artifact_sha_before` and where that value is found.
+- **The `UNFILLED` denial and the Stop check's text** say that no operator decision is owed, and nothing is to be escalated, for filling the fields. A changed kind is the operator's choice and is settled first: the same record cites a new timed decision that recommends the kind, or operator words that name it. The fixes that name another kind say the same.
+- **The denials print `round converge-kinds` as it is typed,** with the program and the series.
+- **A new `NOTE (RESOLUTION)` line** names the release that decides the ceiling when the next pass has no `artifact_sha` to hold it against. It moves no answer, exit or value, and no sha is owed for that pass.
+- Not covered: a `CHANGE_APPROACH`, `RESTART_CYCLE` or `REOPEN_AFTER_MET` below the ceiling is not held against the disk; a record for an earlier pass is not compared where the next pass names no `artifact_sha`.
+
 ## [0.1590.0] - 2026-12-31
 
 ### A cut that would keep the review code out of what the updater's tests rest on is measured over 40 releases and not built (BL-1591)
