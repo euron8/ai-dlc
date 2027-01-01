@@ -655,7 +655,7 @@ func TestOwedLimitCleared(t *testing.T) {
 		t.Errorf("the refusal does not name the re-pointed row: %s", said)
 	}
 
-	// A living document is read whatever the record says: a re-point does not clear it and is not offered, an edit does.
+	// A living document that reads core is read whatever the record says: a re-point does not clear it and is not offered, an edit does.
 	const slowCore = "grep -c alpha scripts/ai-dlc/tool.txt"
 	y := owedWorld(t)
 	prd := plan + "prd.md"
@@ -686,6 +686,165 @@ func TestOwedLimitRowInALivingDocument(t *testing.T) {
 	x.owedRecord()
 	if r, got, errOut := x.run(OwedVerb); r.Exit != 0 || got != unmeasuredEmpty(owedRel)+"\n" || errOut != "" {
 		t.Errorf("no row judged there: exit %d %q %q", r.Exit, got, errOut)
+	}
+}
+
+// Where no command of the living document reads core, the refusal names a second way: each owed row judged there re-pointed to
+// another file. It is carried out to its end, in the ledger too. Where one reads core it would clear nothing, and is not named.
+func TestOwedLimitLivingRepointed(t *testing.T) {
+	const way, core = " A REPOINTED row in the owed-derivations record, not in that document, for each owed row that is judged in it, naming a block in another file, clears this too.", "grep -c alpha scripts/ai-dlc/tool.txt"
+	fresh := plan + "s7/new.md"
+	for _, f := range []string{plan + "prd.md", owedLedger} {
+		x := owedWorld(t)
+		x.put(fresh, doc(countBeta, "1"))
+		x.put(f, doc(countAlpha, "2", slowCmd, "1"))
+		x.slow(slowCmd, false)
+		first, second := owedRow(f+":4", countAlpha), owedRow(f+":9", slowCmd)
+		x.owedRecord(first, second)
+		if said := x.wantCut(f + ":9"); !strings.Contains(said, way) || strings.Contains(said, "may not be edited") {
+			t.Errorf("%s: the way that clears it is not named: %s", f, said)
+		}
+		x.owedRecord(first, second, repoint(f+":4", fresh+":4", countBeta))
+		if said := x.wantCut(f + ":9"); !strings.Contains(said, way) {
+			t.Errorf("%s: one row of two re-pointed: %s", f, said)
+		}
+		x.owedRecord(first, second, repoint(f+":4", fresh+":4", countBeta), repoint(f+":9", fresh+":4", countBeta))
+		if r, got, errOut := x.run(OwedVerb); r.Exit != 0 || got+errOut != "" {
+			t.Errorf("%s: each row re-pointed: exit %d %q %q", f, r.Exit, got, errOut)
+		}
+		// Behind the limit stands one that reads core.
+		x.put(f, doc(countAlpha, "2", slowCmd, "1", core, "1"))
+		x.owedRecord(first, second)
+		if said := x.wantCut(f + ":9"); strings.Contains(said, way) {
+			t.Errorf("%s: a way that does not clear it is named: %s", f, said)
+		}
+		x.owedRecord(first, second, repoint(f+":4", fresh+":4", countBeta), repoint(f+":9", fresh+":4", countBeta))
+		x.wantCut(f + ":9")
+		// One that reads core stands before the limit. Each row re-pointed clears this too, and the refusal does not say so.
+		x.put(f, doc(core, "1", countAlpha, "2", slowCmd, "1"))
+		first, second = owedRow(f+":9", countAlpha), owedRow(f+":14", slowCmd)
+		x.owedRecord(first, second)
+		if said := x.wantCut(f + ":14"); strings.Contains(said, way) {
+			t.Errorf("%s: the way is named beside a command that reads core: %s", f, said)
+		}
+		x.owedRecord(first, second, repoint(f+":9", fresh+":4", countBeta), repoint(f+":14", fresh+":4", countBeta))
+		if r, got, errOut := x.run(OwedVerb); r.Exit != 0 || got+errOut != "" {
+			t.Errorf("%s: core before the limit, each row re-pointed: exit %d %q %q", f, r.Exit, got, errOut)
+		}
+	}
+	// A row that cannot be placed ends the reading before the rows end, and the refusal still names the way.
+	y, prd := owedWorld(t), plan+"prd.md"
+	y.put(fresh, doc(countBeta, "1"))
+	y.put(prd, doc(countAlpha, "2", countAlpha, "2", slowCmd, "1"))
+	y.slow(slowCmd, false)
+	y.owedRecord(owedRow(prd+":99", countAlpha))
+	if said := y.wantCut(prd + ":14"); !strings.Contains(said, way) {
+		t.Errorf("a row that cannot be placed: the way is not named: %s", said)
+	}
+	y.owedRecord(owedRow(prd+":99", countAlpha), repoint(prd+":99", fresh+":4", countBeta))
+	if r, got, errOut := y.run(OwedVerb); r.Exit != 0 || got+errOut != "" {
+		t.Errorf("a row that cannot be placed, re-pointed: exit %d %q %q", r.Exit, got, errOut)
+	}
+	// The same file when it is no living document has its own sentence.
+	x := owedWorld(t)
+	x.put(plan+"s7/f.md", doc(slowCmd, "1"))
+	x.slow(slowCmd, false)
+	x.owedRecord(owedRow(plan+"s7/f.md:4", slowCmd))
+	if said := x.wantCut(plan + "s7/f.md:4"); strings.Contains(said, way) || !strings.Contains(said, "may not be edited") {
+		t.Errorf("a document of the sprint: %s", said)
+	}
+}
+
+// ownAsks makes the question whose repository GIT_DIR names the one that does not return, after the first few of them. Nothing
+// waits. It counts those that were started.
+func (x *tw) ownAsks(answered int) *int {
+	n, real := 0, x.w.Run
+	x.w.Run = func(c base.Cmd) base.Out {
+		if !argvHas(c.Argv, "--absolute-git-dir") {
+			return real(c)
+		}
+		if n++; c.Timeout != OwedCommandWait {
+			x.t.Errorf("git was given %s, want %s", c.Timeout, OwedCommandWait)
+		}
+		if n > answered {
+			return base.Out{Exit: -1, Err: base.ErrTimeout}
+		}
+		return real(c)
+	}
+	return &n
+}
+
+// A git that does not return from the question whose repository GIT_DIR names ends the reading, and is not started again. What
+// was judged before it stands. With GIT_DIR unset it is never asked.
+func TestOwedOwnershipHangs(t *testing.T) {
+	const stale = "grep -c alpha scripts/ai-dlc/tool.txt"
+	f, g, prd := plan+"s7/f.md", plan+"s7/g.md", plan+"prd.md"
+	for name, c := range map[string]struct {
+		answered int
+		noRepo   bool
+		rows     []record.OwedRow
+		want     string
+	}{
+		"the first file":     {0, false, []record.OwedRow{owedRow(f+":4", countAlpha)}, ""},
+		"the second file":    {2, false, []record.OwedRow{owedRow(f+":4", countAlpha), owedRow(g+":4", countBeta)}, owedOpen(f+":4", "STALE", countAlpha) + "\n"},
+		"a living document":  {0, false, nil, unmeasuredEmpty(owedRel) + "\n"},
+		"its operands":       {2, false, nil, unmeasuredEmpty(owedRel) + "\n"},
+		"the third question": {2, true, []record.OwedRow{owedRow(f+":4", countAlpha)}, ""},
+	} {
+		x := owedWorld(t)
+		x.put(f, doc(countAlpha, "9"))
+		x.put(g, doc(countBeta, "1"))
+		if len(c.rows) == 0 {
+			x.put(prd, doc(stale, "9"))
+		}
+		x.owedRecord(c.rows...)
+		dir := x.w.Root + "/.git"
+		if c.noRepo {
+			dir = basetest.Twin(t, x.w)
+			if err := os.RemoveAll(x.abs(".git")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		n := x.ownAsks(c.answered)
+		plain := x.w
+		x.w = basetest.Inherit(plain, "GIT_DIR", dir)
+		r, got, errOut := x.run(OwedVerb)
+		if r.Exit != 2 || got != c.want || *n != c.answered+1 || !strings.HasPrefix(errOut, "REFUSED: git did not return within 30m0s. Run this again with GIT_DIR unset: ") ||
+			!strings.Contains(errOut, "Git was asked in "+x.w.Root+" whose repository GIT_DIR names") {
+			t.Errorf("%s: exit %d, %d questions, %q %q", name, r.Exit, *n, got, errOut)
+		}
+		// The printed words in front of a command take the variable from it.
+		_, rest, _ := strings.Cut(errOut, "put `")
+		words, _, _ := strings.Cut(rest, "`")
+		show := []string{"sh", "-c", "echo ${GIT_DIR-unset}"}
+		with := x.w.Run(base.Cmd{Dir: x.w.Root, Argv: show})
+		without := x.w.Run(base.Cmd{Dir: x.w.Root, Argv: append(strings.Split(words, " "), show...)})
+		if string(with.Stdout) != dir+"\n" || string(without.Stdout) != "unset\n" {
+			t.Errorf("%s: %q: GIT_DIR is %q, and %q behind the printed words", name, words, with.Stdout, without.Stdout)
+		}
+		// The cure: the same tree with the variable unset is judged, and git is not asked.
+		*n, x.w = 0, plain
+		if r, got, errOut := x.run(OwedVerb); r.Exit != 1 || !strings.Contains(got, "STALE\t") || errOut != "" || *n != 0 {
+			t.Errorf("%s, GIT_DIR unset: exit %d, %d questions, %q %q", name, r.Exit, *n, got, errOut)
+		}
+	}
+}
+
+// The questions of any other caller, whose repository GIT_DIR names, get no limit from this package.
+func TestRunOwnershipHasNoLimit(t *testing.T) {
+	x := newWorld(t)
+	n, real := 0, x.w.Run
+	x.w.Run = func(c base.Cmd) base.Out {
+		if argvHas(c.Argv, "--absolute-git-dir") {
+			if n++; c.Timeout != 0 {
+				t.Errorf("git was given %s", c.Timeout)
+			}
+		}
+		return real(c)
+	}
+	x.w = basetest.Inherit(x.w, "GIT_DIR", x.w.Root+"/.git")
+	if rep := Run(x.w, Options{Targets: []string{x.put("m.md", doc(countAlpha, "2"))}}); rep.Refused != "" || n == 0 {
+		t.Errorf("%d questions, %q", n, rep.Refused)
 	}
 }
 

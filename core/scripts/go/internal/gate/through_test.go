@@ -5,8 +5,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
@@ -250,6 +252,70 @@ func TestOwedCommandAtTheGatesLimit(t *testing.T) {
 		}
 		if c.exit == 2 && !strings.Contains(strings.Join(r.Lines, "\n"), "did not return within 30m0s, the limit for one command") {
 			t.Errorf("%s: no cure is named: %q", name, r.Lines)
+		}
+	}
+}
+
+// Check 37 when git does not return from the question whose repository GIT_DIR names: a refusal, and its cure stands in the
+// row's message, which the gate cuts short. With GIT_DIR unset the same row passes and git is not asked.
+func TestOwedOwnershipAtTheGate(t *testing.T) {
+	w, _ := basetest.World(t)
+	schema, err := os.ReadFile("../../../../schemas/sprint-status.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, cmd := record.OutputName+"/planning-artifacts/s7/f.md", "grep -c alpha data.txt"
+	row := record.OwedRow{Kind: record.OwedKindOwed, Key: f + ":4", Command: cmd, Recorded: "9", Actual: "1", Range: "a..b", Log: "l.md"}
+	put(t, w, "core/schemas/sprint-status.json", string(schema))
+	put(t, w, record.OutputName+"/implementation-artifacts/sprint-status.yaml", "sprint: 7\nstatus: in_progress\n")
+	put(t, w, "data.txt", "alpha\n")
+	put(t, w, f, "# Doc\n\n```derived\n$ "+cmd+"\n1\n```\n")
+	put(t, w, record.OutputName+"/ai-dlc-update/owed-derivations.tsv", row.Text()+"\n")
+	real, asked := w.Run, 0
+	w.Run = func(c base.Cmd) base.Out {
+		if c.Argv[len(c.Argv)-1] != "--absolute-git-dir" {
+			return real(c)
+		}
+		asked++
+		return base.Out{Exit: -1, Err: base.ErrTimeout}
+	}
+	r := runRule(base.GitWorld(basetest.Inherit(w, "GIT_DIR", w.Root+"/.git")), ruleFuncs[derive.OwedVerb], nil)
+	a := judgeRun(r, nil)
+	if r.Result.Exit != 2 || a.Result != resFail || asked != 1 || !strings.Contains(a.Message, "REFUSED: git did not return within 30m0s. Run this again with GIT_DIR unset: put `env -u GIT_DIR` before the command, at a gate before `gate arms`.") {
+		t.Errorf("exit %d, %d questions, row %+v", r.Result.Exit, asked, a)
+	}
+	asked = 0
+	r = runRule(w, ruleFuncs[derive.OwedVerb], nil)
+	if r.Result.Exit != 0 || asked != 0 {
+		t.Errorf("GIT_DIR unset: exit %d, %d questions: %q", r.Result.Exit, asked, r.Lines)
+	}
+}
+
+// The two step files state the limit of one owed command once each, as the constant holds it.
+func TestOwedLimitInTheSteps(t *testing.T) {
+	if armsLimit%time.Minute != 0 {
+		t.Fatalf("the limit is %s, which no count of minutes states", armsLimit)
+	}
+	want := strconv.Itoa(int(armsLimit/time.Minute)) + " minutes"
+	for file, mark := range map[string]string{
+		"gate-validation.md": "Exit 2 also means one recorded command did not return within ",
+		"route.md":           "`derivation owed` gives one recorded command ",
+	} {
+		b, err := os.ReadFile("../../../../skills/ai-dlc/steps/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := 0
+		for _, line := range strings.Split(string(b), "\n") {
+			if !strings.Contains(line, mark) {
+				continue
+			}
+			if at++; !strings.Contains(line, mark+want) || strings.Count(line, " minutes") != 1 {
+				t.Errorf("%s does not state %q once: %s", file, want, line)
+			}
+		}
+		if at != 1 {
+			t.Errorf("%s: %d lines state the limit, want 1", file, at)
 		}
 	}
 }

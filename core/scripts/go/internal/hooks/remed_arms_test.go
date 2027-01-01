@@ -217,6 +217,19 @@ func TestRemedEscalationRecord(t *testing.T) {
 	b.allow("a tool that edits nothing", remedPending, remedAgentCallOf("r1"), func(p *Payload) { p.ToolName = "Read" })
 }
 
+// The refusal at a failing gate says what the snapshot is worth to this arm, and claims no more.
+func TestRemedGateDenySnapshot(t *testing.T) {
+	said := remedGateDeny(remedDenyFacts{Split: remedSplit{Owed: []remedOwed{{Stem: "pass-1"}}}})
+	_, after, _ := strings.Cut(said, "WHAT DOES NOT LIFT THIS:\n")
+	list, _, _ := strings.Cut(after, "\n\n")
+	if !strings.Contains(list, " This arm takes nothing in the snapshot as a repair or an authorization, ") || strings.Count(list, "snapshot") != 1 {
+		t.Errorf("what does not lift it: %s", list)
+	}
+	if !strings.Contains(said, "STILL ALLOWED right now: the pipeline snapshot and its history, ") {
+		t.Errorf("what is still allowed: %s", said)
+	}
+}
+
 // The rows a write leaves: whose, of which file, and in which ledger.
 func TestRemedRows(t *testing.T) {
 	basetest.Beside(t)
